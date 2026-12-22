@@ -1,0 +1,20 @@
+doc_id: "EP90000003.1"
+family_id: "FAM-DEMO"
+country: "EP"
+patent_right_type: "invention"
+publications: ["EP9000003A1"]
+effective_publication: "EP9000003A1"
+text_language: "en"
+parse_state: "not_split"
+grant_state: "published_only"
+relations: "UNKNOWN"
+domain_slots: {}
+source_url: "https://example.com/EP9000003A1"
+raw_file: "raw/patents/EP9000003A1.txt"
+rights:
+  - {countries: ["DE"], public_source_status: "PENDING", official_register_verified: false, status_light: "YELLOW"}
+  - {countries: ["OTHERS"], public_source_status: "UNKNOWN", official_register_verified: false, status_light: "YELLOW"}
+total_claims_count: 1
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []

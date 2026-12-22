@@ -1,0 +1,665 @@
+{
+  "id": "9fbec0b7-9579-496d-a53c-bd73c0fca9a6",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.design_knowledge": {
+      "name": "design_knowledge",
+      "schema": "",
+      "columns": {
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "domain_id": {
+          "name": "domain_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statement": {
+          "name": "statement",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "literal_check": {
+          "name": "literal_check",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sub_architecture": {
+          "name": "sub_architecture",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "applies_to": {
+          "name": "applies_to",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metric": {
+          "name": "metric",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "value": {
+          "name": "value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "severity": {
+          "name": "severity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "required_measure": {
+          "name": "required_measure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "conditions": {
+          "name": "conditions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credibility": {
+          "name": "credibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewed_by": {
+          "name": "reviewed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "design_knowledge_metric": {
+          "name": "design_knowledge_metric",
+          "columns": [
+            {
+              "expression": "domain_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "metric",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "value",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "knowledge_kind_valid": {
+          "name": "knowledge_kind_valid",
+          "value": "\"design_knowledge\".\"kind\" in ('mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'design_around', 'term')"
+        },
+        "knowledge_needs_source": {
+          "name": "knowledge_needs_source",
+          "value": "jsonb_array_length(\"design_knowledge\".\"sources\") > 0"
+        },
+        "knowledge_value_needs_unit": {
+          "name": "knowledge_value_needs_unit",
+          "value": "\"design_knowledge\".\"value\" is null or (\"design_knowledge\".\"metric\" is not null and \"design_knowledge\".\"unit\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.patent_claims": {
+      "name": "patent_claims",
+      "schema": "",
+      "columns": {
+        "doc_id": {
+          "name": "doc_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claim_no": {
+          "name": "claim_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "refers_to": {
+          "name": "refers_to",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "elements": {
+          "name": "elements",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_hash": {
+          "name": "content_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "patent_claims_doc_id_patent_documents_doc_id_fk": {
+          "name": "patent_claims_doc_id_patent_documents_doc_id_fk",
+          "tableFrom": "patent_claims",
+          "tableTo": "patent_documents",
+          "columnsFrom": [
+            "doc_id"
+          ],
+          "columnsTo": [
+            "doc_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "patent_claims_doc_id_claim_no_pk": {
+          "name": "patent_claims_doc_id_claim_no_pk",
+          "columns": [
+            "doc_id",
+            "claim_no"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "patent_claim_kind_valid": {
+          "name": "patent_claim_kind_valid",
+          "value": "\"patent_claims\".\"kind\" in ('independent', 'dependent', 'cross_reference', 'to_confirm', 'deleted')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.patent_coverage": {
+      "name": "patent_coverage",
+      "schema": "",
+      "columns": {
+        "domain_id": {
+          "name": "domain_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "component_slot": {
+          "name": "component_slot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "query": {
+          "name": "query",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "data_source": {
+          "name": "data_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "searched_on": {
+          "name": "searched_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "official_check_result": {
+          "name": "official_check_result",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_by": {
+          "name": "checked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "patent_coverage_domain_id_country_component_slot_pk": {
+          "name": "patent_coverage_domain_id_country_component_slot_pk",
+          "columns": [
+            "domain_id",
+            "country",
+            "component_slot"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.patent_documents": {
+      "name": "patent_documents",
+      "schema": "",
+      "columns": {
+        "doc_id": {
+          "name": "doc_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "family_id": {
+          "name": "family_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assignee_or_author": {
+          "name": "assignee_or_author",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "members_checked_on": {
+          "name": "members_checked_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "applicable_architectures": {
+          "name": "applicable_architectures",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "patent_right_type": {
+          "name": "patent_right_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "publications": {
+          "name": "publications",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "effective_publication": {
+          "name": "effective_publication",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text_language": {
+          "name": "text_language",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parse_state": {
+          "name": "parse_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grant_state": {
+          "name": "grant_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "relations": {
+          "name": "relations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "domain_slots": {
+          "name": "domain_slots",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_anchors": {
+          "name": "evidence_anchors",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "patent_documents_family": {
+          "name": "patent_documents_family",
+          "columns": [
+            {
+              "expression": "family_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "patent_documents_slots": {
+          "name": "patent_documents_slots",
+          "columns": [
+            {
+              "expression": "domain_slots",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "patent_right_type_valid": {
+          "name": "patent_right_type_valid",
+          "value": "\"patent_documents\".\"patent_right_type\" in ('invention', 'utility_model', 'design')"
+        },
+        "patent_parse_state_valid": {
+          "name": "patent_parse_state_valid",
+          "value": "\"patent_documents\".\"parse_state\" in ('elements_done', 'not_split', 'failed')"
+        },
+        "patent_grant_state_valid": {
+          "name": "patent_grant_state_valid",
+          "value": "\"patent_documents\".\"grant_state\" in ('granted', 'published_only', 'unknown')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.patent_rights": {
+      "name": "patent_rights",
+      "schema": "",
+      "columns": {
+        "doc_id": {
+          "name": "doc_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "public_source_status": {
+          "name": "public_source_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "official_register_verified": {
+          "name": "official_register_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status_light": {
+          "name": "status_light",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "est_expiry": {
+          "name": "est_expiry",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_by": {
+          "name": "checked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_on": {
+          "name": "checked_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "patent_rights_country": {
+          "name": "patent_rights_country",
+          "columns": [
+            {
+              "expression": "country",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "patent_rights_doc_id_patent_documents_doc_id_fk": {
+          "name": "patent_rights_doc_id_patent_documents_doc_id_fk",
+          "tableFrom": "patent_rights",
+          "tableTo": "patent_documents",
+          "columnsFrom": [
+            "doc_id"
+          ],
+          "columnsTo": [
+            "doc_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "patent_rights_doc_id_country_pk": {
+          "name": "patent_rights_doc_id_country_pk",
+          "columns": [
+            "doc_id",
+            "country"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "patent_source_status_valid": {
+          "name": "patent_source_status_valid",
+          "value": "\"patent_rights\".\"public_source_status\" in ('GRANTED_ACTIVE', 'PENDING', 'INACTIVE_REPORTED', 'UNKNOWN', 'PARSE_FAILED')"
+        },
+        "patent_status_light_valid": {
+          "name": "patent_status_light_valid",
+          "value": "\"patent_rights\".\"status_light\" in ('RED', 'YELLOW', 'WHITE')"
+        },
+        "white_light_needs_register_check": {
+          "name": "white_light_needs_register_check",
+          "value": "\"patent_rights\".\"status_light\" <> 'WHITE' or (\"patent_rights\".\"official_register_verified\" and \"patent_rights\".\"checked_by\" is not null and \"patent_rights\".\"checked_on\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.wiki_pages": {
+      "name": "wiki_pages",
+      "schema": "",
+      "columns": {
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "domain_id": {
+          "name": "domain_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "citations": {
+          "name": "citations",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stale": {
+          "name": "stale",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

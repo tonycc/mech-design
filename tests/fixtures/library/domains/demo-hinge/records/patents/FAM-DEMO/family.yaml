@@ -1,0 +1,6 @@
+family_id: "FAM-DEMO"
+title: "合页（虚构示例）"
+assignee_or_author: "Example Co."
+members: ["US90000001", "KR1020900000002", "EP90000003.1", "DE209000000004", "CN209000000005"]
+members_checked_on: "2026-12-01"
+applicable_architectures: ["butt_hinge"]

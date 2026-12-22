@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+export const PATENT_RIGHT_TYPES = ['invention', 'utility_model', 'design'] as const;
+export const GRANT_STATES = ['granted', 'published_only', 'unknown'] as const;
+export const PARSE_STATES = ['elements_done', 'not_split', 'failed'] as const;
+export const SOURCE_STATUSES = ['GRANTED_ACTIVE', 'PENDING', 'INACTIVE_REPORTED', 'UNKNOWN', 'PARSE_FAILED'] as const;
+export const STATUS_LIGHTS = ['RED', 'YELLOW', 'WHITE'] as const;
+export const CLAIM_KINDS = ['independent', 'dependent', 'cross_reference', 'to_confirm', 'deleted'] as const;
+
+export const isoDate = z.iso.date();
+export const nonEmpty = z.string().trim().min(1);
+const country = z.string().regex(/^[A-Z]{2}$/);
+const claimNo = z.int().positive();
+
+/** EP 专利里没有单独列出状态的其余生效国，入库时逐国展开 */
+export const OTHER_STATES = 'OTHERS';
+
+export const EPC_STATES = [
+  'AL', 'AT', 'BE', 'BG', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GB', 'GR', 'HR', 'HU', 'IE', 'IS', 'IT',
+  'LI', 'LT', 'LU', 'LV', 'MC', 'ME', 'MK', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'RS', 'SE', 'SI', 'SK', 'SM', 'TR',
+] as const;
+
+export const FamilyRecord = z.strictObject({
+  family_id: nonEmpty,
+  title: nonEmpty,
+  assignee_or_author: nonEmpty,
+  priority_ref: nonEmpty.optional(),
+  members: z.array(nonEmpty).min(1),
+  members_checked_on: isoDate,
+  applicable_architectures: z.array(nonEmpty).default([]),
+  design_layer: nonEmpty.optional(),
+  symptom_tags: z.array(nonEmpty).default([]),
+});
+export type FamilyRecord = z.infer<typeof FamilyRecord>;
+
+export const RightRecord = z
+  .strictObject({
+    countries: z.array(z.union([country, z.literal(OTHER_STATES)])).min(1),
+    public_source_status: z.enum(SOURCE_STATUSES),
+    official_register_verified: z.boolean(),
+    status_light: z.enum(STATUS_LIGHTS),
+    est_expiry: isoDate.nullish(),
+    note: z.string().optional(),
+    checked_by: nonEmpty.optional(),
+    checked_on: isoDate.optional(),
+  })
+  .superRefine((r, ctx) => {
+    if (r.status_light === 'WHITE') {
+      if (!r.official_register_verified || !r.checked_by || !r.checked_on) {
+        ctx.addIssue({ code: 'custom', message: '白灯必须有官方登记簿查册人和查册日期' });
+      }
+      return;
+    }
+    const expected = r.public_source_status === 'GRANTED_ACTIVE' ? 'RED' : 'YELLOW';
+    if (r.status_light !== expected) {
+      ctx.addIssue({ code: 'custom', message: `状态 ${r.public_source_status} 应为 ${expected}，现为 ${r.status_light}` });
+    }
+  });
+export type RightRecord = z.infer<typeof RightRecord>;
+
+export const ClaimElement = z.strictObject({
+  id: nonEmpty,
+  source_clause_quote: nonEmpty,
+  feature: nonEmpty,
+  structure_terms: z.array(nonEmpty).min(1),
+  genus_term: nonEmpty.optional(),
+  covered_mechanical_species: z.array(nonEmpty).optional(),
+  is_prior_art_baseline: z.boolean().optional(),
+});
+export type ClaimElement = z.infer<typeof ClaimElement>;
+
+export const PatentRecord = z.strictObject({
+  doc_id: nonEmpty,
+  family_id: nonEmpty,
+  country,
+  patent_right_type: z.enum(PATENT_RIGHT_TYPES),
+  publications: z.array(nonEmpty).min(1),
+  effective_publication: nonEmpty,
+  text_language: nonEmpty,
+  parse_state: z.enum(PARSE_STATES),
+  grant_state: z.enum(GRANT_STATES),
+  relations: z.union([z.literal('UNKNOWN'), z.array(z.strictObject({ parent: nonEmpty, type: nonEmpty }))]),
+  domain_slots: z.record(nonEmpty, z.array(nonEmpty)),
+  source_url: z.url(),
+  raw_file: nonEmpty,
+  evidence_anchors: z
+    .strictObject({
+      key_figures: z.array(nonEmpty).default([]),
+      cropped_views: z.array(nonEmpty).default([]),
+      key_paragraphs: z.array(nonEmpty).default([]),
+    })
+    .optional(),
+  rights: z.array(RightRecord).min(1),
+  total_claims_count: z.int().nonnegative(),
+  independent_claim_numbers: z.array(claimNo),
+  cross_reference_claim_numbers: z.array(claimNo),
+  to_confirm_claim_numbers: z.array(claimNo),
+  independent_claims: z
+    .array(
+      z.strictObject({
+        claim_no: claimNo,
+        elements: z.array(ClaimElement).min(1),
+        scope_difference_note: z.string().optional(),
+      }),
+    )
+    .default([]),
+  dependent_claims_warning: z.array(z.string()).optional(),
+  scope_vs_us: z.string().optional(),
+});
+export type PatentRecord = z.infer<typeof PatentRecord>;
+
+/** 由程序从原件提取的全文，不手工修改 */
+export const PatentText = z.strictObject({
+  doc_id: nonEmpty,
+  publication: nonEmpty,
+  claims: z.array(
+    z.strictObject({
+      claim_no: claimNo,
+      kind: z.enum(CLAIM_KINDS),
+      refers_to: z.array(claimNo),
+      text: nonEmpty,
+      hash: z.string().regex(/^[0-9a-f]{12}$/),
+    }),
+  ),
+  description: z.string(),
+});
+export type PatentText = z.infer<typeof PatentText>;
+
+export const CoverageRecord = z.strictObject({
+  country,
+  component_slot: nonEmpty,
+  query: nonEmpty,
+  data_source: nonEmpty,
+  searched_on: isoDate,
+  official_check_result: nonEmpty.nullable(),
+  checked_by: nonEmpty.nullable(),
+  valid_until: isoDate,
+});
+export type CoverageRecord = z.infer<typeof CoverageRecord>;
+export const CoverageFile = z.strictObject({ coverage: z.array(CoverageRecord) });

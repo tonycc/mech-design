@@ -1,0 +1,19 @@
+doc_id: "CN209000000005"
+family_id: "FAM-DEMO"
+country: "CN"
+patent_right_type: "design"
+publications: ["CN209000005S"]
+effective_publication: "CN209000005S"
+text_language: "zh-CN"
+parse_state: "not_split"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots: {}
+source_url: "https://example.com/CN209000005S"
+raw_file: "raw/patents/CN209000005S.txt"
+rights:
+  - {countries: ["CN"], public_source_status: "GRANTED_ACTIVE", official_register_verified: false, status_light: "RED"}
+total_claims_count: 1
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []

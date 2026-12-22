@@ -1,0 +1,61 @@
+doc_id: "EP17163454.6"
+family_id: "PAT-SPIN-001"
+country: "EP"
+patent_right_type: "invention"
+publications: ["EP3245868A1", "EP3245868B1"]
+effective_publication: "EP3245868B1"
+text_language: "en"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots:
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+source_url: "https://patents.google.com/patent/EP3245868B1/en"
+raw_file: "raw/patents/EP3245868B1.pdf"
+rights:                                      # EP 授权后按国生效，入库时每个国家一条
+  - countries: ["DE"]
+    public_source_status: "INACTIVE_REPORTED"
+    official_register_verified: false
+    status_light: "YELLOW"
+    est_expiry: "2037-03-29"
+    note: "R119，2026-10-01"
+  - countries: ["AL", "AT", "BE", "BG", "CH", "CY", "CZ", "DK", "EE", "ES", "FI", "FR", "GB", "GR", "HR", "HU", "IE", "IT", "LI", "LT", "LU", "LV", "MC", "MK", "MT", "NL", "NO", "PL", "PT", "RO", "RS", "SE", "SI", "SK", "SM", "TR"]
+    public_source_status: "INACTIVE_REPORTED"
+    official_register_verified: false
+    status_light: "YELLOW"
+    est_expiry: "2037-03-29"
+    note: "Google Patents 总状态仍显示 Active，与逐国事件不一致，须查各国登记簿"
+  - countries: ["OTHERS"]                    # 入库时展开为其余生效国，每国一条
+    public_source_status: "UNKNOWN"
+    official_register_verified: false
+    status_light: "YELLOW"
+    est_expiry: "2037-03-29"
+    note: "其余生效国没有查到状态，按状态不明处理"
+total_claims_count: 5
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+scope_vs_us: "没有『轴向外侧』限定；另要求卡合部，以及旋入驱动轴的外螺纹管状安装部"
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "EP-C1-F1"
+        source_clause_quote: "A spinning reel comprising a reel unit (2) including a chassis (21) and a lid member (22); and a rotation transmission mechanism (6) for a spinning reel, the rotation transmission mechanism mounted to said reel unit (2), the rotation transmission mechanism comprising: a drive shaft (10) rotatable with respect to the chassis; a drive gear (11) unitarily rotatable with the drive shaft; a pinion gear (12) rotatably mounted to the chassis and disposed in a skew direction to the drive shaft, the pinion gear meshed with the drive gear;"
+        feature: "纺车轮主体含箱体(21)与盖体(22)；驱动轴(10)、与其一体旋转的驱动齿轮(11)、与驱动轴交错配置并啮合的小齿轮(12)"
+        structure_terms: [body_with_lid, drive_gear_on_shaft, pinion_skew_mesh]
+      - id: "EP-C1-F2"
+        source_clause_quote: "a first bearing (26) mounted to the chassis and disposed between the chassis and the drive shaft, the first bearing rotatably supporting the drive shaft; and"
+        feature: "第1轴承(26)装于箱体，在箱体与驱动轴之间支承驱动轴"
+        structure_terms: [first_bearing_in_chassis]
+      - id: "EP-C1-F3"
+        source_clause_quote: "a positioning structure (40) mounted to an end of the drive shaft, the positioning structure being arranged to position the drive shaft (10) with respect to the first bearing (26),"
+        feature: "定位结构(40)装于驱动轴端部，将驱动轴相对第1轴承定位"
+        structure_terms: [shaft_end_positioner]
+      - id: "EP-C1-F4"
+        source_clause_quote: "wherein the positioning structure (40) includes a mount part (41a) and an engaging part (41b), the mount part mounted to the end of the drive shaft, the engaging part being on the mount part, the engaging part being arranged to be engaged with the first bearing (26) from a same side as the end of the drive shaft,"
+        feature: "定位结构含装于轴端的安装部(41a)和从轴端一侧与第1轴承卡合的卡合部(41b)"
+        structure_terms: [shaft_end_positioner, positioner_abuts_bearing_from_end]
+      - id: "EP-C1-F5"
+        source_clause_quote: "characterized in that the mount part (41a) is tubular and includes a male threaded part (41c) provided on the outer peripheral surface of the mount part (41a), the male threaded part (41c) being screwed into a female part (10c) of the drive shaft."
+        feature: "安装部为管状，外周有外螺纹部(41c)，旋入驱动轴的内螺纹部(10c)"
+        structure_terms: [positioner_threaded_into_shaft]

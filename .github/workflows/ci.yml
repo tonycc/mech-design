@@ -1,0 +1,47 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: groonga/pgroonga:4.1.1-debian-16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1" --health-interval 5s --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
+      REQUIRE_PGROONGA: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:db
+      - name: 迁移文件与表定义一致
+        run: |
+          pnpm db:generate
+          test -z "$(git status --porcelain packages/server/migrations)"
+      - run: pnpm records:check
+      - name: 用命令行建库并导入
+        run: |
+          pnpm db:migrate
+          pnpm records:import

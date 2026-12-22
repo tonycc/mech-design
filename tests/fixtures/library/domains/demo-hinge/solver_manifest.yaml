@@ -1,0 +1,8 @@
+solvers:
+  - id: clearance_formula
+    name: "间隙公式"
+    tier: 1
+    entry: "solvers/clearance.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance]
+    self_test: {input: {pin_diameter: 5, hole_diameter: 5.05}, expected: {clearance: 0.05}, tolerance: 0.000001}

@@ -1,0 +1,30 @@
+# mech-design
+
+精密机械设计智能体平台。方案以 `docs/architecture_and_roadmap_v3.md`（v3.4）为准，首个领域包的方案见 `docs/reel_transmission_project_v0.1.md`；v1 和 v3.3 是存档，不改。
+
+## 常用命令
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test             # 不需要数据库
+pnpm test:db          # 需要 DATABASE_URL，会新建临时库，用完删除
+pnpm records:check    # 检查专利与设计知识记录
+pnpm domains:check    # 检查领域包的 9 项资产
+pnpm db:migrate       # 需要 PGroonga，数据库见 deploy/compose.yaml
+pnpm records:import   # 检查通过后导入数据库
+```
+
+改了 `packages/server/src/db/schema.ts` 后，运行 `pnpm db:generate --name <说明>` 生成迁移。已合并的迁移不改，只新增。
+
+## 规则
+
+- `packages/` 不得出现具体品类，注释和测试数据也不行；品类内容放 `domains/`，测试用虚构品类。
+- 知识以 `records/` 为唯一依据。`.text.json` 由程序从原件提取，不手工修改。
+- 引文逐字取自该国原文，不用机器翻译。查不到的写 `UNKNOWN`，不写“无”，也不猜。
+- 白灯只能由人查过官方登记簿后填写，程序不得自动改成白灯。
+- 查出 0 件时须同时给出未覆盖的国家和部位，不得当作没有风险。
+- 不编造指标、红线或求解器来让检查通过；缺什么就如实报缺。
+- 客户数据、红线真实值、专利原件（`raw/`）和评测题不进仓库；本地要用时放 `private/`。
+- 新增校验规则时，同时加一个故意出错的用例。
+- 类型直接由 Node 去除，不编译：相对导入写 `.ts` 后缀，不用 `enum`、参数属性等需要转换的语法。

@@ -1,0 +1,7 @@
+{
+  "name": "@mech-design/engine",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": { "@mech-design/shared": "workspace:*", "yaml": "^2.9.1" }
+}

@@ -1,0 +1,26 @@
+doc_id: "KR1020900000002"
+family_id: "FAM-DEMO"
+country: "KR"
+patent_right_type: "invention"
+publications: ["KR900000002B1"]
+effective_publication: "KR900000002B1"
+text_language: "ko"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots: {}
+source_url: "https://example.com/KR900000002B1"
+raw_file: "raw/patents/KR900000002B1.txt"
+rights:
+  - {countries: ["KR"], public_source_status: "INACTIVE_REPORTED", official_register_verified: false, status_light: "YELLOW"}
+total_claims_count: 2
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "KR-C1-F1"
+        source_clause_quote: "두 개의 날개판과 상기 날개판을 연결하는 핀을 포함하는 경첩."
+        feature: "两片页板及连接页板的销轴"
+        structure_terms: [two_leaves, pin_joins_leaves]

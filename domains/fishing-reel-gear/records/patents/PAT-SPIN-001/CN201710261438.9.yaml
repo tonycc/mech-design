@@ -1,0 +1,49 @@
+doc_id: "CN201710261438.9"
+family_id: "PAT-SPIN-001"
+country: "CN"
+patent_right_type: "invention"
+publications: ["CN107410235A", "CN107410235B"]
+effective_publication: "CN107410235B"
+text_language: "zh-CN"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots:
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+source_url: "https://patents.google.com/patent/CN107410235B/zh"
+raw_file: "raw/patents/CN107410235B.pdf"
+rights:
+  - countries: ["CN"]
+    public_source_status: "INACTIVE_REPORTED"
+    official_register_verified: false
+    status_light: "YELLOW"
+    est_expiry: null
+    note: "2021-09-17 授权，公开源显示 2025-04-15 因未缴年费终止；在中国生产或销售前须查 CNIPA 登记簿，确认无恢复权利、无分案"
+total_claims_count: 6
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+scope_vs_us: "没有『轴向外侧』限定；另要求第1轴承设于箱体一侧的第1凸起部，且手柄组装体可装于该侧"
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "CN-C1-F1"
+        source_clause_quote: "一种纺车式渔线轮的旋转传递机构，其设置于具有箱体和盖体的渔线轮主体，其特征在于，具有：驱动轴，其以能够相对于所述箱体旋转的方式构成；驱动齿轮，其以能够与所述驱动轴一体旋转的方式设置；小齿轮，其在与所述驱动轴错开的方向上以能够旋转的方式安装于所述箱体，且与所述驱动齿轮啮合；"
+        feature: "纺车轮主体含箱体(21)与盖体(22)；驱动轴(10)、与其一体旋转的驱动齿轮(11)、与驱动轴交错配置并啮合的小齿轮(12)"
+        structure_terms: [body_with_lid, drive_gear_on_shaft, pinion_skew_mesh]
+      - id: "CN-C1-F2"
+        source_clause_quote: "第1轴承，其设置于所述箱体，且在所述箱体与所述驱动轴之间以所述驱动轴能够旋转的方式支承所述驱动轴；和"
+        feature: "第1轴承(26)装于箱体，在箱体与驱动轴之间支承驱动轴"
+        structure_terms: [first_bearing_in_chassis]
+      - id: "CN-C1-F3"
+        source_clause_quote: "定位机构，其安装于所述驱动轴的端部，且将所述驱动轴定位在所述第1轴承，"
+        feature: "定位结构(40)装于驱动轴端部，将驱动轴定位于第1轴承（未限定“轴向外侧”）"
+        structure_terms: [shaft_end_positioner]
+      - id: "CN-C1-F4"
+        source_clause_quote: "所述第1轴承被设置于所述箱体的一侧上所设置的第1凸起部，"
+        feature: "第1轴承设于箱体一侧的第1凸起部"
+        structure_terms: [bearing_in_chassis_boss]
+      - id: "CN-C1-F5"
+        source_clause_quote: "所述纺车式渔线轮的手柄组装体可安装于作为所述驱动轴的轴端的所述第1凸起部侧。"
+        feature: "手柄组装体可装于驱动轴轴端所在的第1凸起部侧"
+        structure_terms: [handle_on_boss_side]
