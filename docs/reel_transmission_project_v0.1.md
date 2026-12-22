@@ -201,7 +201,7 @@ v3.3 样板中的 CN107432350A、JP6654321B2、US9125390B2、US11044893B2 与这
 
 ### 2.5 所需工厂能力
 
-现有[红线卡](../knowledge/redlines/factory_process_redlines_v1.md)覆盖了本项目需要的齿轮加工、机身加工、热处理与表面处理、装配与检测能力。它作为空白模板留在产品仓库：跨品类项拆到 `factory/`，齿轮专属项拆到 `domain_redlines.yaml`。原先预填的材料清单和垫片规格已清空；真实数值只在客户系统中填写。
+现有[红线卡](../knowledge/redlines/factory_process_redlines_v1.md)覆盖了本项目需要的齿轮加工、机身加工、热处理与表面处理、装配与检测能力。它作为空白模板留在产品仓库：跨品类项拆到 `factory/`，齿轮专属项拆到 `domain_redlines.yaml`。材料清单和垫片规格中的示例值已改为注释；真实数值只在客户系统中填写。
 
 拆分时要解决四个问题：
 

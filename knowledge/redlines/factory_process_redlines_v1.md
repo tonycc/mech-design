@@ -42,7 +42,7 @@ structured_limits:
       min_controllable_amount_um: null # 最小可稳定控制修形量（如 3–5 um）
 
   die_casting_and_cnc_machining:
-    supported_housing_materials: []     # 待填
+    supported_housing_materials: []     # 例: ["ADC12", "AlSi9Cu3", "Mg-AZ91D", "PA66+CF"]
     bearing_bore_coaxiality_mm:
       single_setup_cnc: null          # 一夹多面精镗量产同轴度（如 0.012）
       two_setup_cnc: null             # 翻面二次装夹精镗同轴度（如 0.025）
@@ -57,17 +57,17 @@ structured_limits:
       stress_relief_annealing: false  # 压铸毛坯精镗前是否做去应力处理
 
   cold_forging_and_heat_treatment:
-    cold_forging_materials: []           # 待填
+    cold_forging_materials: []           # 例: ["7075-T6", "6061-T6"]
     max_face_width_to_module_ratio: null # 冷锻齿宽/模数上限（过高易粘模/脱模拉伤）
     min_root_fillet_radius_mm: null      # 齿根最小过渡圆角（防模具崩角）
-    pinion_materials: []                 # 待填
+    pinion_materials: []                 # 例: ["C3604", "C3602", "SUS303", "SUS420J2"]
     surface_treatment:
       hard_anodizing_thickness_um_range: [null, null] # 如 [8, 15]
       anodizing_backlash_reduction_um: null           # 氧化膜导致的单侧齿厚增厚估算
       pinion_heat_treatment_runout_um: null           # 淬火后径跳增量上限
 
   assembly_and_inspection:
-    shim_thickness_options_mm: []                     # 待填：产线现有标准垫片规格
+    shim_thickness_options_mm: []                     # 产线现有标准垫片规格，例: [0.02, 0.05, 0.10]
     selective_assembly_enabled: false                 # 产线是否支持按公差分组选配
     available_metrology:
       gear_measuring_center: false    # 是否有齿轮测量中心（测齿形/齿向/周节）

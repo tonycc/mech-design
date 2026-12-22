@@ -954,7 +954,7 @@ mech-design/
 
 | 现有文件 | 去处 |
 | --- | --- |
-| `redlines/factory_process_redlines_v1.md` | 作为空白模板留在产品仓库：跨品类项拆到 `factory/`，齿轮专属项拆到 `domain_redlines.yaml`。原先预填的材料清单和垫片规格已清空；真实数值只在客户系统中填写 |
+| `redlines/factory_process_redlines_v1.md` | 作为空白模板留在产品仓库：跨品类项拆到 `factory/`，齿轮专属项拆到 `domain_redlines.yaml`。材料清单和垫片规格中的示例值已改为注释；真实数值只在客户系统中填写 |
 | `cards/PAT-BAIT-001.md`、`cards/PAT-SPIN-001.md` | 按 3.3 节格式重新拆解，专利存入领域包的 `records/patents/`，机理与参数存入 `records/knowledge/` |
 
 ### 7.2 责任角色分工（RACI）与务实分阶段排期
