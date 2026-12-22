@@ -1,0 +1,12 @@
+.DS_Store
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# 专利、论文原件，由产品方单独备份
+raw/
+
+# 客户数据、客户插件和评测题，不进产品仓库
+/private/
