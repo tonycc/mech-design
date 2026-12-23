@@ -31,8 +31,9 @@ const parse = (docId: string, publication: string) => {
 };
 
 const expected = JSON.parse(readFileSync(EXPECTED, 'utf8')) as Record<string, Omit<ParsedClaim, 'text'>[]>;
+const others = JSON.parse(readFileSync(join(DIR, 'expected-others.json'), 'utf8')) as typeof expected;
 const kinds: Record<string, number> = {};
-for (const [publication, claims] of Object.entries(expected)) {
+for (const [publication, claims] of Object.entries({ ...others, ...expected })) {
   const result = parse(publication, publication);
   if (!result) {
     report(publication, ['缺少专利页']);
@@ -47,11 +48,16 @@ for (const [publication, claims] of Object.entries(expected)) {
     ...listed.filter((p) => !result.problems.includes(p)).map((p) => `登记的缺陷已不存在：${p}`),
     ...changed.map(([a, b]) => `原为 ${a ?? '无'}，现为 ${b ?? '无'}`),
   ]);
-  for (const c of got) kinds[c.kind] = (kinds[c.kind] ?? 0) + 1;
+  if (publication in expected) for (const c of got) kinds[c.kind] = (kinds[c.kind] ?? 0) + 1;
 }
 console.log(`固定样本 ${Object.keys(expected).length} 件：${JSON.stringify(kinds)}`);
 
-const records = readLibrary(process.cwd()).families.flatMap((f) => f.patents);
+const library = readLibrary(process.cwd());
+for (const i of library.issues) if (i.level === 'error') report(i.where, [i.message]);
+const records = library.families.flatMap((f) => f.patents);
+const covered = new Set([...Object.keys(expected), ...Object.keys(others), ...records.map((r) => r.text.publication)]);
+for (const publication of pages.keys()) if (!covered.has(publication)) report(publication, ['没有期望值，这一页没有核对']);
+console.log(`其他真实专利 ${Object.keys(others).length} 件`);
 for (const { text } of records) {
   const result = parse(text.doc_id, text.publication);
   report(text.publication, result ? [...result.problems, ...differences(text, result.text)] : ['缺少专利页']);
