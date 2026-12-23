@@ -141,7 +141,7 @@ describe('按部位和国家查询', () => {
     expect(patents.map((p) => `${p.patent.docId} ${p.light} ${p.reason}`)).toEqual([
       'US90000001 RED 已授权有效',
       'CN209000000005 YELLOW 已授权，未拆解',
-      'DE209000000004 YELLOW 已授权，未拆解',
+      'DE209000000004 YELLOW 状态不明，未拆解',
       'EP90000003.1 YELLOW 审查中，未拆解',
       'KR1020900000002 YELLOW 疑似失效，未查册',
     ]);
@@ -243,6 +243,13 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
   const find = (text: string, countries: string[] = ['US']) => searchLibrary(db, { text, countries, on: '2026-12-23' });
   const hitsOf = async (text: string, docId: string) => (await find(text)).families.flatMap((f) => f.patents).find((p) => p.patent.docId === docId)?.hits;
 
+  it.each([
+    'US 10,278,377 bearing', 'KR 10-2017-0026074 베어링', 'ZL201710261438.9', '特開2017-205065', '特願2016-99944', '特許第6688678号',
+    'US10278377B2, CN107410235B', '专利号US10,278,377', '10278377 107410235',
+  ])('专利号写成 %s 也能找到', async (text) => {
+    await importLibrary(db, readLibrary(REPO));
+    expect((await find(text)).families.map((f) => f.familyId)).toEqual(['PAT-SPIN-001']);
+  });
   it.each([['第1轴承', 'CN201710261438.9'], ['第1 軸受', 'JP2016099944'], ['베어링', 'KR1020170026074'], ['positioning structure', 'US15450987'], ['US 10,278,377', 'US15450987']])(
     '搜 %s，找到同一家族的全部六件',
     async (text, docId) => {
@@ -263,6 +270,24 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
       },
     );
   });
+  it('所含零件本身也是标准用语时逐层展开，互相包含也不会死循环', async () => {
+    const add = (d: any) => d.structure_terms.push(
+      { id: 'demo_part', kind: '零件', name: '衬套', synonyms: ['bushing'], includes: ['耐磨零件'], key: false },
+      { id: 'demo_group', kind: '零件', name: '耐磨零件', synonyms: [], includes: ['衬套', '带锥度的销轴端部'], key: false },
+    );
+    await withCopy((c) => c.edit(`${DOMAIN}/domain_schema.yaml`, add), async (root) => {
+      await importLibrary(db, readLibrary(root));
+      expect(await hitsOf('耐磨', 'US90000001')).toEqual([1, 2].map((claimNo) => ({ word: '耐磨', in: 'claim', claimNo, direct: false })));
+    });
+  });
+  it('命中位置按原词写，不写成只有同义词的标题', async () => {
+    const add = (d: any) => d.structure_terms.push({ id: 'demo_groove', kind: '零件', name: 'groove', synonyms: ['合页（虚构示例）'], includes: [], key: false });
+    await withCopy((c) => c.edit(`${DOMAIN}/domain_schema.yaml`, add), async (root) => {
+      await importLibrary(db, readLibrary(root));
+      expect(await hitsOf('groove', 'US90000001')).toEqual([{ word: 'groove', in: 'description', direct: true }]);
+      expect(await hitsOf('groove', 'CN209000000005')).toEqual([{ word: 'groove', in: 'title', direct: false }]);
+    });
+  });
   it('原文没有这个叫法，按要件标注的标准用语找到', async () => {
     expect(await hitsOf('锥形销端', 'US90000001')).toEqual([{ word: '锥形销端', in: 'claim', claimNo: 1, direct: false }]);
   });
@@ -279,10 +304,13 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
         expect(family!.patents.map((p) => `${p.patent.docId} ${p.rights[0]!.light} ${p.rights[0]!.reason} ${p.hits.length}`)).toEqual([
           'US90000001 RED 已授权有效 1',
           'CN209000000005 YELLOW 已授权，未拆解 0',
-          'DE209000000004 YELLOW 已授权，未拆解 0',
-          'EP90000003.1 YELLOW 审查中，未拆解 0',
+          'DE209000000004 YELLOW 状态不明，未拆解 0',
+          'EP90000003.1 YELLOW 状态不明，未拆解 0',
           'KR1020900000002 WHITE 已查册失效 0',
         ]);
+        // 同一件 EP 在各国状态不同，原因按国家写
+        const ep = family!.patents.find((p) => p.patent.docId === 'EP90000003.1')!;
+        expect(['AL', 'DE'].map((c) => ep.rights.find((r) => r.right.country === c)!.reason)).toEqual(['状态不明，未拆解', '审查中，未拆解']);
       },
     );
   });
@@ -294,6 +322,7 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
   });
   it('查不到时列出未覆盖的国家和部位；没选地区时不当作没有缺口', async () => {
     expect(await find('不存在的词', ['US', 'JP'])).toEqual({ terms: [], families: [], knowledge: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });
+    expect((await find('不存在的词', ['JP', 'JP'])).uncovered).toHaveLength(1);
     expect((await find('不存在的词', [])).uncovered).toBeNull();
     await expect(find('pin', ['EP'])).rejects.toThrow('须写具体国家');
   });
@@ -315,7 +344,9 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
   });
   it('走索引和直接扫描，结果相同', async () => {
     await importLibrary(db, readLibrary(REPO));
-    const words = ['pin', 'bear', 'positioning structure', '第1軸受', '軸', '轴承', '베어링', '링', '(26)', 'm3', '1轴', 'shaft-', 'fig. 1'];
+    // 标题末尾接权利人开头：不同字段不能连成一个词
+    const across = ['机构shimano', '机构 shimano'];
+    const words = [...across, 'pin', 'bear', 'positioning structure', '第1軸受', '軸', '轴承', '베어링', '링', '(26)', 'm3', '1轴', 'shaft-', 'fig. 1'];
     const run = (index: boolean) =>
       db.transaction(async (tx) => {
         await tx.execute(sql.raw(index ? 'set local enable_seqscan = off' : 'set local enable_indexscan = off; set local enable_bitmapscan = off'));
@@ -331,5 +362,6 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
     const indexed = await run(true);
     expect(indexed).toEqual(await run(false));
     expect(indexed['patent_claims 第1軸受']).not.toEqual([]);
+    for (const w of across) expect(indexed[`patent_documents ${w}`]).toEqual([]);
   });
 });

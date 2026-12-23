@@ -1,4 +1,4 @@
-import { compactNumber, explainLight, LIGHT_ORDER, normalizeSearch, searchText, searchWords, type StructureTerm } from '@mech-design/shared';
+import { compactNumber, explainLight, LIGHT_ORDER, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { Db } from './client.ts';
@@ -24,14 +24,19 @@ export interface Hit {
 
 const names = (t: StructureTerm) => [t.name, ...t.synonyms, ...t.includes];
 
-/** 查询词出现在某条用语的任一叫法或所含零件里，就连同该用语的全部叫法一起查 */
-function expand(word: string, terms: StructureTerm[]) {
-  const matched = terms.filter((t) => names(t).some((n) => normalizeSearch(n).includes(word)));
-  return { word, terms: matched, variants: [...new Set([word, ...matched.flatMap(names).map(normalizeSearch)])] };
+/** 查询词出现在某条用语的任一叫法或所含零件里，就连同该用语的全部叫法一起查；所含零件本身也是用语的，逐层往下展开 */
+function expand({ word, same }: SearchWord, terms: StructureTerm[]) {
+  const matched = new Set(terms.filter((t) => names(t).some((n) => normalizeSearch(n).includes(word))));
+  // 遍历 Set 时新加入的也会走到，已有的不会重复加入，所以互相包含也不会循环
+  for (const term of matched) {
+    const parts = new Set(term.includes.map(normalizeSearch));
+    for (const t of terms) if ([t.name, ...t.synonyms].some((n) => parts.has(normalizeSearch(n)))) matched.add(t);
+  }
+  const own = [word, ...same];
+  return { word, own, terms: [...matched], variants: [...new Set([...own, ...[...matched].flatMap(names).map(normalizeSearch)])] };
 }
 
-const matches = (column: PgColumn, variants: string[]) => sql`${column} &@| ${sql.param(variants)}::text[]`;
-const contains = (column: PgColumn, word: string): SQL<boolean> => sql`${column} &@ ${word}`;
+const matches = (column: PgColumn, variants: string[]): SQL<boolean> => sql`${column} &@| ${sql.param(variants)}::text[]`;
 
 /**
  * 在所有品类的专利和设计知识里搜索，多个词须全部命中（专利以家族为单位，可以分别命中不同国家的文本）。
@@ -51,22 +56,22 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
     const add = (docId: string, hit: Hit) => hits.set(docId, [...(hits.get(docId) ?? []), hit]);
     let families: Set<string> | undefined;
     let knowledge: Map<string, boolean> | undefined;
-    for (const { word, terms, variants } of expanded) {
+    for (const { word, own, terms, variants } of expanded) {
       const documents = await tx
         .select({
           docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title,
-          assignee: patentDocuments.assigneeOrAuthor, publications: patentDocuments.publications, direct: contains(patentDocuments.searchText, word),
+          assignee: patentDocuments.assigneeOrAuthor, publications: patentDocuments.publications, direct: matches(patentDocuments.searchText, own),
         })
         .from(patentDocuments)
         .where(matches(patentDocuments.searchText, variants));
       for (const d of documents) {
-        const within = (parts: string[]) => variants.some((v) => searchText(parts).includes(v));
+        const within = (parts: string[]) => (d.direct ? own : variants).some((v) => searchText(parts).includes(v));
         const numbers = [d.docId, ...d.publications];
         const place = within(numbers.flatMap((n) => [n, compactNumber(n)])) ? 'number' : within([d.title, d.assignee]) ? 'title' : 'description';
         add(d.docId, { word, in: place, direct: d.direct });
       }
       const claims = await tx
-        .select({ docId: patentClaims.docId, claimNo: patentClaims.claimNo, familyId: patentDocuments.familyId, direct: contains(patentClaims.searchText, word) })
+        .select({ docId: patentClaims.docId, claimNo: patentClaims.claimNo, familyId: patentDocuments.familyId, direct: matches(patentClaims.searchText, own) })
         .from(patentClaims)
         .innerJoin(patentDocuments, eq(patentDocuments.docId, patentClaims.docId))
         .where(
@@ -81,7 +86,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       families = families ? new Set([...families].filter((f) => found.has(f))) : found;
 
       const records = await tx
-        .select({ id: designKnowledge.recordId, direct: contains(designKnowledge.searchText, word) })
+        .select({ id: designKnowledge.recordId, direct: matches(designKnowledge.searchText, own) })
         .from(designKnowledge)
         .where(matches(designKnowledge.searchText, variants));
       const before = knowledge;
@@ -125,7 +130,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
         .sort((a, b) => {
           // 同一灯号内，每个词都直接出现的排在按标准用语找到的前面
           const light = (f: typeof a) => rank(f.patents.flatMap((p) => p.rights));
-          const indirect = (f: typeof a) => words.filter((w) => !f.patents.some((p) => p.hits.some((h) => h.word === w && h.direct))).length;
+          const indirect = (f: typeof a) => words.filter(({ word: w }) => !f.patents.some((p) => p.hits.some((h) => h.word === w && h.direct))).length;
           return light(a) - light(b) || indirect(a) - indirect(b) || (a.familyId < b.familyId ? -1 : 1);
         });
     }

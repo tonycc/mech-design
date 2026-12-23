@@ -22,9 +22,10 @@ export async function findGaps(tx: Tx, areas: { domain: string; slots: string[] 
     .select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot })
     .from(patentCoverage)
     .where(and(eq(patentCoverage.officialCheckResult, '一致'), isNotNull(patentCoverage.checkedBy), sql`${patentCoverage.validUntil} >= ${on}`));
+  const lands = [...new Set(countries)];
   const key = (g: Gap) => `${g.domain} ${g.country} ${g.slot}`;
   const done = new Set(covered.map(key));
   return areas
-    .flatMap(({ domain, slots }) => countries.flatMap((country) => slots.map((slot) => ({ domain, country, slot }))))
+    .flatMap(({ domain, slots }) => lands.flatMap((country) => [...new Set(slots)].map((slot) => ({ domain, country, slot }))))
     .filter((g) => !done.has(key(g)));
 }
