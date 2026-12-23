@@ -2,7 +2,7 @@
 
 精密机械设计智能体平台。方案以 `docs/platform/architecture_and_roadmap_v3.md`（v3.4）为准，首个领域包的方案见 `docs/projects/reel_transmission_project_v0.1.md`。
 
-任务和进度见 `docs/tasks.md`，不用 GitHub Issues。开始或完成一项任务、发现新工作时，在同一次改动里更新它。
+任务和进度见 `docs/tasks.md`，不用 GitHub Issues。开始或完成一项任务、发现新工作时，在同一次改动里更新它。开发做完只标“待验收”，由用户按“怎么验收”操作确认后才标“完成”。
 
 ## 常用命令
 
