@@ -6,7 +6,10 @@
   "dependencies": {
     "@mech-design/server": "workspace:*",
     "@mech-design/shared": "workspace:*",
+    "domhandler": "^6.0.1",
+    "domutils": "^4.1.2",
     "drizzle-orm": "^0.45.4",
+    "htmlparser2": "^12.0.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }

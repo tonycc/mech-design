@@ -29,6 +29,12 @@ const OFFICE_LANGUAGES: Record<string, readonly string[]> = {
 export const officeUses = (office: string, language: string): boolean =>
   OFFICE_LANGUAGES[office]?.includes(language.split('-')[0]!) ?? true;
 
+/** 原文是否像该局使用的任一语种；没列出的国家不检查 */
+export function officeLanguageProblem(text: string, office: string): string | undefined {
+  const problems = (OFFICE_LANGUAGES[office] ?? []).map((l) => languageProblem(text, l));
+  return problems.includes(undefined) ? undefined : problems[0];
+}
+
 const RANGE = '(?:to|through|bis|至|到|から|乃至|ないし|내지|[-–~〜])';
 const PAIR = '(?:or|and|oder|und|或|和|又は|または|及び|또는|및)';
 /** # 表示编号，@ 表示连接词，空格表示可有可无的空白 */
