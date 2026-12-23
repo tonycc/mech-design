@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { cpSync } from 'node:fs';
+import { cpSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, FAMILY, REPO } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -22,6 +22,12 @@ beforeAll(async () => {
   await migrateAll(db, { withoutSearch: !search });
   app = buildApp({ db, today: () => '2026-12-23' });
   await importLibrary(db, readLibrary(DEMO));
+});
+it('空闲连接被数据库断开后，门户不退出，下次查询照常', async () => {
+  await get('catalog', 'catalog');
+  await admin.db.execute(sql`select pg_terminate_backend(pid) from pg_stat_activity where datname = ${name}`);
+  await new Promise((r) => setTimeout(r, 200));
+  await get('catalog', 'catalog');
 });
 afterAll(async () => {
   await app?.close();
@@ -78,12 +84,31 @@ describe('门户接口', () => {
     expect((await ask('slot', { domain: 'demo-hinge', slot: 'x' })).status).toBe(404);
   });
   it('结构：没选地区时 results 和 uncovered 都是 null', async () => {
-    const before = await get('structure', 'structures/ST-DEMO-001', { slot: 'pin_joint' });
+    const before = await get('structure', 'structures/ST-DEMO-001', {});
     expect([before.structure.statement.length > 0, before.results, before.uncovered]).toEqual([true, null, null]);
-    const after = await get('structure', 'structures/ST-DEMO-001', { slot: 'pin_joint', countries: 'US,JP' });
+    const after = await get('structure', 'structures/ST-DEMO-001', { countries: 'US,JP' });
     expect(after.results!.map((r) => r.country)).toContain('US');
-    expect(after.uncovered).toEqual(['JP']);
+    expect(after.uncovered).toEqual([{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }]);
     expect((await ask('structures/DK-DEMO-002')).status).toBe(404);
+  });
+  it('结构涉及多个部位时，各部位的专利和未覆盖都列出', async () => {
+    const two = (c: Copy) => c
+      .edit(`${DOMAIN}/domain_schema.yaml`, (d) => d.component_slots.unshift({ id: 'end_stop', name: '端部限位' }))
+      .edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { d.knowledge[0].applies_to.component_slots = ['end_stop', 'pin_joint']; });
+    await using(two, async () => {
+      const { results, uncovered } = await get('structure', 'structures/ST-DEMO-001', { countries: 'US' });
+      expect(results!.map((r) => r.docId)).toEqual(['US90000001']);
+      expect(uncovered).toEqual([{ domain: 'demo-hinge', country: 'US', slot: 'end_stop' }]);
+    });
+  });
+  it('适用于该部位的通用失效模式也列出', async () => {
+    const common = (c: Copy) => {
+      mkdirSync(c.path('common/records/knowledge'), { recursive: true });
+      renameSync(c.path(`${DOMAIN}/records/knowledge/basics.yaml`), c.path('common/records/knowledge/basics.yaml'));
+    };
+    await using(common, async () => {
+      expect((await get('slot', 'slot', slot)).failureModes.map((k) => [k.recordId, k.domainId])).toEqual([['DK-DEMO-002', 'common']]);
+    });
   });
   it('专利：要件与原文逐条对应，用语显示名称；没有拆解的只有原文', async () => {
     const us = await get('patent', 'patents/US90000001');
@@ -148,6 +173,9 @@ describe.runIf(search)('门户搜索', () => {
   });
   it('真实样板：中、日、韩、英文各取原文里的词，都找到同一家族，命中内容是该国原文', async () => {
     await using((c) => cpSync(join(REPO, 'domains'), c.path('domains'), { recursive: true }), async () => {
+      // 日文原文写的是全角的“第１軸受”
+      const { families: wide } = await get('search', 'search', { q: '第1軸受' });
+      expect(wide[0]!.patents.find((p) => p.patent.country === 'JP')!.excerpt!.text).toContain('第１軸受');
       for (const [country, q] of [['CN', '驱动轴'], ['JP', '駆動軸'], ['KR', '구동축'], ['US', 'drive shaft']]) {
         const { families } = await get('search', 'search', { q: q! });
         expect([q, families.map((f) => f.familyId)]).toEqual([q, ['PAT-SPIN-001']]);

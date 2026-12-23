@@ -7,6 +7,13 @@ it('原文里的换行、横线写法和看不见的字符不影响标出命中'
   expect(hits('a pivot\n pin and a pivot\u2010pin', ['pivot pin', 'pivot-pin'])).toEqual(['pivot\n pin', 'pivot\u2010pin']);
   expect(hits('销\u200b轴連接', ['销轴'])).toEqual(['销\u200b轴']);
 });
+it('全角与半角、合写与拆写的字算同一个字，标出的仍是原文', () => {
+  expect(hits('前記第１軸受は', ['第1軸受'])).toEqual(['第１軸受']);
+  expect(excerpt('ＰＩＮ', ['pin'])).toBe('ＰＩＮ');
+  expect(hits('ﾍﾞｱﾘﾝｸﾞ', ['ベアリング'])).toEqual(['ﾍﾞｱﾘﾝｸﾞ']);
+  expect(hits('핀'.normalize('NFD'), ['핀'])).toEqual(['핀'.normalize('NFD')]);
+  expect(hits('厚さ5㎜', ['5mm'])).toEqual(['5㎜']);
+});
 it('长的叫法优先，不分大小写，特殊符号按原样找', () => {
   expect(hits('Pivot Pin', ['pin', 'pivot pin'])).toEqual(['Pivot Pin']);
   expect(hits('gap (0.05) x', ['(0.05)'])).toEqual(['(0.05)']);

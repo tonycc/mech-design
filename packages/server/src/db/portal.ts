@@ -55,7 +55,7 @@ export async function listKnowledge(db: Db) {
   return snapshot(db, async (tx) => describeSources(tx, await tx.select(knowledgeFields).from(designKnowledge).where(ne(designKnowledge.kind, 'structure')).orderBy(designKnowledge.recordId)));
 }
 
-/** 一个部位：各种结构的专利风险、失效模式和相关家族。没选国家时 risks 为 null */
+/** 一个部位：各种结构的专利风险、失效模式（含通用的）和相关家族。没选国家时 risks 为 null */
 export async function getSlot(db: Db, { domain, slot, countries, on }: Place & { domain: string; slot: string }) {
   checkCountries(countries);
   return snapshot(db, async (tx) => {
@@ -64,38 +64,37 @@ export async function getSlot(db: Db, { domain, slot, countries, on }: Place & {
     const failureModes = await tx
       .select(knowledgeFields)
       .from(designKnowledge)
-      .where(and(eq(designKnowledge.kind, 'failure_mode'), eq(designKnowledge.domainId, domain), sql`${designKnowledge.appliesTo} @> ${JSON.stringify({ component_slots: [slot] })}::jsonb`))
+      .where(and(eq(designKnowledge.kind, 'failure_mode'), inArray(designKnowledge.domainId, [domain, 'common']), sql`${designKnowledge.appliesTo} @> ${JSON.stringify({ component_slots: [slot] })}::jsonb`))
       .orderBy(designKnowledge.recordId);
     const families = await tx
       .select(familyColumns)
       .from(patentDocuments)
       .where(sql`${patentDocuments.domainSlots} @> ${JSON.stringify({ [domain]: [slot] })}::jsonb`)
       .orderBy(patentDocuments.familyId);
+    const risks = countries.length ? await findStructuresIn(tx, { domain, slots: [slot], countries, on }) : null;
     return {
       failureModes: await describeSources(tx, failureModes),
       families: [...new Map(families.map(({ familyId, title, assigneeOrAuthor }) => [familyId, { familyId, title, assigneeOrAuthor }])).values()],
-      risks: countries.length ? await findStructuresIn(tx, { domain, slot, countries, on }) : null,
+      risks: risks && { ...risks, uncovered: risks.uncovered.map((g) => g.country) },
     };
   });
 }
 
-/** 一种结构在各国的结果、原文和相关知识。slot 不是它的部位时，用它的第一个部位；没选国家时 results 为 null */
-export async function getStructure(db: Db, { recordId, slot, countries, on }: Place & { recordId: string; slot?: string | undefined }) {
+/** 一种结构在各国的结果、原文和相关知识，对照它适用的全部部位的专利；没选国家时 results 和 uncovered 为 null */
+export async function getStructure(db: Db, { recordId, countries, on }: Place & { recordId: string }) {
   checkCountries(countries);
   return snapshot(db, async (tx) => {
     const [structure] = await tx.select(knowledgeFields).from(designKnowledge).where(and(eq(designKnowledge.recordId, recordId), eq(designKnowledge.kind, 'structure')));
     if (!structure) return null;
     const vocabularies = await vocabulariesOf(tx);
     const slots = structure.appliesTo!.component_slots;
-    const used = slot && slots.includes(slot) ? slot : slots[0]!;
-    const found = countries.length ? await findStructuresIn(tx, { domain: structure.domainId, slot: used, countries, on }) : null;
+    const found = countries.length ? await findStructuresIn(tx, { domain: structure.domainId, slots, countries, on }) : null;
     const related = structure.relatedRecords.length
       ? await tx.select(knowledgeFields).from(designKnowledge).where(inArray(designKnowledge.recordId, structure.relatedRecords)).orderBy(designKnowledge.recordId)
       : [];
     const has = (presence: TermPresence) => vocabularies.flatMap((v) => v.structureTerms).filter((t) => structure.structureTerms![t.id] === presence);
     return {
       structure,
-      slot: used,
       /** 该结构含有的标准用语中，各自包括哪些具体零件 */
       includes: has('yes').filter((t) => t.includes.length).map((t) => ({ name: t.short_name ?? t.name, parts: t.includes })),
       related: await describeSources(tx, related),

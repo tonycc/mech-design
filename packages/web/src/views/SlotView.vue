@@ -18,7 +18,7 @@ watchEffect(() => {
   Object.assign(scope, { domain: domain.value, slot: slot.value });
   pageTitle.value = slotName(domain.value, slot.value);
 });
-const { data, error, loading, reload } = useApi<Api['slot']>(() => (route.params.slot ? { path: 'slot', query: { domain: domain.value, slot: slot.value, countries: places.value } } : null));
+const { data, answered, error, loading, reload } = useApi<Api['slot']>(() => (route.params.slot ? { path: 'slot', query: { domain: domain.value, slot: slot.value, countries: places.value } } : null));
 
 type Row = NonNullable<Api['slot']['risks']>['structures'][number];
 /** 风险小的排前面：每件专利按结果计分，白灯不计 */
@@ -46,7 +46,8 @@ const failures = (row: Row) => row.related.filter((k) => k.kind === 'failure_mod
               <ElTableColumn v-for="c in shown" :key="c" min-width="112">
                 <template #header>{{ countryName(c) }}<small v-if="scope.make.includes(c)">生产</small></template>
                 <template #default="{ row }: { row: Row }">
-                  <span v-if="!cells(row, c).length" class="muted">没有查到专利</span>
+                  <span v-if="!answered.includes(c)" class="muted">正在读取…</span>
+                  <span v-else-if="!cells(row, c).length" class="muted">没有查到专利</span>
                   <template v-for="x in cells(row, c)" :key="x.docId">
                     <RouterLink v-if="!x.comparison" class="result" :to="`/patent/${encodeURIComponent(x.docId)}`"><span class="dot dot--WHITE" />{{ x.reason }}</RouterLink>
                     <RouterLink v-else class="result" :class="x.comparison.verdict" :to="`/structure/${row.structure.recordId}/${c}`">

@@ -1,5 +1,5 @@
 import { compareStructure } from '@mech-design/shared';
-import { and, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
 import { claimsOf, patentsInSlots } from './patents.ts';
@@ -25,17 +25,21 @@ const knowledgeWhere = (tx: Tx, where: SQL | undefined) => tx.select(fields).fro
 export async function findStructures(db: Db, { domain, slot, countries, on }: StructureQuery) {
   if (!countries.length) throw new UserError('请先选择生产地或销售地');
   checkCountries(countries);
-  return snapshot(db, (tx) => findStructuresIn(tx, { domain, slot, countries, on }));
+  return snapshot(db, async (tx) => {
+    const found = await findStructuresIn(tx, { domain, slots: [slot], countries, on });
+    return { ...found, uncovered: found.uncovered.map((g) => g.country) };
+  });
 }
 
-export async function findStructuresIn(tx: Tx, { domain, slot, countries, on }: StructureQuery) {
+/** 适用于其中任一部位的结构，对照这些部位的全部专利；uncovered 逐个部位给出 */
+export async function findStructuresIn(tx: Tx, { domain, slots, countries, on }: Omit<StructureQuery, 'slot'> & { slots: string[] }) {
   const structures = await knowledgeWhere(
     tx,
-    and(eq(designKnowledge.kind, 'structure'), eq(designKnowledge.domainId, domain), sql`${designKnowledge.appliesTo} @> ${JSON.stringify({ component_slots: [slot] })}::jsonb`),
+    and(eq(designKnowledge.kind, 'structure'), eq(designKnowledge.domainId, domain), or(...slots.map((slot) => sql`${designKnowledge.appliesTo} @> ${JSON.stringify({ component_slots: [slot] })}::jsonb`))),
   );
   const relatedIds = [...new Set(structures.flatMap((s) => s.relatedRecords))];
   const related = relatedIds.length ? await knowledgeWhere(tx, inArray(designKnowledge.recordId, relatedIds)) : [];
-  const rows = await patentsInSlots(tx, { domain, slots: [slot], countries });
+  const rows = await patentsInSlots(tx, { domain, slots, countries });
   const compared = rows.filter((r) => r.patent.patentRightType !== 'design');
   const claims = await claimsOf(tx, compared.map((r) => r.patent.docId));
   const vocabularies = await tx.select().from(domainVocabularies).where(inArray(domainVocabularies.domainId, [domain, 'common']));
@@ -67,7 +71,7 @@ export async function findStructuresIn(tx: Tx, { domain, slot, countries, on }: 
     })),
     patents: compared.map(summary),
     designs: new Set(rows.filter((r) => r.patent.patentRightType === 'design').map((r) => r.patent.docId)).size,
-    uncovered: (await findGaps(tx, [{ domain, slots: [slot] }], countries, on)).map(({ country }) => country),
+    uncovered: await findGaps(tx, [{ domain, slots }], countries, on),
   };
 }
 

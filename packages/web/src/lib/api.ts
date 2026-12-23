@@ -23,6 +23,8 @@ export async function fetchApi<T>(path: string, query: Query = {}, signal?: Abor
 /** 条件变化时重新读取。返回 null 表示现在不用读；先前没读完的请求作废，免得旧结果盖住新结果 */
 export function useApi<T>(request: () => { path: string; query?: Query } | null) {
   const data = shallowRef<T | null>(null) as Ref<T | null>;
+  /** 现有数据是按哪些国家读取的；刚加的国家读完之前不能说“没有查到专利” */
+  const answered = shallowRef<string[]>([]);
   const error = ref('');
   const loading = ref(false);
   let current: AbortController | undefined;
@@ -39,7 +41,10 @@ export function useApi<T>(request: () => { path: string; query?: Query } | null)
     loading.value = true;
     try {
       const result = await fetchApi<T>(asked.path, asked.query, mine.signal);
-      if (mine === current) data.value = result;
+      if (mine === current) {
+        data.value = result;
+        answered.value = [asked.query?.countries ?? []].flat();
+      }
     } catch (e) {
       if (mine !== current || mine.signal.aborted) return;
       data.value = null;
@@ -49,5 +54,5 @@ export function useApi<T>(request: () => { path: string; query?: Query } | null)
     }
   };
   watch(() => JSON.stringify(request()), load, { immediate: true });
-  return { data, error, loading, reload: load };
+  return { data, answered, error, loading, reload: load };
 }

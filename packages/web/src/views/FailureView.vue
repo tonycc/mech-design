@@ -24,6 +24,8 @@ const { data, error, loading, reload } = useApi<Api['failures']>(() => (q.value 
     <div class="chips"><button v-for="s in symptoms" :key="s.id" class="chip" :aria-pressed="q === s.name" @click="search(s.name)">{{ s.name }}</button></div>
     <PageState v-if="error || (q && !data)" :loading="loading" :error="error" @retry="reload" />
     <template v-else-if="data">
+      <ScopeBar v-if="choosing" />
+      <GapAlert :gaps="data.uncovered" />
       <section v-if="data.failureModes.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">失效模式</h2></div>
         <KnowledgeItem v-for="k in data.failureModes" :key="k.recordId" :item="k">
@@ -31,9 +33,7 @@ const { data, error, loading, reload } = useApi<Api['failures']>(() => (q.value 
         </KnowledgeItem>
       </section>
       <PageState v-else empty="没有找到相关的失效模式，不代表没有问题" />
-      <ScopeBar v-if="choosing && !data.families.length" />
-      <GapAlert v-if="!data.families.length" :gaps="data.uncovered" />
-      <section v-else class="content-panel content-panel--flush">
+      <section v-if="data.families.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">相关专利</h2></div>
         <div v-for="f in data.families" :key="f.familyId" class="panel-item"><RouterLink :to="`/family/${encodeURIComponent(f.familyId)}`">{{ f.title }}</RouterLink>　<span class="muted">{{ f.assigneeOrAuthor }}</span></div>
       </section>

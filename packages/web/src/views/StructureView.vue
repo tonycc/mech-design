@@ -8,7 +8,7 @@ import PageState from '../components/PageState.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, KNOWLEDGE_KIND, VERDICT_NAME } from '../lib/labels.ts';
-import { pageTitle, places, scope, startsEmpty } from '../lib/state.ts';
+import { pageTitle, places, slotName, startsEmpty } from '../lib/state.ts';
 import { decisiveTerms } from '../lib/verdict.ts';
 
 const route = useRoute();
@@ -16,12 +16,18 @@ const id = computed(() => String(route.params.id ?? ''));
 const country = computed(() => String(route.params.country ?? ''));
 /** 链接里的国家可能不在已选地区里，也要一起查，否则会误显示没有查到专利 */
 const asked = computed(() => [...new Set([...places.value, ...(country.value ? [country.value] : [])])]);
-const { data, error, loading, reload } = useApi<Api['structure']>(() => (id.value ? { path: `structures/${encodeURIComponent(id.value)}`, query: { slot: scope.slot || undefined, countries: asked.value } } : null));
+const { data, answered, error, loading, reload } = useApi<Api['structure']>(() => (id.value ? { path: `structures/${encodeURIComponent(id.value)}`, query: { countries: asked.value } } : null));
 watch([data, country], () => { if (data.value) pageTitle.value = data.value.structure.statement; }, { flush: 'post' });
 
 const tabs = computed(() => ['', ...asked.value]);
 const choosing = startsEmpty();
 const shown = computed(() => (country.value ? [country.value] : places.value));
+/** 涉及多个部位时，写明是哪些部位未覆盖 */
+const gap = (c: string) => {
+  const slots = data.value?.uncovered?.filter((g) => g.country === c).map((g) => slotName(g.domain, g.slot)) ?? [];
+  if (!slots.length) return '';
+  return `未覆盖${data.value!.structure.appliesTo!.component_slots.length > 1 ? `（${slots.join('、')}）` : ''}，可能还有其他专利`;
+};
 const results = (c: string) => data.value?.results?.filter((r) => r.country === c) ?? [];
 const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'].filter((k) => !data.value?.related.some((r) => r.kind === k)).map((k) => KNOWLEDGE_KIND[k]).join('、'));
 </script>
@@ -40,7 +46,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
         <section v-for="c in shown" :key="c" class="content-panel content-panel--flush">
           <div class="panel-header">
             <h2 class="panel-title">{{ countryName(c) }}</h2>
-            <span v-if="data.uncovered?.includes(c)" class="gap">未覆盖，可能还有其他专利</span>
+            <span v-if="gap(c)" class="gap">{{ gap(c) }}</span>
           </div>
           <div v-for="r in results(c)" :key="r.docId" class="panel-item">
             <p class="line">
@@ -53,7 +59,8 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
             </template>
             <p v-if="r.comparison?.notCompared.length" class="muted">没有参与比对：权利要求 {{ r.comparison.notCompared.join('、') }}</p>
           </div>
-          <div v-if="!results(c).length" class="panel-item muted">没有查到专利</div>
+          <div v-if="!answered.includes(c)" class="panel-item muted">正在读取…</div>
+          <div v-else-if="!results(c).length" class="panel-item muted">没有查到专利</div>
         </section>
         <p class="muted">只比字面，缺少要件的仍要看等同侵权</p>
       </template>

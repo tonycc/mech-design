@@ -41,8 +41,8 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
     <PageState v-if="error || (q && !data)" :loading="loading" :error="error" @retry="reload" />
     <template v-else-if="data">
       <p v-if="data.terms.length">同时查找：{{ data.terms.map((t) => t.name).join('、') }}</p>
-      <ScopeBar v-if="choosing && !data.families.length" />
-      <GapAlert v-if="!data.families.length" :gaps="data.uncovered" />
+      <ScopeBar v-if="choosing" />
+      <GapAlert :gaps="data.uncovered" />
       <section v-if="data.structures.length || data.symptoms.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">结构与现象</h2></div>
         <div v-for="s in data.structures" :key="s.recordId" class="panel-item"><RouterLink :to="`/structure/${s.recordId}`"><MarkedText :text="s.statement" :words="data.highlight" /></RouterLink></div>

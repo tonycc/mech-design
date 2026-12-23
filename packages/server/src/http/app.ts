@@ -43,8 +43,7 @@ export function buildApp({ db, webRoot, today = localToday }: { db: Db; webRoot?
   app.get('/api/knowledge', () => listKnowledge(db));
   app.get('/api/slot', async (r) => found(await getSlot(db, { ...parse(Slot, r.query), on: today() })));
   app.get('/api/structures/:id', async (r) => {
-    const query = parse(Countries.extend({ slot: z.string().optional() }), r.query);
-    return found(await getStructure(db, { recordId: id(r.params), ...query, on: today() }));
+    return found(await getStructure(db, { recordId: id(r.params), ...parse(Countries, r.query), on: today() }));
   });
   app.get('/api/patents', (r) => listPatents(db, { ...parse(Slot, r.query), on: today() }));
   app.get('/api/patents/expired', () => listExpired(db));
