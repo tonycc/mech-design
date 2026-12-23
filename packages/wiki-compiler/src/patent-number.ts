@@ -42,11 +42,13 @@ export function grantStateOf(publication: string): (typeof GRANT_STATES)[number]
 }
 
 /** 不单独成件的文本及原因 */
-export function notMember(publication: string): { kind: 'pct' | 'translation' | 'unknown_office'; reason: string } | undefined {
+export function notMember(publication: string): { kind: 'pct' | 'translation' | 'unpublished' | 'unknown_office'; reason: string } | undefined {
   const office = officeOf(publication);
   const kind = kindOf(publication);
   if (office === 'WO') return { kind: 'pct', reason: '国际申请本身不是专利权，须看它进入了哪些国家；没有列出的国家可能尚未公开' };
   if (!PatentOffice.safeParse(office).success) return { kind: 'unknown_office', reason: '不认识的国家或地区代码，没有收入' };
+  if (office === 'GB' && kind === 'D0') return { kind: 'unpublished', reason: '只是优先权申请，没有公开文本' };
+  if (office === 'DE' && /^D\d$/.test(kind)) return { kind: 'translation', reason: '欧洲专利在德国的授权公告，归入该欧洲专利' };
   // 德国的 T5 是国际申请进入德国后的公开文本，不是译本
   const translation = /^T[1-4]?$/.test(kind) || (/^E\d?$/.test(kind) && ['AT', 'PT'].includes(office));
   if (translation && (EPC_STATES as readonly string[]).includes(office)) return { kind: 'translation', reason: '欧洲专利在该国的译本，归入该欧洲专利' };
@@ -55,13 +57,17 @@ export function notMember(publication: string): { kind: 'pct' | 'translation' | 
 
 /** 检索报告、更正等，没有可用的全文 */
 const hasNoText = (publication: string) => /^A[3-9]$/.test(kindOf(publication));
+/** 更正页和美国的再审证书：说明已经授权，但没有完整的权利要求。B9 是更正后的全文，德国 C2、俄罗斯 C1 是授权文本，都不在此列 */
+const isNotice = (publication: string) => /^[A-Z]8$/.test(kindOf(publication)) || (officeOf(publication) === 'US' && /^C\d$/.test(kindOf(publication)));
 
-/** 从同一申请的各个文本里选出拆解所用的：有授权文本的一定用授权文本，同类取最近的 */
-export function chooseEffective(publications: readonly { publication: string; date?: string | undefined }[]): string {
-  const order = (p: string) => (grantStateOf(p) === 'granted' ? 2 : hasNoText(p) ? 0 : 1);
-  return [...publications].sort((a, b) =>
-    order(b.publication) - order(a.publication) || (b.date ?? '').localeCompare(a.date ?? '') || kindOf(b.publication).localeCompare(kindOf(a.publication)))[0]!.publication;
+/** 从同一申请的各个文本里选出拆解所用的：有授权文本的一定用授权文本，同类取较新的。只看号码，抓取和核对已有记录时结果才一致 */
+export function chooseEffective(publications: Iterable<string>): string {
+  const order = (p: string) => (grantStateOf(p) === 'granted' ? (isNotice(p) ? 2 : 3) : hasNoText(p) ? 0 : 1);
+  return [...publications].sort((a, b) => order(b) - order(a) || kindOf(b).localeCompare(kindOf(a)) || b.localeCompare(a))[0]!;
 }
+
+/** 去掉种类代码后的号码。发明与实用新型会重号，所以另带权利类型 */
+export const numberKey = (publication: string): string => `${publication.replace(/[A-Z]\d?$/, '')} ${rightTypeOf(publication)}`;
 
 /** 各局的原文语种；欧洲专利可能是三种之一，先看英文页 */
 const OFFICE_LANGUAGE: Record<string, readonly string[]> = {

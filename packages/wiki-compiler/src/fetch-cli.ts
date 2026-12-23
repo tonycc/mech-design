@@ -21,16 +21,24 @@ const show = (m: Member) => console.log(`  ${OUTCOME[m.outcome]}  ${m.effective}
 
 const root = process.cwd();
 const { db, close } = connect();
+let written = false;
+// 上次写了记录却没能发布时，再运行一次就会补上
+let publish = false;
+const options = { db, root, pretendMissing: values.fail, onMember: show, onWrite: () => { written = publish = true; } };
 try {
   if (values.retry ? positionals.length || values.domain || values.slots : positionals.length !== 1) throw new UserError(USAGE);
   await migrateAll(db, { collection: true });
-  const options = { db, root, pretendMissing: values.fail, onMember: show };
-  let changed = false;
   if (values.retry) {
     const results = await retryMissing(options, true);
     if (!results.length) console.log('没有需要重试的');
-    for (const r of results) for (const n of r.notes) console.log(`提示  ${n}`);
-    changed = results.some((r) => r.changed);
+    for (const r of results) {
+      for (const n of r.notes) console.log(`提示  ${n}`);
+      if (r.error) {
+        console.error(`${r.familyId} 没有完成：${r.error}`);
+        process.exitCode = 1;
+      }
+    }
+    publish = true;
   } else {
     const slots = values.slots?.split(',').map((s) => s.trim()).filter(Boolean);
     const result = await fetchFamily(positionals[0]!, options, { ...(values.domain ? { domain: values.domain } : {}), ...(slots ? { slots } : {}) });
@@ -38,11 +46,7 @@ try {
     console.log(`${result.familyId}：${result.crawl.members.length} 件，没取全 ${missing} 件`);
     for (const n of result.notes) console.log(`提示  ${n}`);
     if (result.state === 'needs_slots') console.log('这是新家族，还没有写入。请加上 --domain 和 --slots 再运行一次；一天内不会重新抓取');
-    changed = result.changed;
-  }
-  if (changed) {
-    await importLibrary(db, readLibrary(root));
-    console.log('已写入 records/ 并发布，刷新门户即可看到');
+    else publish = true;
   }
   for (const p of await listPending(db)) console.log(`待重试  ${p.publication}  已失败 ${p.failures} 次，${p.nextTryAt.toLocaleString('zh-CN', { hour12: false })} 之后自动重试（须开着 pnpm dev）：${p.reason}`);
 } catch (e) {
@@ -50,5 +54,14 @@ try {
   console.error(e.message);
   process.exitCode = 1;
 } finally {
+  if (publish) {
+    try {
+      await importLibrary(db, readLibrary(root));
+      if (written) console.log('已写入 records/ 并发布，刷新门户即可看到');
+    } catch (e) {
+      console.error(`记录已写入，但没有发布：${(e as Error).message}\n排除问题后运行 pnpm records:import`);
+      process.exitCode = 1;
+    }
+  }
   await close();
 }

@@ -55,9 +55,9 @@ export function pageFetcher({ db, root, jobId, sources, rawDir, reuse, pretendMi
     }
     const { status } = response;
     const moved = response.url && new URL(response.url).host !== new URL(url).host;
-    if (status === 429 || status === 403 || moved) {
-      const wait = response.headers.get('retry-after') ?? '';
-      const seconds = /^\d+$/.test(wait) ? Number(wait) : Math.ceil((Date.parse(wait) - Date.now()) / 1000);
+    const wait = response.headers.get('retry-after') ?? '';
+    const seconds = /^\d+$/.test(wait) ? Number(wait) : Math.ceil((Date.parse(wait) - Date.now()) / 1000);
+    if (status === 429 || status === 403 || moved || (status === 503 && !Number.isNaN(seconds))) {
       return { status, reason: '对方要求停止或放慢访问', transient: true, pause: Math.min(Math.max(seconds || PAUSE, 60), 86_400) };
     }
     if (status === 404 || status === 410) return { status, reason: '数据源没有这一件', transient: false };

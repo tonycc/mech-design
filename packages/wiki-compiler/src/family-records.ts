@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { UserError } from '@mech-design/server';
-import { OTHER_STATES, PatentText, type PatentRecord, type RightRecord } from '@mech-design/shared';
+import { OTHER_STATES, type PatentRecord, type PatentText, type RightRecord } from '@mech-design/shared';
 import { parseDocument, stringify } from 'yaml';
 import { checkLibrary } from './check.ts';
 import type { Crawl, Member } from './crawler.ts';
-import { type Family, type PatentFile, readLibrary } from './library.ts';
+import { type Family, type Issue, type PatentFile, readLibrary } from './library.ts';
 import { chooseEffective, grantStateOf, rightTypeOf } from './patent-number.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 
@@ -51,7 +51,8 @@ export function rightsOf(m: Member, on: string): RightRecord[] {
   const given = m.outcome === 'not_fetched' ? '没有取到' : status ? `公开源标为 ${status}` : '公开源没有给出法律状态';
   const country = m.effective.slice(0, 2);
   const inactive = INACTIVE.test(status ?? '');
-  const pending = !granted && /^(?:active|pending)$/i.test(status ?? '');
+  // 是否授权都不知道的，不能写成审查中
+  const pending = grantStateOf(m.effective) === 'published_only' && /^(?:active|pending)$/i.test(status ?? '');
   if (country === 'EP') {
     // 总状态不等于各生效国的状态
     return [{
@@ -70,7 +71,7 @@ export function rightsOf(m: Member, on: string): RightRecord[] {
 
 const numbers = (text: PatentText | undefined, kind: string) => text?.claims.filter((c) => c.kind === kind).map((c) => c.claim_no) ?? [];
 
-function recordOf(m: Member, crawl: Crawl, target: Target, old: PatentRecord | undefined, on: string): PatentRecord {
+function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string): PatentRecord {
   const base = target.packageId === 'common' ? 'common/' : `domains/${target.packageId}/`;
   const raw = m.page?.rawFile;
   const kept = old && (old.effective_publication === m.effective && old.parse_state !== 'not_fetched' || old.rights.some((r) => r.official_register_verified)) ? old.rights : undefined;
@@ -84,7 +85,7 @@ function recordOf(m: Member, crawl: Crawl, target: Target, old: PatentRecord | u
     text_language: m.language,
     parse_state: m.outcome === 'not_fetched' || m.outcome === 'failed' ? m.outcome : 'not_split',
     grant_state: grantStateOf(m.effective),
-    relations: crawl.relations.get(m.docId) ?? old?.relations ?? 'UNKNOWN',
+    relations: relations === 'UNKNOWN' ? (old?.relations ?? 'UNKNOWN') : relations,
     domain_slots: old?.domain_slots ?? {},
     source_url: m.url ?? `https://patents.google.com/patent/${m.effective}`,
     ...(raw && m.outcome !== 'not_fetched' ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
@@ -105,12 +106,38 @@ const byTitle = (members: Member[]) =>
   [...members].filter((m) => m.facts?.title).sort((a, b) => rank(a) - rank(b));
 const rank = (m: Member) => (TITLE_FIRST.indexOf(m.docId.slice(0, 2)) + 5) % 5;
 
+export const isUsable = (outcome: Member['outcome']) => outcome === 'complete' || outcome === 'no_description';
+
+/** 这一件还缺哪个文本，不缺时为 undefined。重试哪些、何时算取全，都以它为准 */
+export function awaited(record: PatentRecord, text: PatentText | undefined): string | undefined {
+  const best = chooseEffective(record.publications);
+  const lacking = record.parse_state === 'not_fetched' || record.parse_state === 'failed' || text?.description_incomplete;
+  return lacking || best !== record.effective_publication ? best : undefined;
+}
+
+export interface Plan {
+  changes: Changes;
+  notes: string[];
+  /** 查到的成员写在哪个记录里 */
+  files: Map<Member, string>;
+  /** 不再缺的公开号，和还缺的文本 */
+  settled: { done: string[]; missing: { publication: string; reason: string; transient: boolean }[] };
+}
+
+const joinSlots = (...all: PatentRecord['domain_slots'][]): PatentRecord['domain_slots'] => {
+  const joined: PatentRecord['domain_slots'] = {};
+  for (const slots of all) for (const [domain, list] of Object.entries(slots)) joined[domain] = [...new Set([...(joined[domain] ?? []), ...list])];
+  return joined;
+};
+
 /** 算出要改哪些文件；partial 表示这次只查了一部分成员，不更新核对日期 */
-export function planFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean): { changes: Changes; notes: string[] } {
+export function planFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean): Plan {
   const { family } = target;
   const dir = family?.where ?? join(target.packageId === 'common' ? 'common' : join('domains', target.packageId), 'records/patents', target.familyId);
   const changes: Changes = new Map();
   const notes: string[] = [];
+  const files: Plan['files'] = new Map();
+  const settled: Plan['settled'] = { done: [], missing: [] };
   const renamed = new Map<string, string>();
   const put = (name: string, content: string | null) => {
     const path = join(dir, name);
@@ -129,49 +156,74 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
     const old = current && {
       ...current.record,
       publications: [...new Set([current, ...others].flatMap((p) => p.record.publications))],
-      domain_slots: Object.assign({}, ...others.map((p) => p.record.domain_slots), current.record.domain_slots) as PatentRecord['domain_slots'],
+      domain_slots: joinSlots(...[current, ...others].map((p) => p.record.domain_slots)),
     };
     const oldText = current?.text;
-    const missing = m.outcome === 'not_fetched' || m.outcome === 'failed';
-    // 临时编号的件仍未取到时，保留原来的编号
-    const member = missing && old && m.docId === m.effective ? { ...m, docId: old.doc_id } : m;
-    if (old && old.doc_id !== member.docId) renamed.set(old.doc_id, member.docId);
-    for (const p of others) renamed.set(p.record.doc_id, member.docId);
+    // 查不到申请号时暂用公开号作编号，查到后更换；正式编号可能已被其他记录引用，不更换
+    const temporary = (id: string, publications: string[]) => publications.includes(id);
+    const docId = old && (!temporary(old.doc_id, old.publications) || temporary(m.docId, m.publications)) ? old.doc_id : m.docId;
+    if (old && docId !== m.docId && !temporary(m.docId, m.publications)) notes.push(`${docId}：公开源写的申请号是 ${m.docId}，与库里不同，没有更换`);
+    for (const id of [m.docId, ...(old ? [old.doc_id] : []), ...others.map((p) => p.record.doc_id)]) if (id !== docId) renamed.set(id, docId);
+
+    const publications = [...new Set([...(old?.publications ?? []), ...m.publications])];
+    const best = chooseEffective(publications);
+    const got = m.effective === best && isUsable(m.outcome);
     const had = old && (old.parse_state === 'elements_done' || old.parse_state === 'not_split');
-    // 这次的页面漏列了授权文本时，不能退回公开文本
-    const better = had && chooseEffective([...old.publications, ...member.publications].map((publication) => ({ publication }))) === old.effective_publication;
-    const sameText = had && old.effective_publication === member.effective;
+    const same = had && old.effective_publication === best;
+    const fills = got && oldText?.description_incomplete && m.outcome === 'complete';
+    const relations = crawl.relations.get(m.docId) ?? 'UNKNOWN';
+    // 更新的文本没取到时，先留着授权文本和拆好的要件，取到后再换
+    const holds = had && !same && !got && (grantStateOf(old.effective_publication) === 'granted' || old.independent_claims.length > 0);
     let record: PatentRecord;
     let text: PatentText | undefined;
-    if ((better && !sameText) || (sameText && (missing || !oldText?.description_incomplete || m.outcome !== 'complete'))) {
+    if ((same && !fills) || holds) {
       // 已有可用原文，不重写；只补文本清单和母案关系
-      record = {
-        ...old, publications: [...new Set([...old.publications, ...member.publications])],
-        relations: old.relations === 'UNKNOWN' ? (crawl.relations.get(member.docId) ?? 'UNKNOWN') : old.relations,
-      };
+      record = { ...old, publications, relations: old.relations === 'UNKNOWN' ? relations : old.relations };
       text = oldText;
+      if (holds) {
+        notes.push(`${docId} 有更新的 ${best}，这次没有取到，暂时保留 ${old.effective_publication}${old.independent_claims.length ? '和拆好的要件' : ''}`);
+        // 留下的是公开文本，不能再显示审查中
+        if (grantStateOf(best) === 'granted' && old.grant_state !== 'granted') {
+          record.rights = old.rights.map((r) => (r.official_register_verified || r.note?.includes(best) ? r : { ...r, public_source_status: 'UNKNOWN', status_light: 'YELLOW', note: `已有授权文本 ${best}，还没有取到（${on}）` }));
+        }
+      }
     } else {
-      record = recordOf(member, crawl, target, old, on);
-      text = member.text && PatentText.parse({ ...member.text, doc_id: member.docId });
-      const unchanged = sameText && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
+      const member: Member = m.effective === best ? { ...m, docId } : { ...m, docId, effective: best, outcome: 'not_fetched', text: undefined, page: undefined, url: undefined };
+      record = recordOf(member, relations, target, old, on);
+      text = member.text && { ...member.text, doc_id: docId };
+      const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的要件仍然有效
       if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
-      else if (old?.independent_claims.length) notes.push(`${member.docId} 换成了 ${member.effective}，原来拆解的要件作废，须重新拆解`);
+      else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
     }
-    records.set(record.doc_id, { record, text, from: old?.doc_id ?? record.doc_id });
+    files.set(m, join(dir, docId));
+    records.set(docId, { record, text, from: old?.doc_id ?? docId });
+    const lacking = awaited(record, text);
+    if (!lacking) settled.done.push(...record.publications);
+    else settled.missing.push({ publication: lacking, reason: (m.effective === lacking && m.problems.join('；')) || '没有取到', transient: m.transient });
   }
   // 部位标在输入的那一件上；按部位查询时整个家族一并列出
   if (Object.keys(target.slots).length) {
-    const holder = records.get(crawl.seed?.docId ?? '') ?? [...records.values()][0]!;
-    holder.record = { ...holder.record, domain_slots: { ...holder.record.domain_slots, ...target.slots } };
+    const seed = crawl.seed?.docId ?? '';
+    const holder = records.get(renamed.get(seed) ?? seed) ?? [...records.values()][0]!;
+    holder.record = { ...holder.record, domain_slots: joinSlots(holder.record.domain_slots, target.slots) };
   }
 
+  // 这次没有查到的成员也要看：母案可能刚成为成员，或换了编号
+  const merged = new Set([...records.values()].map((r) => r.from));
+  for (const { record, text } of family?.patents ?? []) {
+    if (!merged.has(record.doc_id) && !renamed.has(record.doc_id) && !records.has(record.doc_id)) records.set(record.doc_id, { record, text, from: record.doc_id });
+  }
+  const members = new Set([...records.keys(), ...[...records.values()].flatMap((r) => r.record.publications)]);
   for (const [id, { record, text, from }] of records) {
-    const relations = record.relations === 'UNKNOWN' ? record.relations : record.relations.map((r) => ({ ...r, parent: renamed.get(r.parent) ?? r.parent }));
+    const relations = record.relations === 'UNKNOWN' ? record.relations : record.relations.map(({ parent: was, outside_family, ...r }) => {
+      const parent = renamed.get(was) ?? was;
+      return { ...r, parent, ...(outside_family && !members.has(parent) ? { outside_family } : {}) };
+    });
     const before = family?.patents.find((p) => p.record.doc_id === from);
-    put(`${id}.yaml`, rewrite(join(root, dir, `${from}.yaml`), before?.record, { ...record, relations }));
+    put(`${id}.yaml`, rewrite(join(root, dir, `${from}.yaml`), before?.record, { ...record, doc_id: id, relations }));
     const existing = before?.text;
-    if (text !== existing || id !== from) put(`${id}.text.json`, text && (text.claims.length || record.patent_right_type === 'design') ? JSON.stringify(text, null, 1) : null);
+    if (text !== existing || id !== from) put(`${id}.text.json`, text && (text.claims.length || record.patent_right_type === 'design') ? JSON.stringify({ ...text, doc_id: id }, null, 1) : null);
   }
   for (const [from, to] of renamed) {
     if (from === to || records.has(from)) continue;
@@ -179,9 +231,8 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
     put(`${from}.text.json`, null);
   }
   const previous = family?.record.members.map((id) => renamed.get(id) ?? id) ?? [];
-  const members = [...new Set([...previous, ...records.keys()])];
   const complete = !partial && !crawl.members.some((m) => m.outcome === 'not_fetched');
-  if (!partial) for (const id of previous) if (!records.has(id)) notes.push(`${id} 在库里，但这次没有查到它属于这个家族，仍然保留`);
+  if (!partial) for (const id of previous) if (![...files.values()].includes(join(dir, id))) notes.push(`${id} 在库里，但这次没有查到它属于这个家族，仍然保留`);
   const named = byTitle(crawl.members)[0]?.facts;
   const first = [...crawl.members].flatMap((m) => m.facts?.priorities ?? []).filter((r) => r.application && r.date).sort((a, b) => a.date!.localeCompare(b.date!))[0];
   const { family_id, title, assignee_or_author, priority_ref, members_checked_on, members: _old, ...rest } = family?.record ?? {
@@ -190,28 +241,49 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
   };
   if (!complete && !family) notes.push('有成员没有取到原文，家族清单可能还不全，取到后会接着查找');
   put('family.yaml', rewrite(join(root, dir, 'family.yaml'), family?.record, {
-    family_id, title, assignee_or_author, priority_ref, members, members_checked_on: complete ? on : members_checked_on, ...rest,
+    family_id, title, assignee_or_author, priority_ref, members: [...new Set([...previous, ...records.keys()])], members_checked_on: complete ? on : members_checked_on, ...rest,
   }));
-  return { changes, notes };
+  return { changes, notes, files, settled };
 }
 
-/** 先在副本里检查，全部合格才写入，不会留下通不过检查的记录 */
-export function applyChanges(root: string, changes: Changes): void {
-  if (!changes.size) return;
+const write = (to: string, changes: Changes) => {
+  for (const [path, content] of changes) if (content !== null) writeWhole(join(to, path), content);
+  for (const [path, content] of changes) if (content === null) rmSync(join(to, path), { force: true });
+};
+
+/** 在副本里改好再检查，返回不合格的地方 */
+function tryChanges(root: string, changes: Changes): Issue[] {
   const copy = mkdtempSync(join(tmpdir(), 'mech-fetch-'));
-  const write = (to: string) => {
-    for (const [path, content] of changes) if (content !== null) writeWhole(join(to, path), content);
-    for (const [path, content] of changes) if (content === null) rmSync(join(to, path), { force: true });
-  };
   try {
     for (const dir of ['common', 'domains']) {
       if (existsSync(join(root, dir))) cpSync(join(root, dir), join(copy, dir), { recursive: true, filter: (from) => !(basename(from) === 'raw' || from.includes(`${sep}raw${sep}`)) });
     }
-    write(copy);
-    const errors = checkLibrary(readLibrary(copy)).filter((i) => i.level === 'error');
-    if (errors.length) throw new UserError(`有 ${errors.length} 处不合格，没有写入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-    write(root);
+    write(copy, changes);
+    return checkLibrary(readLibrary(copy)).filter((i) => i.level === 'error');
   } finally {
     rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/**
+ * 全部合格才写入。取到的某一件不合格时，只把它改为解析失败，其余照常写入；crawl.members 随之更新。
+ * onWrite 在动文件之前调用，它抛错就不写
+ */
+export function writeFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean, onWrite: () => void): Plan {
+  for (;;) {
+    const plan = planFamily(root, crawl, target, on, partial);
+    if (!plan.changes.size) return plan;
+    const errors = tryChanges(root, plan.changes);
+    if (!errors.length) {
+      onWrite();
+      write(root, plan.changes);
+      return plan;
+    }
+    const faults = new Map(crawl.members.filter((m) => isUsable(m.outcome)).flatMap((m) => {
+      const own = errors.filter((e) => e.where.replace(/\.(?:yaml|text\.json)$/, '') === plan.files.get(m));
+      return own.length ? [[m, [...new Set(own.map((e) => e.message))]] as [Member, string[]]] : [];
+    }));
+    if (!faults.size) throw new UserError(`有 ${errors.length} 处不合格，没有写入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+    crawl.members = crawl.members.map((m): Member => (faults.has(m) ? { ...m, outcome: 'failed', text: undefined, problems: faults.get(m)!, transient: false } : m));
   }
 }

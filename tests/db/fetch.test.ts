@@ -4,7 +4,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, reserveFetch, withFetchLock } from '@mech-design/server';
-import { fetchFamily, importLibrary, readLibrary, retryMissing } from '@mech-design/wiki-compiler';
+import { fetchFamily, importLibrary, readLibrary, retryAndPublish, retryMissing } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 
@@ -139,6 +139,7 @@ it('说明书不全时权利要求照常发布并标明，补到后保留拆好�
 it('再次抓取不改动人工写的内容；换成授权文本后要重新拆解', async () => {
   const cn = site.apps[1]!;
   cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
   await fetchFamily('US10000001B2', options(), place);
   expect(record('CN202010000001.5')).toMatchObject({ grant_state: 'published_only', rights: [{ public_source_status: 'PENDING' }] });
   const human = { rights: [{ countries: ['US'], public_source_status: 'INACTIVE_REPORTED', official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2026-12-01' }] };
@@ -209,4 +210,166 @@ it('内容没变时原件不重复保存', async () => {
   await fetchFamily('US10000001B2', options());
   expect(site.asked.length).toBeGreaterThan(asked);
   expect(files()).toBe(count);
+});
+
+/** 把欧洲那件的要件拆好 */
+const split = (id: string, quote: string) => copy.edit(`${DIR}/${id}.yaml`, (d) => {
+  d.parse_state = 'elements_done';
+  d.independent_claims = [{ claim_no: 1, elements: [{ id: 'E-1', source_clause_quote: quote, feature: '两片页板和销轴', structure_terms: ['two_leaves'] }] }];
+});
+const pendingNow = async () => (await db.select().from(c.pendingFetches)).map((p) => p.publication);
+const makeDue = () => db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
+
+it('新的授权文本暂时取不到时，保留原来的授权文本和要件，取到后才替换', async () => {
+  await fetchFamily('US10000001B2', options(), place);
+  split('EP20000001.1', 'A hinge comprising two leaves and a pin.');
+  site.apps.find((a) => a.application === 'EP20000001.1A')!.publications.push('EP3000001B2');
+  site.broken.set('EP3000001B2', down);
+  await db.delete(c.rawFiles);
+  const { notes } = await fetchFamily('US10000001B2', options());
+  expect(notes.join()).toContain('暂时保留 EP3000001B1和拆好的要件');
+  expect(record('EP20000001.1')).toMatchObject({ effective_publication: 'EP3000001B1', parse_state: 'elements_done', independent_claims: [{ claim_no: 1 }] });
+  expect(existsSync(copy.path(`${DIR}/EP20000001.1.text.json`))).toBe(true);
+  // 没到时间的重试不会把它清掉
+  expect(await retryMissing(options())).toEqual([]);
+  expect(await pendingNow()).toEqual(['EP3000001B2']);
+  site.broken.clear();
+  await makeDue();
+  await retryMissing(options());
+  expect(record('EP20000001.1')).toMatchObject({ effective_publication: 'EP3000001B2', parse_state: 'not_split', independent_claims: [] });
+  expect(await pendingNow()).toEqual([]);
+});
+
+it('拆的是公开文本时也先保留，但不再显示审查中', async () => {
+  const cn = site.apps[1]!;
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  await fetchFamily('US10000001B2', options(), place);
+  split('CN202010000001.5', '一种铰链，包括两片页板和销轴。');
+  cn.publications = ['CN111000001A', 'CN111000001B'];
+  site.broken.set('CN111000001B', down);
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001A', independent_claims: [{ claim_no: 1 }], rights: [{ public_source_status: 'UNKNOWN', status_light: 'YELLOW', note: expect.stringContaining('CN111000001B') }] });
+  expect(await pendingNow()).toEqual(['CN111000001B']);
+});
+
+it('没取到的授权文本，之后页面漏列了也不降为公开文本', async () => {
+  site.broken.set('CN111000001B', down);
+  await fetchFamily('US10000001B2', options(), place);
+  site.apps[1]!.publications = ['CN111000001A'];
+  site.apps[2]!.parent = ['CN202010000001.5A', 'CN111000001A', 'Division'];
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001B', parse_state: 'not_fetched' });
+});
+
+it('母案后来公开并成为成员时更新关系，没有查到的成员也一并更新', async () => {
+  const parent = site.apps[1]!;
+  site.apps.splice(1, 1);
+  const child = site.apps.find((a) => a.application === 'CN202110000002.6A')!;
+  child.parent = ['CN202010000001.5A', null, 'Division'];
+  site.apps[0]!.children = ['CN222000002B'];
+  await fetchFamily('US10000001B2', options(), place);
+  expect(record('CN202110000002.6').relations).toEqual([{ parent: 'CN202010000001.5', type: 'division', outside_family: 'unpublished' }]);
+  site.apps.push(parent);
+  site.apps[0]!.children = [];
+  parent.children = [];
+  await db.delete(c.rawFiles);
+  const { crawl } = await fetchFamily('US10000001B2', options());
+  expect(crawl.members.some((m) => m.docId === 'CN202110000002.6')).toBe(false);
+  expect(record('CN202110000002.6').relations).toEqual([{ parent: 'CN202010000001.5', type: 'division' }]);
+});
+
+it('再次指明部位时与原有部位合并', async () => {
+  await fetchFamily('US10000001B2', options(), place);
+  copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => { d.component_slots.push({ ...d.component_slots[0], id: 'other_slot', name: '另一部位' }); });
+  await fetchFamily('US10000001B2', options(), { domain: 'demo-hinge', slots: ['other_slot'] });
+  expect(record('US16000001').domain_slots).toEqual({ 'demo-hinge': ['pin_joint', 'other_slot'] });
+});
+
+it('取到的一件通不过检查时只有它标为解析失败，其余照常写入', async () => {
+  const page = site.page.bind(site);
+  site.page = (p, l) => page(p, l)?.replace(/二枚の羽根と軸とを備える蝶番。|前記軸は中空である、請求項１に記載の蝶番。/g, '（削除）');
+  const { crawl } = await fetchFamily('US10000001B2', options(), place);
+  expect(crawl.members.filter((m) => m.outcome !== 'complete').map((m) => [m.docId, m.outcome])).toEqual([['JP2019000001', 'failed']]);
+  expect([record('JP2019000001').parse_state, record('US16000001').parse_state]).toEqual(['failed', 'not_split']);
+  const [pending] = await db.select().from(c.pendingFetches);
+  expect([pending!.publication, pending!.reason]).toEqual(['JP7000001B2', expect.stringContaining('独立权利要求')]);
+  expect((await portal('JP2019000001')).rights).toMatchObject([{ light: 'YELLOW', reason: '解析失败' }]);
+});
+
+it('库里的编号与页面的申请号不同时沿用库里的，家族照常更新', async () => {
+  await fetchFamily('US10000001B2', options(), place);
+  site.apps[0]!.application = 'US16/900,001';
+  site.apps[1]!.publications.push('CN111000001C');
+  await db.delete(c.rawFiles);
+  const { notes } = await fetchFamily('US10000001B2', options());
+  expect(notes.join()).toContain('US16000001：公开源写的申请号是 US16900001');
+  expect(record('US16000001').doc_id).toBe('US16000001');
+  expect(existsSync(copy.path(`${DIR}/US16900001.yaml`))).toBe(false);
+  expect(record('CN202010000001.5').effective_publication).toBe('CN111000001C');
+});
+
+it('不知道是否授权的写状态不明，不写审查中', async () => {
+  site.apps.push({ application: 'MY2020000001', publications: ['MY1000001A'], status: 'Active' });
+  await fetchFamily('US10000001B2', options(), place);
+  expect(record('MY2020000001')).toMatchObject({ grant_state: 'unknown', rights: [{ public_source_status: 'UNKNOWN' }] });
+});
+
+it('一个家族重试出错时推迟再试，不影响其他家族；写了却没发布的下次补上', async () => {
+  const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US20190000001A1', 'US19000001B2'], status: 'Active' }]);
+  const both = { ...options(), tools: { sleep: async () => {}, fetch: ((url: string) => (/CN333|US19000|US20190/.test(url) ? other : site).fetch(url)) as typeof fetch } };
+  site.broken.set('JP7000001B2', down);
+  other.broken.set('CN333000001B', down);
+  await fetchFamily('US10000001B2', both, place);
+  await fetchFamily('US19000001B2', both, place);
+  await importLibrary(db, readLibrary(copy.root));
+  other.broken.clear();
+  // 出错的家族排在前面：它的页面误列了另一个家族的公开号，写不进去
+  site.broken.clear();
+  site.apps[3]!.publications.push('US20190000001A1');
+  await makeDue();
+  const unpublished = { value: false };
+  const first = await retryMissing({ ...both, onWrite: () => { unpublished.value = true; } });
+  expect(first.map((r) => [r.familyId, Boolean(r.error)])).toEqual([['FAM-US16000001', true], ['FAM-US19000001', false]]);
+  expect(unpublished.value).toBe(true);
+  const [pending] = await db.select().from(c.pendingFetches);
+  expect([pending!.publication, pending!.failures, pending!.nextTryAt > new Date()]).toEqual(['JP7000001B2', 2, true]);
+  // 没到时间，不再请求
+  const asked = site.asked.length;
+  const state = async () => (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'CN209900000001.0'`)).rows[0]?.s;
+  expect(await state()).not.toBe('not_split');
+  expect(await retryAndPublish(both, unpublished)).toEqual({ results: [], published: true });
+  expect([site.asked.length, await state(), unpublished.value]).toEqual([asked, 'not_split', false]);
+});
+
+it('没有启用的数据源时，重试不留下失败的任务', async () => {
+  site.broken.set('JP7000001B2', down);
+  await fetchFamily('US10000001B2', options(), place);
+  await makeDue();
+  await db.update(c.dataSources).set({ state: 'disabled' });
+  await expect(retryMissing(options())).rejects.toThrow('没有可以抓取专利的数据源');
+  expect(await db.select().from(c.ingestJobs)).toHaveLength(1);
+});
+
+it('抓取期间数据库连接断开时中止并说明，不写入，锁随即放开', async () => {
+  let killed = 0;
+  const sleep = async () => {
+    if (killed || !site.asked.length) return;
+    const { rows } = await admin.db.execute<{ ok: boolean }>(sql`select pg_terminate_backend(l.pid) as ok from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'advisory' and d.datname = ${name}`);
+    killed = rows.length;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  };
+  await expect(fetchFamily('US10000001B2', { ...options(), tools: { fetch: site.fetch, sleep } }, place)).rejects.toThrow('数据库连接断开，抓取已中止');
+  expect([killed, existsSync(copy.path(DIR))]).toEqual([1, false]);
+  expect((await fetchFamily('US10000001B2', options(), place)).state).toBe('done');
+});
+
+it.each([['带等待时间的 503 暂停整个数据源', { 'retry-after': '600' }, true], ['不带的按普通错误重试', {}, false]])('%s', async (_, headers, paused) => {
+  site.broken.set('JP7000001B2', () => new Response('', { status: 503, headers: headers as Record<string, string> }));
+  await fetchFamily('US10000001B2', options(), place);
+  const [source] = await db.select().from(c.dataSources);
+  expect(Boolean(source!.pausedUntil)).toBe(paused);
+  expect(site.asked.filter((a) => a.startsWith('JP7000001B2')).length).toBe(paused ? 1 : 6);
 });

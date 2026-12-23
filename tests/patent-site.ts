@@ -7,7 +7,7 @@ const TEXT: Record<string, [claims: string[], description: string]> = {
   ja: [['二枚の羽根と軸とを備える蝶番。', '前記軸は中空である、請求項１に記載の蝶番。'], '軸は油溝によって潤滑される。'],
   de: [['Scharnier mit zwei Platten und einem Stift.', 'Scharnier nach Anspruch 1, wobei der Stift hohl ist.'], 'Der Stift wird durch eine Nut mit dem Öl geschmiert.'],
 };
-export const OFFICE: Record<string, string> = { CN: 'zh', JP: 'ja', DE: 'de', US: 'en', EP: 'en', WO: 'ja' };
+export const OFFICE: Record<string, string> = { CN: 'zh', JP: 'ja', DE: 'de', US: 'en', EP: 'en', WO: 'ja', MY: 'en' };
 
 const row = (kind: string, values: Record<string, string | null | undefined>) =>
   `<tr itemprop="${kind}">${Object.entries(values).flatMap(([k, v]) => (v ? [`<td><span itemprop="${k}">${v}</span></td>`] : [])).join('')}</tr>`;

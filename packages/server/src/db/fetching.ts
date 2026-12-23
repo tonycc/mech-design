@@ -1,6 +1,7 @@
 // 抓取的限速、暂停、原件索引和重试时间，都记在库里：各进程共用，重启后接着算
 
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import type { Pool } from 'pg';
 import { type Db, UserError } from './client.ts';
 import { dataSources, fetchAttempts, ingestJobs, pendingFetches, rawFiles } from './collection-schema.ts';
 
@@ -44,15 +45,30 @@ export const findRaw = (db: Db, publication: string, language: string, sourceId:
 export const saveRaw = (db: Db, file: typeof rawFiles.$inferInsert) =>
   db.insert(rawFiles).values(file).onConflictDoUpdate({ target: rawFiles.path, set: { checkedAt: sql`now()` } });
 
-/** 同一时间只允许一个抓取；run 结束或进程退出后自动放开 */
-export async function withFetchLock<T>(db: Db, run: () => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
-    const { rows } = await tx.execute<{ ok: boolean }>(sql`select pg_try_advisory_xact_lock(hashtext('mech-design:fetch')) as ok`);
-    if (!rows[0]!.ok) throw new UserError('另一个抓取正在进行，请等它结束后再试');
+const LOCK = "hashtext('mech-design:fetch')";
+/** 同一时间只允许一个抓取；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
+export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promise<T>): Promise<T> {
+  const client = await (db as Db & { $client: Pool }).$client.connect();
+  let lost = false;
+  // 借出的连接没有监听时，数据库重启会让整个进程退出
+  const onError = () => { lost = true; };
+  client.on('error', onError);
+  const alive = () => { if (lost) throw new UserError('数据库连接断开，抓取已中止，请在数据库恢复后再试'); };
+  let locked = false;
+  try {
+    locked = (await client.query<{ ok: boolean }>(`select pg_try_advisory_lock(${LOCK}) as ok`)).rows[0]!.ok;
+    if (!locked) throw new UserError('另一个抓取正在进行，请等它结束后再试');
     // 能拿到锁，说明以前没有结束的都已中断
     await db.update(ingestJobs).set({ state: 'interrupted', finishedAt: sql`now()` }).where(eq(ingestJobs.state, 'running'));
-    return run();
-  });
+    return await run(alive);
+  } catch (e) {
+    alive();
+    throw e;
+  } finally {
+    if (locked && !lost) await client.query(`select pg_advisory_unlock(${LOCK})`).catch(onError);
+    if (!lost) client.off('error', onError);
+    client.release(lost);
+  }
 }
 
 export async function startJob(db: Db, request: string, retry: boolean): Promise<number> {

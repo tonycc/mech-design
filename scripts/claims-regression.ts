@@ -2,7 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { differences, type ParsedClaim, readLibrary, readPatentPage } from '@mech-design/wiki-compiler';
+import { COMMON, differences, type ParsedClaim, readLibrary, readPatentPage, readText } from '@mech-design/wiki-compiler';
 
 const DIR = 'private/regression';
 const EXPECTED = join(DIR, 'expected.json');
@@ -54,14 +54,27 @@ console.log(`固定样本 ${Object.keys(expected).length} 件：${JSON.stringify
 
 const library = readLibrary(process.cwd());
 for (const i of library.issues) if (i.level === 'error') report(i.where, [i.message]);
-const records = library.families.flatMap((f) => f.patents);
+const records = library.families.flatMap((f) => f.patents.map((p) => ({ ...p, packageId: f.packageId })));
 const covered = new Set([...Object.keys(expected), ...Object.keys(others), ...records.map((r) => r.text.publication)]);
 for (const publication of pages.keys()) if (!covered.has(publication)) report(publication, ['没有期望值，这一页没有核对']);
 console.log(`其他真实专利 ${Object.keys(others).length} 件`);
-for (const { text } of records) {
-  const result = parse(text.doc_id, text.publication);
-  report(text.publication, result ? [...result.problems, ...differences(text, result.text)] : ['缺少专利页']);
+let compared = 0;
+for (const { record, text, packageId } of records) {
+  if (record.parse_state === 'not_fetched') continue;
+  compared++;
+  const { doc_id: docId, effective_publication: publication, raw_file: raw } = record;
+  // 自动抓取的件，页面存在 raw/；样板的原件是 PDF，页面在 private/
+  const kept = raw?.endsWith('.html') ? (raw.startsWith(`${COMMON}/`) ? raw : join(packageId === COMMON ? COMMON : `domains/${packageId}`, raw)) : undefined;
+  const page = kept && existsSync(kept) ? kept : pages.get(publication);
+  if (!page) {
+    report(publication, ['缺少专利页']);
+    continue;
+  }
+  const result = readText(readFileSync(page, 'utf8'), docId, publication);
+  // 解析失败的没有全文可比
+  if (record.parse_state === 'failed') continue;
+  report(publication, result.text ? [...(text.description_incomplete ? [] : result.problems), ...differences(text, result.text)] : result.problems);
 }
 for (const [publication, problems] of Object.entries(known)) console.log(`已知缺陷  ${publication}  ${problems.join('；')}`);
-console.log(`已入库专利 ${records.length} 件；不一致 ${failed} 件`);
+console.log(`已入库专利 ${records.length} 件，核对 ${compared} 件；不一致 ${failed} 件`);
 if (failed || !records.length || !Object.keys(expected).length) process.exitCode = 1;

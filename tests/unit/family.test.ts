@@ -22,13 +22,20 @@ describe('专利号', () => {
     expect([grantStateOf(p), rightTypeOf(p)]).toEqual([grant, right]);
   });
   it('有授权文本就用授权文本，不用检索报告和更正', () => {
-    const pick = (...list: string[]) => chooseEffective(list.map((publication, i) => ({ publication, date: `20${20 + i}-01-01` })));
+    const pick = (...list: string[]) => chooseEffective(list);
     expect(pick('US10000001B2', 'US20200000001A1')).toBe('US10000001B2');
     expect(pick('EP3000001A2', 'EP3000001A3')).toBe('EP3000001A2');
     expect(pick('EP3000001A1', 'EP3000001B1', 'EP3000001B2')).toBe('EP3000001B2');
+    // 更正页和美国再审证书没有完整的权利要求；B9 有。德国 C2 是授权文本
+    expect(pick('EP3000001B1', 'EP3000001B8')).toBe('EP3000001B1');
+    expect(pick('US10000001B2', 'US10000001C1')).toBe('US10000001B2');
+    expect(pick('EP3000001B1', 'EP3000001B9')).toBe('EP3000001B9');
+    expect(pick('DE19600001A1', 'DE19600001C2')).toBe('DE19600001C2');
+    // 只知道更正页时也已授权，不能用公开文本顶替
+    expect(pick('EP3000001A1', 'EP3000001B8')).toBe('EP3000001B8');
   });
   it('译本和国际申请不单独成件；德国 T5 和日本 JPWO 是独立的申请', () => {
-    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation']);
+    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished']);
   });
 });
 
@@ -60,6 +67,21 @@ describe('查找家族', () => {
     const crawl = await crawlFamily('US10000001B2', from(new Site(sampleApps()), ['CN111000001B']));
     const m = crawl.members.find((x) => x.docId === 'CN202010000001.5')!;
     expect([m.effective, m.outcome, m.text]).toEqual(['CN111000001B', 'not_fetched', undefined]);
+  });
+  it.each([['都取得到', [], 'CN111000001B complete'], ['授权文本取不到', ['CN111000001B'], 'CN111000001B not_fetched']])('公开文本和授权文本的页面各自只列自己时并成一件，不用公开文本顶替：%s', async (_, missing, expected) => {
+    const site = new Site([
+      { application: 'US16/000,001', publications: ['US10000001B2'] }, { application: 'CN202010000001.5A', publications: ['CN111000001A'] }, { application: 'CN202010000001.5A', publications: ['CN111000001B'] },
+    ]);
+    const members = (await crawlFamily('US10000001B2', from(site, missing))).members.filter((m) => m.docId.startsWith('CN'));
+    expect(summary(members)).toEqual([`CN202010000001.5 ${expected}`]);
+    expect(members[0]!.publications.sort()).toEqual(['CN111000001A', 'CN111000001B']);
+  });
+  it('外观设计只有译文时不留译文，标明不全；本来就没有说明书的算取全', async () => {
+    const page = (description: string) => `<dd itemprop="publicationNumber">MY1000001S</dd><dd itemprop="applicationNumber">MY1000001</dd>${description}`;
+    const read = async (description: string) => (await crawlFamily('MY1000001S', async (_p, _l, source) => (source ? null : { html: page(description), url: 'u', rawFile: 'r' }))).members[0]!;
+    const translated = await read('<section itemprop="description"><aside><span itemprop="translatedLanguage">Malay</span></aside><div itemprop="content">Translated only.</div></section>');
+    expect([translated.outcome, translated.text!.description, translated.text!.description_incomplete]).toEqual(['no_description', '', true]);
+    expect((await read('')).outcome).toBe('complete');
   });
   it('输入的那一件取不到就报错', async () => {
     await expect(crawlFamily('US10000001B2', from(new Site(sampleApps()), ['US10000001B2']))).rejects.toThrow('列不出家族');
