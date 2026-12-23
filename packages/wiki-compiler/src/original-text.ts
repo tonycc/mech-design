@@ -2,6 +2,11 @@
 
 const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
 
+const ENGLISH = /\b(?:the|of|and|is|are|wherein|comprising|claims?|according|which|with|to|by)\b/giu;
+const OTHER_WESTERN = /(?<!\p{L})(?:der|die|das|und|ist|sind|ein|eine|einen|einem|einer|mit|nach|wobei|dem|den|des|von|zum|zur|anspruch|le|la|les|et|est|une?|selon|dans|avec|du|revendications?|el|los|las|una|con|il|gli|che|per|het|een|van)(?!\p{L})/giu;
+/** 是不是英文。只数常用虚词，短句也能判断 */
+export const looksEnglish = (text: string): boolean => count(text, ENGLISH) > count(text, OTHER_WESTERN);
+
 /** 原文是否像所标的语种；返回不符的原因。用来拦下公开网站的机器翻译 */
 export function languageProblem(text: string, language: string): string | undefined {
   const han = count(text, /\p{Script=Han}/gu);
@@ -16,9 +21,7 @@ export function languageProblem(text: string, language: string): string | undefi
   if (base === 'ja') return kana > 0 && mostly(han + kana) ? undefined : '不像日文';
   if (base === 'ko') return mostly(hangul) ? undefined : '不像韩文';
   if (!mostly(latin)) return `不像 ${language}`;
-  // 西文只区分“是不是英文译本”：the 在英文里约占 5%，其他语言几乎没有
-  const words = count(text, /\p{L}+/gu);
-  return base !== 'en' && words >= 50 && count(text, /\bthe\b/gi) > words / 50 ? '像是英文译本' : undefined;
+  return base !== 'en' && looksEnglish(text) ? '像是英文译本' : undefined;
 }
 
 /** 各局授权文本使用的语种；没列出的国家不限定 */
@@ -28,6 +31,12 @@ const OFFICE_LANGUAGES: Record<string, readonly string[]> = {
 
 export const officeUses = (office: string, language: string): boolean =>
   OFFICE_LANGUAGES[office]?.includes(language.split('-')[0]!) ?? true;
+
+/** 原文是否像该局使用的任一语种；没列出的国家不检查 */
+export function officeLanguageProblem(text: string, office: string): string | undefined {
+  const problems = (OFFICE_LANGUAGES[office] ?? []).map((l) => languageProblem(text, l));
+  return problems.includes(undefined) ? undefined : problems[0];
+}
 
 const RANGE = '(?:to|through|bis|至|到|から|乃至|ないし|내지|[-–~〜])';
 const PAIR = '(?:or|and|oder|und|或|和|又は|または|及び|또는|및)';

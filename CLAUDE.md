@@ -15,6 +15,8 @@ pnpm test:db          # 需要 DATABASE_URL，会新建临时库，用完删除
 pnpm ui:check         # 检查页面规范
 pnpm records:check    # 检查专利与设计知识记录
 pnpm domains:check    # 检查领域包的 9 项资产
+pnpm patents:parse    # 解析已保存的专利页，与 .text.json 核对；--write 写入
+pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ 里的真实专利页
 pnpm db:migrate       # 需要 PGroonga，数据库见 deploy/compose.yaml
 pnpm records:import   # 检查通过后导入数据库
 ```
