@@ -1,6 +1,6 @@
 import {
   CLAIM_KINDS, type ClaimElement, GRANT_STATES, KNOWLEDGE_KINDS, type KnowledgeRecord, PARSE_STATES, PATENT_RIGHT_TYPES, type PatentRecord,
-  SOURCE_STATUSES, STATUS_LIGHTS,
+  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, STATUS_LIGHTS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -92,11 +92,15 @@ export const patentCoverage = pgTable(
     query: text('query').notNull(),
     dataSource: text('data_source').notNull(),
     searchedOn: date('searched_on').notNull(),
-    officialCheckResult: text('official_check_result'),
+    officialCheckResult: text('official_check_result', { enum: OFFICIAL_CHECK_RESULTS }),
+    officialCheckNote: text('official_check_note'),
     checkedBy: text('checked_by'),
     validUntil: date('valid_until').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.domainId, t.country, t.componentSlot] })],
+  (t) => [
+    primaryKey({ columns: [t.domainId, t.country, t.componentSlot] }),
+    oneOf('coverage_check_result_valid', t.officialCheckResult, OFFICIAL_CHECK_RESULTS),
+  ],
 );
 
 export const designKnowledge = pgTable(
@@ -115,6 +119,8 @@ export const designKnowledge = pgTable(
     severity: text('severity'),
     requiredMeasure: text('required_measure'),
     sources: jsonb('sources').$type<string[]>().notNull(),
+    /** sources 中非专利来源的出处 */
+    citedReferences: jsonb('cited_references').$type<ReferenceRecord[]>().notNull(),
     conditions: text('conditions').notNull(),
     credibility: text('credibility').notNull(),
     reviewedBy: text('reviewed_by'),

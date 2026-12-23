@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, stripBlank, textHash } from '@mech-design/shared';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
+import { languageProblem, mentionedClaims } from './original-text.ts';
 
 /** 展开法律状态：每个国家一条，EP 的 OTHERS 换成其余生效国 */
 export function expandRights(record: PatentRecord) {
@@ -83,9 +84,10 @@ function checkFamily(library: Library, { where, packageId, record, patents }: Fa
   if (packageId === COMMON ? domains.size === 0 : !domains.has(packageId)) {
     error(where, '家族里没有一件标注功能部位，按部位查不到它');
   }
-  for (const d of domains) {
-    const known = library.vocabularies.get(d)?.architectures;
-    for (const a of record.applicable_architectures) if (known && !known.has(a)) error(where, `${d} 没有子构型 ${a}`);
+  // 家族可由多个品类共用，子构型只要其中一个品类有即可；有品类尚未定出子构型时不查
+  const known = [...domains].map((d) => library.vocabularies.get(d)?.architectures);
+  if (known.every((k) => k !== undefined)) {
+    for (const a of record.applicable_architectures) if (!known.some((k) => k.has(a))) error(where, `相关品类都没有子构型 ${a}`);
   }
 }
 
@@ -97,7 +99,11 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
   if (record.relations !== 'UNKNOWN') {
     // 公开源给出的母案可能是申请号，也可能是公开号
     const known = new Set([...family.record.members, ...family.patents.flatMap((p) => p.record.publications)]);
-    for (const { parent } of record.relations) if (!known.has(parent)) error(where, `母案 ${parent} 不在家族里`);
+    for (const { parent, outside_family } of record.relations) {
+      if (outside_family ? known.has(parent) : !known.has(parent)) {
+        error(where, outside_family ? `母案 ${parent} 已在家族里，不应再写 outside_family` : `母案 ${parent} 不在家族里`);
+      }
+    }
   }
 
   for (const [domain, slots] of Object.entries(record.domain_slots)) {
@@ -108,6 +114,7 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
 
   checkRights(where, record, error);
   checkClaims(where, record, text, error);
+  checkOriginalText(where, record, text, error);
 
   // 部位只需在家族中的一件上标注，所以可用的用语范围按整个家族算
   const scopes = new Set([COMMON, family.packageId, ...family.patents.flatMap((p) => Object.keys(p.record.domain_slots))]);
@@ -141,6 +148,15 @@ function checkRights(where: string, record: PatentRecord, error: Report) {
 function checkClaims(where: string, record: PatentRecord, text: PatentText, error: Report) {
   const claims = new Map(text.claims.map((c) => [c.claim_no, c]));
   if (claims.size !== text.claims.length) error(where, '全文文件里权利要求编号重复');
+  const last = Math.max(0, ...claims.keys());
+  const gaps = Array.from({ length: last }, (_, i) => i + 1).filter((n) => !claims.has(n));
+  if (gaps.length) error(where, `全文文件缺少权利要求 ${gaps.join('、')}；原文已删除的也要保留编号并标为 deleted`);
+  // 外观设计可以没有权利要求；解析失败的本来就不完整，查询时会照样列出
+  if (record.patent_right_type !== 'design' && record.parse_state !== 'failed') {
+    const needed = record.parse_state === 'elements_done' ? ['independent'] : ['independent', 'to_confirm'];
+    if (!text.claims.some((c) => needed.includes(c.kind))) error(where, '全文文件里没有独立权利要求，可能没有提取全');
+  }
+  for (const n of circular(text)) error(where, `权利要求 ${n} 的引用形成循环`);
   for (const c of text.claims) {
     if (textHash(c.text) !== c.hash) error(where, `权利要求 ${c.claim_no} 的原文与校验值不符`);
     for (const n of c.refers_to) if (n === c.claim_no || !claims.has(n)) error(where, `权利要求 ${c.claim_no} 所引的 ${n} 无效`);
@@ -184,18 +200,55 @@ function checkClaims(where: string, record: PatentRecord, text: PatentText, erro
   }
 }
 
+/** 沿引用关系会绕回自己的权利要求 */
+function circular(text: PatentText): number[] {
+  const refs = new Map(text.claims.map((c) => [c.claim_no, c.refers_to]));
+  return [...refs.keys()].filter((start) => {
+    const seen = new Set<number>();
+    const queue = [...(refs.get(start) ?? [])];
+    for (let n = queue.pop(); n !== undefined; n = queue.pop()) {
+      if (n === start) return true;
+      if (seen.has(n)) continue;
+      seen.add(n);
+      queue.push(...(refs.get(n) ?? []));
+    }
+    return false;
+  });
+}
+
+function checkOriginalText(where: string, record: PatentRecord, text: PatentText, error: Report) {
+  const claims = text.claims.filter((c) => c.kind !== 'deleted');
+  for (const [part, content] of [['权利要求', claims.map((c) => c.text).join('\n')], ['说明书', text.description]] as const) {
+    const problem = languageProblem(content, record.text_language);
+    if (problem) error(where, `${part}${problem}，须用该国原文，不得用机器翻译`);
+  }
+  const exists = new Set(claims.map((c) => c.claim_no));
+  for (const c of claims) {
+    const missed = [...mentionedClaims(c.text)].filter((n) => n !== c.claim_no && exists.has(n) && !c.refers_to.includes(n));
+    if (missed.length) error(where, `权利要求 ${c.claim_no} 的原文还引用了 ${missed.join('、')}，refers_to 没有记全`);
+  }
+}
+
 function checkKnowledge(library: Library, error: Report) {
   const docs = new Map(library.families.flatMap((f) => f.patents).map((p) => [p.record.doc_id, p.text]));
+  const references = new Map<string, string>();
+  for (const { where, record } of library.references) {
+    const first = references.get(record.ref_id);
+    if (first !== undefined) error(where, `来源编号 ${record.ref_id} 重复，另一处在 ${first}`);
+    if (docs.has(record.ref_id)) error(where, `来源编号 ${record.ref_id} 与专利编号相同`);
+    references.set(record.ref_id, where);
+  }
   const seen = new Map<string, string>();
   for (const { where, packageId, record } of library.knowledge) {
     const first = seen.get(record.record_id);
     if (first !== undefined) error(where, `记录编号 ${record.record_id} 重复，另一处在 ${first}`);
     seen.set(record.record_id, where);
     for (const source of record.sources) {
-      const [, id = '', anchor = ''] = /^(.+)#([^#]+)$/.exec(source) ?? [];
+      const [, id = '', anchor = ''] = /^([^#]+)#([^#]+)$/.exec(source) ?? [];
+      if (references.has(id)) continue;
       const doc = docs.get(id);
       const found = anchor === 'description' ? doc?.description : doc?.claims.some((c) => String(c.claim_no) === anchor && c.kind !== 'deleted');
-      if (!found) error(where, `${record.record_id} 的来源 ${source} 不存在`);
+      if (!found) error(where, `${record.record_id} 的来源 ${source} 不存在；专利写“编号#权利要求号”或“编号#description”，其他来源先在 references 登记，再写“编号#章节或页码”`);
     }
     const vocabulary = library.vocabularies.get(packageId);
     if (packageId !== COMMON && record.applies_to) {

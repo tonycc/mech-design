@@ -33,4 +33,20 @@ export const KnowledgeRecord = z
     }
   });
 export type KnowledgeRecord = z.infer<typeof KnowledgeRecord>;
-export const KnowledgeFile = z.strictObject({ knowledge: z.array(KnowledgeRecord) });
+
+/** 论文、标准、手册等非专利来源。原文不入库，只存出处；知识记录用“编号#章节或页码”引用 */
+export const ReferenceRecord = z.strictObject({
+  ref_id: z.string().regex(/^[A-Z][A-Z0-9-]*$/, '编号只能用大写字母、数字和连字符'),
+  kind: z.enum(['paper', 'standard', 'handbook', 'product_literature']),
+  title: nonEmpty,
+  author_or_publisher: nonEmpty,
+  /** 版次或年份 */
+  edition: nonEmpty,
+  url: z.url({ protocol: /^https?$/ }).optional(),
+});
+export type ReferenceRecord = z.infer<typeof ReferenceRecord>;
+
+export const KnowledgeFile = z.strictObject({
+  references: z.array(ReferenceRecord).default([]),
+  knowledge: z.array(KnowledgeRecord),
+});

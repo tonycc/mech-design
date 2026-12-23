@@ -1,5 +1,5 @@
 {
-  "id": "9fbec0b7-9579-496d-a53c-bd73c0fca9a6",
+  "id": "b3685c53-2b18-4f52-874c-03ecf91595a9",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -82,6 +82,12 @@
         },
         "sources": {
           "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cited_references": {
+          "name": "cited_references",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
@@ -288,6 +294,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "official_check_note": {
+          "name": "official_check_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "checked_by": {
           "name": "checked_by",
           "type": "text",
@@ -315,7 +327,12 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "coverage_check_result_valid": {
+          "name": "coverage_check_result_valid",
+          "value": "\"patent_coverage\".\"official_check_result\" in ('一致', '不一致')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.patent_documents": {

@@ -1,4 +1,5 @@
-import { and, eq, exists, inArray, ne, or, sql } from 'drizzle-orm';
+import { Jurisdiction } from '@mech-design/shared';
+import { and, eq, exists, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from './client.ts';
 import { patentClaims, patentCoverage, patentDocuments, patentRights } from './schema.ts';
@@ -13,10 +14,14 @@ export interface PatentQuery {
 
 /**
  * 按功能部位和国家取专利。家族中任一件命中，整个家族一并取出；只有白灯不取。
- * uncovered 是没有有效采集记录的“国家 × 部位”，不为空时查出 0 件不代表没有风险。
+ * uncovered 是没有有效采集记录、或与官方库核对不一致的“国家 × 部位”，不为空时查出 0 件不代表没有风险。
  */
 export async function findPatents(db: Db, { domain, slots, countries, on }: PatentQuery) {
   if (!slots.length || !countries.length) throw new Error('功能部位和国家都不能为空');
+  for (const c of countries) {
+    const result = Jurisdiction.safeParse(c);
+    if (!result.success) throw new Error(`${c}：${result.error.issues[0]?.message}`);
+  }
   const member = alias(patentDocuments, 'member');
   const hit = db
     .select({ one: sql`1` })
@@ -44,8 +49,8 @@ export async function findPatents(db: Db, { domain, slots, countries, on }: Pate
     .where(
       and(
         eq(patentCoverage.domainId, domain),
-        sql`${patentCoverage.officialCheckResult} is not null`,
-        sql`${patentCoverage.checkedBy} is not null`,
+        eq(patentCoverage.officialCheckResult, '一致'),
+        isNotNull(patentCoverage.checkedBy),
         sql`${patentCoverage.validUntil} >= ${on}`,
       ),
     );

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import {
   CoverageFile, type CoverageRecord, describeError, DomainVocabulary, FamilyRecord, KnowledgeFile, type KnowledgeRecord,
-  PatentRecord, PatentText, type StructureTerm, StructureTermsFile,
+  PatentRecord, PatentText, type ReferenceRecord, type StructureTerm, StructureTermsFile,
 } from '@mech-design/shared';
 import { parse } from 'yaml';
 import type { z } from 'zod';
@@ -39,16 +39,22 @@ export interface Library {
   vocabularies: Map<string, Vocabulary>;
   families: Family[];
   knowledge: { where: string; packageId: string; record: KnowledgeRecord }[];
+  references: { where: string; record: ReferenceRecord }[];
   coverage: { where: string; packageId: string; record: CoverageRecord }[];
 }
 
 const TEXT = '.text.json';
+const DOMAIN_ENTRIES = [
+  'domain_schema.yaml', 'metrics_and_test_methods.yaml', 'solver_manifest.yaml', 'solvers', 'goal_to_brief_rules.yaml', 'overlay.md',
+  'domain_redlines.yaml', 'brief_templates', 'raw', 'records', 'wiki',
+];
+const COMMON_ENTRIES = ['structure_terms.yaml', 'raw', 'records', 'wiki'];
 
 export function readLibrary(root: string): Library {
   const issues: Issue[] = [];
   const rel = (path: string) => relative(root, path);
   const error = (path: string, message: string) => issues.push({ level: 'error', where: rel(path), message });
-  const library: Library = { root, issues, vocabularies: new Map(), families: [], knowledge: [], coverage: [] };
+  const library: Library = { root, issues, vocabularies: new Map(), families: [], knowledge: [], references: [], coverage: [] };
 
   const read = <S extends z.ZodType>(path: string, schema: S): z.output<S> | undefined => {
     try {
@@ -69,11 +75,27 @@ export function readLibrary(root: string): Library {
           .sort()
       : [];
 
+  /** 放错位置或写错名字的内容不会被读到，导入时会当成已删除，所以必须报错 */
+  const expectOnly = (path: string, kind: 'dir' | 'file', allowed: (name: string) => boolean) => {
+    if (!existsSync(path)) return;
+    for (const e of readdirSync(path, { withFileTypes: true })) {
+      if (e.name.startsWith('.')) continue;
+      if (kind === 'dir' ? !e.isDirectory() : !e.isFile()) error(join(path, e.name), kind === 'dir' ? '这里只能放目录' : '这里只能放文件');
+      else if (!allowed(e.name)) error(join(path, e.name), '名称不符合约定，内容不会被读取');
+    }
+  };
+
   const readRecords = (packageId: string, dir: string) => {
-    for (const path of list(join(dir, 'records/patents'), 'file')) error(path, '专利须放在家族目录里');
+    expectOnly(join(dir, 'records/patents'), 'dir', () => true);
+    expectOnly(join(dir, 'records/knowledge'), 'file', (n) => n.endsWith('.yaml'));
+    for (const e of existsSync(join(dir, 'records')) ? readdirSync(join(dir, 'records'), { withFileTypes: true }) : []) {
+      const known = e.isDirectory() ? ['patents', 'knowledge'].includes(e.name) : e.name === 'coverage.yaml';
+      if (!known && !e.name.startsWith('.')) error(join(dir, 'records', e.name), '名称不符合约定，内容不会被读取');
+    }
     for (const path of list(join(dir, 'records/patents'), 'dir')) {
       const record = read(join(path, 'family.yaml'), FamilyRecord);
-      const files = list(path, 'file').map((f) => basename(f));
+      expectOnly(path, 'file', (n) => n.endsWith('.yaml') || n.endsWith(TEXT));
+      const files = list(path, 'file').map((f) => basename(f)).filter((f) => f.endsWith('.yaml') || f.endsWith(TEXT));
       const patents: PatentFile[] = [];
       const ids = new Set(files.filter((f) => f !== 'family.yaml').map((f) => f.replace(/(\.text\.json|\.yaml)$/, '')));
       for (const id of ids) {
@@ -92,7 +114,10 @@ export function readLibrary(root: string): Library {
       library.families.push({ where: rel(path), packageId, record, patents });
     }
     for (const path of list(join(dir, 'records/knowledge'), 'file')) {
-      for (const record of read(path, KnowledgeFile)?.knowledge ?? []) library.knowledge.push({ where: rel(path), packageId, record });
+      if (!path.endsWith('.yaml')) continue;
+      const file = read(path, KnowledgeFile);
+      for (const record of file?.knowledge ?? []) library.knowledge.push({ where: rel(path), packageId, record });
+      for (const record of file?.references ?? []) library.references.push({ where: rel(path), record });
     }
     const coverage = join(dir, 'records/coverage.yaml');
     if (existsSync(coverage)) {
@@ -100,7 +125,13 @@ export function readLibrary(root: string): Library {
     }
   };
 
+  const entries = (dir: string, known: readonly string[]) => {
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) if (!name.startsWith('.') && !known.includes(name)) error(join(dir, name), '名称不符合约定，内容不会被读取');
+  };
   const common = join(root, COMMON);
+  entries(common, COMMON_ENTRIES);
+  expectOnly(join(root, 'domains'), 'dir', () => true);
   const commonTerms = join(common, 'structure_terms.yaml');
   library.vocabularies.set(COMMON, {
     slots: new Set(),
@@ -108,6 +139,7 @@ export function readLibrary(root: string): Library {
     terms: (existsSync(commonTerms) && read(commonTerms, StructureTermsFile)?.structure_terms) || [],
   });
   for (const dir of list(join(root, 'domains'), 'dir')) {
+    entries(dir, DOMAIN_ENTRIES);
     const vocabulary = read(join(dir, 'domain_schema.yaml'), DomainVocabulary);
     library.vocabularies.set(basename(dir), {
       slots: new Set(vocabulary?.component_slots),

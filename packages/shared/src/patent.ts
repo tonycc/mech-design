@@ -10,6 +10,10 @@ export const CLAIM_KINDS = ['independent', 'dependent', 'cross_reference', 'to_c
 export const isoDate = z.iso.date();
 export const nonEmpty = z.string().trim().min(1);
 const country = z.string().regex(/^[A-Z]{2}$/);
+/** 地区局和国际申请的代码，不是国家：专利在各生效国分别有效 */
+const REGIONAL_OFFICES = ['EP', 'WO', 'EA', 'AP', 'OA', 'GC'];
+/** 可以生产或销售的国家；欧洲须逐国填写 */
+export const Jurisdiction = country.refine((c) => !REGIONAL_OFFICES.includes(c), '这是地区局代码，不是国家，须写具体国家');
 const claimNo = z.int().positive();
 
 /** EP 专利里没有单独列出状态的其余生效国，入库时逐国展开 */
@@ -45,6 +49,9 @@ export const RightRecord = z
     checked_on: isoDate.optional(),
   })
   .superRefine((r, ctx) => {
+    if (r.countries.includes(OTHER_STATES) && r.status_light !== 'YELLOW') {
+      ctx.addIssue({ code: 'custom', message: `${OTHER_STATES} 只能是黄灯，红灯和白灯须逐国写明` });
+    }
     if (r.status_light === 'WHITE') {
       if (!r.official_register_verified || !r.checked_by || !r.checked_on) {
         ctx.addIssue({ code: 'custom', message: '白灯必须有官方登记簿查册人和查册日期' });
@@ -79,7 +86,17 @@ export const PatentRecord = z.strictObject({
   text_language: nonEmpty,
   parse_state: z.enum(PARSE_STATES),
   grant_state: z.enum(GRANT_STATES),
-  relations: z.union([z.literal('UNKNOWN'), z.array(z.strictObject({ parent: nonEmpty, type: nonEmpty }))]),
+  relations: z.union([
+    z.literal('UNKNOWN'),
+    z.array(
+      z.strictObject({
+        parent: nonEmpty,
+        type: nonEmpty,
+        /** 母案不能作为家族成员入库时注明原因：未公开、美国临时申请、国际申请 */
+        outside_family: z.enum(['unpublished', 'provisional', 'pct']).optional(),
+      }),
+    ),
+  ]),
   domain_slots: z.record(nonEmpty, z.array(nonEmpty)),
   source_url: z.url(),
   raw_file: nonEmpty,
@@ -126,15 +143,34 @@ export const PatentText = z.strictObject({
 });
 export type PatentText = z.infer<typeof PatentText>;
 
-export const CoverageRecord = z.strictObject({
-  country,
-  component_slot: nonEmpty,
-  query: nonEmpty,
-  data_source: nonEmpty,
-  searched_on: isoDate,
-  official_check_result: nonEmpty.nullable(),
-  checked_by: nonEmpty.nullable(),
-  valid_until: isoDate,
-});
+export const OFFICIAL_CHECK_RESULTS = ['一致', '不一致'] as const;
+/** 采集结果的最长有效期，超过后恢复为“未覆盖” */
+export const COVERAGE_VALID_DAYS = 90;
+
+export const CoverageRecord = z
+  .strictObject({
+    country: Jurisdiction,
+    component_slot: nonEmpty,
+    query: nonEmpty,
+    data_source: nonEmpty,
+    searched_on: isoDate,
+    /** 与官方库核对的结果，未核对写 null；只有“一致”才算已覆盖 */
+    official_check_result: z.enum(OFFICIAL_CHECK_RESULTS).nullable(),
+    official_check_note: nonEmpty.optional(),
+    checked_by: nonEmpty.nullable(),
+    valid_until: isoDate,
+  })
+  .superRefine((r, ctx) => {
+    if ((r.official_check_result === null) !== (r.checked_by === null)) {
+      ctx.addIssue({ code: 'custom', message: '核对结果和核对人须同时填写' });
+    }
+    if (r.official_check_result === '不一致' && !r.official_check_note) {
+      ctx.addIssue({ code: 'custom', message: '核对不一致的，须在 official_check_note 写明差异' });
+    }
+    const days = (Date.parse(r.valid_until) - Date.parse(r.searched_on)) / 86_400_000;
+    if (days < 0 || days > COVERAGE_VALID_DAYS) {
+      ctx.addIssue({ code: 'custom', path: ['valid_until'], message: `应在检索日之后 ${COVERAGE_VALID_DAYS} 天以内` });
+    }
+  });
 export type CoverageRecord = z.infer<typeof CoverageRecord>;
 export const CoverageFile = z.strictObject({ coverage: z.array(CoverageRecord) });

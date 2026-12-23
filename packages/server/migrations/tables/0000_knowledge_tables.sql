@@ -12,6 +12,7 @@ CREATE TABLE "design_knowledge" (
 	"severity" text,
 	"required_measure" text,
 	"sources" jsonb NOT NULL,
+	"cited_references" jsonb NOT NULL,
 	"conditions" text NOT NULL,
 	"credibility" text NOT NULL,
 	"reviewed_by" text,
@@ -41,9 +42,11 @@ CREATE TABLE "patent_coverage" (
 	"data_source" text NOT NULL,
 	"searched_on" date NOT NULL,
 	"official_check_result" text,
+	"official_check_note" text,
 	"checked_by" text,
 	"valid_until" date NOT NULL,
-	CONSTRAINT "patent_coverage_domain_id_country_component_slot_pk" PRIMARY KEY("domain_id","country","component_slot")
+	CONSTRAINT "patent_coverage_domain_id_country_component_slot_pk" PRIMARY KEY("domain_id","country","component_slot"),
+	CONSTRAINT "coverage_check_result_valid" CHECK ("patent_coverage"."official_check_result" in ('一致', '不一致'))
 );
 --> statement-breakpoint
 CREATE TABLE "patent_documents" (

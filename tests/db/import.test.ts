@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { renameSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connect, type Db, findPatents, hasPgroonga, migrateAll, schema } from '@mech-design/server';
@@ -62,7 +63,8 @@ describe('导入', () => {
     await withCopy(
       (c) => c.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.pop()).edit(`${FAMILY}/family.yaml`, (d) => d.members.pop()).remove(`${FAMILY}/CN209000000005.yaml`).remove(`${FAMILY}/CN209000000005.text.json`),
       async (root) => {
-        await importLibrary(db, readLibrary(root));
+        const { deleted } = await importLibrary(db, readLibrary(root));
+        expect(deleted).toEqual({ patents: 1, rights: 1, claims: 1, coverage: 0, knowledge: 1 });
         expect([await count('patent_documents'), await count('patent_rights'), await count('design_knowledge')]).toEqual([4, 42, 1]);
       },
     );
@@ -83,6 +85,25 @@ describe('导入', () => {
     );
     expect(await dump()).toEqual(before);
   });
+  it('记录放错位置时不导入，不会当成已删除', async () => {
+    const before = await dump();
+    await withCopy(
+      (c) => renameSync(c.path(`${DOMAIN}/records/patents`), c.path(`${DOMAIN}/records/patent`)),
+      async (root) => { await expect(importLibrary(db, readLibrary(root))).rejects.toThrow('名称不符合约定'); },
+    );
+    expect(await dump()).toEqual(before);
+  });
+  it('非专利来源的出处随知识入库', async () => {
+    const reference = { ref_id: 'STD-DEMO', kind: 'standard', title: '虚构标准', author_or_publisher: '示例', edition: '2020' };
+    await withCopy(
+      (c) => c.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.references = [reference]; d.knowledge[0].sources = ['STD-DEMO#5.3', 'US90000001#1']; }),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        const rows = await db.select().from(schema.designKnowledge).orderBy(schema.designKnowledge.recordId);
+        expect(rows.map((r) => r.citedReferences)).toEqual([[reference], []]);
+      },
+    );
+  });
   it('只换标准用语，校验值不变；改要件译述，校验值改变', async () => {
     const hash = async () => (await db.execute<{ h: string }>(sql`select content_hash as h from patent_claims where doc_id = 'US90000001' and claim_no = 1`)).rows[0]!.h;
     const before = await hash();
@@ -93,9 +114,10 @@ describe('导入', () => {
     expect(await hash()).not.toBe(before);
   });
   it('仓库里的真实样板可以导入', async () => {
-    const n = await importLibrary(db, readLibrary(REPO));
-    expect(n.patents).toBe(await count('patent_documents'));
-    expect(n.patents).toBeGreaterThanOrEqual(6);
+    const { written, deleted } = await importLibrary(db, readLibrary(REPO));
+    expect(written.patents).toBe(await count('patent_documents'));
+    expect(written.patents).toBeGreaterThanOrEqual(6);
+    expect(deleted).toEqual({ patents: 5, rights: 43, claims: 11, coverage: 2, knowledge: 2 });
   });
 });
 
@@ -114,6 +136,18 @@ describe('按部位和国家查询', () => {
     const uncovered = async (on: string) => (await findPatents(db, { ...query, on, countries: ['US', 'DE', 'JP'] })).uncovered.map((u) => u.country);
     expect(await uncovered('2026-12-23')).toEqual(['DE', 'JP']);
     expect(await uncovered('2027-03-02')).toEqual(['US', 'DE', 'JP']);
+  });
+  it('与官方库核对不一致的，仍列为未覆盖', async () => {
+    await withCopy(
+      (c) => c.edit(`${DOMAIN}/records/coverage.yaml`, (d) => { Object.assign(d.coverage[0], { official_check_result: '不一致', official_check_note: '漏 3 件' }); }),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        expect((await findPatents(db, { ...query, countries: ['US'] })).uncovered).toEqual([{ country: 'US', slot: 'pin_joint' }]);
+      },
+    );
+  });
+  it.each(['EP', 'WO'])('国家写成 %s 时报错，不返回 0 件', async (country) => {
+    await expect(findPatents(db, { ...query, countries: ['US', country] })).rejects.toThrow('须写具体国家');
   });
   it('查过册的白灯不取，黄灯照取', async () => {
     await withCopy(

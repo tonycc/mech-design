@@ -8,8 +8,8 @@ import type { Library } from './library.ts';
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const CHUNK = 200;
 
-/** 写入全部行，已有的更新；返回一个函数，用来删除这次没有的行 */
-async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: InferInsertModel<T>[]): Promise<() => Promise<void>> {
+/** 写入全部行，已有的更新；返回一个函数，用来删除这次没有的行，并给出删除条数 */
+async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: InferInsertModel<T>[]): Promise<() => Promise<number>> {
   const columns = Object.entries(getTableColumns(table));
   const set = Object.fromEntries(
     columns.filter(([, c]) => !keys.includes(c)).map(([name, c]) => [name, sql`excluded.${sql.identifier(c.name)}`]),
@@ -28,7 +28,10 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
   );
   const shape = sql.join(names.map(({ c }) => sql`${sql.identifier(c.name)} ${sql.raw(c.getSQLType())}`), sql`, `);
   return async () => {
-    await tx.delete(table).where(sql`not exists (select 1 from jsonb_to_recordset(${kept}::jsonb) as kept(${shape}) where ${match})`);
+    const result = await tx
+      .delete(table)
+      .where(sql`not exists (select 1 from jsonb_to_recordset(${kept}::jsonb) as kept(${shape}) where ${match})`);
+    return result.rowCount ?? 0;
   };
 }
 
@@ -98,40 +101,54 @@ export async function importLibrary(db: Db, library: Library) {
     dataSource: r.data_source,
     searchedOn: r.searched_on,
     officialCheckResult: r.official_check_result,
+    officialCheckNote: r.official_check_note ?? null,
     checkedBy: r.checked_by,
     validUntil: r.valid_until,
   }));
-  const knowledge = library.knowledge.map(({ packageId, record: r }) => ({
-    recordId: r.record_id,
-    domainId: packageId,
-    kind: r.kind,
-    statement: r.statement,
-    literalCheck: r.literal_check ?? null,
-    subArchitecture: r.sub_architecture ?? null,
-    appliesTo: r.applies_to ?? null,
-    metric: r.metric ?? null,
-    value: r.value ?? null,
-    unit: r.unit ?? null,
-    severity: r.severity ?? null,
-    requiredMeasure: r.required_measure ?? null,
-    sources: r.sources,
-    conditions: r.conditions,
-    credibility: r.credibility,
-    reviewedBy: r.reviewed_by,
-    contentHash: recordHash(r),
-  }));
+  const references = new Map(library.references.map(({ record }) => [record.ref_id, record]));
+  const knowledge = library.knowledge.map(({ packageId, record: r }) => {
+    const cited = [...new Set(r.sources.map((s) => s.split('#')[0]!))].flatMap((id) => references.get(id) ?? []);
+    return {
+      recordId: r.record_id,
+      domainId: packageId,
+      kind: r.kind,
+      statement: r.statement,
+      literalCheck: r.literal_check ?? null,
+      subArchitecture: r.sub_architecture ?? null,
+      appliesTo: r.applies_to ?? null,
+      metric: r.metric ?? null,
+      value: r.value ?? null,
+      unit: r.unit ?? null,
+      severity: r.severity ?? null,
+      requiredMeasure: r.required_measure ?? null,
+      sources: r.sources,
+      citedReferences: cited,
+      conditions: r.conditions,
+      credibility: r.credibility,
+      reviewedBy: r.reviewed_by,
+      contentHash: recordHash([r, cited]),
+    };
+  });
 
-  await db.transaction(async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);
     const s = schema;
-    const prune = [
-      await put(tx, s.patentDocuments, [s.patentDocuments.docId], documents),
-      await put(tx, s.patentRights, [s.patentRights.docId, s.patentRights.country], rights),
-      await put(tx, s.patentClaims, [s.patentClaims.docId, s.patentClaims.claimNo], claims),
-      await put(tx, s.patentCoverage, [s.patentCoverage.domainId, s.patentCoverage.country, s.patentCoverage.componentSlot], coverage),
-      await put(tx, s.designKnowledge, [s.designKnowledge.recordId], knowledge),
-    ];
-    for (const remove of prune.reverse()) await remove();
+    const prune = {
+      patents: await put(tx, s.patentDocuments, [s.patentDocuments.docId], documents),
+      rights: await put(tx, s.patentRights, [s.patentRights.docId, s.patentRights.country], rights),
+      claims: await put(tx, s.patentClaims, [s.patentClaims.docId, s.patentClaims.claimNo], claims),
+      coverage: await put(tx, s.patentCoverage, [s.patentCoverage.domainId, s.patentCoverage.country, s.patentCoverage.componentSlot], coverage),
+      knowledge: await put(tx, s.designKnowledge, [s.designKnowledge.recordId], knowledge),
+    };
+    // 法律状态和权利要求引用专利，须先删
+    return {
+      rights: await prune.rights(),
+      claims: await prune.claims(),
+      patents: await prune.patents(),
+      coverage: await prune.coverage(),
+      knowledge: await prune.knowledge(),
+    };
   });
-  return { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length };
+  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length };
+  return { written, deleted };
 }
