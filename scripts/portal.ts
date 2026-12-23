@@ -1,22 +1,35 @@
-// 一条命令在本机打开门户：备好数据库、导入 records/、构建页面、启动服务
-import { execFileSync } from 'node:child_process';
+// 一条命令在本机打开门户：备好数据库、导入 records/、启动接口和页面，改代码后自动刷新
+import { type ChildProcess, execFileSync, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { type AddressInfo, createServer as createSocket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { buildApp, connect, migrateAll, schema } from '@mech-design/server';
+import { connect, migrateAll, schema } from '@mech-design/server';
 import { checkLibrary, importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
+import { createServer } from 'vite';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ENV = join(ROOT, 'deploy/.env');
 const DEMO_LIBRARY = join(ROOT, 'tests/fixtures/library');
 const demo = process.argv.includes('--demo');
 const unknown = process.argv.slice(2).filter((a) => a !== '--demo');
-if (unknown.length) throw new Error(`不认识的参数 ${unknown.join(' ')}。用法：pnpm portal [--demo]`);
+if (unknown.length) throw new Error(`不认识的参数 ${unknown.join(' ')}。用法：pnpm dev [--demo]`);
 const port = Number(process.env.PORT ?? 4317);
+
+/** 确认端口空着；写 0 时由系统分配一个 */
+function freePort(wanted: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const socket = createSocket().once('error', reject);
+    socket.listen(wanted, '127.0.0.1', () => {
+      const { port: actual } = socket.address() as AddressInfo;
+      socket.close(() => resolve(actual));
+    });
+  });
+}
 
 function docker(args: string[]): string {
   try {
@@ -82,8 +95,17 @@ function readRecords() {
   }
 }
 
+try {
+  await freePort(port);
+} catch (e) {
+  if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
+  console.error(`端口 ${port} 已被占用。门户可能已经在运行；要换端口，用 PORT=4318 pnpm dev`);
+  process.exit(1);
+}
+
 const base = process.env.DATABASE_URL ?? localDatabase();
-const { db, close } = connect(demo ? await demoDatabase(base) : base);
+const url = demo ? await demoDatabase(base) : base;
+const { db, close } = connect(url);
 await migrateAll(db);
 
 const library = readRecords();
@@ -104,21 +126,58 @@ if (errors.length) {
   console.log(`已导入：专利 ${written.patents} 件、设计知识与结构 ${written.knowledge} 条`);
 }
 
-console.log('正在构建页面…');
-const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-execFileSync(pnpm, ['--silent', '--filter', '@mech-design/web', 'build', '--logLevel', 'warn'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
+await close();
 
-const app = buildApp({ db, webRoot: join(ROOT, 'packages/web/dist') });
-try {
-  // 还没有登录，只允许本机访问
-  await app.listen({ host: '127.0.0.1', port });
-} catch (e) {
-  await close();
-  if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
-  console.error(`端口 ${port} 已被占用。门户可能已经在运行；要换端口，用 PORT=4318 pnpm portal`);
-  process.exit(1);
+const apiPort = await freePort(0);
+const web = await createServer({
+  root: join(ROOT, 'packages/web'),
+  logLevel: 'warn',
+  clearScreen: false,
+  server: { host: '127.0.0.1', port, strictPort: true, proxy: { '/api': `http://127.0.0.1:${apiPort}` } },
+});
+
+let api: ChildProcess | undefined;
+/** 启动接口，等到能用或启动失败为止 */
+function startApi() {
+  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, API_PORT: String(apiPort) } }));
+  return new Promise<void>((resolve) => {
+    child.once('message', () => resolve());
+    child.once('exit', () => {
+      if (api === child) {
+        api = undefined;
+        console.error('接口已停止。改好代码并保存后会自动重启');
+      }
+      resolve();
+    });
+  });
 }
-console.log(`\n门户已启动：http://localhost:${port}\n按 Ctrl+C 停止`);
+async function stopApi() {
+  const child = api;
+  if (!child) return;
+  api = undefined;
+  await new Promise((resolve) => child.once('exit', resolve).kill());
+}
+
+const watched = ['server', 'shared'].map((name) => join(ROOT, 'packages', name, 'src'));
+web.watcher.add(watched);
+let timer: NodeJS.Timeout | undefined;
+let restarting = Promise.resolve();
+web.watcher.on('all', (_event, file) => {
+  if (!watched.some((dir) => file.startsWith(dir + sep))) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    restarting = restarting.then(async () => {
+      await stopApi();
+      await startApi();
+      if (api) console.log('接口已重启');
+      web.ws.send({ type: 'full-reload' });
+    });
+  }, 200);
+});
+
+await startApi();
+await web.listen();
+console.log(`\n门户已启动：http://localhost:${port}\n改代码后自动刷新；按 Ctrl+C 停止`);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void app.close().then(close).then(() => process.exit(0)));
+  process.once(signal, () => void stopApi().then(() => web.close()).then(() => process.exit(0)));
 }

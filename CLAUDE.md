@@ -8,7 +8,7 @@
 
 ```bash
 pnpm install
-pnpm portal           # 本机打开门户，自动备好数据库；--demo 另加虚构品类
+pnpm dev              # 本机打开门户，自动备好数据库，改代码后自动刷新；--demo 另加虚构品类
 pnpm typecheck
 pnpm test             # 不需要数据库
 pnpm test:db          # 需要 DATABASE_URL，会新建临时库，用完删除
