@@ -1,0 +1,49 @@
+doc_id: "TW106107984"
+family_id: "PAT-SPIN-001"
+country: "TW"
+patent_right_type: "invention"
+publications: ["TW201740801A", "TWI698175B"]
+effective_publication: "TWI698175B"
+text_language: "zh-TW"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots:
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+source_url: "https://patents.google.com/patent/TWI698175B/zh"
+raw_file: "raw/patents/TWI698175B.pdf"
+rights:
+  - countries: ["TW"]
+    public_source_status: "UNKNOWN"
+    official_register_verified: false
+    status_light: "YELLOW"
+    est_expiry: null
+    note: "Google Patents 未给出法律状态，须查 TIPO 登记簿"
+total_claims_count: 4
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+scope_vs_us: "没有『轴向外侧』限定；另要求卡合部，且卡合部与第1轴承之间必须有垫片"
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "TW-C1-F1"
+        source_clause_quote: "一種紡車式捲線器的旋轉傳達機構，是設於具有框體及蓋體的捲線器本體，具備：對於前述框體可旋轉地構成的驅動軸、及可與前述驅動軸一體旋轉地設置的驅動齒輪、及在與前述驅動軸不一致的方向可旋轉地被裝設於前述框體並與前述驅動齒輪嚙合的小齒輪、"
+        feature: "纺车轮主体含箱体(21)与盖体(22)；驱动轴(10)、与其一体旋转的驱动齿轮(11)、与驱动轴交错配置并啮合的小齿轮(12)"
+        structure_terms: [body_with_lid, drive_gear_on_shaft, pinion_skew_mesh]
+      - id: "TW-C1-F2"
+        source_clause_quote: "及設於前述框體且在前述框體及前述驅動軸之間將前述驅動軸可旋轉地支撐的第1軸承、"
+        feature: "第1轴承(26)装于箱体，在箱体与驱动轴之间支承驱动轴"
+        structure_terms: [first_bearing_in_chassis]
+      - id: "TW-C1-F3"
+        source_clause_quote: "及被裝設於前述驅動軸的端部且對於前述第1軸承將前述驅動軸定位的定位構造，"
+        feature: "定位结构(40)装于驱动轴端部，将驱动轴相对第1轴承定位"
+        structure_terms: [shaft_end_positioner]
+      - id: "TW-C1-F4"
+        source_clause_quote: "前述定位構造，是具有：被裝設於前述驅動軸的端部的裝設部、及設於前述裝設部且從前述驅動軸的端部側可與前述第1軸承卡合的卡合部，"
+        feature: "定位结构含装于轴端的安装部(41a)和从轴端一侧与第1轴承卡合的卡合部(41b)"
+        structure_terms: [shaft_end_positioner, positioner_abuts_bearing_from_end]
+      - id: "TW-C1-F5"
+        source_clause_quote: "前述定位構造，是進一步具有：被配置於前述卡合部及前述第1軸承之間的隔件，前述卡合部，是透過前述隔件，卡合於前述第1軸承。"
+        feature: "卡合部与第1轴承之间有垫片(42)，卡合部经垫片卡合于第1轴承"
+        structure_terms: [shim_between_positioner_and_bearing]

@@ -1,0 +1,21 @@
+knowledge:
+  - record_id: "DK-DEMO-001"
+    kind: "baseline"
+    statement: "销轴与孔的间隙"
+    metric: "pin_clearance"
+    value: 0.05
+    unit: "mm"
+    sources: ["US90000001#description"]
+    conditions: "虚构示例"
+    credibility: "虚构示例"
+    reviewed_by: null
+  - record_id: "DK-DEMO-002"
+    kind: "failure_mode"
+    statement: "销轴磨损后页板下垂"
+    applies_to: {component_slots: ["pin_joint"], architectures: ["butt_hinge"]}
+    severity: null
+    required_measure: "说明销轴与孔的润滑方式"
+    sources: ["US90000001#2"]
+    conditions: "虚构示例"
+    credibility: "虚构示例"
+    reviewed_by: null

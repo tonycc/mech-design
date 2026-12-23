@@ -1,0 +1,31 @@
+{
+  "name": "mech-design",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "packageManager": "pnpm@11.7.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --project unit",
+    "test:db": "vitest run --project db",
+    "records:check": "node packages/wiki-compiler/src/cli.ts check",
+    "records:import": "node packages/wiki-compiler/src/cli.ts import",
+    "db:generate": "pnpm --filter @mech-design/server generate",
+    "db:migrate": "node packages/server/src/db/migrate.ts",
+    "domains:check": "node packages/engine/src/cli.ts"
+  },
+  "devDependencies": {
+    "@mech-design/engine": "workspace:*",
+    "@mech-design/server": "workspace:*",
+    "@mech-design/shared": "workspace:*",
+    "@mech-design/wiki-compiler": "workspace:*",
+    "@types/node": "^22.0.0",
+    "drizzle-orm": "^0.45.4",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
+  }
+}

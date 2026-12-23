@@ -1,0 +1,11 @@
+metrics:
+  - id: clearance
+    name: "销轴间隙"
+    unit: "mm"
+    direction: lower_is_better
+    min_credibility_tier: 1
+    key_parameters: [pin_diameter, hole_diameter]
+    tolerance_chains: [pin_clearance_chain]
+    redlines: ["RL-PIN-01"]
+    test_method: "塞规测量"
+    acceptance: "不大于目标值"

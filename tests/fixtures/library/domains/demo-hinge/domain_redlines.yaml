@@ -1,0 +1,2 @@
+redlines:
+  - {id: "RL-PIN-01", name: "最小可加工销轴直径", unit: "mm", severity: HARD_STOP, value: null}

@@ -1,0 +1,44 @@
+doc_id: "KR1020170026074"
+family_id: "PAT-SPIN-001"
+country: "KR"
+patent_right_type: "invention"
+publications: ["KR20170130276A", "KR102723803B1"]
+effective_publication: "KR102723803B1"
+text_language: "ko"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots:
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+source_url: "https://patents.google.com/patent/KR102723803B1/ko"
+raw_file: "raw/patents/KR102723803B1.pdf"
+rights:
+  - countries: ["KR"]
+    public_source_status: "GRANTED_ACTIVE"
+    official_register_verified: false
+    status_light: "RED"
+    est_expiry: "2037-02-28"
+total_claims_count: 5                        # 原文第 6 项已删除，不计入
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+scope_vs_us: "没有『轴向外侧』限定；另要求安装部和从轴端一侧卡合的卡合部"
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "KR-C1-F1"
+        source_clause_quote: "케이스 및 덮개를 가지는 릴 본체에 설치되는 스피닝 릴의 회전 전달 기구에 있어서, 상기 케이스에 대하여 회전 가능하게 구성되는 구동축과, 상기 구동축과 일체 회전 가능하게 설치되는 구동 기어와, 상기 구동축과 어긋나는 방향에 있어서 상기 케이스에 회전 가능하게 지지되고, 상기 구동 기어에 맞물리는 피니언 기어와,"
+        feature: "纺车轮主体含箱体(21)与盖体(22)；驱动轴(10)、与其一体旋转的驱动齿轮(11)、与驱动轴交错配置并啮合的小齿轮(12)"
+        structure_terms: [body_with_lid, drive_gear_on_shaft, pinion_skew_mesh]
+      - id: "KR-C1-F2"
+        source_clause_quote: "상기 케이스에 설치되고, 상기 케이스 및 상기 구동축의 사이에 있어서, 상기 구동축을 회전 가능하게 지지하는 제1 베어링과,"
+        feature: "第1轴承(26)装于箱体，在箱体与驱动轴之间支承驱动轴"
+        structure_terms: [first_bearing_in_chassis]
+      - id: "KR-C1-F3"
+        source_clause_quote: "상기 구동축의 단부(端部)에 장착되고, 상기 제1 베어링에 대하여 상기 구동축을 위치 결정하는 위치 결정 구조를 구비하고,"
+        feature: "定位结构(40)装于驱动轴端部，将驱动轴相对第1轴承定位"
+        structure_terms: [shaft_end_positioner]
+      - id: "KR-C1-F4"
+        source_clause_quote: "상기 위치 결정 구조는, 상기 구동축의 단부에 장착되는 장착부와, 상기 장착부에 설치되고, 또한 상기 구동축의 단부 측으로부터 상기 제1 베어링에 계합(係合) 가능하게 구성되는 계합부를 가지는, 스피닝 릴의 회전 전달 기구."
+        feature: "定位结构含装于轴端的安装部(41a)和从轴端一侧与第1轴承卡合的卡合部(41b)"
+        structure_terms: [shaft_end_positioner, positioner_abuts_bearing_from_end]

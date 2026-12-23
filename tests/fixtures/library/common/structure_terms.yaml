@@ -1,0 +1,2 @@
+structure_terms:
+  - {id: tapered_pin_end, kind: "零件", name: "带锥度的销轴端部", synonyms: ["锥形销端"], key: true}

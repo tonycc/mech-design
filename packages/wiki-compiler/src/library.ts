@@ -1,0 +1,153 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { basename, join, relative } from 'node:path';
+import {
+  CoverageFile, type CoverageRecord, describeError, DomainVocabulary, FamilyRecord, KnowledgeFile, type KnowledgeRecord,
+  PatentRecord, PatentText, type ReferenceRecord, type StructureTerm, StructureTermsFile,
+} from '@mech-design/shared';
+import { parse } from 'yaml';
+import type { z } from 'zod';
+
+/** 跨品类通用知识所在的目录，也是它在数据库里的 domain_id */
+export const COMMON = 'common';
+
+export interface Issue {
+  level: 'error' | 'warning';
+  where: string;
+  message: string;
+}
+export interface PatentFile {
+  where: string;
+  record: PatentRecord;
+  text: PatentText;
+}
+export interface Family {
+  where: string;
+  packageId: string;
+  record: FamilyRecord;
+  patents: PatentFile[];
+}
+export interface Vocabulary {
+  slots: Set<string>;
+  architectures: Set<string> | undefined;
+  terms: StructureTerm[];
+}
+/** 仓库里的全部知识：common/ 加每个 domains/<id>/ */
+export interface Library {
+  root: string;
+  /** 读文件时发现的问题；读不出来的记录不会出现在下面的清单里 */
+  issues: Issue[];
+  vocabularies: Map<string, Vocabulary>;
+  families: Family[];
+  knowledge: { where: string; packageId: string; record: KnowledgeRecord }[];
+  references: { where: string; record: ReferenceRecord }[];
+  coverage: { where: string; packageId: string; record: CoverageRecord }[];
+}
+
+const TEXT = '.text.json';
+const DOMAIN_ENTRIES = [
+  'domain_schema.yaml', 'metrics_and_test_methods.yaml', 'solver_manifest.yaml', 'solvers', 'goal_to_brief_rules.yaml', 'overlay.md',
+  'domain_redlines.yaml', 'brief_templates', 'raw', 'records', 'wiki',
+];
+const COMMON_ENTRIES = ['structure_terms.yaml', 'raw', 'records', 'wiki'];
+
+export function readLibrary(root: string): Library {
+  const issues: Issue[] = [];
+  const rel = (path: string) => relative(root, path);
+  const error = (path: string, message: string) => issues.push({ level: 'error', where: rel(path), message });
+  const library: Library = { root, issues, vocabularies: new Map(), families: [], knowledge: [], references: [], coverage: [] };
+
+  const read = <S extends z.ZodType>(path: string, schema: S): z.output<S> | undefined => {
+    try {
+      const source = readFileSync(path, 'utf8');
+      const result = schema.safeParse(path.endsWith('.json') ? JSON.parse(source) : parse(source));
+      if (result.success) return result.data;
+      for (const message of describeError(result.error)) error(path, message);
+    } catch (e) {
+      error(path, `无法读取：${(e as Error).message}`);
+    }
+    return undefined;
+  };
+  const list = (path: string, kind: 'dir' | 'file'): string[] =>
+    existsSync(path)
+      ? readdirSync(path, { withFileTypes: true })
+          .filter((e) => !e.name.startsWith('.') && (kind === 'dir' ? e.isDirectory() : e.isFile()))
+          .map((e) => join(path, e.name))
+          .sort()
+      : [];
+
+  /** 放错位置或写错名字的内容不会被读到，导入时会当成已删除，所以必须报错 */
+  const expectOnly = (path: string, kind: 'dir' | 'file', allowed: (name: string) => boolean) => {
+    if (!existsSync(path)) return;
+    for (const e of readdirSync(path, { withFileTypes: true })) {
+      if (e.name.startsWith('.')) continue;
+      if (kind === 'dir' ? !e.isDirectory() : !e.isFile()) error(join(path, e.name), kind === 'dir' ? '这里只能放目录' : '这里只能放文件');
+      else if (!allowed(e.name)) error(join(path, e.name), '名称不符合约定，内容不会被读取');
+    }
+  };
+
+  const readRecords = (packageId: string, dir: string) => {
+    expectOnly(join(dir, 'records/patents'), 'dir', () => true);
+    expectOnly(join(dir, 'records/knowledge'), 'file', (n) => n.endsWith('.yaml'));
+    for (const e of existsSync(join(dir, 'records')) ? readdirSync(join(dir, 'records'), { withFileTypes: true }) : []) {
+      const known = e.isDirectory() ? ['patents', 'knowledge'].includes(e.name) : e.name === 'coverage.yaml';
+      if (!known && !e.name.startsWith('.')) error(join(dir, 'records', e.name), '名称不符合约定，内容不会被读取');
+    }
+    for (const path of list(join(dir, 'records/patents'), 'dir')) {
+      const record = read(join(path, 'family.yaml'), FamilyRecord);
+      expectOnly(path, 'file', (n) => n.endsWith('.yaml') || n.endsWith(TEXT));
+      const files = list(path, 'file').map((f) => basename(f)).filter((f) => f.endsWith('.yaml') || f.endsWith(TEXT));
+      const patents: PatentFile[] = [];
+      const ids = new Set(files.filter((f) => f !== 'family.yaml').map((f) => f.replace(/(\.text\.json|\.yaml)$/, '')));
+      for (const id of ids) {
+        const yamlPath = join(path, `${id}.yaml`);
+        if (!files.includes(`${id}.yaml`) || !files.includes(id + TEXT)) {
+          error(join(path, id), '每个申请须同时有 .yaml 和 .text.json');
+          continue;
+        }
+        const patent = read(yamlPath, PatentRecord);
+        const text = read(join(path, id + TEXT), PatentText);
+        if (patent && patent.doc_id !== id) error(yamlPath, `文件名与 doc_id ${patent.doc_id} 不一致`);
+        if (patent && text) patents.push({ where: rel(yamlPath), record: patent, text });
+      }
+      if (!record) continue;
+      if (record.family_id !== basename(path)) error(path, `目录名与 family_id ${record.family_id} 不一致`);
+      library.families.push({ where: rel(path), packageId, record, patents });
+    }
+    for (const path of list(join(dir, 'records/knowledge'), 'file')) {
+      if (!path.endsWith('.yaml')) continue;
+      const file = read(path, KnowledgeFile);
+      for (const record of file?.knowledge ?? []) library.knowledge.push({ where: rel(path), packageId, record });
+      for (const record of file?.references ?? []) library.references.push({ where: rel(path), record });
+    }
+    const coverage = join(dir, 'records/coverage.yaml');
+    if (existsSync(coverage)) {
+      for (const record of read(coverage, CoverageFile)?.coverage ?? []) library.coverage.push({ where: rel(coverage), packageId, record });
+    }
+  };
+
+  const entries = (dir: string, known: readonly string[]) => {
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) if (!name.startsWith('.') && !known.includes(name)) error(join(dir, name), '名称不符合约定，内容不会被读取');
+  };
+  const common = join(root, COMMON);
+  entries(common, COMMON_ENTRIES);
+  expectOnly(join(root, 'domains'), 'dir', () => true);
+  const commonTerms = join(common, 'structure_terms.yaml');
+  library.vocabularies.set(COMMON, {
+    slots: new Set(),
+    architectures: undefined,
+    terms: (existsSync(commonTerms) && read(commonTerms, StructureTermsFile)?.structure_terms) || [],
+  });
+  for (const dir of list(join(root, 'domains'), 'dir')) {
+    entries(dir, DOMAIN_ENTRIES);
+    const vocabulary = read(join(dir, 'domain_schema.yaml'), DomainVocabulary);
+    library.vocabularies.set(basename(dir), {
+      slots: new Set(vocabulary?.component_slots),
+      architectures: vocabulary?.sub_architectures && new Set(vocabulary.sub_architectures.map((a) => a.id)),
+      terms: vocabulary?.structure_terms ?? [],
+    });
+    readRecords(basename(dir), dir);
+  }
+  readRecords(COMMON, common);
+  return library;
+}

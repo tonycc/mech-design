@@ -1,0 +1,48 @@
+{
+ "doc_id": "US90000001",
+ "publication": "US9000001B2",
+ "claims": [
+  {
+   "claim_no": 1,
+   "kind": "independent",
+   "refers_to": [],
+   "text": "A hinge comprising: a first leaf; a second leaf; and a pin joining the leaves, the pin having a tapered end.",
+   "hash": "59d4785c6295"
+  },
+  {
+   "claim_no": 2,
+   "kind": "dependent",
+   "refers_to": [
+    1
+   ],
+   "text": "The hinge of claim 1, wherein a bushing surrounds the pin.",
+   "hash": "7d97f893c488"
+  },
+  {
+   "claim_no": 3,
+   "kind": "independent",
+   "refers_to": [],
+   "text": "A hinge comprising: two leaves; and a pin pressed into one of the leaves.",
+   "hash": "51a2a576a990"
+  },
+  {
+   "claim_no": 4,
+   "kind": "cross_reference",
+   "refers_to": [
+    1
+   ],
+   "text": "A door comprising the hinge of claim 1.",
+   "hash": "e23d28e190c4"
+  },
+  {
+   "claim_no": 5,
+   "kind": "to_confirm",
+   "refers_to": [
+    3
+   ],
+   "text": "The assembly of claim 3, wherein the leaves are steel.",
+   "hash": "d8853ec4d8dc"
+  }
+ ],
+ "description": "The pin is lubricated by an oil groove."
+}

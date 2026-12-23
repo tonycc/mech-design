@@ -1,0 +1,30 @@
+{
+ "doc_id": "KR1020900000002",
+ "publication": "KR900000002B1",
+ "claims": [
+  {
+   "claim_no": 1,
+   "kind": "independent",
+   "refers_to": [],
+   "text": "두 개의 날개판과 상기 날개판을 연결하는 핀을 포함하는 경첩.",
+   "hash": "81981cfa3201"
+  },
+  {
+   "claim_no": 2,
+   "kind": "dependent",
+   "refers_to": [
+    1
+   ],
+   "text": "제1항에 있어서, 상기 핀을 둘러싸는 부싱을 포함하는 경첩.",
+   "hash": "1eec07a6082d"
+  },
+  {
+   "claim_no": 3,
+   "kind": "deleted",
+   "refers_to": [],
+   "text": "삭제",
+   "hash": "6139b6c3ed73"
+  }
+ ],
+ "description": "상기 핀은 윤활 홈을 갖는다."
+}

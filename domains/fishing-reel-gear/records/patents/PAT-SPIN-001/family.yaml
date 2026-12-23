@@ -1,0 +1,9 @@
+family_id: "PAT-SPIN-001"
+title: "纺车轮主齿轴相对主机身第一轴承的端部轴向定位机构"
+assignee_or_author: "Shimano Inc. (Kei Saito)"
+priority_ref: "JP2016-099944A (2016-05-18)"
+members: ["US15450987", "JP2016099944", "EP17163454.6", "KR1020170026074", "TW106107984", "CN201710261438.9"]   # 同族清单与母案、分案关系合并得出，缺一件即报错
+members_checked_on: "2026-12-22"
+applicable_architectures: ["offset_face_gear"]
+design_layer: "tolerance_shim_assembly"
+symptom_tags: ["batch_hand_feel_dispersion", "binding_after_lid_retightening"]

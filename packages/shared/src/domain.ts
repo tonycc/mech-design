@@ -1,0 +1,120 @@
+import { z } from 'zod';
+import { nonEmpty } from './patent.ts';
+import { Unit } from './units.ts';
+
+const id = z.string().regex(/^[a-z][a-z0-9_]*$/, '编号只能用小写字母、数字和下划线');
+const redlineId = z.string().regex(/^RL-[A-Z0-9]+-\d+$/, '红线编号格式应为 RL-类别-序号');
+
+export const StructureTerm = z.strictObject({
+  id,
+  kind: z.enum(['零件', '连接', '位置', '尺寸关系']),
+  name: nonEmpty,
+  /** 只放含义和范围都相同的叫法 */
+  synonyms: z.array(nonEmpty).default([]),
+  /** 该用语包含的具体零件，范围比用语本身小 */
+  includes: z.array(nonEmpty).default([]),
+  key: z.boolean(),
+});
+export type StructureTerm = z.infer<typeof StructureTerm>;
+export const StructureTermsFile = z.strictObject({ structure_terms: z.array(StructureTerm) });
+
+/** 编译知识包只需要这几项，领域包其余内容未齐时也能先入库专利 */
+export const DomainVocabulary = z.looseObject({
+  component_slots: z.array(id).min(1),
+  structure_terms: z.array(StructureTerm),
+  sub_architectures: z.array(z.looseObject({ id })).optional(),
+});
+export type DomainVocabulary = z.infer<typeof DomainVocabulary>;
+
+const Parameter = z
+  .strictObject({
+    id,
+    name: nonEmpty,
+    type: z.enum(['number', 'integer', 'string', 'boolean']),
+    unit: Unit.optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    options: z.array(nonEmpty).optional(),
+  })
+  .refine((p) => (p.type !== 'number' && p.type !== 'integer') || p.unit !== undefined, '数值参数必须写单位，无量纲写 "1"');
+
+export const DomainSchema = z.strictObject({
+  sub_architectures: z.array(z.strictObject({ id, name: nonEmpty })).min(1),
+  component_slots: z.array(id).min(1),
+  parameters: z.array(Parameter).min(1),
+  dimension_chains: z.array(z.strictObject({ id, name: nonEmpty, parameters: z.array(id).min(2) })),
+  structure_options: z
+    .array(
+      z.strictObject({
+        id,
+        name: nonEmpty,
+        sub_architectures: z.array(id).min(1),
+        component_slots: z.array(id).min(1),
+        dimension_chains: z.array(id).default([]),
+      }),
+    )
+    .min(1),
+  load_spectrum: z.array(Parameter).min(1),
+  structure_terms: z.array(StructureTerm).min(1),
+});
+export type DomainSchema = z.infer<typeof DomainSchema>;
+
+export const MetricsFile = z.strictObject({
+  metrics: z
+    .array(
+      z.strictObject({
+        id,
+        name: nonEmpty,
+        unit: Unit,
+        direction: z.enum(['higher_is_better', 'lower_is_better', 'on_target']),
+        min_credibility_tier: z.int().min(1).max(4),
+        key_parameters: z.array(id).min(1),
+        tolerance_chains: z.array(id).default([]),
+        redlines: z.array(redlineId).default([]),
+        test_method: nonEmpty,
+        acceptance: nonEmpty,
+      }),
+    )
+    .min(1),
+});
+export type MetricsFile = z.infer<typeof MetricsFile>;
+
+export const SolverManifest = z.strictObject({
+  solvers: z
+    .array(
+      z.strictObject({
+        id,
+        name: nonEmpty,
+        tier: z.int().min(1).max(4),
+        entry: z.string().regex(/^solvers\/[\w-]+\.ts$/, '应指向 solvers/ 下的 .ts 文件'),
+        sub_architectures: z.array(id).min(1),
+        metrics: z.array(id).min(1),
+        self_test: z.strictObject({
+          input: z.record(z.string(), z.unknown()),
+          expected: z.record(id, z.number()),
+          tolerance: z.number().positive(),
+        }),
+      }),
+    )
+    .min(1),
+});
+export type SolverManifest = z.infer<typeof SolverManifest>;
+
+/** 产品只带空白模板，真实值存在客户系统，所以 value 只能是 null */
+export const RedlinesFile = z.strictObject({
+  redlines: z
+    .array(
+      z.strictObject({
+        id: redlineId,
+        name: nonEmpty,
+        unit: Unit.nullable(),
+        severity: z.enum(['HARD_STOP', 'COST_GATE', 'ADVISORY']),
+        value: z.null('产品自带的模板不能填值'),
+      }),
+    )
+    .min(1),
+});
+export type RedlinesFile = z.infer<typeof RedlinesFile>;
+
+/** 求解器入口文件须导出的函数：输入参数，返回“指标编号 → 数值” */
+export type Solve = (input: Record<string, unknown>) => Record<string, number> | Promise<Record<string, number>>;

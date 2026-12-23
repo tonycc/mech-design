@@ -1,0 +1,36 @@
+doc_id: "US90000001"
+family_id: "FAM-DEMO"
+country: "US"
+patent_right_type: "invention"
+publications: ["US20900000001A1", "US9000001B2"]
+effective_publication: "US9000001B2"
+text_language: "en"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots: {demo-hinge: ["pin_joint"]}
+source_url: "https://example.com/US9000001B2"
+raw_file: "raw/patents/US9000001B2.txt"
+rights:
+  - {countries: ["US"], public_source_status: "GRANTED_ACTIVE", official_register_verified: false, status_light: "RED"}
+total_claims_count: 5
+independent_claim_numbers: [1, 3]
+cross_reference_claim_numbers: [4]
+to_confirm_claim_numbers: [5]
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "US-C1-F1"
+        source_clause_quote: "A hinge comprising: a first leaf; a second leaf; and"
+        feature: "两片页板"
+        structure_terms: [two_leaves]
+      - id: "US-C1-F2"
+        source_clause_quote: "a pin joining the leaves, the pin having a tapered end."
+        feature: "销轴连接两片页板，端部带锥度"
+        structure_terms: [pin_joins_leaves, tapered_pin_end]
+  - claim_no: 3
+    elements:
+      - id: "US-C3-F1"
+        source_clause_quote: "A hinge comprising: two leaves; and a pin pressed into one of the leaves."
+        feature: "两片页板，销轴压入其中一片"
+        structure_terms: [two_leaves, pin_joins_leaves]

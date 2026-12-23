@@ -1,0 +1,50 @@
+# kind: mechanism | baseline | material | tolerance | failure_mode | design_around | term
+# 定量结论另填 metric、value、unit，有数值就必须有单位
+knowledge:
+  - record_id: "DK-SPIN-001"
+    kind: "design_around"
+    statement: "去掉垫片 42：只有台湾版 Claim 1 在字面上缺少要件；美、日、欧、韩、中的独立权利要求都不要求垫片"
+    sources: ["US15450987#1", "US15450987#7", "JP2016099944#1", "EP17163454.6#1", "KR1020170026074#1", "TW106107984#1", "CN201710261438.9#1"]
+    conditions: "只看字面，逐国判断，不得用一国结论套用他国"
+    credibility: "人工分析，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "DK-SPIN-002"
+    kind: "design_around"
+    statement: "侧盖第2轴承处不留间隙 D：六地独立权利要求都不要求该间隙，不能据此规避"
+    sources: ["US15450987#1", "US15450987#7", "JP2016099944#1", "EP17163454.6#1", "KR1020170026074#1", "TW106107984#1", "CN201710261438.9#1"]
+    conditions: "只看字面，逐国判断，不得用一国结论套用他国"
+    credibility: "人工分析，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "DK-SPIN-003"
+    kind: "design_around"
+    statement: "取消装在驱动轴端部的定位结构，回到主齿背面抵靠侧盖轴承的传统架构"
+    literal_check: "六地独立权利要求都要求该定位结构，字面上均缺少此要件；传统架构是否落入其他专利须另查"
+    sources: ["US15450987#1", "US15450987#7", "JP2016099944#1", "EP17163454.6#1", "KR1020170026074#1", "TW106107984#1", "CN201710261438.9#1"]
+    conditions: "只看字面，逐国判断，不得用一国结论套用他国"
+    credibility: "人工分析，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "DK-SPIN-004"
+    kind: "design_around"
+    statement: "在箱体腔体内部、第1轴承轴向内侧通过轴肩定位"
+    literal_check: "US 缺少『轴向外侧』要件；EP/KR/TW 缺少从轴端一侧卡合的卡合部；JP/CN 没有这两项限定，轴肩是否算『装于驱动轴端部的定位结构』须由代理人判断"
+    sources: ["US15450987#1", "US15450987#7", "JP2016099944#1", "EP17163454.6#1", "KR1020170026074#1", "TW106107984#1", "CN201710261438.9#1"]
+    conditions: "只看字面，逐国判断，不得用一国结论套用他国"
+    credibility: "人工分析，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "DK-SPIN-005"
+    kind: "design_around"
+    statement: "若仅将定位件从『驱动轴最末端』微移至紧邻轴承外端面，或将零件一体成型但实现相同方式-功能-效果，仍存在等同侵权风险，须交专利代理人评估。"
+    sources: ["US15450987#1", "US15450987#7", "JP2016099944#1", "EP17163454.6#1", "KR1020170026074#1", "TW106107984#1", "CN201710261438.9#1"]
+    conditions: "只看字面，逐国判断，不得用一国结论套用他国"
+    credibility: "人工分析，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "DK-SPIN-006"
+    kind: "failure_mode"
+    statement: "调整啮合时须拆装侧盖，侧盖重装的安装精度会影响主齿与小齿的啮合精度"
+    applies_to: {component_slots: ["main_shaft_axial_datum", "shim_adjustment"], architectures: ["offset_face_gear"]}
+    severity: null                             # 由研发负责人核对时填写，填写前不参与阻塞判定
+    required_measure: "说明轴向定位基准设在哪个零件上，以及调整啮合时是否需要拆装侧盖"
+    sources: ["US15450987#description"]
+    conditions: "主齿与侧盖侧轴承之间用垫片调整间隙的传统结构"
+    credibility: "专利披露，无实测数据"
+    reviewed_by: null

@@ -1,0 +1,15 @@
+# 具体品类尚未选定，目前只有样板专利用到的部位和标准用语
+component_slots: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+
+structure_terms:
+  - {id: body_with_lid, kind: "零件", name: "箱体与盖体组成的本体", synonyms: ["壳体与侧盖"], key: true}
+  - {id: drive_gear_on_shaft, kind: "连接", name: "驱动齿轮与驱动轴一体旋转", synonyms: [], key: true}
+  - {id: pinion_skew_mesh, kind: "位置", name: "小齿轮与驱动轴交错并啮合", synonyms: [], key: true}
+  - {id: first_bearing_in_chassis, kind: "连接", name: "第1轴承装于箱体并支承驱动轴", synonyms: [], key: true}
+  - {id: shaft_end_positioner, kind: "连接", name: "驱动轴端部的轴向定位件", synonyms: [], includes: ["定位螺钉", "端盖", "卡簧"], key: true}
+  - {id: positioner_outboard_of_bearing, kind: "位置", name: "定位件位于第1轴承轴向外侧", synonyms: [], key: true}
+  - {id: positioner_abuts_bearing_from_end, kind: "连接", name: "定位件从轴端一侧与第1轴承卡合", synonyms: [], key: true}
+  - {id: positioner_threaded_into_shaft, kind: "连接", name: "定位件外螺纹旋入驱动轴内螺纹", synonyms: [], key: true}
+  - {id: shim_between_positioner_and_bearing, kind: "零件", name: "定位件与第1轴承之间的垫片", synonyms: ["调整垫片"], includes: ["平垫圈", "弹性垫圈"], key: true}
+  - {id: bearing_in_chassis_boss, kind: "位置", name: "第1轴承设于箱体一侧凸起部", synonyms: [], key: true}
+  - {id: handle_on_boss_side, kind: "位置", name: "手柄装于该凸起部一侧", synonyms: [], key: true}
