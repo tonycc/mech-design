@@ -30,6 +30,8 @@ describe('专利号', () => {
     expect(pick('EP3000001B1', 'EP3000001B8')).toBe('EP3000001B1');
     expect(pick('US10000001B2', 'US10000001C1')).toBe('US10000001B2');
     expect(pick('EP3000001B1', 'EP3000001B9')).toBe('EP3000001B9');
+    // 异议后修改的 B2 比更正 B1 的 B9 新
+    expect(pick('EP3000001B1', 'EP3000001B9', 'EP3000001B2')).toBe('EP3000001B2');
     expect(pick('DE19600001A1', 'DE19600001C2')).toBe('DE19600001C2');
     // 只知道更正页时也已授权，不能用公开文本顶替
     expect(pick('EP3000001A1', 'EP3000001B8')).toBe('EP3000001B8');

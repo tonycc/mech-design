@@ -60,10 +60,13 @@ const hasNoText = (publication: string) => /^A[3-9]$/.test(kindOf(publication));
 /** 更正页和美国的再审证书：说明已经授权，但没有完整的权利要求。B9 是更正后的全文，德国 C2、俄罗斯 C1 是授权文本，都不在此列 */
 const isNotice = (publication: string) => /^[A-Z]8$/.test(kindOf(publication)) || (officeOf(publication) === 'US' && /^C\d$/.test(kindOf(publication)));
 
+/** 同类文本里种类代码靠后的较新；欧洲 B9 多是对 B1 的更正，异议后修改的 B2 比它新 */
+const recency = (publication: string) => (officeOf(publication) === 'EP' && kindOf(publication) === 'B9' ? 'B1+' : kindOf(publication));
+
 /** 从同一申请的各个文本里选出拆解所用的：有授权文本的一定用授权文本，同类取较新的。只看号码，抓取和核对已有记录时结果才一致 */
 export function chooseEffective(publications: Iterable<string>): string {
   const order = (p: string) => (grantStateOf(p) === 'granted' ? (isNotice(p) ? 2 : 3) : hasNoText(p) ? 0 : 1);
-  return [...publications].sort((a, b) => order(b) - order(a) || kindOf(b).localeCompare(kindOf(a)) || b.localeCompare(a))[0]!;
+  return [...publications].sort((a, b) => order(b) - order(a) || (recency(b) < recency(a) ? -1 : recency(b) > recency(a) ? 1 : 0) || b.localeCompare(a))[0]!;
 }
 
 /** 去掉种类代码后的号码。发明与实用新型会重号，所以另带权利类型 */
