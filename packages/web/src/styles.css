@@ -54,6 +54,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Element Plus 的下拉框高度写死为 32，不跟随 --el-component-size */
+.el-select__wrapper { min-height: var(--el-component-size); }
 
 body {
   margin: 0;

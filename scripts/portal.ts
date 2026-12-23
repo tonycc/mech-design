@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { type IncomingMessage, request, type ServerResponse } from 'node:http';
 import { createServer as createSocket } from 'node:net';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
@@ -12,6 +12,7 @@ import { connect, migrateAll, schema } from '@mech-design/server';
 import { checkLibrary, importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
+import { loadSourceKeys } from './source-keys.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
@@ -62,7 +63,8 @@ function localDatabase(): string {
   if (!DATABASE_URL) throw new Error('deploy/.env 里没有 DB_PASSWORD，请补上后重试');
   if (new URL(DATABASE_URL).port !== DB_PORT) throw new Error(`deploy/.env 里 DATABASE_URL 的端口与 DB_PORT（${DB_PORT}）不一致，请改成相同的`);
   console.log('正在启动数据库…');
-  docker(['compose', '-f', join(ROOT, 'deploy/compose.yaml'), '--env-file', ENV, 'up', '-d', '--wait']);
+  // 需要的变量已读入环境。不让它读 deploy/.env：格式不对时，它的报错会带出里面的密钥
+  docker(['compose', '-f', join(ROOT, 'deploy/compose.yaml'), '--env-file', devNull, 'up', '-d', '--wait']);
   return DATABASE_URL;
 }
 
@@ -102,10 +104,11 @@ try {
   process.exit(1);
 }
 
+loadSourceKeys(ENV);
 const base = process.env.DATABASE_URL ?? localDatabase();
 const url = demo ? await demoDatabase(base) : base;
 const { db, close } = connect(url);
-await migrateAll(db);
+await migrateAll(db, { collection: true });
 
 const library = readRecords();
 const errors = checkLibrary(library).filter((i) => i.level === 'error');
