@@ -5,7 +5,7 @@ import { type Api, saveApi } from '../lib/api.ts';
 import { SOURCE_KIND, SOURCE_METHOD, SOURCE_STATE, SOURCE_USE } from '../lib/labels.ts';
 
 const props = defineProps<{ source: Api['dataSources'][number] | null }>();
-const emit = defineEmits<{ close: []; saved: [] }>();
+defineEmits<{ close: [] }>();
 
 const s = props.source;
 const form = reactive({
@@ -25,6 +25,9 @@ const saving = ref(false);
 const failure = ref('');
 const errors = ref<Record<string, string>>({});
 
+/** 保存还没有结果时不能关闭，否则看不到失败原因 */
+const closing = (done: () => void) => { if (!saving.value) done(); };
+
 async function save() {
   if (saving.value) return;
   failure.value = '';
@@ -42,8 +45,7 @@ async function save() {
   }
   saving.value = true;
   try {
-    await saveApi(s ? 'PUT' : 'POST', s ? `data-sources/${s.id}` : 'data-sources', checked.data);
-    emit('saved');
+    await saveApi(s ? 'PUT' : 'POST', s ? `data-sources/${s.id}` : 'data-sources', s ? { revision: s.revision, source: checked.data } : checked.data);
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;
@@ -54,7 +56,7 @@ async function save() {
 </script>
 
 <template>
-  <ElDialog v-model="visible" :title="s?.name ?? '新增数据源'" width="min(560px, calc(100vw - 28px))" :close-on-click-modal="false" @closed="$emit('close')">
+  <ElDialog v-model="visible" :title="s?.name ?? '新增数据源'" width="min(560px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="$emit('close')">
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <ElFormItem label="名称" :error="errors.name"><ElInput v-model="form.name" /></ElFormItem>
@@ -80,7 +82,7 @@ async function save() {
         <ElRadioGroup v-model="form.state"><ElRadio v-for="x in SOURCE_STATES" :key="x" :value="x">{{ SOURCE_STATE[x] }}</ElRadio></ElRadioGroup>
       </ElFormItem>
       <div class="actions">
-        <ElButton @click="visible = false">取消</ElButton>
+        <ElButton :disabled="saving" @click="visible = false">取消</ElButton>
         <ElButton type="primary" native-type="submit" :loading="saving">保存</ElButton>
       </div>
     </ElForm>

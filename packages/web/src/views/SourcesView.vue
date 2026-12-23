@@ -10,6 +10,11 @@ type Source = Api['dataSources'][number];
 const { data, error, loading, reload } = useApi<Api['dataSources']>(() => ({ path: 'data-sources' }));
 /** 正在填写的数据源；新增时 source 为 null */
 const editing = ref<{ source: Source | null } | null>(null);
+/** 没保存也重新读取：别处改过时，再打开要看到新内容 */
+const closed = () => {
+  editing.value = null;
+  void reload();
+};
 </script>
 
 <template>
@@ -39,7 +44,7 @@ const editing = ref<{ source: Source | null } | null>(null);
         </ElTable>
       </section>
     </template>
-    <SourceDialog v-if="editing" :source="editing.source" @close="editing = null" @saved="reload" />
+    <SourceDialog v-if="editing" :source="editing.source" @close="closed" />
   </div>
 </template>
 

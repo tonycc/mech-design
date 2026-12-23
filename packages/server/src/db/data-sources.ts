@@ -1,5 +1,5 @@
-import { type DataSourceInput, fetchBlocker } from '@mech-design/shared';
-import { asc, DrizzleQueryError, eq } from 'drizzle-orm';
+import { type DataSourceInput, type DataSourceUpdate, fetchBlocker } from '@mech-design/shared';
+import { and, asc, DrizzleQueryError, eq, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { dataSources } from './collection-schema.ts';
 
@@ -28,9 +28,13 @@ export async function createDataSource(db: Db, input: DataSourceInput) {
 }
 
 /** 没有这个数据源时返回 null */
-export async function updateDataSource(db: Db, id: number, input: DataSourceInput) {
-  const [row] = await uniqueName(input.name, () => db.update(dataSources).set(input).where(eq(dataSources.id, id)).returning());
-  return row ? describe(row) : null;
+export async function updateDataSource(db: Db, id: number, { revision, source }: DataSourceUpdate) {
+  const [row] = await uniqueName(source.name, () =>
+    db.update(dataSources).set({ ...source, revision: sql`${dataSources.revision} + 1` }).where(and(eq(dataSources.id, id), eq(dataSources.revision, revision))).returning());
+  if (row) return describe(row);
+  const [current] = await db.select({ name: dataSources.name }).from(dataSources).where(eq(dataSources.id, id));
+  if (current) throw new UserError(`“${current.name}”已在别处改过，没有保存。请关闭后重新打开再改`);
+  return null;
 }
 
 /** 抓取前必须经过这里：待确认、已停用和不用于抓取的数据源一律拒绝 */

@@ -20,6 +20,8 @@ export const dataSources = pgTable(
     /** 环境变量的名称，不是密钥 */
     keyVariable: text('key_variable'),
     state: text('state', { enum: SOURCE_STATES }).notNull(),
+    /** 每次修改加 1 */
+    revision: integer('revision').notNull().default(1),
   },
   (t) => [
     oneOf('data_source_kind_valid', t.kind, SOURCE_KINDS),

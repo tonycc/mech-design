@@ -1,0 +1,145 @@
+{
+  "id": "2db36dc5-3c3e-4411-b8dc-59bad3704006",
+  "prevId": "3b8bbb8e-285b-44cb-b400-37a033beaf93",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.data_sources": {
+      "name": "data_sources",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "data_sources_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region": {
+          "name": "region",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uses": {
+          "name": "uses",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "interval_seconds": {
+          "name": "interval_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retries": {
+          "name": "retries",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_variable": {
+          "name": "key_variable",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "data_source_name_unique": {
+          "name": "data_source_name_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "name"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "data_source_kind_valid": {
+          "name": "data_source_kind_valid",
+          "value": "\"data_sources\".\"kind\" in ('patent', 'paper', 'standard_manual', 'vendor')"
+        },
+        "data_source_method_valid": {
+          "name": "data_source_method_valid",
+          "value": "\"data_sources\".\"method\" in ('by_number', 'api', 'import_list', 'upload', 'link_only')"
+        },
+        "data_source_state_valid": {
+          "name": "data_source_state_valid",
+          "value": "\"data_sources\".\"state\" in ('to_confirm', 'enabled', 'disabled')"
+        },
+        "data_source_key_is_variable_name": {
+          "name": "data_source_key_is_variable_name",
+          "value": "\"data_sources\".\"key_variable\" ~ '^SOURCE_KEY_[A-Z0-9_]+$'"
+        },
+        "data_source_fetch_needs_limits": {
+          "name": "data_source_fetch_needs_limits",
+          "value": "not (\"data_sources\".\"uses\" ? 'fetch') or (\"data_sources\".\"method\" in ('by_number', 'api') and \"data_sources\".\"url\" <> '' and \"data_sources\".\"interval_seconds\" >= 1 and \"data_sources\".\"interval_seconds\" is not null and \"data_sources\".\"retries\" between 0 and 10 and \"data_sources\".\"retries\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

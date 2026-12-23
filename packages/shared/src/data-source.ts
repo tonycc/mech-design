@@ -7,13 +7,19 @@ export const SOURCE_STATES = ['to_confirm', 'enabled', 'disabled'] as const;
 /** 能由程序自动取原文的获取方式 */
 const FETCH_METHODS: readonly string[] = ['by_number', 'api'];
 
-const SECRET_WORDS = new Set([
-  'key', 'apikey', 'accesskey', 'secretkey', 'token', 'accesstoken', 'secret', 'clientsecret', 'password', 'passwd', 'pwd',
-  'auth', 'authorization', 'sig', 'signature', 'credential', 'credentials',
-]);
+const SECRET_WORDS = new Set(['token', 'secret', 'password', 'passwd', 'pwd', 'auth', 'authorization', 'sig', 'signature', 'credential', 'credentials', 'jwt']);
+/** 连写的密钥参数，如 apikey、authkey；不能只看结尾，否则会误伤 monkey */
+const SECRET_COMPOUND = /^(?:api|app|auth|access|service|consumer|subscription|client|secret|private|user|session|refresh|bearer|id)(?:key|token|secret)$/;
+/** 与 key 连用时不是密钥的词，如 sort_key */
+const PLAIN_KEY = new Set(['sort', 'order', 'group', 'search', 'publication']);
 /** 按整词判断，免得把 keyword、author、design 当成密钥 */
-const namesSecret = (param: string) =>
-  param.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).some((word) => SECRET_WORDS.has(word));
+function namesSecret(param: string): boolean {
+  const words = param.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return words.some((word, i) => SECRET_WORDS.has(word) || SECRET_COMPOUND.test(word) || (word === 'key' && !PLAIN_KEY.has(words[i - 1] ?? '')));
+}
+/** 锚点里只有“名=值”才是参数，#key-features 这类是页内位置 */
+const hashParams = (hash: string) => hash.split(/[#?&]/).filter((part) => part.includes('=')).flatMap((part) => [...new URLSearchParams(part).keys()]);
+
 /** 地址会显示在页面上，不能带密钥。返回不合格的原因，不带上地址原文 */
 function addressProblem(value: string): string | null {
   let url: URL;
@@ -24,18 +30,21 @@ function addressProblem(value: string): string | null {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return '地址须以 http:// 或 https:// 开头';
   if (url.username || url.password) return '地址里不能带账号和密码';
-  const names = [...url.searchParams.keys(), ...new URLSearchParams(url.hash.replace(/^#/, '')).keys()];
+  const names = [...url.searchParams.keys(), ...hashParams(url.hash)];
   if (names.some(namesSecret)) return '地址里不能带密钥，请把密钥放到服务端环境变量';
   return null;
 }
 
+const singleLine = (label: string, max: number) =>
+  z.string(`没有填写${label}`).trim().max(max, `${label}最多 ${max} 个字`).regex(/^\P{Cc}*$/u, `${label}里有不能保存的控制字符`);
+
 /** 新增和修改数据源时填写的内容 */
 export const DataSourceInput = z
   .strictObject({
-    name: z.string('没有填写名称').trim().min(1, '没有填写名称').max(60, '名称最多 60 个字'),
+    name: singleLine('名称', 60).min(1, '没有填写名称'),
     kind: z.enum(SOURCE_KINDS, '没有选择内容'),
-    region: z.string().trim().max(60, '地区最多 60 个字'),
-    url: z.string().trim().max(500, '地址最多 500 个字').superRefine((value, ctx) => {
+    region: singleLine('地区', 60),
+    url: singleLine('地址', 500).superRefine((value, ctx) => {
       const problem = value && addressProblem(value);
       if (problem) ctx.addIssue({ code: 'custom', message: problem });
     }),
@@ -58,6 +67,10 @@ export const DataSourceInput = z
     if (s.retries === null) need('retries', '用于抓取时须填写重试次数');
   });
 export type DataSourceInput = z.infer<typeof DataSourceInput>;
+
+/** 修改时带上打开弹窗时的版本，已被别处改过的不覆盖 */
+export const DataSourceUpdate = z.strictObject({ revision: z.int('版本不正确').min(1, '版本不正确').max(2_147_483_647, '版本不正确'), source: DataSourceInput });
+export type DataSourceUpdate = z.infer<typeof DataSourceUpdate>;
 
 /** 不能用来抓取的原因；可以抓取时返回 null */
 export function fetchBlocker(source: Pick<DataSourceInput, 'state' | 'uses' | 'keyVariable'>, keyReady: boolean): string | null {
