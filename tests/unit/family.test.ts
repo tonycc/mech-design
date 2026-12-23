@@ -43,7 +43,7 @@ describe('专利号', () => {
     expect(pick('EP3000001A1', 'EP3000001B8')).toBe('EP3000001B8');
   });
   it('译本和国际申请不单独成件；德国 T5 和日本 JPWO 是独立的申请', () => {
-    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0', 'SE0800001D0', 'AU2008900001A0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished', 'unpublished', 'unpublished']);
+    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0', 'HU0800001D0', 'AU2008900001A0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished', undefined, undefined]);
   });
 });
 

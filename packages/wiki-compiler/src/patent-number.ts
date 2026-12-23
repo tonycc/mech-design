@@ -47,7 +47,8 @@ export function notMember(publication: string): { kind: 'pct' | 'translation' | 
   const kind = kindOf(publication);
   if (office === 'WO') return { kind: 'pct', reason: '国际申请本身不是专利权，须看它进入了哪些国家；没有列出的国家可能尚未公开' };
   if (!PatentOffice.safeParse(office).success) return { kind: 'unknown_office', reason: '不认识的国家或地区代码，没有收入' };
-  if (/^[AD]0$/.test(kind)) return { kind: 'unpublished', reason: '只是优先权申请，没有公开文本' };
+  // 其他国家的 D0、A0 可能是正式申请，没有核对过的不排除
+  if (office === 'GB' && kind === 'D0') return { kind: 'unpublished', reason: '只登记了申请，没有公开文本' };
   if (office === 'DE' && /^D\d$/.test(kind)) return { kind: 'translation', reason: '欧洲专利在德国的授权公告，归入该欧洲专利' };
   // 德国的 T5 是国际申请进入德国后的公开文本，不是译本
   const translation = /^T[1-4]?$/.test(kind) || (/^E\d?$/.test(kind) && ['AT', 'PT'].includes(office));
