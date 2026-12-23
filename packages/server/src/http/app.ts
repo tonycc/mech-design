@@ -1,8 +1,9 @@
 import fastifyStatic from '@fastify/static';
-import { Jurisdiction } from '@mech-design/shared';
+import { DataSourceInput, Jurisdiction } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
+import { createDataSource, listDataSources, updateDataSource } from '../db/data-sources.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
@@ -17,9 +18,10 @@ const localToday = () => {
 const countries = z.string().default('').transform((s) => [...new Set(s.split(',').filter(Boolean))]).pipe(z.array(Jurisdiction));
 const Countries = z.object({ countries });
 const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(1) });
+const SourceId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 门户的只读接口。还没有登录，只能监听本机地址；页面文件放在 webRoot */
+/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot */
 export function buildApp({ db, webRoot, today = localToday }: { db: Db; webRoot?: string; today?: () => string }) {
   const app = fastify({ routerOptions: { maxParamLength: 200 } });
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
@@ -31,11 +33,11 @@ export function buildApp({ db, webRoot, today = localToday }: { db: Db; webRoot?
     if (value === null) throw Object.assign(new UserError('没有找到'), { statusCode: 404 });
     return value;
   };
-  app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
+  app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof UserError) return reply.code(error.statusCode ?? 400).send({ message: error.message });
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
     console.error(error);
-    return reply.code(500).send({ message: '读取失败，请查看启动门户的窗口里的报错' });
+    return reply.code(500).send({ message: `${request.method === 'GET' ? '读取' : '保存'}失败，请查看启动门户的窗口里的报错` });
   });
 
   const id = (params: unknown) => (params as { id: string }).id;
@@ -58,6 +60,9 @@ export function buildApp({ db, webRoot, today = localToday }: { db: Db; webRoot?
     const { q, countries: places } = parse(Text, r.query);
     return findFailures(db, { text: q, countries: places, on: today() });
   });
+  app.get('/api/data-sources', () => listDataSources(db));
+  app.post('/api/data-sources', (r) => createDataSource(db, parse(DataSourceInput, r.body)));
+  app.put('/api/data-sources/:id', async (r) => found(await updateDataSource(db, parse(SourceId, id(r.params)), parse(DataSourceInput, r.body))));
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
   return app;
 }
@@ -75,4 +80,5 @@ export interface Api {
   status: Awaited<ReturnType<typeof getStatusMatrix>>;
   search: Awaited<ReturnType<typeof searchLibrary>>;
   failures: Awaited<ReturnType<typeof findFailures>>;
+  dataSources: Awaited<ReturnType<typeof listDataSources>>;
 }

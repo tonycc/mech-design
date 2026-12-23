@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Collection, Connection, Cpu, Finished, Lock, Menu, SetUp, Opportunity } from '@element-plus/icons-vue';
+import { Collection, Connection, Cpu, Coin, Finished, Lock, Menu, SetUp, Opportunity } from '@element-plus/icons-vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { pageTitle } from '../lib/state.ts';
@@ -19,6 +19,7 @@ const back = () => (window.history.state?.back ? router.back() : router.push('/k
 
 const groups = [
   { name: '知识库', items: [{ key: 'kb', name: '目录', icon: Collection }, { key: 'knowledge', name: '设计知识', icon: Opportunity }] },
+  { name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }] },
   { name: '系统', items: [{ key: '', name: 'MCP 接入', icon: Connection }] },
   { name: '设计项目', items: [{ key: '', name: '智能体设计', icon: Cpu }, { key: '', name: '独立审查', icon: Finished }, { key: '', name: '样机实测', icon: Lock }] },
 ];

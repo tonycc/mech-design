@@ -5,18 +5,26 @@ export type { Api };
 /** 去掉 undefined 的查询参数；数组用逗号连接 */
 type Query = Record<string, string | string[] | undefined>;
 
-export async function fetchApi<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
+export function fetchApi<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v !== undefined) params.set(k, Array.isArray(v) ? v.join(',') : v);
+  return send<T>(`${path}?${params}`, signal ? { signal } : {}, '读取失败');
+}
+
+export function saveApi<T>(method: 'POST' | 'PUT', path: string, body: unknown): Promise<T> {
+  return send<T>(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, '保存失败');
+}
+
+async function send<T>(path: string, init: RequestInit, failure: string): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api/${path}?${params}`, signal ? { signal } : {});
+    response = await fetch(`/api/${path}`, init);
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (init.signal?.aborted) throw e;
     throw new Error('连不上门户服务，请确认启动窗口还开着');
   }
   const body = (await response.json().catch(() => ({}))) as T & { message?: string };
-  if (!response.ok) throw new Error(body.message ?? '读取失败');
+  if (!response.ok) throw new Error(body.message ?? failure);
   return body;
 }
 

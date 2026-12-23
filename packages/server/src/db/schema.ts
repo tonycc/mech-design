@@ -4,11 +4,9 @@ import {
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import {
-  type AnyPgColumn, boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text,
+  boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text,
 } from 'drizzle-orm/pg-core';
-
-const oneOf = (name: string, column: AnyPgColumn, values: readonly string[]) =>
-  check(name, sql`${column} in (${sql.raw(values.map((v) => `'${v}'`).join(', '))})`);
+import { oneOf } from './one-of.ts';
 
 // 以下 7 张表的内容全部来自知识包，导入时整体替换；客户自己的数据另建表，不写进这里
 

@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["packages/*/src", "packages/*/*.config.ts", "scripts", "packages/web/scripts", "tests", "*.config.ts"],
+  "include": ["packages/*/src", "packages/*/*.config.ts", "scripts", "packages/*/scripts", "tests", "*.config.ts"],
   "exclude": ["packages/web/src", "packages/web/vite.config.ts"]
 }

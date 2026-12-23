@@ -4,7 +4,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "generate": "drizzle-kit generate"
+    "generate": "node scripts/generate.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

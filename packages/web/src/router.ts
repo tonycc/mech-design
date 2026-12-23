@@ -7,6 +7,7 @@ import PatentsView from './views/PatentsView.vue';
 import PatentView from './views/PatentView.vue';
 import SearchView from './views/SearchView.vue';
 import SlotView from './views/SlotView.vue';
+import SourcesView from './views/SourcesView.vue';
 import StatusView from './views/StatusView.vue';
 import StructureView from './views/StructureView.vue';
 
@@ -35,6 +36,7 @@ export const router = createRouter({
     { path: '/search', component: SearchView, meta: { title: '搜索', nav: 'kb' } },
     { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
     { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
+    { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources' } },
     { path: '/:rest(.*)*', redirect: '/kb' },
   ],
 });

@@ -105,7 +105,7 @@ try {
 const base = process.env.DATABASE_URL ?? localDatabase();
 const url = demo ? await demoDatabase(base) : base;
 const { db, close } = connect(url);
-await migrateAll(db);
+await migrateAll(db, { collection: true });
 
 const library = readRecords();
 const errors = checkLibrary(library).filter((i) => i.level === 'error');

@@ -17,11 +17,13 @@ pnpm records:check    # 检查专利与设计知识记录
 pnpm domains:check    # 检查领域包的 9 项资产
 pnpm patents:parse    # 解析已保存的专利页，与 .text.json 核对；--write 写入
 pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ 里的真实专利页
-pnpm db:migrate       # 需要 PGroonga，数据库见 deploy/compose.yaml
+pnpm db:migrate       # 只建知识库的表；采集环境的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
 pnpm records:import   # 检查通过后导入数据库
 ```
 
-改了 `packages/server/src/db/schema.ts` 后，运行 `pnpm db:generate --name <说明>` 生成迁移。已合并的迁移不改，只新增。
+改了 `packages/server/src/db/` 的 `schema.ts`（知识库）或 `collection-schema.ts`（采集环境，不进客户数据库）后，运行 `pnpm db:generate --name <说明>` 生成迁移。已合并的迁移不改，只新增。
+
+数据源的接口密钥写在 `deploy/.env`，变量名以 `SOURCE_KEY_` 开头，改完重启 `pnpm dev`。
 
 ## 规则
 
