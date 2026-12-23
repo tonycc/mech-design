@@ -12,3 +12,6 @@ load_spectrum:
 structure_terms:
   - {id: two_leaves, kind: "零件", name: "两片页板", synonyms: ["两片合页板"], key: true}
   - {id: pin_joins_leaves, kind: "连接", name: "销轴连接页板", includes: ["光轴销", "弹簧销"], key: true}
+  - {id: pin_pressed_into_leaf, kind: "连接", name: "销轴压入一片页板", short_name: "压入", key: true}
+symptom_tags:
+  - {id: leaf_sagging, name: "页板下垂"}

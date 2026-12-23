@@ -24,6 +24,7 @@ const EP = `${FAMILY}/EP90000003.1.yaml`;
 const FAM = `${FAMILY}/family.yaml`;
 const SCHEMA = `${DOMAIN}/domain_schema.yaml`;
 const KNOWLEDGE = `${DOMAIN}/records/knowledge/basics.yaml`;
+const STRUCTURES = `${DOMAIN}/records/knowledge/structures.yaml`;
 const COVERAGE = `${DOMAIN}/records/coverage.yaml`;
 const element = (d: any, claim = 0, n = 0) => d.independent_claims[claim].elements[n];
 const STANDARD = { ref_id: 'STD-DEMO', kind: 'standard', title: '虚构标准', author_or_publisher: '示例', edition: '2020' };
@@ -98,6 +99,18 @@ const cases: [name: string, file: string, change: Edit, message: string][] = [
   ['记录编号重复', KNOWLEDGE, (d) => { d.knowledge[1].record_id = 'DK-DEMO-001'; }, '记录编号 DK-DEMO-001 重复'],
   ['知识的部位不存在', KNOWLEDGE, (d) => { d.knowledge[1].applies_to.component_slots = ['x_slot']; }, '功能部位 x_slot 不存在'],
   ['知识的子构型不存在', KNOWLEDGE, (d) => { d.knowledge[1].applies_to.architectures = ['x_arch']; }, '子构型 x_arch 不存在'],
+  ['结构用了不存在的标准用语', STRUCTURES, (d) => { d.knowledge[0].structure_terms.no_such_term = 'yes'; }, 'ST-DEMO-001 的标准用语 no_such_term 不存在'],
+  ['结构的部位不存在', STRUCTURES, (d) => { d.knowledge[0].applies_to.component_slots = ['x_slot']; }, 'ST-DEMO-001 的功能部位 x_slot 不存在'],
+  ['结构的相关记录不存在', STRUCTURES, (d) => { d.knowledge[0].related_records = ['DK-NONE']; }, '相关记录 DK-NONE 不存在'],
+  ['结构的相关记录是另一种结构', STRUCTURES, (d) => { d.knowledge[0].related_records = ['ST-DEMO-002']; }, '相关记录 ST-DEMO-002 不存在，或不是设计知识'],
+  ['结构没有写部位', STRUCTURES, (d) => { delete d.knowledge[0].applies_to; }, '结构方案必须写明所属部位'],
+  ['结构没有写标准用语', STRUCTURES, (d) => { d.knowledge[0].structure_terms = {}; }, '所含的标准用语'],
+  ['有没有写成规定以外的值', STRUCTURES, (d) => { d.knowledge[0].structure_terms.two_leaves = 'maybe'; }, 'structure_terms.two_leaves'],
+  ['别的知识写了结构字段', KNOWLEDGE, (d) => { d.knowledge[0].structure_terms = { two_leaves: 'yes' }; }, '只用于结构方案'],
+  ['失效模式的故障现象没有登记', KNOWLEDGE, (d) => { d.knowledge[1].symptom_tags = ['x_symptom']; }, 'DK-DEMO-002 的故障现象 x_symptom 没有登记'],
+  ['失效模式以外写了故障现象', KNOWLEDGE, (d) => { d.knowledge[0].symptom_tags = ['leaf_sagging']; }, 'symptom_tags 只用于失效模式'],
+  ['家族的故障现象没有登记', FAM, (d) => { d.symptom_tags = ['x_symptom']; }, '没有登记故障现象 x_symptom'],
+  ['故障现象编号重复', SCHEMA, (d) => { d.symptom_tags.push(d.symptom_tags[0]); }, '故障现象 leaf_sagging 重复'],
   ['采集记录重复', COVERAGE, (d) => { d.coverage[1].country = 'US'; }, '采集记录重复'],
   ['官方核对结果不是规定的两种', COVERAGE, (d) => { d.coverage[0].official_check_result = '基本一致'; }, 'official_check_result'],
   ['核对不一致却没写差异', COVERAGE, (d) => { d.coverage[0].official_check_result = '不一致'; }, 'official_check_note'],
@@ -118,6 +131,11 @@ describe('不合格的记录会被拦下', () => {
 
   it.each(cases)('%s', (_name, file, change, message) => {
     expect(errors(copy.edit(file, change).root).join('\n')).toContain(message);
+  });
+  it('结构方案放进通用部分', () => {
+    mkdirSync(copy.path('common/records/knowledge'), { recursive: true });
+    renameSync(copy.path(STRUCTURES), copy.path('common/records/knowledge/structures.yaml'));
+    expect(errors(copy.root).join('\n')).toContain('ST-DEMO-001 是结构方案，须放在所属品类里');
   });
   it('少一份全文文件', () => {
     expect(errors(copy.remove(US_TEXT).root).join('\n')).toMatch(/须同时有[^]*成员 US90000001 没有可用的记录文件/);

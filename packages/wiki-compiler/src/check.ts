@@ -29,6 +29,8 @@ export function checkLibrary(library: Library): Issue[] {
   };
 
   checkTerms(library, error);
+  const uniqueSymptom = unique('故障现象');
+  for (const [packageId, { symptoms }] of library.vocabularies) for (const s of symptoms) uniqueSymptom(s.id, packageId);
   const uniqueFamily = unique('家族编号');
   const uniqueDoc = unique('专利编号');
   const uniquePublication = unique('公开号');
@@ -84,6 +86,8 @@ function checkFamily(library: Library, { where, packageId, record, patents }: Fa
   if (packageId === COMMON ? domains.size === 0 : !domains.has(packageId)) {
     error(where, '家族里没有一件标注功能部位，按部位查不到它');
   }
+  const symptoms = new Set([...domains].flatMap((d) => library.vocabularies.get(d)?.symptoms ?? []).map((s) => s.id));
+  for (const s of record.symptom_tags) if (!symptoms.has(s)) error(where, `相关品类都没有登记故障现象 ${s}`);
   // 家族可由多个品类共用，子构型只要其中一个品类有即可；有品类尚未定出子构型时不查
   const known = [...domains].map((d) => library.vocabularies.get(d)?.architectures);
   if (known.every((k) => k !== undefined)) {
@@ -252,6 +256,19 @@ function checkKnowledge(library: Library, error: Report) {
       if (!found) error(where, `${record.record_id} 的来源 ${source} 不存在；专利写“编号#权利要求号”或“编号#description”，其他来源先在 references 登记，再写“编号#章节或页码”`);
     }
     const vocabulary = library.vocabularies.get(packageId);
+    for (const s of record.symptom_tags) {
+      if (!vocabulary?.symptoms.some((v) => v.id === s)) error(where, `${record.record_id} 的故障现象 ${s} 没有登记`);
+    }
+    if (record.kind === 'structure') {
+      const terms = new Set([packageId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []).map((t) => t.id));
+      for (const t of Object.keys(record.structure_terms ?? {})) if (!terms.has(t)) error(where, `${record.record_id} 的标准用语 ${t} 不存在`);
+      for (const id of record.related_records) {
+        const target = library.knowledge.find((k) => k.record.record_id === id);
+        if (!target || target.record.kind === 'structure') error(where, `${record.record_id} 的相关记录 ${id} 不存在，或不是设计知识`);
+      }
+    }
+    // 结构按品类和部位查，放在通用部分就查不到
+    if (packageId === COMMON && record.kind === 'structure') error(where, `${record.record_id} 是结构方案，须放在所属品类里`);
     if (packageId !== COMMON && record.applies_to) {
       for (const s of record.applies_to.component_slots) if (!vocabulary?.slots.has(s)) error(where, `${record.record_id} 的功能部位 ${s} 不存在`);
       for (const a of record.applies_to.architectures) {

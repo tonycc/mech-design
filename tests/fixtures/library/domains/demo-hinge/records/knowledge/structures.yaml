@@ -1,0 +1,31 @@
+knowledge:
+  - record_id: "ST-DEMO-001"
+    kind: "structure"
+    statement: "销轴端部带锥度"
+    applies_to: {component_slots: ["pin_joint"]}
+    structure_terms: {two_leaves: "yes", pin_joins_leaves: "yes", tapered_pin_end: "yes"}
+    related_records: ["DK-DEMO-002"]
+    sources: ["KR1020900000002#1"]
+    conditions: "虚构示例"
+    credibility: "虚构示例"
+    reviewed_by: null
+  - record_id: "ST-DEMO-002"
+    kind: "structure"
+    statement: "光轴销压入一片页板"
+    applies_to: {component_slots: ["pin_joint"]}
+    structure_terms: {two_leaves: "yes", pin_joins_leaves: "yes", tapered_pin_end: "no", pin_pressed_into_leaf: "yes"}
+    related_records: ["DK-DEMO-001", "DK-DEMO-002"]
+    sources: ["KR1020900000002#1"]
+    conditions: "虚构示例"
+    credibility: "虚构示例"
+    reviewed_by: null
+  - record_id: "ST-DEMO-003"
+    kind: "structure"
+    statement: "光轴销不压入页板"
+    applies_to: {component_slots: ["pin_joint"]}
+    structure_terms: {two_leaves: "yes", pin_joins_leaves: "yes", tapered_pin_end: "no", pin_pressed_into_leaf: "no"}
+    related_records: ["DK-DEMO-001", "DK-DEMO-002"]
+    sources: ["KR1020900000002#1"]
+    conditions: "虚构示例"
+    credibility: "虚构示例"
+    reviewed_by: null

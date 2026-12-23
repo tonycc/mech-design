@@ -11,7 +11,8 @@ const issues = checkLibrary(library);
 for (const i of issues) console.log(`${i.level === 'error' ? '错误' : '提示'}  ${i.where}  ${i.message}`);
 const errors = issues.filter((i) => i.level === 'error').length;
 const patents = library.families.reduce((n, f) => n + f.patents.length, 0);
-console.log(`${library.families.length} 个家族、${patents} 件专利、${library.knowledge.length} 条设计知识；错误 ${errors}，提示 ${issues.length - errors}`);
+const structures = library.knowledge.filter((k) => k.record.kind === 'structure').length;
+console.log(`${library.families.length} 个家族、${patents} 件专利、${library.knowledge.length - structures} 条设计知识、${structures} 种结构；错误 ${errors}，提示 ${issues.length - errors}`);
 
 if (errors) process.exitCode = 1;
 else if (command === 'import') {

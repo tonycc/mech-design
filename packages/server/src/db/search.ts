@@ -16,7 +16,7 @@ export interface SearchQuery {
 
 export interface Hit {
   word: string;
-  in: 'number' | 'title' | 'claim' | 'description';
+  in: 'number' | 'title' | 'symptom' | 'claim' | 'description';
   claimNo?: number;
   /** 原文或译述里就有这个词；否则是按标准用语找到的 */
   direct: boolean;
@@ -52,6 +52,8 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
     if (!vocabularies.length) throw new Error('知识库还没有导入，请先运行 pnpm records:import');
     const expanded = words.map((w) => expand(w, vocabularies.flatMap((v) => v.structureTerms)));
 
+    const symptoms = vocabularies.flatMap((v) => v.symptomTags);
+    const symptomName = new Map(symptoms.map((s) => [s.id, s.name]));
     const hits = new Map<string, Hit[]>();
     const add = (docId: string, hit: Hit) => hits.set(docId, [...(hits.get(docId) ?? []), hit]);
     let families: Set<string> | undefined;
@@ -60,14 +62,14 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       const documents = await tx
         .select({
           docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title,
-          assignee: patentDocuments.assigneeOrAuthor, publications: patentDocuments.publications, direct: matches(patentDocuments.searchText, own),
+          assignee: patentDocuments.assigneeOrAuthor, symptoms: patentDocuments.symptomTags, publications: patentDocuments.publications, direct: matches(patentDocuments.searchText, own),
         })
         .from(patentDocuments)
         .where(matches(patentDocuments.searchText, variants));
       for (const d of documents) {
         const within = (parts: string[]) => (d.direct ? own : variants).some((v) => searchText(parts).includes(v));
         const numbers = [d.docId, ...d.publications];
-        const place = within(numbers.flatMap((n) => [n, compactNumber(n)])) ? 'number' : within([d.title, d.assignee]) ? 'title' : 'description';
+        const place = within(numbers.flatMap((n) => [n, compactNumber(n)])) ? 'number' : within([d.title, d.assignee]) ? 'title' : within(d.symptoms.flatMap((id) => symptomName.get(id) ?? [])) ? 'symptom' : 'description';
         add(d.docId, { word, in: place, direct: d.direct });
       }
       const claims = await tx
@@ -88,7 +90,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       const records = await tx
         .select({ id: designKnowledge.recordId, direct: matches(designKnowledge.searchText, own) })
         .from(designKnowledge)
-        .where(matches(designKnowledge.searchText, variants));
+        .where(or(matches(designKnowledge.searchText, variants), ...terms.map((t) => sql`${designKnowledge.structureTerms} @> ${JSON.stringify({ [t.id]: 'yes' })}::jsonb`)));
       const before = knowledge;
       knowledge = new Map(records.filter((r) => !before || before.has(r.id)).map((r) => [r.id, r.direct && (before?.get(r.id) ?? true)]));
     }
@@ -96,12 +98,16 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
     const patents = await findFamilies([...(families ?? [])]);
     const { searchText: _, ...columns } = getTableColumns(designKnowledge);
     const ids = knowledge ?? new Map<string, boolean>();
-    const records = ids.size ? await tx.select(columns).from(designKnowledge).where(inArray(designKnowledge.recordId, [...ids.keys()])).orderBy(designKnowledge.recordId) : [];
+    const found = ids.size ? await tx.select(columns).from(designKnowledge).where(inArray(designKnowledge.recordId, [...ids.keys()])).orderBy(designKnowledge.recordId) : [];
+    const records = found.sort((a, b) => Number(ids.get(b.recordId)) - Number(ids.get(a.recordId)));
     return {
       /** 除输入的词以外，同时查找的标准用语 */
       terms: [...new Map(expanded.flatMap((e) => e.terms.filter((t) => normalizeSearch(t.name) !== e.word)).map((t) => [t.id, t])).values()],
       families: patents,
-      knowledge: records.sort((a, b) => Number(ids.get(b.recordId)) - Number(ids.get(a.recordId))),
+      knowledge: records.filter((k) => k.kind !== 'structure'),
+      /** 结构方案单列；含有所查用语（写明 yes）的也算命中 */
+      structures: records.filter((k) => k.kind === 'structure'),
+      symptoms: symptoms.filter((s) => expanded.every((e) => e.own.some((w) => normalizeSearch(s.name).includes(w)))),
       uncovered: countries.length
         ? await findGaps(tx, vocabularies.map((v) => ({ domain: v.domainId, slots: v.componentSlots })), countries, on)
         : null,

@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { nonEmpty } from './patent.ts';
+import { TERM_PRESENCE } from './structure.ts';
 import { Unit } from './units.ts';
 
-export const KNOWLEDGE_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'design_around', 'term'] as const;
+export const KNOWLEDGE_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'design_around', 'term', 'structure'] as const;
 
 export const KnowledgeRecord = z
   .strictObject({
@@ -19,6 +20,14 @@ export const KnowledgeRecord = z
     unit: Unit.optional(),
     severity: nonEmpty.nullish(),
     required_measure: nonEmpty.optional(),
+    /** 失效模式表现出的故障现象，与专利家族用同一套标签 */
+    symptom_tags: z.array(nonEmpty).default([]),
+    /** 结构方案：逐个标准用语写明有、没有、是否算有须由代理人判断；没列出的视为未写明 */
+    structure_terms: z.record(nonEmpty, z.enum(TERM_PRESENCE)).optional(),
+    /** 结构方案：字面差异很小、可能构成等同侵权的原因 */
+    equivalence_risk: nonEmpty.optional(),
+    /** 结构方案：相关的规避参考、失效模式等 */
+    related_records: z.array(nonEmpty).default([]),
     sources: z.array(nonEmpty).min(1),
     conditions: nonEmpty,
     credibility: nonEmpty,
@@ -31,6 +40,14 @@ export const KnowledgeRecord = z
     if (k.kind === 'failure_mode' && (!k.applies_to || !k.required_measure || k.severity === undefined)) {
       ctx.addIssue({ code: 'custom', message: '失效模式必须写明适用范围、严重度（未核对写 null）和对应措施' });
     }
+    if (k.kind === 'structure') {
+      if (!k.applies_to || !Object.keys(k.structure_terms ?? {}).length) {
+        ctx.addIssue({ code: 'custom', message: '结构方案必须写明所属部位和所含的标准用语' });
+      }
+    } else if (k.structure_terms || k.equivalence_risk || k.related_records.length) {
+      ctx.addIssue({ code: 'custom', message: 'structure_terms、equivalence_risk 和 related_records 只用于结构方案' });
+    }
+    if (k.kind !== 'failure_mode' && k.symptom_tags.length) ctx.addIssue({ code: 'custom', message: 'symptom_tags 只用于失效模式' });
   });
 export type KnowledgeRecord = z.infer<typeof KnowledgeRecord>;
 

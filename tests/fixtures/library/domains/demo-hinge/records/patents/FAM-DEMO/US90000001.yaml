@@ -33,4 +33,4 @@ independent_claims:
       - id: "US-C3-F1"
         source_clause_quote: "A hinge comprising: two leaves; and a pin pressed into one of the leaves."
         feature: "两片页板，销轴压入其中一片"
-        structure_terms: [two_leaves, pin_joins_leaves]
+        structure_terms: [two_leaves, pin_joins_leaves, pin_pressed_into_leaf]

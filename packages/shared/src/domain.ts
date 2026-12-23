@@ -9,6 +9,8 @@ export const StructureTerm = z.strictObject({
   id,
   kind: z.enum(['零件', '连接', '位置', '尺寸关系']),
   name: nonEmpty,
+  /** 表格里用的简称，没有就用 name */
+  short_name: nonEmpty.optional(),
   /** 只放含义和范围都相同的叫法 */
   synonyms: z.array(nonEmpty).default([]),
   /** 该用语包含的具体零件，范围比用语本身小 */
@@ -18,11 +20,15 @@ export const StructureTerm = z.strictObject({
 export type StructureTerm = z.infer<typeof StructureTerm>;
 export const StructureTermsFile = z.strictObject({ structure_terms: z.array(StructureTerm) });
 
+export const SymptomTag = z.strictObject({ id, name: nonEmpty });
+export type SymptomTag = z.infer<typeof SymptomTag>;
+
 /** 编译知识包只需要这几项，领域包其余内容未齐时也能先入库专利 */
 export const DomainVocabulary = z.looseObject({
   component_slots: z.array(id).min(1),
   structure_terms: z.array(StructureTerm),
   sub_architectures: z.array(z.looseObject({ id })).optional(),
+  symptom_tags: z.array(SymptomTag).default([]),
 });
 export type DomainVocabulary = z.infer<typeof DomainVocabulary>;
 
@@ -56,6 +62,7 @@ export const DomainSchema = z.strictObject({
     .min(1),
   load_spectrum: z.array(Parameter).min(1),
   structure_terms: z.array(StructureTerm).min(1),
+  symptom_tags: z.array(SymptomTag).default([]),
 });
 export type DomainSchema = z.infer<typeof DomainSchema>;
 
