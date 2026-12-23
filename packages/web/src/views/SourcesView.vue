@@ -30,6 +30,7 @@ const closed = () => {
               <div class="stack-cell"><span>{{ row.name }}</span><a v-if="row.url" :href="row.url" target="_blank" rel="noopener noreferrer" class="mono">{{ row.url }}</a></div>
             </template>
           </ElTableColumn>
+          <ElTableColumn label="状态" width="92"><template #default="{ row }: { row: Source }"><StatusTag :tone="SOURCE_TONE[row.state]">{{ SOURCE_STATE[row.state] }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="内容" width="108"><template #default="{ row }: { row: Source }">{{ SOURCE_KIND[row.kind] }}</template></ElTableColumn>
           <ElTableColumn label="地区" prop="region" width="84" />
           <ElTableColumn label="用途" min-width="144"><template #default="{ row }: { row: Source }">{{ row.uses.map((u) => SOURCE_USE[u]).join('、') }}</template></ElTableColumn>
@@ -39,7 +40,6 @@ const closed = () => {
             </template>
           </ElTableColumn>
           <ElTableColumn label="限速" min-width="205"><template #default="{ row }: { row: Source }"><template v-if="row.intervalSeconds !== null">每件间隔 {{ row.intervalSeconds }} 秒，重试 {{ row.retries }} 次</template></template></ElTableColumn>
-          <ElTableColumn label="状态" width="92"><template #default="{ row }: { row: Source }"><StatusTag :tone="SOURCE_TONE[row.state]">{{ SOURCE_STATE[row.state] }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="操作" width="70" fixed="right"><template #default="{ row }: { row: Source }"><button class="text-link" :aria-label="`设置 ${row.name}`" @click="editing = { source: row }">设置</button></template></ElTableColumn>
         </ElTable>
       </section>
