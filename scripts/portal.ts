@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { connect, migrateAll, schema } from '@mech-design/server';
-import { checkLibrary, importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { checkLibrary, importLibrary, readLibrary, retryMissing } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { loadSourceKeys } from './source-keys.ts';
@@ -213,4 +213,31 @@ for (const name of ['server', 'shared']) {
 startApi();
 await ready;
 await web.listen();
+
+/** 没取全的专利到时间自动重试，取到后写入 records/ 并发布。虚构品类不联网 */
+async function retryInBackground() {
+  let last = '';
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 60_000));
+    const store = connect(url);
+    try {
+      const results = await retryMissing({ db: store.db, root: ROOT });
+      for (const m of results.flatMap((r) => r.members)) console.log(`重试 ${m.effective}：${m.outcome === 'complete' ? '已取到' : m.problems.join('；')}`);
+      if (results.some((r) => r.changed)) {
+        await importLibrary(store.db, readLibrary(ROOT));
+        web.ws.send({ type: 'full-reload' });
+      }
+      last = '';
+    } catch (e) {
+      // 每分钟都会再试，同样的错误只说一次
+      const message = (e as Error).message;
+      if (message !== last) console.error(`自动重试没有完成：${message}`);
+      last = message;
+    } finally {
+      await store.close();
+    }
+  }
+}
+if (!demo) void retryInBackground();
+
 console.log(`\n门户已启动：http://localhost:${port}\n改代码后自动刷新；按 Ctrl+C 停止`);

@@ -17,6 +17,7 @@ export function explainLight(
   right: { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialRegisterVerified: boolean; statusLight: StatusLight },
 ): { light: StatusLight; reason: string } {
   if (right.statusLight === 'WHITE') return { light: 'WHITE', reason: '已查册失效' };
+  if (patent.parseState === 'not_fetched') return { light: 'YELLOW', reason: '未取到原文' };
   if (patent.parseState === 'failed') return { light: 'YELLOW', reason: '解析失败' };
   const status = right.publicSourceStatus;
   let reason = SOURCE_REASON[status];

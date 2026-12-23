@@ -68,6 +68,7 @@ export async function importLibrary(db: Db, library: Library) {
     evidenceAnchors: record.evidence_anchors ?? null,
     scopeVsUs: record.scope_vs_us ?? null,
     description: text.description,
+    descriptionComplete: !text.description_incomplete,
     searchText: searchText([
       family.title,
       family.assignee_or_author,

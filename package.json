@@ -14,6 +14,7 @@
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",
     "patents:parse": "node packages/wiki-compiler/src/parse-cli.ts",
+    "patents:fetch": "node --env-file-if-exists=deploy/.env packages/wiki-compiler/src/fetch-cli.ts",
     "patents:regression": "node scripts/claims-regression.ts",
     "records:check": "node packages/wiki-compiler/src/cli.ts check",
     "records:import": "node --env-file-if-exists=deploy/.env packages/wiki-compiler/src/cli.ts import",

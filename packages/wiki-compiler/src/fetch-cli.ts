@@ -1,0 +1,54 @@
+import { parseArgs } from 'node:util';
+import { connect, listPending, migrateAll, UserError } from '@mech-design/server';
+import type { Member } from './crawler.ts';
+import { fetchFamily, retryMissing } from './fetch-family.ts';
+import { readLibrary } from './library.ts';
+import { importLibrary } from './sync-index.ts';
+
+const USAGE = `用法：
+  pnpm patents:fetch <公开号>                                 列出整个家族；已在库里的家族同时更新
+  pnpm patents:fetch <公开号> --domain <品类> --slots <部位,部位>   新家族抓取后写入并发布
+  pnpm patents:fetch --retry                                  立即重试没取全的
+  加 --fail <公开号> 让这一件当作取不到，用于验收`;
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { domain: { type: 'string' }, slots: { type: 'string' }, retry: { type: 'boolean', default: false }, fail: { type: 'string', multiple: true, default: [] } },
+});
+
+const OUTCOME: Record<Member['outcome'], string> = { complete: '已取到', no_description: '说明书不全', failed: '解析失败', not_fetched: '未取到原文' };
+const show = (m: Member) => console.log(`  ${OUTCOME[m.outcome]}  ${m.effective}  ${m.docId}${m.problems.length && m.outcome !== 'complete' ? `  ${m.problems.join('；')}` : ''}`);
+
+const root = process.cwd();
+const { db, close } = connect();
+try {
+  if (values.retry ? positionals.length || values.domain || values.slots : positionals.length !== 1) throw new UserError(USAGE);
+  await migrateAll(db, { collection: true });
+  const options = { db, root, pretendMissing: values.fail, onMember: show };
+  let changed = false;
+  if (values.retry) {
+    const results = await retryMissing(options, true);
+    if (!results.length) console.log('没有需要重试的');
+    for (const r of results) for (const n of r.notes) console.log(`提示  ${n}`);
+    changed = results.some((r) => r.changed);
+  } else {
+    const slots = values.slots?.split(',').map((s) => s.trim()).filter(Boolean);
+    const result = await fetchFamily(positionals[0]!, options, { ...(values.domain ? { domain: values.domain } : {}), ...(slots ? { slots } : {}) });
+    const missing = result.crawl.members.filter((m) => m.outcome !== 'complete').length;
+    console.log(`${result.familyId}：${result.crawl.members.length} 件，没取全 ${missing} 件`);
+    for (const n of result.notes) console.log(`提示  ${n}`);
+    if (result.state === 'needs_slots') console.log('这是新家族，还没有写入。请加上 --domain 和 --slots 再运行一次；一天内不会重新抓取');
+    changed = result.changed;
+  }
+  if (changed) {
+    await importLibrary(db, readLibrary(root));
+    console.log('已写入 records/ 并发布，刷新门户即可看到');
+  }
+  for (const p of await listPending(db)) console.log(`待重试  ${p.publication}  已失败 ${p.failures} 次，${p.nextTryAt.toLocaleString('zh-CN', { hour12: false })} 之后自动重试（须开着 pnpm dev）：${p.reason}`);
+} catch (e) {
+  if (!(e instanceof UserError)) throw e;
+  console.error(e.message);
+  process.exitCode = 1;
+} finally {
+  await close();
+}

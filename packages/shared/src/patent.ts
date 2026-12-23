@@ -3,7 +3,8 @@ import { Jurisdiction, PatentOffice } from './countries.ts';
 
 export const PATENT_RIGHT_TYPES = ['invention', 'utility_model', 'design'] as const;
 export const GRANT_STATES = ['granted', 'published_only', 'unknown'] as const;
-export const PARSE_STATES = ['elements_done', 'not_split', 'failed'] as const;
+/** not_fetched 是没取到原文：只有记录，没有全文文件 */
+export const PARSE_STATES = ['elements_done', 'not_split', 'not_fetched', 'failed'] as const;
 export const SOURCE_STATUSES = ['GRANTED_ACTIVE', 'PENDING', 'INACTIVE_REPORTED', 'UNKNOWN', 'PARSE_FAILED'] as const;
 export const STATUS_LIGHTS = ['RED', 'YELLOW', 'WHITE'] as const;
 export const CLAIM_KINDS = ['independent', 'dependent', 'cross_reference', 'to_confirm', 'deleted'] as const;
@@ -95,7 +96,8 @@ export const PatentRecord = z.strictObject({
   ]),
   domain_slots: z.record(nonEmpty, z.array(nonEmpty)),
   source_url: z.url(),
-  raw_file: nonEmpty,
+  /** 相对于所在品类；以 common/ 或 domains/ 开头的相对于仓库。没取到原文的不写 */
+  raw_file: nonEmpty.optional(),
   evidence_anchors: z
     .strictObject({
       key_figures: z.array(nonEmpty).default([]),
@@ -119,6 +121,8 @@ export const PatentRecord = z.strictObject({
     .default([]),
   dependent_claims_warning: z.array(z.string()).optional(),
   scope_vs_us: z.string().optional(),
+}).superRefine((p, ctx) => {
+  if (!p.raw_file && p.parse_state !== 'not_fetched') ctx.addIssue({ code: 'custom', path: ['raw_file'], message: '没有写明原件' });
 });
 export type PatentRecord = z.infer<typeof PatentRecord>;
 
@@ -136,6 +140,8 @@ export const PatentText = z.strictObject({
     }),
   ),
   description: z.string(),
+  /** 说明书没有取全，只有 description 里的这些是该国原文 */
+  description_incomplete: z.literal(true).optional(),
 });
 export type PatentText = z.infer<typeof PatentText>;
 

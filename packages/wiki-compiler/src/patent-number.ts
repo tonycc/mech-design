@@ -1,0 +1,71 @@
+// 只看号码本身就能确定的事：哪一局、什么权利、有没有授权、是不是译本
+
+import { EPC_STATES, PatentOffice, type PATENT_RIGHT_TYPES, type GRANT_STATES } from '@mech-design/shared';
+
+/** 整理输入的公开号：去掉空格、逗号、横线和斜线。不像公开号的返回 undefined */
+export function cleanNumber(input: string): string | undefined {
+  const value = input.normalize('NFKC').toUpperCase().replace(/[\s,/\-]+/g, '');
+  return /^[A-Z]{2}[A-Z]{0,2}\d{4,}(?:[A-Z]\d?)?$/.test(value) ? value : undefined;
+}
+
+export const officeOf = (publication: string): string => publication.slice(0, 2);
+/** 文献种类代码，如 A1、B2；没写时为空 */
+export const kindOf = (publication: string): string => /\d([A-Z]\d?)$/.exec(publication)?.[1] ?? '';
+
+/** 申请号转为专利编号：去掉分隔符和末尾的种类字母。日本实用新型与发明的申请号会重复，保留 U */
+export function docIdOf(application: string): string {
+  const compact = application.toUpperCase().replace(/[^A-Z0-9.]/g, '');
+  return compact.startsWith('JP') && compact.endsWith('U') ? compact : compact.replace(/(?<=\d)[A-Z]$/, '');
+}
+
+export function rightTypeOf(publication: string): (typeof PATENT_RIGHT_TYPES)[number] {
+  const kind = kindOf(publication);
+  if (kind.startsWith('S') || publication.startsWith('USD')) return 'design';
+  return /^[UYZ]/.test(kind) ? 'utility_model' : 'invention';
+}
+
+/** 授权前先公开、A 类一定不是授权文本的局 */
+const PUBLISHES_FIRST = new Set(['CN', 'TW', 'JP', 'KR', 'US', 'DE', 'EP', 'WO']);
+
+export function grantStateOf(publication: string): (typeof GRANT_STATES)[number] {
+  const office = officeOf(publication);
+  const kind = kindOf(publication);
+  if (/^[BCESY]/.test(kind)) return 'granted';
+  // 2001 年以前美国不公开申请，A 就是授权文本
+  if (kind.startsWith('A')) return office === 'US' && /^US\d{1,7}A$/.test(publication) ? 'granted' : PUBLISHES_FIRST.has(office) ? 'published_only' : 'unknown';
+  if (kind.startsWith('U')) {
+    if (['CN', 'TW', 'DE'].includes(office)) return 'granted';
+    if (office === 'JP') return /^JP\d{7}U/.test(publication) ? 'granted' : 'published_only';
+    if (office === 'KR') return 'published_only';
+  }
+  return 'unknown';
+}
+
+/** 不单独成件的文本及原因 */
+export function notMember(publication: string): { kind: 'pct' | 'translation' | 'unknown_office'; reason: string } | undefined {
+  const office = officeOf(publication);
+  const kind = kindOf(publication);
+  if (office === 'WO') return { kind: 'pct', reason: '国际申请本身不是专利权，须看它进入了哪些国家；没有列出的国家可能尚未公开' };
+  if (!PatentOffice.safeParse(office).success) return { kind: 'unknown_office', reason: '不认识的国家或地区代码，没有收入' };
+  // 德国的 T5 是国际申请进入德国后的公开文本，不是译本
+  const translation = /^T[1-4]?$/.test(kind) || (/^E\d?$/.test(kind) && ['AT', 'PT'].includes(office));
+  if (translation && (EPC_STATES as readonly string[]).includes(office)) return { kind: 'translation', reason: '欧洲专利在该国的译本，归入该欧洲专利' };
+  return undefined;
+}
+
+/** 检索报告、更正等，没有可用的全文 */
+const hasNoText = (publication: string) => /^A[3-9]$/.test(kindOf(publication));
+
+/** 从同一申请的各个文本里选出拆解所用的：有授权文本的一定用授权文本，同类取最近的 */
+export function chooseEffective(publications: readonly { publication: string; date?: string | undefined }[]): string {
+  const order = (p: string) => (grantStateOf(p) === 'granted' ? 2 : hasNoText(p) ? 0 : 1);
+  return [...publications].sort((a, b) =>
+    order(b.publication) - order(a.publication) || (b.date ?? '').localeCompare(a.date ?? '') || kindOf(b.publication).localeCompare(kindOf(a.publication)))[0]!.publication;
+}
+
+/** 各局的原文语种；欧洲专利可能是三种之一，先看英文页 */
+const OFFICE_LANGUAGE: Record<string, readonly string[]> = {
+  CN: ['zh'], TW: ['zh'], JP: ['ja'], KR: ['ko'], DE: ['de'], AT: ['de'], FR: ['fr'], EP: ['en', 'de', 'fr'], ES: ['es'], BR: ['pt'], RU: ['ru'],
+};
+/** 依次试哪些语言的页面。先取原文页；英文页有时在译文旁保留原文，放在最后备用 */
+export const pageLanguages = (publication: string): string[] => [...new Set([...(OFFICE_LANGUAGE[officeOf(publication)] ?? []), 'en'])];

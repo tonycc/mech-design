@@ -164,8 +164,9 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
   }
 
   const base = join(library.root, family.packageId === COMMON ? COMMON : join('domains', family.packageId));
-  for (const file of [record.raw_file, ...(record.evidence_anchors?.cropped_views ?? [])]) {
-    if (!existsSync(join(base, file))) warn(where, `原件缺失：${file}`);
+  for (const file of [record.raw_file ?? [], record.evidence_anchors?.cropped_views ?? []].flat()) {
+    if (file.split('/').includes('..')) error(where, `原件路径 ${file} 不能含 ..`);
+    else if (!existsSync(join(/^(?:common|domains)\//.test(file) ? library.root : base, file))) warn(where, `原件缺失：${file}`);
   }
 }
 
@@ -192,7 +193,7 @@ function checkClaims(where: string, record: PatentRecord, text: PatentText, erro
   const gaps = Array.from({ length: last }, (_, i) => i + 1).filter((n) => !claims.has(n));
   if (gaps.length) error(where, `全文文件缺少权利要求 ${gaps.join('、')}；原文已删除的也要保留编号并标为 deleted`);
   // 外观设计可以没有权利要求；解析失败的本来就不完整，查询时会照样列出
-  if (record.patent_right_type !== 'design' && record.parse_state !== 'failed') {
+  if (record.patent_right_type !== 'design' && record.parse_state !== 'failed' && record.parse_state !== 'not_fetched') {
     const needed = record.parse_state === 'elements_done' ? ['independent'] : ['independent', 'to_confirm'];
     if (!text.claims.some((c) => needed.includes(c.kind))) error(where, '全文文件里没有独立权利要求，可能没有提取全');
   }
@@ -257,7 +258,8 @@ function circular(text: PatentText): number[] {
 }
 
 function checkOriginalText(where: string, record: PatentRecord, text: PatentText, error: Report) {
-  if (!officeUses(record.country, record.text_language)) error(where, `${record.country} 的专利原文不会是 ${record.text_language}，须用该国原文`);
+  // 没取到原文时不知道欧洲专利用的是哪种语言
+  if (record.parse_state !== 'not_fetched' && !officeUses(record.country, record.text_language)) error(where, `${record.country} 的专利原文不会是 ${record.text_language}，须用该国原文`);
   const claims = text.claims.filter((c) => c.kind !== 'deleted');
   for (const [part, content] of [['权利要求', claims.map((c) => c.text).join('\n')], ['说明书', text.description]] as const) {
     const problem = languageProblem(content, record.text_language);

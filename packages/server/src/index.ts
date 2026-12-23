@@ -1,5 +1,7 @@
 export * from './db/client.ts';
 export * from './db/data-sources.ts';
+export * from './db/fetching.ts';
+export * as collectionSchema from './db/collection-schema.ts';
 export * from './db/migrations.ts';
 export * from './db/patents.ts';
 export * as schema from './db/schema.ts';
