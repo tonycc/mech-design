@@ -47,5 +47,5 @@ knowledge:
     required_measure: "说明轴向定位基准设在哪个零件上，以及调整啮合时是否需要拆装侧盖"
     sources: ["US15450987#description"]
     conditions: "主齿与侧盖侧轴承之间用垫片调整间隙的传统结构"
-    credibility: "专利披露，无实测数据"
+    credibility: "专利披露，无实测数据；故障现象为人工归纳，待研发负责人确认"
     reviewed_by: null

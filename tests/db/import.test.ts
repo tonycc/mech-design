@@ -259,20 +259,47 @@ describe('结构和故障现象', () => {
       },
     );
     await expect(findStructures(db, { ...ask, countries: [] })).rejects.toThrow('请先选择');
-    expect(await findStructures(db, { ...ask, slot: 'x_slot', countries: ['US'] })).toEqual({ structures: [], designs: 0, uncovered: ['US'] });
+    expect(await findStructures(db, { ...ask, slot: 'x_slot', countries: ['US'] })).toEqual({ structures: [], patents: [], designs: 0, uncovered: ['US'] });
+  });
+  it('部位没有录入结构时，仍列出已有专利', async () => {
+    await withCopy(
+      (c) => c.remove(`${DOMAIN}/records/knowledge/structures.yaml`),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        const found = await findStructures(db, { ...ask, countries: ['US'] });
+        expect(found).toMatchObject({ structures: [], patents: [{ docId: 'US90000001', light: 'RED' }], uncovered: [] });
+      },
+    );
+  });
+  it('只写了具体零件的结构，按上位用语对照', async () => {
+    await withCopy(
+      (c) => c
+        .edit(`${DOMAIN}/domain_schema.yaml`, (d) => d.structure_terms.push({ id: 'spring_pin', kind: '零件', name: '弹簧销', key: false }))
+        .edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { d.knowledge[0].structure_terms = { two_leaves: 'yes', spring_pin: 'yes', tapered_pin_end: 'yes' }; }),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        const { structures } = await findStructures(db, { ...ask, countries: ['KR'] });
+        expect(structures[0]!.results[0]!.comparison!.verdict).toBe('complete');
+      },
+    );
+  });
+  it('升级后还没重新导入时，提示先导入', async () => {
+    await db.update(schema.domainVocabularies).set({ symptomTags: [] });
+    await expect(findBySymptom(db, { symptom: 'leaf_sagging', countries: [], on: ask.on })).rejects.toThrow('请先运行 pnpm records:import');
   });
   it('从故障现象查到失效模式、结构和专利；没有登记的报错', async () => {
-    const found = await findBySymptom(db, 'leaf_sagging');
+    const found = await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US', 'KR'], on: '2026-12-23' });
     expect(found.symptom.name).toBe('页板下垂');
     expect(found.failureModes.map((k) => k.recordId)).toEqual(['DK-DEMO-002']);
     expect(found.structures.map((k) => k.recordId)).toEqual(['ST-DEMO-001', 'ST-DEMO-002', 'ST-DEMO-003']);
     expect(found.families.map((f) => f.familyId)).toEqual(['FAM-DEMO']);
-    await expect(findBySymptom(db, 'x')).rejects.toThrow('没有登记');
+    expect(found.uncovered).toEqual([{ domain: 'demo-hinge', country: 'KR', slot: 'pin_joint' }]);
+    await expect(findBySymptom(db, { symptom: 'x', countries: [], on: '2026-12-23' })).rejects.toThrow('没有登记');
   });
   it('真实样板：两个现象都对应到失效模式', async () => {
     await importLibrary(db, readLibrary(REPO));
     for (const s of ['batch_hand_feel_dispersion', 'binding_after_lid_retightening']) {
-      const found = await findBySymptom(db, s);
+      const found = await findBySymptom(db, { symptom: s, countries: [], on: '2026-12-23' });
       expect([found.failureModes, found.structures].map((x) => x.map((k) => k.recordId))).toEqual([['DK-SPIN-006'], ['ST-SPIN-004']]);
     }
   });
@@ -389,6 +416,13 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
     expect(sagging.symptoms).toEqual([{ id: 'leaf_sagging', name: '页板下垂' }]);
     expect(sagging.knowledge.map((k) => k.recordId)).toEqual(['DK-DEMO-002']);
     expect(sagging.families[0]!.patents[0]!.hits).toEqual([{ word: '页板下垂', in: 'symptom', direct: true }]);
+  });
+  it('真实样板：须判断的结构也能搜到；表格里的简称能搜到专利', async () => {
+    await importLibrary(db, readLibrary(REPO));
+    expect((await find('卡簧')).structures.map((k) => k.recordId)).toEqual(['ST-SPIN-001', 'ST-SPIN-002', 'ST-SPIN-003', 'ST-SPIN-005', 'ST-SPIN-006']);
+    for (const word of ['轴端定位件', '从轴端卡合', '位于轴承外侧', '手柄在凸起部侧', '轴承设于凸起部']) {
+      expect([word, (await find(word)).families.map((f) => f.familyId)]).toEqual([word, ['PAT-SPIN-001']]);
+    }
   });
   it('查不到时列出未覆盖的国家和部位；没选地区时不当作没有缺口', async () => {
     expect(await find('不存在的词', ['US', 'JP'])).toEqual({ terms: [], families: [], knowledge: [], structures: [], symptoms: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });

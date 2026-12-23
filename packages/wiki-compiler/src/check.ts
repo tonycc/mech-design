@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, stripBlank, textHash } from '@mech-design/shared';
+import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, stripBlank, type StructureTerm, textHash } from '@mech-design/shared';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 
@@ -29,8 +29,7 @@ export function checkLibrary(library: Library): Issue[] {
   };
 
   checkTerms(library, error);
-  const uniqueSymptom = unique('故障现象');
-  for (const [packageId, { symptoms }] of library.vocabularies) for (const s of symptoms) uniqueSymptom(s.id, packageId);
+  checkSymptoms(library, error, warn);
   const uniqueFamily = unique('家族编号');
   const uniqueDoc = unique('专利编号');
   const uniquePublication = unique('公开号');
@@ -49,19 +48,41 @@ export function checkLibrary(library: Library): Issue[] {
 
 type Report = (where: string, message: string) => void;
 
+function checkSymptoms(library: Library, error: Report, warn: Report) {
+  const ids = new Map<string, string>();
+  for (const [packageId, { symptoms }] of library.vocabularies) {
+    // 编号全平台唯一；中文名只在品类内查重，不同品类可以有同名现象
+    const names = new Set<string>();
+    for (const { id, name } of symptoms) {
+      const first = ids.get(id);
+      if (first !== undefined) error(packageId, `故障现象 ${id} 重复，另一处在 ${first}`);
+      else if (names.has(name)) error(packageId, `故障现象的名称“${name}”重复`);
+      ids.set(id, packageId);
+      names.add(name);
+    }
+  }
+  const explained = new Set(library.knowledge.flatMap((k) => k.record.symptom_tags));
+  for (const { where, record } of library.families) {
+    for (const s of record.symptom_tags) if (!explained.has(s)) warn(where, `故障现象 ${s} 没有对应的失效模式，按现象只能查到专利`);
+  }
+}
+
+/** 简称也要查重，否则表格里分不清缺的是哪个要件 */
+const callings = (t: StructureTerm) => new Set([t.name, ...t.synonyms, ...(t.short_name ? [t.short_name] : [])]);
+
 function checkTerms(library: Library, error: Report) {
   const ids = new Map<string, string>();
   for (const [packageId, { terms }] of library.vocabularies) {
     // 同一个叫法只能指向一条用语；跨品类只和通用用语比，不同品类可以有同名零件
     const words = new Map<string, string>();
     if (packageId !== COMMON) {
-      for (const t of library.vocabularies.get(COMMON)?.terms ?? []) for (const w of [t.name, ...t.synonyms]) words.set(w, t.id);
+      for (const t of library.vocabularies.get(COMMON)?.terms ?? []) for (const w of callings(t)) words.set(w, t.id);
     }
     for (const term of terms) {
       const other = ids.get(term.id);
       if (other !== undefined) error(packageId, `标准用语编号 ${term.id} 重复，另一处在 ${other}`);
       ids.set(term.id, packageId);
-      for (const word of new Set([term.name, ...term.synonyms])) {
+      for (const word of callings(term)) {
         const owner = words.get(word);
         if (owner !== undefined) error(packageId, `“${word}”同时属于标准用语 ${owner} 和 ${term.id}`);
         words.set(word, term.id);
@@ -257,14 +278,31 @@ function checkKnowledge(library: Library, error: Report) {
     }
     const vocabulary = library.vocabularies.get(packageId);
     for (const s of record.symptom_tags) {
-      if (!vocabulary?.symptoms.some((v) => v.id === s)) error(where, `${record.record_id} 的故障现象 ${s} 没有登记`);
+      // 通用知识没有自己的现象表，可以用任一品类登记的
+      const registered = packageId === COMMON ? [...library.vocabularies.values()].flatMap((v) => v.symptoms) : (vocabulary?.symptoms ?? []);
+      if (!registered.some((v) => v.id === s)) error(where, `${record.record_id} 的故障现象 ${s} 没有登记`);
     }
     if (record.kind === 'structure') {
-      const terms = new Set([packageId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []).map((t) => t.id));
-      for (const t of Object.keys(record.structure_terms ?? {})) if (!terms.has(t)) error(where, `${record.record_id} 的标准用语 ${t} 不存在`);
+      const terms = [packageId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []);
+      const presences = record.structure_terms ?? {};
+      for (const [id, presence] of Object.entries(presences)) {
+        const term = terms.find((t) => t.id === id);
+        if (!term) error(where, `${record.record_id} 的标准用语 ${id} 不存在`);
+        else if (presence === 'no') {
+          for (const part of narrowerTerms(term, terms)) {
+            if (presences[part.id] === 'yes' || presences[part.id] === 'unclear') {
+              error(where, `${record.record_id} 写了没有 ${id}，却写了有或须判断它所含的 ${part.id}`);
+            }
+          }
+        }
+      }
       for (const id of record.related_records) {
         const target = library.knowledge.find((k) => k.record.record_id === id);
         if (!target || target.record.kind === 'structure') error(where, `${record.record_id} 的相关记录 ${id} 不存在，或不是设计知识`);
+        else if (target.packageId !== packageId && target.packageId !== COMMON) error(where, `${record.record_id} 的相关记录 ${id} 属于另一品类 ${target.packageId}`);
+        else if (target.packageId === packageId && target.record.applies_to && !target.record.applies_to.component_slots.some((s) => record.applies_to?.component_slots.includes(s))) {
+          error(where, `${record.record_id} 的相关记录 ${id} 只适用于其他部位`);
+        }
       }
     }
     // 结构按品类和部位查，放在通用部分就查不到

@@ -1,4 +1,6 @@
+import type { StructureTerm } from './domain.ts';
 import type { CLAIM_KINDS, ClaimElement, PARSE_STATES } from './patent.ts';
+import { normalizeSearch } from './search.ts';
 
 export const TERM_PRESENCE = ['yes', 'no', 'unclear'] as const;
 export type TermPresence = (typeof TERM_PRESENCE)[number];
@@ -23,11 +25,36 @@ interface Claim {
   elements: ClaimElement[] | null;
 }
 
-/** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少要件”仍须看等同侵权 */
+/** 这条用语所含零件中，本身也是标准用语的，逐层往下找全；不含自己 */
+export function narrowerTerms(term: StructureTerm, terms: StructureTerm[]): StructureTerm[] {
+  const found = new Set([term]);
+  // 遍历 Set 时新加入的也会走到，已有的不会重复加入，所以互相包含也不会循环
+  for (const { includes } of found) {
+    const parts = new Set(includes.map(normalizeSearch));
+    for (const t of terms) if ([t.name, ...t.synonyms].some((n) => parts.has(normalizeSearch(n)))) found.add(t);
+  }
+  found.delete(term);
+  return [...found];
+}
+
+/** 有了具体零件就有上位用语；具体零件须判断的，没写明的上位用语也须判断 */
+function withBroaderTerms(structureTerms: Record<string, TermPresence>, terms: StructureTerm[]): Record<string, TermPresence> {
+  const result = { ...structureTerms };
+  for (const term of terms) {
+    const parts = narrowerTerms(term, terms).map((t) => structureTerms[t.id]);
+    if (parts.includes('yes')) result[term.id] = 'yes';
+    else if (parts.includes('unclear')) result[term.id] ??= 'unclear';
+  }
+  return result;
+}
+
+/** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少要件”仍须看等同侵权。terms 是该品类和通用的全部标准用语 */
 export function compareStructure(
   structure: { structureTerms: Record<string, TermPresence>; equivalenceRisk: string | null },
   patent: { parseState: (typeof PARSE_STATES)[number]; claims: Claim[] },
+  terms: StructureTerm[],
 ): Comparison {
+  const presences = withBroaderTerms(structure.structureTerms, terms);
   const independent = patent.claims.filter((c) => c.kind === 'independent');
   const notCompared = patent.claims.filter((c) => c.kind === 'cross_reference' || c.kind === 'to_confirm').map((c) => c.claimNo);
   if (patent.parseState !== 'elements_done' || !independent.length || independent.some((c) => !c.elements?.length)) {
@@ -37,8 +64,8 @@ export function compareStructure(
 
   const results = independent.map(({ claimNo, elements }) => {
     const all = elements!;
-    const terms = [...new Set(all.flatMap((e) => e.structure_terms))];
-    const having = (presence: TermPresence | undefined) => terms.filter((t) => structure.structureTerms[t] === presence);
+    const required = [...new Set(all.flatMap((e) => e.structure_terms))];
+    const having = (presence: TermPresence | undefined) => required.filter((t) => presences[t] === presence);
     const decided = ([['missing', 'no'], ['counsel', 'unclear'], ['depends', undefined]] as const)
       .map(([verdict, presence]) => ({ verdict: verdict as Verdict, terms: having(presence) }))
       .find((r) => r.terms.length) ?? { verdict: 'complete' as const, terms: [] };

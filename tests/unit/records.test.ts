@@ -31,7 +31,7 @@ const STANDARD = { ref_id: 'STD-DEMO', kind: 'standard', title: '虚构标准', 
 const claim = (d: any, no: number) => d.claims.find((c: any) => c.claim_no === no);
 const setText = (c: any, text: string) => Object.assign(c, { text, hash: textHash(text) });
 
-const cases: [name: string, file: string, change: Edit, message: string][] = [
+const cases: [name: string, file: string, change: Edit, message: string, also?: [file: string, change: Edit]][] = [
   ['引文有错字', US, (d) => { element(d).source_clause_quote += ' x'; }, '引文在原文中找不到'],
   ['引文混入从属权利要求', US, (d) => { element(d).source_clause_quote = 'wherein a bushing surrounds the pin'; }, 'DEPENDENT_CLAIM_POLLUTION'],
   ['引文混入说明书', US, (d) => { element(d).source_clause_quote = 'lubricated by an oil groove'; }, 'DEPENDENT_CLAIM_POLLUTION'],
@@ -111,6 +111,12 @@ const cases: [name: string, file: string, change: Edit, message: string][] = [
   ['失效模式以外写了故障现象', KNOWLEDGE, (d) => { d.knowledge[0].symptom_tags = ['leaf_sagging']; }, 'symptom_tags 只用于失效模式'],
   ['家族的故障现象没有登记', FAM, (d) => { d.symptom_tags = ['x_symptom']; }, '没有登记故障现象 x_symptom'],
   ['故障现象编号重复', SCHEMA, (d) => { d.symptom_tags.push(d.symptom_tags[0]); }, '故障现象 leaf_sagging 重复'],
+  ['结构手写各国结论', STRUCTURES, (d) => { d.knowledge[0].literal_check = '美国缺少要件'; }, '不写各国结论'],
+  ['结构写了严重度', STRUCTURES, (d) => { d.knowledge[0].severity = null; }, '不写各国结论、严重度'],
+  ['简称与别的用语重复', SCHEMA, (d) => { d.structure_terms[0].short_name = '压入'; }, '“压入”同时属于标准用语'],
+  ['故障现象同名', SCHEMA, (d) => { d.symptom_tags.push({ id: 'other', name: '页板下垂' }); }, '故障现象的名称“页板下垂”重复'],
+  ['结构的相关记录只适用于其他部位', SCHEMA, (d) => { d.component_slots.push('other_slot'); }, 'ST-DEMO-001 的相关记录 DK-DEMO-002 只适用于其他部位', [KNOWLEDGE, (d: any) => { d.knowledge[1].applies_to.component_slots = ['other_slot']; }]],
+  ['写了没有上位用语，却写了有具体零件', SCHEMA, (d) => { d.structure_terms.push({ id: 'spring_pin', kind: '零件', name: '弹簧销', key: false }); }, 'ST-DEMO-001 写了没有 pin_joins_leaves，却写了有或须判断它所含的 spring_pin', [STRUCTURES, (d: any) => { Object.assign(d.knowledge[0].structure_terms, { pin_joins_leaves: 'no', spring_pin: 'yes' }); }]],
   ['采集记录重复', COVERAGE, (d) => { d.coverage[1].country = 'US'; }, '采集记录重复'],
   ['官方核对结果不是规定的两种', COVERAGE, (d) => { d.coverage[0].official_check_result = '基本一致'; }, 'official_check_result'],
   ['核对不一致却没写差异', COVERAGE, (d) => { d.coverage[0].official_check_result = '不一致'; }, 'official_check_note'],
@@ -129,8 +135,27 @@ describe('不合格的记录会被拦下', () => {
   beforeEach(() => { copy = new Copy(); });
   afterEach(() => copy.dispose());
 
-  it.each(cases)('%s', (_name, file, change, message) => {
+  it.each(cases)('%s', (_name, file, change, message, also) => {
+    if (also) copy.edit(...also);
     expect(errors(copy.edit(file, change).root).join('\n')).toContain(message);
+  });
+  it('结构引用另一品类的记录', () => {
+    mkdirSync(copy.path('domains/demo-two/records/knowledge'), { recursive: true });
+    copy.write('domains/demo-two/domain_schema.yaml', 'component_slots: [slot_two]\nstructure_terms: []\n');
+    renameSync(copy.path(KNOWLEDGE), copy.path('domains/demo-two/records/knowledge/basics.yaml'));
+    expect(errors(copy.root).join('\n')).toContain('ST-DEMO-001 的相关记录 DK-DEMO-002 属于另一品类 demo-two');
+  });
+  it('通用的失效模式可以用品类登记的故障现象，没登记的仍报错', () => {
+    mkdirSync(copy.path('common/records/knowledge'), { recursive: true });
+    renameSync(copy.path(KNOWLEDGE), copy.path('common/records/knowledge/basics.yaml'));
+    expect(errors(copy.root)).toEqual([]);
+    copy.edit('common/records/knowledge/basics.yaml', (d) => { d.knowledge[1].symptom_tags = ['x_symptom']; });
+    expect(errors(copy.root).join('\n')).toContain('故障现象 x_symptom 没有登记');
+  });
+  it('家族用到的现象没有对应失效模式时给出提示，不阻断导入', () => {
+    copy.edit(KNOWLEDGE, (d) => { d.knowledge[1].symptom_tags = []; });
+    expect(errors(copy.root)).toEqual([]);
+    expect(checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'warning').map((i) => i.message)).toContain('故障现象 leaf_sagging 没有对应的失效模式，按现象只能查到专利');
   });
   it('结构方案放进通用部分', () => {
     mkdirSync(copy.path('common/records/knowledge'), { recursive: true });

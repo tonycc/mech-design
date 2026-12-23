@@ -44,6 +44,9 @@ export const KnowledgeRecord = z
       if (!k.applies_to || !Object.keys(k.structure_terms ?? {}).length) {
         ctx.addIssue({ code: 'custom', message: '结构方案必须写明所属部位和所含的标准用语' });
       }
+      if ([k.literal_check, k.severity, k.required_measure, k.metric, k.value, k.unit].some((v) => v !== undefined)) {
+        ctx.addIssue({ code: 'custom', message: '结构方案只写结构本身，不写各国结论、严重度、对应措施和指标' });
+      }
     } else if (k.structure_terms || k.equivalence_risk || k.related_records.length) {
       ctx.addIssue({ code: 'custom', message: 'structure_terms、equivalence_risk 和 related_records 只用于结构方案' });
     }

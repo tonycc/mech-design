@@ -54,7 +54,7 @@ knowledge:
     kind: "structure"
     statement: "定位件移到紧邻轴承外端面，或一体成型"
     applies_to: {component_slots: ["main_shaft_axial_datum"]}
-    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes"}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "unclear"}
     equivalence_risk: "等同侵权风险"
     related_records: ["DK-SPIN-005"]
     sources: ["US15450987#1"]
