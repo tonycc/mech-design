@@ -33,11 +33,17 @@ describe('专利号', () => {
     // 异议后修改的 B2 比更正 B1 的 B9 新
     expect(pick('EP3000001B1', 'EP3000001B9', 'EP3000001B2')).toBe('EP3000001B2');
     expect(pick('DE19600001A1', 'DE19600001C2')).toBe('DE19600001C2');
+    // 美国 2001 年以前的 B1 是再审证书，之后的是授权文本；日本 C 是登记号；西班牙 R1 是检索报告
+    expect(pick('US4000001A', 'US4000001B1')).toBe('US4000001A');
+    expect(pick('US20010000001A1', 'US6300001B1')).toBe('US6300001B1');
+    expect(pick('JPS6200001B2', 'JP1400001C')).toBe('JPS6200001B2');
+    expect(pick('ES2000001A2', 'ES2000001R1')).toBe('ES2000001A2');
+    expect(pick('GB2500001A', 'GB202000001D0')).toBe('GB2500001A');
     // 只知道更正页时也已授权，不能用公开文本顶替
     expect(pick('EP3000001A1', 'EP3000001B8')).toBe('EP3000001B8');
   });
   it('译本和国际申请不单独成件；德国 T5 和日本 JPWO 是独立的申请', () => {
-    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished']);
+    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0', 'SE0800001D0', 'AU2008900001A0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished', 'unpublished', 'unpublished']);
   });
 });
 
@@ -77,6 +83,18 @@ describe('查找家族', () => {
     const members = (await crawlFamily('US10000001B2', from(site, missing))).members.filter((m) => m.docId.startsWith('CN'));
     expect(summary(members)).toEqual([`CN202010000001.5 ${expected}`]);
     expect(members[0]!.publications.sort()).toEqual(['CN111000001A', 'CN111000001B']);
+  });
+  it('页面漏列授权文本、只列出再审证书时算没取到，不拿证书拆解', async () => {
+    const site = new Site([{ application: 'US16/000,001', publications: ['US20200000001A1', 'US10000001C1'] }]);
+    expect(summary((await crawlFamily('US20200000001A1', from(site))).members)).toEqual(['US16000001 US10000001C1 not_fetched']);
+  });
+  it.each([['别国的', 0, 'EP3000001A1'], ['同一国另一件的', 2, 'CN111000001A']])('页面误列%s公开号时各自成件，并给出提示', async (_, i, wrong) => {
+    const site = new Site(sampleApps());
+    site.apps[i]!.publications.unshift(wrong);
+    const crawl = await crawlFamily('US10000001B2', from(site));
+    expect(summary(crawl.members)).toEqual(ALL);
+    expect(crawl.misplaced).toEqual([wrong]);
+    expect(crawl.members.filter((m) => m.publications.includes(wrong))).toHaveLength(1);
   });
   it('外观设计只有译文时不留译文，标明不全；本来就没有说明书的算取全', async () => {
     const page = (description: string) => `<dd itemprop="publicationNumber">MY1000001S</dd><dd itemprop="applicationNumber">MY1000001</dd>${description}`;

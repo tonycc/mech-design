@@ -37,8 +37,8 @@ function readGood(root: string): Library {
   return library;
 }
 
-/** 库里每个文本所属那一件的全部文本 */
-const storedIn = (library: Library) => new Map(library.families.flatMap((f) => f.patents).flatMap(({ record }) => record.publications.map((p) => [p, record.publications] as const)));
+/** 按公开号找库里的那一件 */
+const storedIn = (library: Library) => new Map(library.families.flatMap((f) => f.patents).flatMap(({ record }) => record.publications.map((p) => [p, { docId: record.doc_id, publications: record.publications }] as const)));
 const holds = (f: Family, publications: readonly string[], ids: readonly string[] = []) =>
   f.patents.some(({ record }) => ids.includes(record.doc_id) || record.publications.some((x) => publications.includes(x)));
 
@@ -48,6 +48,7 @@ function hints(crawl: Crawl): string[] {
   for (const e of crawl.excluded) byReason.set(e.reason, [...(byReason.get(e.reason) ?? []), e]);
   return [
     ...[...byReason].map(([reason, list]) => `${list.map((e) => e.publication).join('、')}：${reason}`),
+    ...(crawl.misplaced.length ? [`${crawl.misplaced.join('、')}：有页面把它列在另一件专利名下，没有合并`] : []),
     ...(crawl.sharedPriority.length ? [`${crawl.sharedPriority.join('、')}：与本家族共用优先权，但不是同族，没有收入；需要时请单独抓取`] : []),
   ];
 }
@@ -128,7 +129,7 @@ export async function retryMissing({ db, root, tools, pretendMissing = [], onMem
           rawDir: `${family.packageId === COMMON ? COMMON : `domains/${family.packageId}`}/raw/patents`,
         });
         const known = new Map(family.patents.flatMap(({ record }) => record.publications.map((p) => [p, record.doc_id] as const)));
-        const merged: Crawl = { seed: undefined, members: [], excluded: [], sharedPriority: [], relations: new Map() };
+        const merged: Crawl = { seed: undefined, members: [], excluded: [], sharedPriority: [], misplaced: [], relations: new Map() };
         for (const start of starts) {
           // 前面取到的同一申请已经包含它
           if (merged.members.some((m) => m.outcome !== 'not_fetched' && m.publications.includes(start))) continue;

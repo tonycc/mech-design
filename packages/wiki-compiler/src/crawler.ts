@@ -3,7 +3,7 @@
 import { UserError } from '@mech-design/server';
 import type { PatentText } from '@mech-design/shared';
 import { type PageFacts, type PageRow, readPageFacts, readPatentPage } from './patent-page.ts';
-import { chooseEffective, docIdOf, grantStateOf, kindOf, notMember, numberKey, officeOf, pageLanguages } from './patent-number.ts';
+import { chooseEffective, docIdOf, grantStateOf, isNotice, kindOf, notMember, numberKey, officeOf, pageLanguages } from './patent-number.ts';
 
 export interface FetchedPage { html: string; url: string; rawFile: string }
 /** transient 的失败过一会儿可能就好；其他的短期内重试没有用 */
@@ -26,6 +26,9 @@ export interface Member {
   transient: boolean;
 }
 
+/** 库里的一件 */
+export interface Stored { docId: string; publications: readonly string[] }
+
 export interface Crawl {
   /** 输入的那一件；输入国际申请或译本时为空 */
   seed: Member | undefined;
@@ -34,6 +37,8 @@ export interface Crawl {
   excluded: { publication: string; reason: string }[];
   /** 与家族共用优先权，但不在同族清单和母案、分案关系里 */
   sharedPriority: string[];
+  /** 页面把它列在别的专利名下，没有合并 */
+  misplaced: string[];
   /** 各件的母案，只含公开源给出了的 */
   relations: Map<string, { parent: string; type: string; outside_family?: 'unpublished' | 'provisional' | 'pct' }[]>;
 }
@@ -48,6 +53,8 @@ const isPage = (r: FetchedPage | FetchFailure): r is FetchedPage => 'html' in r;
 /** 读一页并判断能用到什么程度：权利要求取准了就能用，说明书不全的只留原文并标明 */
 export function readText(html: string, docId: string, publication: string): Pick<Member, 'outcome' | 'text' | 'problems'> & { wrongPage: boolean } {
   const { text, issues } = readPatentPage(html, docId, publication);
+  // 再审证书上的权利要求不全，读得出来也不能用
+  if (isNotice(publication)) issues.push({ part: 'original', message: '只有更正页、再审证书或登记号，没有授权文本' });
   // 外观设计本来就可能没有权利要求和说明书
   const real = issues.filter((x) => !(kindOf(publication).startsWith('S') && (x.message === '原件里没有权利要求' || x.message === '原件里没有说明书')));
   const has = (...parts: string[]) => real.some((x) => parts.includes(x.part));
@@ -60,8 +67,8 @@ export function readText(html: string, docId: string, publication: string): Pick
   return { outcome, text: outcome === 'complete' || outcome === 'no_description' ? text : undefined, problems: real.map((x) => x.message), wrongPage: has('page') };
 }
 
-/** known 是已入库的文本与所属专利编号，不再抓取；stored 是库里同一件的全部文本。retry 时 start 取不到也不算错，照样列为没取到 */
-export async function crawlFamily(start: string, getPage: GetPage, options: { known?: ReadonlyMap<string, string>; stored?: ReadonlyMap<string, readonly string[]>; retry?: boolean; onMember?: (m: Member) => void } = {}): Promise<Crawl> {
+/** known 是已入库的文本与所属专利编号，不再抓取；stored 按公开号找库里的那一件。retry 时 start 取不到也不算错，照样列为没取到 */
+export async function crawlFamily(start: string, getPage: GetPage, options: { known?: ReadonlyMap<string, string>; stored?: ReadonlyMap<string, Stored>; retry?: boolean; onMember?: (m: Member) => void } = {}): Promise<Crawl> {
   const covered = new Map(options.known);
   const members = new Map<string, Member>();
   const failed = new Map<string, Best>();
@@ -69,6 +76,8 @@ export async function crawlFamily(start: string, getPage: GetPage, options: { kn
   const applications = new Map<string, string>();
   const shared = new Set<string>();
   const queue = new Set<string>();
+  /** 误列的公开号 → 列出它的那一件 */
+  const misplaced = new Map<string, string>();
 
   const learn = (facts: PageFacts) => {
     for (const r of [...facts.others, ...facts.priorities, ...facts.parents, ...facts.children]) if (r.application && r.publication) applications.set(r.publication, docIdOf(r.application));
@@ -124,10 +133,21 @@ export async function crawlFamily(start: string, getPage: GetPage, options: { kn
   /** 已知与它们同一申请的其他文本：号码相同、别的页面写了申请号，或库里记在同一件上 */
   const alongside = (own: Iterable<string>, docId: string) => {
     const all = new Set(own);
-    for (const p of [...all]) for (const s of options.stored?.get(p) ?? []) all.add(s);
+    for (const p of [...all]) for (const s of options.stored?.get(p)?.publications ?? []) all.add(s);
     const keys = new Set([...all].map(numberKey));
     for (const p of [...queue, ...failed.keys()]) if (applications.get(p) === docId || keys.has(numberKey(p))) all.add(p);
     return all;
+  };
+
+  /** 页面的文本清单偶尔误列别的专利：不是同一局的，或已知属于另一件的，不能并进来 */
+  const belongs = (p: string, publication: string, docId: string) => {
+    if (p === publication) return true;
+    if (officeOf(p) !== officeOf(publication)) return false;
+    const member = members.get(covered.get(p) ?? '');
+    const named = applications.get(p);
+    const stored = options.stored?.get(p);
+    return !(member && member.docId !== docId) && !(named && named !== docId)
+      && !(stored && !stored.publications.includes(stored.docId) && stored.docId !== docId && !stored.publications.includes(publication));
   };
 
   /** 取一件；有授权文本的改取授权文本 */
@@ -142,7 +162,12 @@ export async function crawlFamily(start: string, getPage: GetPage, options: { kn
     const docId = docIdOf(application);
     // 各文本的页面可能只列自己，先前取到的要合在一起选
     const prior = members.get(docId);
-    const listed = (facts: PageFacts | undefined) => facts?.publications.flatMap((r) => r.publication ?? []) ?? [];
+    const listed = (facts: PageFacts | undefined) => (facts?.publications ?? []).flatMap(({ publication: p }) => {
+      if (!p || notMember(p)) return [];
+      if (belongs(p, publication, docId)) return [p];
+      misplaced.set(p, docId);
+      return [];
+    });
     let all = alongside([publication, ...listed(first.facts), ...(prior?.publications ?? [])], docId);
     let effective = publication;
     let best: Best = first;
@@ -188,12 +213,12 @@ export async function crawlFamily(start: string, getPage: GetPage, options: { kn
 
   // 没有取到页面的，从其他成员的页面找申请号；还找不到就按号码归并，用公开号作临时编号
   const groups = new Map<string, string[]>();
-  const sameApplication = (p: string, q: string) => numberKey(p) === numberKey(q) || Boolean(options.stored?.get(p)?.includes(q));
+  const sameApplication = (p: string, q: string) => numberKey(p) === numberKey(q) || Boolean(options.stored?.get(p)?.publications.includes(q));
   for (const p of failed.keys()) {
     const key = applications.get(p)
       ?? [...members.values()].find((m) => m.publications.some((q) => sameApplication(p, q)))?.docId
       ?? [...failed.keys()].filter((q) => sameApplication(p, q)).map((q) => applications.get(q)).find(Boolean)
-      ?? `?${numberKey(options.stored?.get(p)?.[0] ?? p)}`;
+      ?? `?${numberKey(options.stored?.get(p)?.publications[0] ?? p)}`;
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
   for (const [key, found] of groups) {
@@ -220,6 +245,8 @@ export async function crawlFamily(start: string, getPage: GetPage, options: { kn
     seed: seed && members.get(seed.docId), members: [...members.values()], relations,
     excluded: [...excluded].map(([publication, reason]) => ({ publication, reason })),
     sharedPriority: [...shared].filter((p) => !covered.has(p)),
+    // 后来查明确是同一件的不算
+    misplaced: [...misplaced].filter(([p, docId]) => covered.get(p) !== docId).map(([p]) => p),
   };
 }
 

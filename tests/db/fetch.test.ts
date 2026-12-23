@@ -318,20 +318,20 @@ it('不知道是否授权的写状态不明，不写审查中', async () => {
 });
 
 it('一个家族重试出错时推迟再试，不影响其他家族；写了却没发布的下次补上', async () => {
-  const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US20190000001A1', 'US19000001B2'], status: 'Active' }]);
-  const both = { ...options(), tools: { sleep: async () => {}, fetch: ((url: string) => (/CN333|US19000|US20190/.test(url) ? other : site).fetch(url)) as typeof fetch } };
+  const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US19000001B2'], status: 'Active' }]);
+  const both = { ...options(), tools: { sleep: async () => {}, fetch: ((url: string) => (/CN333|US19000/.test(url) ? other : site).fetch(url)) as typeof fetch } };
   site.broken.set('JP7000001B2', down);
   other.broken.set('CN333000001B', down);
   await fetchFamily('US10000001B2', both, place);
   await fetchFamily('US19000001B2', both, place);
   await importLibrary(db, readLibrary(copy.root));
   other.broken.clear();
-  // 出错的家族排在前面：它的页面误列了另一个家族的公开号，写不进去
   site.broken.clear();
-  site.apps[3]!.publications.push('US20190000001A1');
   await makeDue();
   const unpublished = { value: false };
-  const first = await retryMissing({ ...both, onWrite: () => { unpublished.value = true; } });
+  // 排在前面的家族写入时出错
+  let writes = 0;
+  const first = await retryMissing({ ...both, onWrite: () => { if (!writes++) throw new Error('磁盘已满'); unpublished.value = true; } });
   expect(first.map((r) => [r.familyId, Boolean(r.error)])).toEqual([['FAM-US16000001', true], ['FAM-US19000001', false]]);
   expect(unpublished.value).toBe(true);
   const [pending] = await db.select().from(c.pendingFetches);
@@ -372,4 +372,57 @@ it.each([['带等待时间的 503 暂停整个数据源', { 'retry-after': '600'
   const [source] = await db.select().from(c.dataSources);
   expect(Boolean(source!.pausedUntil)).toBe(paused);
   expect(site.asked.filter((a) => a.startsWith('JP7000001B2')).length).toBe(paused ? 1 : 6);
+});
+
+it.each([['别国的', 0, 'EP3000001A1', 'EP20000001.1'], ['同一国另一件的', 2, 'CN111000001A', 'CN202010000001.5']])('页面误列%s公开号时，那一件和它拆好的要件都不动', async (_, i, wrong, id) => {
+  await fetchFamily('US10000001B2', options(), place);
+  split(id, id.startsWith('EP') ? 'A hinge comprising two leaves and a pin.' : '一种铰链，包括两片页板和销轴。');
+  const files = () => ['yaml', 'text.json'].map((x) => readFileSync(copy.path(`${DIR}/${id}.${x}`), 'utf8'));
+  const before = files();
+  site.apps[i]!.publications.unshift(wrong);
+  await db.delete(c.rawFiles);
+  const { notes } = await fetchFamily('US10000001B2', options());
+  expect(files()).toEqual(before);
+  expect(notes.join()).toContain(wrong);
+});
+
+const cite = (source: string, on = true) => copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => {
+  d.knowledge[0].sources = [...d.knowledge[0].sources.filter((s: string) => s !== source), ...(on ? [source] : [])];
+});
+
+it('公开文本被设计知识引用、授权文本又没取到时，保留原文，其余照常更新', async () => {
+  const cn = site.apps[1]!;
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  await fetchFamily('US10000001B2', options(), place);
+  cite('CN202010000001.5#2');
+  cn.publications.push('CN111000001B');
+  site.apps[3]!.publications.push('JP2020000001A5');
+  site.broken.set('CN111000001B', down);
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001A', rights: [{ public_source_status: 'UNKNOWN', status_light: 'YELLOW' }] });
+  expect(record('JP2019000001').publications).toContain('JP2020000001A5');
+  expect(await pendingNow()).toEqual(['CN111000001B']);
+});
+
+it('新文本里没有设计知识引用的那一条时先不换，改好引用后自动更换', async () => {
+  await fetchFamily('US10000001B2', options(), place);
+  cite('EP20000001.1#2');
+  site.apps.find((a) => a.application === 'EP20000001.1A')!.publications.push('EP3000001B2');
+  site.apps[3]!.publications.push('JP2020000001A5');
+  const page = site.page.bind(site);
+  site.page = (p, l) => (p === 'EP3000001B2' ? page(p, l)!.replace(/<div class="claim" num="2">.*?<\/div><\/div>/s, '').replace('count">2', 'count">1') : page(p, l));
+  await db.delete(c.rawFiles);
+  const { notes } = await fetchFamily('US10000001B2', options());
+  expect(notes.join()).toContain('设计知识 DK-DEMO-001 引用了 EP20000001.1#2，EP3000001B2 里没有');
+  expect(record('EP20000001.1').effective_publication).toBe('EP3000001B1');
+  expect(record('JP2019000001').publications).toContain('JP2020000001A5');
+  const [pending] = await db.select().from(c.pendingFetches);
+  expect([pending!.publication, pending!.reason]).toEqual(['EP3000001B2', expect.stringContaining('请先改引用')]);
+  cite('EP20000001.1#2', false);
+  await makeDue();
+  await retryMissing(options());
+  expect(record('EP20000001.1')).toMatchObject({ effective_publication: 'EP3000001B2', total_claims_count: 1 });
+  expect(await pendingNow()).toEqual([]);
 });

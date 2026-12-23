@@ -224,6 +224,7 @@ async function retryInBackground() {
     try {
       const { results, published } = await retryAndPublish({ db: store.db, root: ROOT }, unpublished);
       for (const r of results) if (r.error) console.error(`自动重试 ${r.familyId} 没有完成：${r.error}`);
+      for (const n of results.flatMap((r) => r.notes)) console.log(`提示  ${n}`);
       for (const m of results.flatMap((r) => r.members)) console.log(`重试 ${m.effective}：${m.outcome === 'complete' ? '已取到' : m.problems.join('；')}`);
       if (published) web.ws.send({ type: 'full-reload' });
       last = '';

@@ -47,7 +47,7 @@ export function notMember(publication: string): { kind: 'pct' | 'translation' | 
   const kind = kindOf(publication);
   if (office === 'WO') return { kind: 'pct', reason: '国际申请本身不是专利权，须看它进入了哪些国家；没有列出的国家可能尚未公开' };
   if (!PatentOffice.safeParse(office).success) return { kind: 'unknown_office', reason: '不认识的国家或地区代码，没有收入' };
-  if (office === 'GB' && kind === 'D0') return { kind: 'unpublished', reason: '只是优先权申请，没有公开文本' };
+  if (/^[AD]0$/.test(kind)) return { kind: 'unpublished', reason: '只是优先权申请，没有公开文本' };
   if (office === 'DE' && /^D\d$/.test(kind)) return { kind: 'translation', reason: '欧洲专利在德国的授权公告，归入该欧洲专利' };
   // 德国的 T5 是国际申请进入德国后的公开文本，不是译本
   const translation = /^T[1-4]?$/.test(kind) || (/^E\d?$/.test(kind) && ['AT', 'PT'].includes(office));
@@ -55,10 +55,12 @@ export function notMember(publication: string): { kind: 'pct' | 'translation' | 
   return undefined;
 }
 
-/** 检索报告、更正等，没有可用的全文 */
-const hasNoText = (publication: string) => /^A[3-9]$/.test(kindOf(publication));
-/** 更正页和美国的再审证书：说明已经授权，但没有完整的权利要求。B9 是更正后的全文，德国 C2、俄罗斯 C1 是授权文本，都不在此列 */
-const isNotice = (publication: string) => /^[A-Z]8$/.test(kindOf(publication)) || (officeOf(publication) === 'US' && /^C\d$/.test(kindOf(publication)));
+/** 检索报告、更正和只有申请号的，没有可用的全文 */
+const hasNoText = (publication: string) => /^(?:A[3-9]|R\d?|[AD]0)$/.test(kindOf(publication));
+/** 美国 2001 年起授权文本才用 B1、B2，从 6167569 号开始；更早的号码带 B 的是再审证书 */
+const isReexamination = (publication: string) => /^US\d+C\d$/.test(publication) || (/^US\d+B\d$/.test(publication) && Number(/\d+/.exec(publication)![0]) < 6_167_569);
+/** 更正页、美国的再审证书和日本的登记号（C）：说明已经授权，但没有完整的权利要求。B9 是更正后的全文，德国 C2、俄罗斯 C1 是授权文本，都不在此列 */
+export const isNotice = (publication: string): boolean => /^[A-Z]8$/.test(kindOf(publication)) || isReexamination(publication) || /^JP.*\dC\d?$/.test(publication);
 
 /** 同类文本里种类代码靠后的较新；欧洲 B9 多是对 B1 的更正，异议后修改的 B2 比它新 */
 const recency = (publication: string) => (officeOf(publication) === 'EP' && kindOf(publication) === 'B9' ? 'B1+' : kindOf(publication));
