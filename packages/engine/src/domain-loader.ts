@@ -97,6 +97,7 @@ export async function inspectDomain(dir: string): Promise<DomainReport> {
     const slots = new Set(schema.component_slots);
     ids(asset, '结构选项', schema.structure_options);
     ids(asset, '标准用语', schema.structure_terms);
+    ids(asset, '故障现象', schema.symptom_tags);
     for (const c of schema.dimension_chains) checkRefs(asset, `尺寸链 ${c.id}`, c.parameters, parameters, '参数');
     for (const o of schema.structure_options) {
       checkRefs(asset, `结构选项 ${o.id}`, o.sub_architectures, archIds, '子构型');

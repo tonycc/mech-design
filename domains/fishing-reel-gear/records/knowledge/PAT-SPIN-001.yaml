@@ -1,4 +1,4 @@
-# kind: mechanism | baseline | material | tolerance | failure_mode | design_around | term
+# kind: mechanism | baseline | material | tolerance | failure_mode | design_around | term；结构方案（structure）见 structures.yaml
 # 定量结论另填 metric、value、unit，有数值就必须有单位
 knowledge:
   - record_id: "DK-SPIN-001"
@@ -42,9 +42,10 @@ knowledge:
     kind: "failure_mode"
     statement: "调整啮合时须拆装侧盖，侧盖重装的安装精度会影响主齿与小齿的啮合精度"
     applies_to: {component_slots: ["main_shaft_axial_datum", "shim_adjustment"], architectures: ["offset_face_gear"]}
+    symptom_tags: ["batch_hand_feel_dispersion", "binding_after_lid_retightening"]
     severity: null                             # 由研发负责人核对时填写，填写前不参与阻塞判定
     required_measure: "说明轴向定位基准设在哪个零件上，以及调整啮合时是否需要拆装侧盖"
     sources: ["US15450987#description"]
     conditions: "主齿与侧盖侧轴承之间用垫片调整间隙的传统结构"
-    credibility: "专利披露，无实测数据"
+    credibility: "专利披露，无实测数据；故障现象为人工归纳，待研发负责人确认"
     reviewed_by: null

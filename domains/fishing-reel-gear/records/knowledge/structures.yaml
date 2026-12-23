@@ -1,0 +1,63 @@
+# 结构方案：只写结构本身，各国结果由程序对照专利要件得出，不手填
+# structure_terms 逐个标准用语写 yes（有）| no（没有）| unclear（是否算有须由代理人判断）；没列出的视为未写明
+knowledge:
+  - record_id: "ST-SPIN-001"
+    kind: "structure"
+    statement: "轴端定位件，去掉垫片"
+    applies_to: {component_slots: ["main_shaft_axial_datum", "shim_adjustment"]}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "yes", shim_between_positioner_and_bearing: "no"}
+    related_records: ["DK-SPIN-001"]
+    sources: ["US15450987#1"]
+    conditions: "只看字面，逐国判断"
+    credibility: "人工整理，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "ST-SPIN-002"
+    kind: "structure"
+    statement: "驱动轴端部装轴向定位件"
+    applies_to: {component_slots: ["main_shaft_axial_datum"]}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "yes"}
+    sources: ["US15450987#1"]
+    conditions: "只看字面，逐国判断"
+    credibility: "人工整理，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "ST-SPIN-003"
+    kind: "structure"
+    statement: "轴端定位件，侧盖第2轴承处不留间隙"
+    applies_to: {component_slots: ["main_shaft_bearing_support"]}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "yes"}
+    related_records: ["DK-SPIN-002"]
+    sources: ["US15450987#1"]
+    conditions: "只看字面，逐国判断"
+    credibility: "人工整理，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "ST-SPIN-004"
+    kind: "structure"
+    statement: "主齿背面抵靠侧盖轴承"
+    applies_to: {component_slots: ["main_shaft_axial_datum", "shim_adjustment"]}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "no"}
+    related_records: ["DK-SPIN-003", "DK-SPIN-006"]
+    sources: ["US15450987#description"]
+    conditions: "只看字面，逐国判断"
+    credibility: "人工整理，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "ST-SPIN-005"
+    kind: "structure"
+    statement: "箱体内侧轴肩定位"
+    applies_to: {component_slots: ["main_shaft_axial_datum"]}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "unclear", positioner_outboard_of_bearing: "no", positioner_abuts_bearing_from_end: "no"}
+    related_records: ["DK-SPIN-004"]
+    sources: ["US15450987#1"]
+    conditions: "只看字面，逐国判断"
+    credibility: "人工整理，未经专利代理人审核"
+    reviewed_by: null
+  - record_id: "ST-SPIN-006"
+    kind: "structure"
+    statement: "定位件移到紧邻轴承外端面，或一体成型"
+    applies_to: {component_slots: ["main_shaft_axial_datum"]}
+    structure_terms: {body_with_lid: "yes", drive_gear_on_shaft: "yes", pinion_skew_mesh: "yes", first_bearing_in_chassis: "yes", shaft_end_positioner: "unclear"}
+    equivalence_risk: "等同侵权风险"
+    related_records: ["DK-SPIN-005"]
+    sources: ["US15450987#1"]
+    conditions: "只看字面，逐国判断"
+    credibility: "人工整理，未经专利代理人审核"
+    reviewed_by: null

@@ -646,11 +646,12 @@ knowledge:
     kind: "failure_mode"
     statement: "调整啮合时须拆装侧盖，侧盖重装的安装精度会影响主齿与小齿的啮合精度"
     applies_to: {component_slots: ["main_shaft_axial_datum", "shim_adjustment"], architectures: ["offset_face_gear"]}
+    symptom_tags: ["batch_hand_feel_dispersion", "binding_after_lid_retightening"]
     severity: null                             # 由研发负责人核对时填写，填写前不参与阻塞判定
     required_measure: "说明轴向定位基准设在哪个零件上，以及调整啮合时是否需要拆装侧盖"
     sources: ["US15450987#description"]
     conditions: "主齿与侧盖侧轴承之间用垫片调整间隙的传统结构"
-    credibility: "专利披露，无实测数据"
+    credibility: "专利披露，无实测数据；故障现象为人工归纳，待研发负责人确认"
     reviewed_by: null
 ```
 
@@ -671,11 +672,18 @@ knowledge:
     reviewed_by: null
 ```
 
-各国结果由程序拿 `structure_terms` 对照各件独立权利要求的要件得出，不手填，也不存进记录。每条权利要求依次判断：有任一要件为 `no` 的是“缺少要件”，并指明是哪个；否则有 `unclear` 的是“代理人判断”；否则有未写明的是“看具体结构”；全部为 `yes` 的是“要件齐全”。一件专利有多条独立权利要求时，按“要件齐全、代理人判断、看具体结构、缺少要件”的顺序取最靠前的一个；未取到原文、解析失败或未拆解的显示“看原文”。填了 `equivalence_risk` 的，各国一律显示“代理人判断”并注明原因。“缺少要件”只表示字面缺少，仍须看等同侵权。一期由平台负责人整理结构方案，研发负责人确认。
+各国结果由程序拿 `structure_terms` 对照各件独立权利要求的要件得出，不手填，也不存进记录。每条权利要求依次判断：有任一要件为 `no` 的是“缺少要件”，并指明是哪个；否则有 `unclear` 的是“代理人判断”；否则有未写明的是“看具体结构”；全部为 `yes` 的是“要件齐全”。一件专利有多条独立权利要求时，按“要件齐全、代理人判断、看具体结构、缺少要件”的顺序取最靠前的一个；未取到原文、解析失败或未拆解的显示“看原文”。写了有某个具体零件的，包含它的上位用语也算有；上位写“没有”、具体零件却写“有”或“须判断”的，校验时报错。只对照独立权利要求，引用其他主题和待人工确认的不参与，另行列出编号。除“看原文”外，填了 `equivalence_risk` 的，各国一律显示“代理人判断”并注明原因。“缺少要件”只表示字面缺少，仍须看等同侵权。一期由平台负责人整理结构方案，研发负责人确认。
 
-**故障现象**写在专利家族和失效模式的 `symptom_tags` 中，两处使用同一套标签，标签的中文名在 `domain_schema.yaml` 中登记，从现象可以查到失效模式和相关专利。
+**故障现象**写在专利家族和失效模式的 `symptom_tags` 中，两处使用同一套标签，标签的中文名在 `domain_schema.yaml` 中登记，没登记的报错；家族用到的现象没有对应失效模式时给出提示。从现象可以查到失效模式、涉及的结构和相关专利：
 
-样板中每个要件的 `structure_terms` 引用以下标准用语，候选方案的结构清单使用同一套用语。`synonyms` 只放含义和范围都相同的叫法，`includes` 列出所包含的具体零件：
+```yaml
+# domain_schema.yaml（节选）
+symptom_tags:
+  - {id: batch_hand_feel_dispersion, name: "同批产品手感不一致"}
+  - {id: binding_after_lid_retightening, name: "侧盖重新锁紧后卡滞"}
+```
+
+样板中每个要件的 `structure_terms` 引用以下标准用语，候选方案的结构清单使用同一套用语。`synonyms` 只放含义和范围都相同的叫法，`includes` 列出所包含的具体零件，`short_name` 是表格里用的简称，可不填：
 
 ```yaml
 # domain_schema.yaml（节选）：结构清单与专利要件共用的标准用语
@@ -684,13 +692,13 @@ structure_terms:
   - {id: drive_gear_on_shaft, kind: "连接", name: "驱动齿轮与驱动轴一体旋转", synonyms: [], key: true}
   - {id: pinion_skew_mesh, kind: "位置", name: "小齿轮与驱动轴交错并啮合", synonyms: [], key: true}
   - {id: first_bearing_in_chassis, kind: "连接", name: "第1轴承装于箱体并支承驱动轴", synonyms: [], key: true}
-  - {id: shaft_end_positioner, kind: "连接", name: "驱动轴端部的轴向定位件", synonyms: [], includes: ["定位螺钉", "端盖", "卡簧"], key: true}
-  - {id: positioner_outboard_of_bearing, kind: "位置", name: "定位件位于第1轴承轴向外侧", synonyms: [], key: true}
-  - {id: positioner_abuts_bearing_from_end, kind: "连接", name: "定位件从轴端一侧与第1轴承卡合", synonyms: [], key: true}
-  - {id: positioner_threaded_into_shaft, kind: "连接", name: "定位件外螺纹旋入驱动轴内螺纹", synonyms: [], key: true}
-  - {id: shim_between_positioner_and_bearing, kind: "零件", name: "定位件与第1轴承之间的垫片", synonyms: ["调整垫片"], includes: ["平垫圈", "弹性垫圈"], key: true}
-  - {id: bearing_in_chassis_boss, kind: "位置", name: "第1轴承设于箱体一侧凸起部", synonyms: [], key: true}
-  - {id: handle_on_boss_side, kind: "位置", name: "手柄装于该凸起部一侧", synonyms: [], key: true}
+  - {id: shaft_end_positioner, kind: "连接", name: "驱动轴端部的轴向定位件", short_name: "轴端定位件", synonyms: [], includes: ["定位螺钉", "端盖", "卡簧"], key: true}
+  - {id: positioner_outboard_of_bearing, kind: "位置", name: "定位件位于第1轴承轴向外侧", short_name: "位于轴承外侧", synonyms: [], key: true}
+  - {id: positioner_abuts_bearing_from_end, kind: "连接", name: "定位件从轴端一侧与第1轴承卡合", short_name: "从轴端卡合", synonyms: [], key: true}
+  - {id: positioner_threaded_into_shaft, kind: "连接", name: "定位件外螺纹旋入驱动轴内螺纹", short_name: "外螺纹旋入", synonyms: [], key: true}
+  - {id: shim_between_positioner_and_bearing, kind: "零件", name: "定位件与第1轴承之间的垫片", short_name: "垫片", synonyms: ["调整垫片"], includes: ["平垫圈", "弹性垫圈"], key: true}
+  - {id: bearing_in_chassis_boss, kind: "位置", name: "第1轴承设于箱体一侧凸起部", short_name: "轴承设于凸起部", synonyms: [], key: true}
+  - {id: handle_on_boss_side, kind: "位置", name: "手柄装于该凸起部一侧", short_name: "手柄在凸起部侧", synonyms: [], key: true}
 ```
 
 ### 3.4 从原文到记录、再到 Wiki 的程序化核验与编译流水线（`packages/wiki-compiler`）
@@ -739,7 +747,7 @@ structure_terms:
 | | `patent_claims` | 随知识包发布 | **权利要求表**：每条权利要求一条，保存原文、类型（独立 / 从属 / 引用其他主题 / 待人工确认 / 已删除）、所引权利要求、要件拆解 `elements (JSONB)`（含对应的标准用语）和内容校验值（不含标准用语，用语变更按 3.4 节处理），配 `PGroonga` 多语种全文索引（按术语记录扩展上下位词） |
 | | `patent_coverage` | 随知识包发布 | **采集记录表**：每个“国家 × 功能部位”一条，记录检索式、数据源、检索日期、官方库核对结果、核对人与有效期，用于判断“未覆盖” |
 | | `design_knowledge` | 随知识包发布 | **设计知识表**：每条结论一条（编号 `record_id`），类型含机理、设计基线、材料、公差、失效模式（DFMEA）、规避参考、术语和结构方案；记录 `domain_id`（跨品类通用的填 `common`）、`sub_architecture`、来源、适用条件、定量结论的 `metric`、`value`、`unit`、可信程度与核对人；失效模式另记严重度、适用的部位与结构、要求的对应措施和故障现象；结构方案另记所含的标准用语和相关记录，各国结果由程序得出，不入库；支撑跨品类定量参数区间查询 |
-| | `domain_vocabularies` | 随知识包发布 | **标准用语与部位表**：每个品类一条，通用部分为 `common`，记录功能部位和标准用语（名称、同义词、所含零件），与专利和设计知识同时更新；用于按上位词扩展检索，以及列出各品类未覆盖的部位 |
+| | `domain_vocabularies` | 随知识包发布 | **标准用语与部位表**：每个品类一条，通用部分为 `common`，记录功能部位、标准用语（名称、同义词、所含零件）和故障现象的中文名，与专利和设计知识同时更新；用于按上位词扩展检索，以及列出各品类未覆盖的部位 |
 | | `wiki_pages` | 随知识包发布 | **Wiki 页面表**：由以上记录编译的页面，保存所引记录的编号与校验值、是否过期，供导航、阅读与全文检索；不作为专利比对和放行的依据 |
 | **客户工厂与规则层** | `factory_capabilities` | **客户** | 客户工厂的工艺红线（跨品类与品类专属）、设备与检测能力、可用外协的能力与成本、良率与工序成本，按版本保存数值、约束级别、签批人和生效时间 |
 | | `domain_overrides` | **客户** | 客户对领域包默认规则的调整，如目标权重、实测仪器与判定基准，客户自行查册的结论（按“专利 × 国家”），提交的知识纠错与本地停用的设计知识；升级时保留 |

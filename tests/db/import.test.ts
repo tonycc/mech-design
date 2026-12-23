@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { renameSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { connect, type Db, findPatents, hasPgroonga, migrateAll, schema, searchLibrary } from '@mech-design/server';
+import { connect, type Db, findBySymptom, findPatents, findStructures, hasPgroonga, migrateAll, schema, searchLibrary } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
 
@@ -51,7 +51,7 @@ describe('导入', () => {
     expect(await count('patent_documents')).toBe(5);
     expect(await count('patent_claims')).toBe(11);
     expect(await count('patent_rights')).toBe(4 + 39);
-    expect(await count('design_knowledge')).toBe(2);
+    expect(await count('design_knowledge')).toBe(5);
     expect(await count('patent_coverage')).toBe(2);
   });
   it('重复导入结果不变', async () => {
@@ -61,10 +61,10 @@ describe('导入', () => {
   });
   it('文件里删掉的记录，库里也删掉', async () => {
     await withCopy(
-      (c) => c.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.pop()).edit(`${FAMILY}/family.yaml`, (d) => d.members.pop()).remove(`${FAMILY}/CN209000000005.yaml`).remove(`${FAMILY}/CN209000000005.text.json`),
+      (c) => c.remove(`${DOMAIN}/records/knowledge/structures.yaml`).edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.pop()).edit(`${FAMILY}/family.yaml`, (d) => d.members.pop()).remove(`${FAMILY}/CN209000000005.yaml`).remove(`${FAMILY}/CN209000000005.text.json`),
       async (root) => {
         const { deleted } = await importLibrary(db, readLibrary(root));
-        expect(deleted).toEqual({ patents: 1, rights: 1, claims: 1, coverage: 0, knowledge: 1, vocabularies: 0 });
+        expect(deleted).toEqual({ patents: 1, rights: 1, claims: 1, coverage: 0, knowledge: 4, vocabularies: 0 });
         expect([await count('patent_documents'), await count('patent_rights'), await count('design_knowledge')]).toEqual([4, 42, 1]);
       },
     );
@@ -108,7 +108,7 @@ describe('导入', () => {
       async (root) => {
         await importLibrary(db, readLibrary(root));
         const rows = await db.select().from(schema.designKnowledge).orderBy(schema.designKnowledge.recordId);
-        expect(rows.map((r) => r.citedReferences)).toEqual([[reference], []]);
+        expect(rows.map((r) => r.citedReferences)).toEqual([[reference], [], [], [], []]);
       },
     );
   });
@@ -125,7 +125,7 @@ describe('导入', () => {
     const { written, deleted } = await importLibrary(db, readLibrary(REPO));
     expect(written.patents).toBe(await count('patent_documents'));
     expect(written.patents).toBeGreaterThanOrEqual(6);
-    expect(deleted).toEqual({ patents: 5, rights: 43, claims: 11, coverage: 2, knowledge: 2, vocabularies: 1 });
+    expect(deleted).toEqual({ patents: 5, rights: 43, claims: 11, coverage: 2, knowledge: 5, vocabularies: 1 });
   });
 });
 
@@ -229,6 +229,93 @@ const withoutUs = (c: Copy) =>
     .remove(`${FAMILY}/US90000001.yaml`)
     .remove(`${FAMILY}/US90000001.text.json`);
 
+describe('结构和故障现象', () => {
+  const ask = { domain: 'demo-hinge', slot: 'pin_joint', on: '2026-12-23' };
+  it('按部位列出每种结构对各国专利的结果，写明缺哪个要件并附原文；外观设计只给件数', async () => {
+    const { structures, designs, uncovered } = await findStructures(db, { ...ask, countries: ['US', 'KR', 'DE', 'CN'] });
+    const line = (r: (typeof structures)[number]['results'][number]) => `${r.country} ${r.docId} ${r.light} ${r.comparison?.verdict}`;
+    expect(structures.map((s) => s.structure.recordId)).toEqual(['ST-DEMO-001', 'ST-DEMO-002', 'ST-DEMO-003']);
+    expect(structures[2]!.results.map(line)).toEqual([
+      'US US90000001 RED missing', 'DE DE209000000004 YELLOW see_text', 'DE EP90000003.1 YELLOW see_text', 'KR KR1020900000002 YELLOW complete',
+    ]);
+    expect(structures[2]!.results[0]!.comparison).toEqual({
+      verdict: 'missing',
+      claims: [
+        { claimNo: 1, terms: ['tapered_pin_end'], elements: [{ id: 'US-C1-F2', feature: '销轴连接两片页板，端部带锥度', quote: 'a pin joining the leaves, the pin having a tapered end.' }] },
+        { claimNo: 3, terms: ['pin_pressed_into_leaf'], elements: [{ id: 'US-C3-F1', feature: '两片页板，销轴压入其中一片', quote: 'A hinge comprising: two leaves; and a pin pressed into one of the leaves.' }] },
+      ],
+      notCompared: [4, 5],
+    });
+    expect(structures[2]!.related.map((k) => k.recordId)).toEqual(['DK-DEMO-001', 'DK-DEMO-002']);
+    expect([designs, uncovered]).toEqual([1, ['KR', 'DE', 'CN']]);
+  });
+  it('白灯列出但不比对；没选地区时报错；没有结构的部位仍给出未覆盖', async () => {
+    await withCopy(
+      (c) => c.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { Object.assign(d.rights[0], { status_light: 'WHITE', official_register_verified: true, checked_by: '示例', checked_on: '2026-12-01' }); }),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        const { structures } = await findStructures(db, { ...ask, countries: ['KR'] });
+        expect(structures[0]!.results).toEqual([expect.objectContaining({ light: 'WHITE', reason: '已查册失效', comparison: null })]);
+      },
+    );
+    await expect(findStructures(db, { ...ask, countries: [] })).rejects.toThrow('请先选择');
+    expect(await findStructures(db, { ...ask, slot: 'x_slot', countries: ['US'] })).toEqual({ structures: [], patents: [], designs: 0, uncovered: ['US'] });
+  });
+  it('部位没有录入结构时，仍列出已有专利', async () => {
+    await withCopy(
+      (c) => c.remove(`${DOMAIN}/records/knowledge/structures.yaml`),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        const found = await findStructures(db, { ...ask, countries: ['US'] });
+        expect(found).toMatchObject({ structures: [], patents: [{ docId: 'US90000001', light: 'RED' }], uncovered: [] });
+      },
+    );
+  });
+  it('只写了具体零件的结构，按上位用语对照', async () => {
+    await withCopy(
+      (c) => c
+        .edit(`${DOMAIN}/domain_schema.yaml`, (d) => d.structure_terms.push({ id: 'spring_pin', kind: '零件', name: '弹簧销', key: false }))
+        .edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { d.knowledge[0].structure_terms = { two_leaves: 'yes', spring_pin: 'yes', tapered_pin_end: 'yes' }; }),
+      async (root) => {
+        await importLibrary(db, readLibrary(root));
+        const { structures } = await findStructures(db, { ...ask, countries: ['KR'] });
+        expect(structures[0]!.results[0]!.comparison!.verdict).toBe('complete');
+      },
+    );
+  });
+  it('升级后还没重新导入时，提示先导入', async () => {
+    await db.update(schema.domainVocabularies).set({ symptomTags: [] });
+    await expect(findBySymptom(db, { symptom: 'leaf_sagging', countries: [], on: ask.on })).rejects.toThrow('请先运行 pnpm records:import');
+  });
+  it('从故障现象查到失效模式、结构和专利；没有登记的报错', async () => {
+    const found = await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US', 'KR'], on: '2026-12-23' });
+    expect(found.symptom.name).toBe('页板下垂');
+    expect(found.failureModes.map((k) => k.recordId)).toEqual(['DK-DEMO-002']);
+    expect(found.structures.map((k) => k.recordId)).toEqual(['ST-DEMO-001', 'ST-DEMO-002', 'ST-DEMO-003']);
+    expect(found.families.map((f) => f.familyId)).toEqual(['FAM-DEMO']);
+    expect(found.uncovered).toEqual([{ domain: 'demo-hinge', country: 'KR', slot: 'pin_joint' }]);
+    await expect(findBySymptom(db, { symptom: 'x', countries: [], on: '2026-12-23' })).rejects.toThrow('没有登记');
+  });
+  it('真实样板：两个现象都对应到失效模式', async () => {
+    await importLibrary(db, readLibrary(REPO));
+    for (const s of ['batch_hand_feel_dispersion', 'binding_after_lid_retightening']) {
+      const found = await findBySymptom(db, { symptom: s, countries: [], on: '2026-12-23' });
+      expect([found.failureModes, found.structures].map((x) => x.map((k) => k.recordId))).toEqual([['DK-SPIN-006'], ['ST-SPIN-004']]);
+    }
+  });
+  it('直接写库时，结构没有标准用语会被拦下', async () => {
+    await expect(db.update(schema.designKnowledge).set({ structureTerms: null }).where(sql`kind = 'structure'`)).rejects.toMatchObject({ cause: { constraint: 'structure_needs_terms' } });
+  });
+  it('查询中途遇到导入，仍返回完整的旧版本', async () => {
+    const read = () => findStructures(db, { ...ask, countries: ['US', 'KR'] });
+    const before = await read();
+    await withCopy(withoutUs, async (root) => {
+      expect(await importDuring(root, read)).toEqual(before);
+      expect((await read()).structures[0]!.results.map((r) => r.docId)).toEqual(['KR1020900000002']);
+    });
+  });
+});
+
 it('按部位查询中途遇到导入，仍返回完整的旧版本', async () => {
   const read = () => findPatents(db, { ...query, countries: ['US', 'KR'] });
   const before = await read();
@@ -320,8 +407,25 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
   it('也查设计知识', async () => {
     expect((await find('润滑方式')).knowledge.map((k) => k.recordId)).toEqual(['DK-DEMO-002']);
   });
+  it('结构和故障现象单列；含有所查用语的结构也能找到', async () => {
+    const bySpring = await find('弹簧销');
+    expect(bySpring.structures.map((k) => k.recordId)).toEqual(['ST-DEMO-001', 'ST-DEMO-002', 'ST-DEMO-003']);
+    expect(bySpring.knowledge).toEqual([]);
+    expect((await find('锥形销端')).structures.map((k) => k.recordId)).toEqual(['ST-DEMO-001']);
+    const sagging = await find('页板下垂');
+    expect(sagging.symptoms).toEqual([{ id: 'leaf_sagging', name: '页板下垂' }]);
+    expect(sagging.knowledge.map((k) => k.recordId)).toEqual(['DK-DEMO-002']);
+    expect(sagging.families[0]!.patents[0]!.hits).toEqual([{ word: '页板下垂', in: 'symptom', direct: true }]);
+  });
+  it('真实样板：须判断的结构也能搜到；表格里的简称能搜到专利', async () => {
+    await importLibrary(db, readLibrary(REPO));
+    expect((await find('卡簧')).structures.map((k) => k.recordId)).toEqual(['ST-SPIN-001', 'ST-SPIN-002', 'ST-SPIN-003', 'ST-SPIN-005', 'ST-SPIN-006']);
+    for (const word of ['轴端定位件', '从轴端卡合', '位于轴承外侧', '手柄在凸起部侧', '轴承设于凸起部']) {
+      expect([word, (await find(word)).families.map((f) => f.familyId)]).toEqual([word, ['PAT-SPIN-001']]);
+    }
+  });
   it('查不到时列出未覆盖的国家和部位；没选地区时不当作没有缺口', async () => {
-    expect(await find('不存在的词', ['US', 'JP'])).toEqual({ terms: [], families: [], knowledge: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });
+    expect(await find('不存在的词', ['US', 'JP'])).toEqual({ terms: [], families: [], knowledge: [], structures: [], symptoms: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });
     expect((await find('不存在的词', ['JP', 'JP'])).uncovered).toHaveLength(1);
     expect((await find('不存在的词', [])).uncovered).toBeNull();
     await expect(find('pin', ['EP'])).rejects.toThrow('须写具体国家');

@@ -45,6 +45,8 @@ export async function importLibrary(db: Db, library: Library) {
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
   if (!patents.length && !library.knowledge.length) throw new Error('没有找到任何记录，未导入');
 
+  const symptomNames = new Map([...library.vocabularies.values()].flatMap((v) => v.symptoms).map((s) => [s.id, s.name]));
+  const namesOf = (tags: string[]) => tags.map((t) => symptomNames.get(t));
   const documents = patents.map(({ family, record, text }) => ({
     docId: record.doc_id,
     familyId: record.family_id,
@@ -52,6 +54,7 @@ export async function importLibrary(db: Db, library: Library) {
     assigneeOrAuthor: family.assignee_or_author,
     membersCheckedOn: family.members_checked_on,
     applicableArchitectures: family.applicable_architectures,
+    symptomTags: family.symptom_tags,
     country: record.country,
     patentRightType: record.patent_right_type,
     publications: record.publications,
@@ -67,6 +70,7 @@ export async function importLibrary(db: Db, library: Library) {
     searchText: searchText([
       family.title,
       family.assignee_or_author,
+      ...namesOf(family.symptom_tags),
       ...[record.doc_id, ...record.publications].flatMap((n) => [n, compactNumber(n)]),
       text.description,
     ]),
@@ -131,17 +135,21 @@ export async function importLibrary(db: Db, library: Library) {
       unit: r.unit ?? null,
       severity: r.severity ?? null,
       requiredMeasure: r.required_measure ?? null,
+      symptomTags: r.symptom_tags,
+      structureTerms: r.structure_terms ?? null,
+      equivalenceRisk: r.equivalence_risk ?? null,
+      relatedRecords: r.related_records,
       sources: r.sources,
       citedReferences: cited,
       conditions: r.conditions,
       credibility: r.credibility,
       reviewedBy: r.reviewed_by,
       contentHash: recordHash([r, cited]),
-      searchText: searchText([r.statement, r.literal_check, r.required_measure, r.conditions]),
+      searchText: searchText([r.statement, r.literal_check, r.required_measure, r.equivalence_risk, r.conditions, ...namesOf(r.symptom_tags)]),
     };
   });
 
-  const vocabularies = [...library.vocabularies].map(([domainId, v]) => ({ domainId, componentSlots: [...v.slots], structureTerms: v.terms }));
+  const vocabularies = [...library.vocabularies].map(([domainId, v]) => ({ domainId, componentSlots: [...v.slots], structureTerms: v.terms, symptomTags: v.symptoms }));
 
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);

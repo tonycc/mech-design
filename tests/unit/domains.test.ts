@@ -31,6 +31,7 @@ describe('有问题的领域包不能挂载', () => {
     ['单位不合法', 'metrics_and_test_methods.yaml', (d) => { d.metrics[0].unit = 'inch'; }, '不在允许的单位表内'],
     ['尺寸链引用不存在的参数', 'domain_schema.yaml', (d) => { d.dimension_chains[0].parameters[0] = 'x'; }, '不存在的参数 x'],
     ['结构选项引用不存在的部位', 'domain_schema.yaml', (d) => { d.structure_options[0].component_slots = ['x']; }, '不存在的功能部位 x'],
+    ['故障现象编号重复', 'domain_schema.yaml', (d) => { d.symptom_tags.push(d.symptom_tags[0]); }, '故障现象编号 leaf_sagging 重复'],
     ['指标引用不存在的红线', 'metrics_and_test_methods.yaml', (d) => { d.metrics[0].redlines = ['RL-PIN-99']; }, '不存在的红线 RL-PIN-99'],
     ['红线模板填了值', 'domain_redlines.yaml', (d) => { d.redlines[0].value = 3; }, '产品自带的模板不能填值'],
     ['求解器声明了不存在的指标', 'solver_manifest.yaml', (d) => { d.solvers[0].metrics.push('x'); }, '不存在的指标 x'],

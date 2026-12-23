@@ -1,6 +1,6 @@
 import {
   CLAIM_KINDS, type ClaimElement, GRANT_STATES, KNOWLEDGE_KINDS, type KnowledgeRecord, PARSE_STATES, PATENT_RIGHT_TYPES, type PatentRecord,
-  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, STATUS_LIGHTS, type StructureTerm,
+  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, STATUS_LIGHTS, type StructureTerm, type SymptomTag, type TermPresence,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -20,6 +20,7 @@ export const domainVocabularies = pgTable('domain_vocabularies', {
   domainId: text('domain_id').primaryKey(),
   componentSlots: jsonb('component_slots').$type<string[]>().notNull(),
   structureTerms: jsonb('structure_terms').$type<StructureTerm[]>().notNull(),
+  symptomTags: jsonb('symptom_tags').$type<SymptomTag[]>().notNull().default([]),
 });
 
 export const patentDocuments = pgTable(
@@ -31,6 +32,7 @@ export const patentDocuments = pgTable(
     assigneeOrAuthor: text('assignee_or_author').notNull(),
     membersCheckedOn: date('members_checked_on').notNull(),
     applicableArchitectures: jsonb('applicable_architectures').$type<string[]>().notNull(),
+    symptomTags: jsonb('symptom_tags').$type<string[]>().notNull().default([]),
     country: text('country').notNull(),
     patentRightType: text('patent_right_type', { enum: PATENT_RIGHT_TYPES }).notNull(),
     publications: jsonb('publications').$type<string[]>().notNull(),
@@ -130,6 +132,11 @@ export const designKnowledge = pgTable(
     unit: text('unit'),
     severity: text('severity'),
     requiredMeasure: text('required_measure'),
+    symptomTags: jsonb('symptom_tags').$type<string[]>().notNull().default([]),
+    /** 以下三列只用于结构方案；各国结果由程序现算，不入库 */
+    structureTerms: jsonb('structure_terms').$type<Record<string, TermPresence>>(),
+    equivalenceRisk: text('equivalence_risk'),
+    relatedRecords: jsonb('related_records').$type<string[]>().notNull().default([]),
     sources: jsonb('sources').$type<string[]>().notNull(),
     /** sources 中非专利来源的出处 */
     citedReferences: jsonb('cited_references').$type<ReferenceRecord[]>().notNull(),
@@ -142,6 +149,7 @@ export const designKnowledge = pgTable(
   (t) => [
     index('design_knowledge_metric').on(t.domainId, t.metric, t.value),
     oneOf('knowledge_kind_valid', t.kind, KNOWLEDGE_KINDS),
+    check('structure_needs_terms', sql`(${t.kind} = 'structure') = (${t.structureTerms} is not null)`),
     check('knowledge_needs_source', sql`jsonb_array_length(${t.sources}) > 0`),
     check('knowledge_value_needs_unit', sql`${t.value} is null or (${t.metric} is not null and ${t.unit} is not null)`),
   ],

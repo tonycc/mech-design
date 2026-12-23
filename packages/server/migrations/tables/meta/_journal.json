@@ -15,6 +15,13 @@
       "when": 1798013614558,
       "tag": "0001_search_text",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798015030773,
+      "tag": "0002_structures",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import {
   CoverageFile, type CoverageRecord, describeError, DomainVocabulary, FamilyRecord, KnowledgeFile, type KnowledgeRecord,
-  PatentRecord, PatentText, type ReferenceRecord, type StructureTerm, StructureTermsFile,
+  PatentRecord, PatentText, type ReferenceRecord, type StructureTerm, StructureTermsFile, type SymptomTag,
 } from '@mech-design/shared';
 import { parse } from 'yaml';
 import type { z } from 'zod';
@@ -30,6 +30,7 @@ export interface Vocabulary {
   slots: Set<string>;
   architectures: Set<string> | undefined;
   terms: StructureTerm[];
+  symptoms: SymptomTag[];
 }
 /** 仓库里的全部知识：common/ 加每个 domains/<id>/ */
 export interface Library {
@@ -137,6 +138,7 @@ export function readLibrary(root: string): Library {
     slots: new Set(),
     architectures: undefined,
     terms: (existsSync(commonTerms) && read(commonTerms, StructureTermsFile)?.structure_terms) || [],
+    symptoms: [],
   });
   for (const dir of list(join(root, 'domains'), 'dir')) {
     entries(dir, DOMAIN_ENTRIES);
@@ -145,6 +147,7 @@ export function readLibrary(root: string): Library {
       slots: new Set(vocabulary?.component_slots),
       architectures: vocabulary?.sub_architectures && new Set(vocabulary.sub_architectures.map((a) => a.id)),
       terms: vocabulary?.structure_terms ?? [],
+      symptoms: vocabulary?.symptom_tags ?? [],
     });
     readRecords(basename(dir), dir);
   }

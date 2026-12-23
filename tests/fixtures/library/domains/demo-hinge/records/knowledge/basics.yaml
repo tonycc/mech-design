@@ -13,6 +13,7 @@ knowledge:
     kind: "failure_mode"
     statement: "销轴磨损后页板下垂"
     applies_to: {component_slots: ["pin_joint"], architectures: ["butt_hinge"]}
+    symptom_tags: ["leaf_sagging"]
     severity: null
     required_measure: "说明销轴与孔的润滑方式"
     sources: ["US90000001#2"]
