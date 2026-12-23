@@ -1,7 +1,7 @@
 # `mech-design` — 精密机械设计智能体平台整体技术方案（v3.4 审定定稿版）
 
 - **项目目录**：`/Users/max/projects/mech-design`
-- **产品形态**：面向多家客户的商业产品。一个产品仓库 `mech-design`（GitHub 私有仓）+ 每家客户独立部署一套；客户数据只存在客户自己的数据库和文档存储中
+- **产品形态**：面向多家客户的商业产品。一个产品仓库 `mech-design`（GitHub 公开仓，PolyForm 非商用许可）+ 每家客户独立部署一套；客户数据只存在客户自己的数据库和文档存储中
 - **架构范式**：100% 品类无关的纯 TypeScript 平台内核（`packages/*`）+ 客户工厂能力（`factory/*` 空白模板，真实值存客户数据库）+ 可插拔领域包（`domains/*`）+ 「结构化记录 + 受控编译型 LLM Wiki + 标准 PostgreSQL（`JSONB` + `PGroonga`）」知识底座
 - **技术栈基线**：`TypeScript 5 (pnpm Monorepo)` · `Vue 3 + Naive UI + ECharts` · `@earendil-works/pi-coding-agent` + `pi-agent-core` · `Fastify + Drizzle ORM` · `PostgreSQL 16 (PGroonga)` · `PDFium (BSD-3) + sharp` · `Qwen4-35B-A3B (vLLM/SGLang)` 内部部署或客户选定的云端模型
 - **版本与日期**：v3.4（评审修订定稿） · 2026-12-22
@@ -877,9 +877,11 @@ Step 5: 方案版本归档 → 出图核对 → 样机实测回填 → 下一版
 
 ### 7.1 产品仓库与客户环境的目录结构
 
-#### 产品仓库：`mech-design`（GitHub 私有仓 · `pnpm` TypeScript Monorepo）
+#### 产品仓库：`mech-design`（GitHub 公开仓 · `pnpm` TypeScript Monorepo）
 ```text
 mech-design/
+├── LICENSE.md                                # PolyForm 非商用许可 1.0.0
+├── NOTICE                                   # 版权声明与专利原文说明
 ├── pnpm-workspace.yaml
 ├── package.json
 ├── tsconfig.base.json

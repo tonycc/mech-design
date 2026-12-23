@@ -1,6 +1,7 @@
 {
   "name": "mech-design",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "packageManager": "pnpm@11.7.0",
   "engines": {
