@@ -887,9 +887,10 @@ mech-design/
 ├── tsconfig.base.json
 ├── deploy/                                   # 客户部署：docker-compose、安装、升级、备份脚本与许可证清单
 ├── docs/
-│   ├── architecture_and_roadmap_v1.md        # 早期存档
-│   ├── architecture_and_roadmap_v3.3.md      # 上一版存档
-│   └── architecture_and_roadmap_v3.md        # 本审定定稿方案 (v3.4)
+│   ├── tasks.md                              # 任务与进度
+│   ├── platform/                             # 平台方案：本审定定稿方案 (v3.4)
+│   ├── projects/                             # 各产品项目的方案
+│   └── archive/                              # 旧版方案，不改
 ├── packages/                                 # 【100% 品类无关的纯 TypeScript 平台内核】
 │   ├── shared/                               # 通用 Zod 契约 (领域包清单、分国别专利要件、版本/ADR/实测回填模型)
 │   ├── wiki-compiler/                        # 公开知识获取、结构化记录与受控 LLM Wiki 编译器

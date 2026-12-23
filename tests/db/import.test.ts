@@ -93,6 +93,14 @@ describe('导入', () => {
     );
     expect(await dump()).toEqual(before);
   });
+  it('一条记录都没有时不导入，不会清空数据库', async () => {
+    const before = await dump();
+    await withCopy(
+      (c) => c.remove(`${DOMAIN}/records/patents`).remove(`${DOMAIN}/records/knowledge`),
+      async (root) => { await expect(importLibrary(db, readLibrary(root))).rejects.toThrow('没有找到任何记录'); },
+    );
+    expect(await dump()).toEqual(before);
+  });
   it('非专利来源的出处随知识入库', async () => {
     const reference = { ref_id: 'STD-DEMO', kind: 'standard', title: '虚构标准', author_or_publisher: '示例', edition: '2020' };
     await withCopy(
