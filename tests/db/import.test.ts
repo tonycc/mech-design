@@ -146,8 +146,8 @@ describe('按部位和国家查询', () => {
       },
     );
   });
-  it.each(['EP', 'WO'])('国家写成 %s 时报错，不返回 0 件', async (country) => {
-    await expect(findPatents(db, { ...query, countries: ['US', country] })).rejects.toThrow('须写具体国家');
+  it.each([['EP', '须写具体国家'], ['WO', '须写具体国家'], ['UK', '不是有效的两位国家代码'], ['us', '不是有效的两位国家代码']])('国家写成 %s 时报错，不返回 0 件', async (country, message) => {
+    await expect(findPatents(db, { ...query, countries: ['US', country] })).rejects.toThrow(message);
   });
   it('查过册的白灯不取，黄灯照取', async () => {
     await withCopy(

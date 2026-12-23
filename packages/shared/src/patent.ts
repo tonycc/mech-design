@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Jurisdiction, PatentOffice } from './countries.ts';
 
 export const PATENT_RIGHT_TYPES = ['invention', 'utility_model', 'design'] as const;
 export const GRANT_STATES = ['granted', 'published_only', 'unknown'] as const;
@@ -9,11 +10,6 @@ export const CLAIM_KINDS = ['independent', 'dependent', 'cross_reference', 'to_c
 
 export const isoDate = z.iso.date();
 export const nonEmpty = z.string().trim().min(1);
-const country = z.string().regex(/^[A-Z]{2}$/);
-/** 地区局和国际申请的代码，不是国家：专利在各生效国分别有效 */
-const REGIONAL_OFFICES = ['EP', 'WO', 'EA', 'AP', 'OA', 'GC'];
-/** 可以生产或销售的国家；欧洲须逐国填写 */
-export const Jurisdiction = country.refine((c) => !REGIONAL_OFFICES.includes(c), '这是地区局代码，不是国家，须写具体国家');
 const claimNo = z.int().positive();
 
 /** EP 专利里没有单独列出状态的其余生效国，入库时逐国展开 */
@@ -39,7 +35,7 @@ export type FamilyRecord = z.infer<typeof FamilyRecord>;
 
 export const RightRecord = z
   .strictObject({
-    countries: z.array(z.union([country, z.literal(OTHER_STATES)])).min(1),
+    countries: z.array(z.literal(OTHER_STATES).or(PatentOffice)).min(1),
     public_source_status: z.enum(SOURCE_STATUSES),
     official_register_verified: z.boolean(),
     status_light: z.enum(STATUS_LIGHTS),
@@ -79,7 +75,7 @@ export type ClaimElement = z.infer<typeof ClaimElement>;
 export const PatentRecord = z.strictObject({
   doc_id: nonEmpty,
   family_id: nonEmpty,
-  country,
+  country: PatentOffice,
   patent_right_type: z.enum(PATENT_RIGHT_TYPES),
   publications: z.array(nonEmpty).min(1),
   effective_publication: nonEmpty,

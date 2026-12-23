@@ -20,7 +20,7 @@ export async function findPatents(db: Db, { domain, slots, countries, on }: Pate
   if (!slots.length || !countries.length) throw new Error('功能部位和国家都不能为空');
   for (const c of countries) {
     const result = Jurisdiction.safeParse(c);
-    if (!result.success) throw new Error(`${c}：${result.error.issues[0]?.message}`);
+    if (!result.success) throw new Error(result.error.issues[0]?.message);
   }
   const member = alias(patentDocuments, 'member');
   const hit = db

@@ -21,6 +21,14 @@ export function languageProblem(text: string, language: string): string | undefi
   return base !== 'en' && words >= 50 && count(text, /\bthe\b/gi) > words / 50 ? '像是英文译本' : undefined;
 }
 
+/** 各局授权文本使用的语种；没列出的国家不限定 */
+const OFFICE_LANGUAGES: Record<string, readonly string[]> = {
+  CN: ['zh'], TW: ['zh'], JP: ['ja'], KR: ['ko'], US: ['en'], GB: ['en'], DE: ['de'], EP: ['en', 'de', 'fr'],
+};
+
+export const officeUses = (office: string, language: string): boolean =>
+  OFFICE_LANGUAGES[office]?.includes(language.split('-')[0]!) ?? true;
+
 const RANGE = '(?:to|through|bis|至|到|から|乃至|ないし|내지|[-–~〜])';
 const PAIR = '(?:or|and|oder|und|或|和|又は|または|及び|또는|및)';
 /** # 表示编号，@ 表示连接词，空格表示可有可无的空白 */

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, stripBlank, textHash } from '@mech-design/shared';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
-import { languageProblem, mentionedClaims } from './original-text.ts';
+import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 
 /** 展开法律状态：每个国家一条，EP 的 OTHERS 换成其余生效国 */
 export function expandRights(record: PatentRecord) {
@@ -217,6 +217,7 @@ function circular(text: PatentText): number[] {
 }
 
 function checkOriginalText(where: string, record: PatentRecord, text: PatentText, error: Report) {
+  if (!officeUses(record.country, record.text_language)) error(where, `${record.country} 的专利原文不会是 ${record.text_language}，须用该国原文`);
   const claims = text.claims.filter((c) => c.kind !== 'deleted');
   for (const [part, content] of [['权利要求', claims.map((c) => c.text).join('\n')], ['说明书', text.description]] as const) {
     const problem = languageProblem(content, record.text_language);

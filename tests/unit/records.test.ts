@@ -98,6 +98,9 @@ const cases: [name: string, file: string, change: Edit, message: string][] = [
   ['核对不一致却没写差异', COVERAGE, (d) => { d.coverage[0].official_check_result = '不一致'; }, 'official_check_note'],
   ['写了核对结果没写核对人', COVERAGE, (d) => { d.coverage[0].checked_by = null; }, '核对结果和核对人须同时填写'],
   ['采集记录的国家写成 EP', COVERAGE, (d) => { d.coverage[0].country = 'EP'; }, '须写具体国家'],
+  ['采集记录的国家代码写错', COVERAGE, (d) => { d.coverage[0].country = 'UK'; }, 'UK 不是有效的两位国家代码'],
+  ['专利的国别代码写错', US, (d) => { d.country = 'UK'; }, 'UK 不是有效的国家或地区局代码'],
+  ['法律状态的国家代码写错', EP, (d) => { d.rights[0].countries.push('UK'); }, 'UK 不是有效的国家或地区局代码'],
   ['采集有效期超过 90 天', COVERAGE, (d) => { d.coverage[0].valid_until = '2027-03-02'; }, '90 天以内'],
   ['采集有效期早于检索日', COVERAGE, (d) => { d.coverage[0].valid_until = '2026-11-30'; }, '90 天以内'],
   ['采集记录的部位不存在', COVERAGE, (d) => { d.coverage[0].component_slot = 'x_slot'; }, '采集记录的功能部位 x_slot 不存在'],
@@ -113,6 +116,15 @@ describe('不合格的记录会被拦下', () => {
   });
   it('少一份全文文件', () => {
     expect(errors(copy.remove(US_TEXT).root).join('\n')).toMatch(/须同时有[^]*成员 US90000001 没有可用的记录文件/);
+  });
+  it('整件都是英文译本，语种也照着标成英文', () => {
+    copy.edit(`${FAMILY}/KR1020900000002.text.json`, (d) => {
+      d.description = 'The pin has a lubricating groove.';
+      setText(claim(d, 1), 'A hinge comprising two leaves and a pin joining the leaves.');
+      setText(claim(d, 2), 'The hinge of claim 1, wherein a bushing surrounds the pin.');
+    });
+    copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.text_language = 'en'; element(d).source_clause_quote = 'A hinge comprising two leaves and a pin joining the leaves.'; });
+    expect(errors(copy.root)).toEqual([expect.stringContaining('KR 的专利原文不会是 en')]);
   });
   it('全文是空的', () => {
     copy.edit(US_TEXT, (d) => { d.claims = []; });
