@@ -18,7 +18,7 @@ else if (command === 'import') {
   const { db, close } = connect();
   try {
     const { written, deleted } = await importLibrary(db, library);
-    const line = (n: typeof written) => `专利 ${n.patents}、法律状态 ${n.rights}、权利要求 ${n.claims}、采集记录 ${n.coverage}、设计知识 ${n.knowledge}`;
+    const line = (n: typeof written) => `专利 ${n.patents}、法律状态 ${n.rights}、权利要求 ${n.claims}、采集记录 ${n.coverage}、设计知识 ${n.knowledge}、用语表 ${n.vocabularies}`;
     console.log(`已导入：${line(written)}`);
     console.log(`已从库中删除：${line(deleted)}`);
   } finally {

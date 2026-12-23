@@ -112,7 +112,7 @@ function light(p,r){
  if(o&&l&&o.result!==l.result)return['YELLOW','官方与本公司查册结论不一致'];if(o?.result==='失效')return['WHITE','已查册失效'];if(l?.result==='失效')return['WHITE','本公司查册失效'];
  if(p.parse_state==='failed')return['YELLOW','解析失败'];if(p.parse_state==='not_fetched')return['YELLOW','未取到原文'];
  const why=o?.result==='有效'?'已查册有效':l?.result==='有效'?'本公司查册有效':{GRANTED_ACTIVE:'已授权有效',PENDING:'审查中',INACTIVE_REPORTED:'疑似失效，未查册',UNKNOWN:'状态不明',PARSE_FAILED:'解析失败'}[r.public_source_status];
- if(p.parse_state==='not_split')return['YELLOW',(p.grant_state==='granted'?'已授权':p.grant_state==='published_only'?'审查中':'状态不明')+'，未拆解'];
+ if(p.parse_state==='not_split')return['YELLOW',(/有效/.test(why)?'已授权':why)+'，未拆解'];
  return[/已授权有效|查册有效/.test(why)?'RED':'YELLOW',why]}
 const RANK={RED:0,YELLOW:1,WHITE:2},LN={RED:'红灯',YELLOW:'黄灯',WHITE:'白灯'};
 const lamp=l=>`<span class="light ${l[0]}">${LN[l[0]]} ${l[1]}</span>`;

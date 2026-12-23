@@ -1,4 +1,4 @@
-import { claimContentHash, recordHash } from '@mech-design/shared';
+import { claimContentHash, compactNumber, recordHash, searchText } from '@mech-design/shared';
 import { type Db, schema } from '@mech-design/server';
 import { getTableColumns, type InferInsertModel, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -64,6 +64,12 @@ export async function importLibrary(db: Db, library: Library) {
     sourceUrl: record.source_url,
     evidenceAnchors: record.evidence_anchors ?? null,
     description: text.description,
+    searchText: searchText([
+      family.title,
+      family.assignee_or_author,
+      ...[record.doc_id, ...record.publications].flatMap((n) => [n, compactNumber(n)]),
+      text.description,
+    ]),
   }));
   const rights = patents.flatMap(({ record }) =>
     expandRights(record).map((r) => ({
@@ -90,6 +96,10 @@ export async function importLibrary(db: Db, library: Library) {
         text: c.text,
         elements,
         contentHash: claimContentHash(c.text, elements),
+        searchText: searchText([
+          c.text,
+          ...(elements ?? []).flatMap((e) => [e.feature, e.genus_term, ...(e.covered_mechanical_species ?? [])]),
+        ]),
       };
     });
   });
@@ -127,13 +137,17 @@ export async function importLibrary(db: Db, library: Library) {
       credibility: r.credibility,
       reviewedBy: r.reviewed_by,
       contentHash: recordHash([r, cited]),
+      searchText: searchText([r.statement, r.literal_check, r.required_measure, r.conditions]),
     };
   });
+
+  const vocabularies = [...library.vocabularies].map(([domainId, v]) => ({ domainId, componentSlots: [...v.slots], structureTerms: v.terms }));
 
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);
     const s = schema;
     const prune = {
+      vocabularies: await put(tx, s.domainVocabularies, [s.domainVocabularies.domainId], vocabularies),
       patents: await put(tx, s.patentDocuments, [s.patentDocuments.docId], documents),
       rights: await put(tx, s.patentRights, [s.patentRights.docId, s.patentRights.country], rights),
       claims: await put(tx, s.patentClaims, [s.patentClaims.docId, s.patentClaims.claimNo], claims),
@@ -147,8 +161,9 @@ export async function importLibrary(db: Db, library: Library) {
       patents: await prune.patents(),
       coverage: await prune.coverage(),
       knowledge: await prune.knowledge(),
+      vocabularies: await prune.vocabularies(),
     };
   });
-  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length };
+  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length, vocabularies: vocabularies.length };
   return { written, deleted };
 }

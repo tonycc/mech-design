@@ -2,3 +2,4 @@ export * from './db/client.ts';
 export * from './db/migrations.ts';
 export * from './db/patents.ts';
 export * as schema from './db/schema.ts';
+export * from './db/search.ts';

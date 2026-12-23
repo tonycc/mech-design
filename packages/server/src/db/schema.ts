@@ -1,6 +1,6 @@
 import {
   CLAIM_KINDS, type ClaimElement, GRANT_STATES, KNOWLEDGE_KINDS, type KnowledgeRecord, PARSE_STATES, PATENT_RIGHT_TYPES, type PatentRecord,
-  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, STATUS_LIGHTS,
+  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, STATUS_LIGHTS, type StructureTerm,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -10,7 +10,17 @@ import {
 const oneOf = (name: string, column: AnyPgColumn, values: readonly string[]) =>
   check(name, sql`${column} in (${sql.raw(values.map((v) => `'${v}'`).join(', '))})`);
 
-// 以下 6 张表的内容全部来自知识包，导入时整体替换；客户自己的数据另建表，不写进这里
+// 以下 7 张表的内容全部来自知识包，导入时整体替换；客户自己的数据另建表，不写进这里
+
+/** 检索用文本，导入时由 searchText 生成。旧库迁移后为空，须重新导入 */
+const searchColumn = () => text('search_text').notNull().default('');
+
+/** 每个品类一行，通用部分为 common；标准用语和记录在同一次导入里更新 */
+export const domainVocabularies = pgTable('domain_vocabularies', {
+  domainId: text('domain_id').primaryKey(),
+  componentSlots: jsonb('component_slots').$type<string[]>().notNull(),
+  structureTerms: jsonb('structure_terms').$type<StructureTerm[]>().notNull(),
+});
 
 export const patentDocuments = pgTable(
   'patent_documents',
@@ -33,6 +43,7 @@ export const patentDocuments = pgTable(
     sourceUrl: text('source_url').notNull(),
     evidenceAnchors: jsonb('evidence_anchors').$type<PatentRecord['evidence_anchors']>(),
     description: text('description').notNull(),
+    searchText: searchColumn(),
   },
   (t) => [
     index('patent_documents_family').on(t.familyId),
@@ -79,6 +90,7 @@ export const patentClaims = pgTable(
     elements: jsonb('elements').$type<ClaimElement[]>(),
     /** 原文或要件变了才变，标准用语增减不影响 */
     contentHash: text('content_hash').notNull(),
+    searchText: searchColumn(),
   },
   (t) => [primaryKey({ columns: [t.docId, t.claimNo] }), oneOf('patent_claim_kind_valid', t.kind, CLAIM_KINDS)],
 );
@@ -125,6 +137,7 @@ export const designKnowledge = pgTable(
     credibility: text('credibility').notNull(),
     reviewedBy: text('reviewed_by'),
     contentHash: text('content_hash').notNull(),
+    searchText: searchColumn(),
   },
   (t) => [
     index('design_knowledge_metric').on(t.domainId, t.metric, t.value),
