@@ -114,8 +114,12 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['结构手写各国结论', STRUCTURES, (d) => { d.knowledge[0].literal_check = '美国缺少要件'; }, '不写各国结论'],
   ['结构写了严重度', STRUCTURES, (d) => { d.knowledge[0].severity = null; }, '不写各国结论、严重度'],
   ['简称与别的用语重复', SCHEMA, (d) => { d.structure_terms[0].short_name = '压入'; }, '“压入”同时属于标准用语'],
+  ['品类没有中文名称', SCHEMA, (d) => { delete d.name; }, 'name'],
+  ['部位没有中文名称', SCHEMA, (d) => { delete d.component_slots[0].name; }, 'component_slots.0.name'],
+  ['部位编号重复', SCHEMA, (d) => { d.component_slots.push({ id: 'pin_joint', name: '另一处' }); }, '部位 pin_joint 重复'],
+  ['部位名称重复', SCHEMA, (d) => { d.component_slots.push({ id: 'other_slot', name: '销轴连接' }); }, '“销轴连接”重复'],
   ['故障现象同名', SCHEMA, (d) => { d.symptom_tags.push({ id: 'other', name: '页板下垂' }); }, '故障现象的名称“页板下垂”重复'],
-  ['结构的相关记录只适用于其他部位', SCHEMA, (d) => { d.component_slots.push('other_slot'); }, 'ST-DEMO-001 的相关记录 DK-DEMO-002 只适用于其他部位', [KNOWLEDGE, (d: any) => { d.knowledge[1].applies_to.component_slots = ['other_slot']; }]],
+  ['结构的相关记录只适用于其他部位', SCHEMA, (d) => { d.component_slots.push({ id: 'other_slot', name: '其他部位' }); }, 'ST-DEMO-001 的相关记录 DK-DEMO-002 只适用于其他部位', [KNOWLEDGE, (d: any) => { d.knowledge[1].applies_to.component_slots = ['other_slot']; }]],
   ['写了没有上位用语，却写了有具体零件', SCHEMA, (d) => { d.structure_terms.push({ id: 'spring_pin', kind: '零件', name: '弹簧销', key: false }); }, 'ST-DEMO-001 写了没有 pin_joins_leaves，却写了有或须判断它所含的 spring_pin', [STRUCTURES, (d: any) => { Object.assign(d.knowledge[0].structure_terms, { pin_joins_leaves: 'no', spring_pin: 'yes' }); }]],
   ['采集记录重复', COVERAGE, (d) => { d.coverage[1].country = 'US'; }, '采集记录重复'],
   ['官方核对结果不是规定的两种', COVERAGE, (d) => { d.coverage[0].official_check_result = '基本一致'; }, 'official_check_result'],
@@ -141,9 +145,14 @@ describe('不合格的记录会被拦下', () => {
   });
   it('结构引用另一品类的记录', () => {
     mkdirSync(copy.path('domains/demo-two/records/knowledge'), { recursive: true });
-    copy.write('domains/demo-two/domain_schema.yaml', 'component_slots: [slot_two]\nstructure_terms: []\n');
+    copy.write('domains/demo-two/domain_schema.yaml', 'name: 另一品类\ncomponent_slots: [{id: slot_two, name: 部位二}]\nstructure_terms: []\n');
     renameSync(copy.path(KNOWLEDGE), copy.path('domains/demo-two/records/knowledge/basics.yaml'));
     expect(errors(copy.root).join('\n')).toContain('ST-DEMO-001 的相关记录 DK-DEMO-002 属于另一品类 demo-two');
+  });
+  it('两个品类同名', () => {
+    mkdirSync(copy.path('domains/demo-two'));
+    copy.write('domains/demo-two/domain_schema.yaml', 'name: 合页（虚构示例）\ncomponent_slots: [{id: slot_two, name: 部位二}]\nstructure_terms: []\n');
+    expect(errors(copy.root).join('\n')).toContain('“合页（虚构示例）”重复');
   });
   it('通用的失效模式可以用品类登记的故障现象，没登记的仍报错', () => {
     mkdirSync(copy.path('common/records/knowledge'), { recursive: true });
@@ -208,7 +217,7 @@ describe('不合格的记录会被拦下', () => {
   });
   it('两个品类共用的家族，子构型只要其中一个有', () => {
     mkdirSync(copy.path('domains/demo-two'));
-    copy.write('domains/demo-two/domain_schema.yaml', 'component_slots: [slot_two]\nstructure_terms: []\nsub_architectures: [{id: arch_two}]\n');
+    copy.write('domains/demo-two/domain_schema.yaml', 'name: 另一品类\ncomponent_slots: [{id: slot_two, name: 部位二}]\nstructure_terms: []\nsub_architectures: [{id: arch_two}]\n');
     copy.edit(US, (d) => { d.domain_slots['demo-two'] = ['slot_two']; });
     expect(errors(copy.root)).toEqual([]);
   });

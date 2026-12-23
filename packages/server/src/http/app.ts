@@ -1,0 +1,79 @@
+import fastifyStatic from '@fastify/static';
+import { Jurisdiction } from '@mech-design/shared';
+import fastify from 'fastify';
+import { z } from 'zod';
+import { type Db, UserError } from '../db/client.ts';
+import {
+  findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
+} from '../db/portal.ts';
+import { searchLibrary } from '../db/search.ts';
+
+/** 按本机时区取今天；用 UTC 的话，早上 8 点前会差一天 */
+const localToday = () => {
+  const d = new Date();
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+};
+
+const countries = z.string().default('').transform((s) => [...new Set(s.split(',').filter(Boolean))]).pipe(z.array(Jurisdiction));
+const Countries = z.object({ countries });
+const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(1) });
+const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
+
+/** 门户的只读接口。还没有登录，只能监听本机地址；页面文件放在 webRoot */
+export function buildApp({ db, webRoot, today = localToday }: { db: Db; webRoot?: string; today?: () => string }) {
+  const app = fastify({ routerOptions: { maxParamLength: 200 } });
+  const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
+    const result = schema.safeParse(value);
+    if (!result.success) throw new UserError(result.error.issues[0]?.message ?? '参数不正确');
+    return result.data;
+  };
+  const found = <T>(value: T | null): T => {
+    if (value === null) throw Object.assign(new UserError('没有找到'), { statusCode: 404 });
+    return value;
+  };
+  app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
+    if (error instanceof UserError) return reply.code(error.statusCode ?? 400).send({ message: error.message });
+    if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
+    console.error(error);
+    return reply.code(500).send({ message: '读取失败，请查看启动门户的窗口里的报错' });
+  });
+
+  const id = (params: unknown) => (params as { id: string }).id;
+  app.get('/api/catalog', () => getCatalog(db));
+  app.get('/api/knowledge', () => listKnowledge(db));
+  app.get('/api/slot', async (r) => found(await getSlot(db, { ...parse(Slot, r.query), on: today() })));
+  app.get('/api/structures/:id', async (r) => {
+    const query = parse(Countries.extend({ slot: z.string().optional() }), r.query);
+    return found(await getStructure(db, { recordId: id(r.params), ...query, on: today() }));
+  });
+  app.get('/api/patents', (r) => listPatents(db, { ...parse(Slot, r.query), on: today() }));
+  app.get('/api/patents/expired', () => listExpired(db));
+  app.get('/api/patents/:id', async (r) => found(await getPatent(db, id(r.params))));
+  app.get('/api/families/:id', async (r) => found(await getFamilyHead(db, id(r.params))));
+  app.get('/api/status', (r) => getStatusMatrix(db, parse(Countries, r.query).countries));
+  app.get('/api/search', (r) => {
+    const { q, countries: places } = parse(Text, r.query);
+    return searchLibrary(db, { text: q, countries: places, on: today() });
+  });
+  app.get('/api/failures', (r) => {
+    const { q, countries: places } = parse(Text, r.query);
+    return findFailures(db, { text: q, countries: places, on: today() });
+  });
+  if (webRoot) app.register(fastifyStatic, { root: webRoot });
+  return app;
+}
+
+/** 接口地址与返回内容，供页面取类型 */
+export interface Api {
+  catalog: Awaited<ReturnType<typeof getCatalog>>;
+  knowledge: Awaited<ReturnType<typeof listKnowledge>>;
+  slot: NonNullable<Awaited<ReturnType<typeof getSlot>>>;
+  structure: NonNullable<Awaited<ReturnType<typeof getStructure>>>;
+  patents: Awaited<ReturnType<typeof listPatents>>;
+  expired: Awaited<ReturnType<typeof listExpired>>;
+  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>>;
+  family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;
+  status: Awaited<ReturnType<typeof getStatusMatrix>>;
+  search: Awaited<ReturnType<typeof searchLibrary>>;
+  failures: Awaited<ReturnType<typeof findFailures>>;
+}

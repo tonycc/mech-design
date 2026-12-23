@@ -8,3 +8,4 @@ export * from './units.ts';
 export * from './light.ts';
 export * from './search.ts';
 export * from './structure.ts';
+export * from './highlight.ts';

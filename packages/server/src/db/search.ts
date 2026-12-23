@@ -1,10 +1,11 @@
-import { compactNumber, explainLight, LIGHT_ORDER, narrowerTerms, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm } from '@mech-design/shared';
+import { compactNumber, excerpt, explainLight, LIGHT_ORDER, narrowerTerms, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { Db } from './client.ts';
+import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
 import { designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot } from './snapshot.ts';
+import { describeSources } from './sources.ts';
 
 export interface SearchQuery {
   text: string;
@@ -33,7 +34,7 @@ function expand({ word, same }: SearchWord, terms: StructureTerm[]) {
   return { word, own, terms: [...matched], variants: [...new Set([...own, ...[...matched].flatMap(names).map(normalizeSearch)])] };
 }
 
-const matches = (column: PgColumn, variants: string[]): SQL<boolean> => sql`${column} &@| ${sql.param(variants)}::text[]`;
+export const matches = (column: PgColumn, variants: string[]): SQL<boolean> => sql`${column} &@| ${sql.param(variants)}::text[]`;
 
 /**
  * 在所有品类的专利和设计知识里搜索，多个词须全部命中（专利以家族为单位，可以分别命中不同国家的文本）。
@@ -42,11 +43,11 @@ const matches = (column: PgColumn, variants: string[]): SQL<boolean> => sql`${co
  */
 export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery) {
   const words = searchWords(text);
-  if (!words.length) throw new Error('请输入要查找的词');
+  if (!words.length) throw new UserError('请输入要查找的词');
   checkCountries(countries);
   return snapshot(db, async (tx) => {
     const vocabularies = await tx.select().from(domainVocabularies).orderBy(domainVocabularies.domainId);
-    if (!vocabularies.length) throw new Error('知识库还没有导入，请先运行 pnpm records:import');
+    if (!vocabularies.length) throw new UserError('知识库还没有导入，请先运行 pnpm records:import');
     const expanded = words.map((w) => expand(w, vocabularies.flatMap((v) => v.structureTerms)));
 
     const symptoms = vocabularies.flatMap((v) => v.symptomTags);
@@ -92,16 +93,20 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       knowledge = new Map(records.filter((r) => !before || before.has(r.id)).map((r) => [r.id, r.direct && (before?.get(r.id) ?? true)]));
     }
 
+    // 长词在前，高亮时先认整词
+    const highlight = [...new Set(expanded.flatMap((e) => e.variants))].sort((a, b) => b.length - a.length);
     const patents = await findFamilies([...(families ?? [])]);
     const { searchText: _, ...columns } = getTableColumns(designKnowledge);
     const ids = knowledge ?? new Map<string, boolean>();
     const found = ids.size ? await tx.select(columns).from(designKnowledge).where(inArray(designKnowledge.recordId, [...ids.keys()])).orderBy(designKnowledge.recordId) : [];
     const records = found.sort((a, b) => Number(ids.get(b.recordId)) - Number(ids.get(a.recordId)));
     return {
+      /** 命中的全部写法，用来高亮 */
+      highlight,
       /** 除输入的词以外，同时查找的标准用语 */
       terms: [...new Map(expanded.flatMap((e) => e.terms.filter((t) => normalizeSearch(t.name) !== e.word)).map((t) => [t.id, t])).values()],
       families: patents,
-      knowledge: records.filter((k) => k.kind !== 'structure'),
+      knowledge: await describeSources(tx, records.filter((k) => k.kind !== 'structure')),
       /** 结构方案单列；所查用语写明有（yes）或须判断（unclear）的也算命中，是哪一种看 structureTerms */
       structures: records.filter((k) => k.kind === 'structure'),
       symptoms: symptoms.filter((s) => expanded.every((e) => e.own.some((w) => normalizeSearch(s.name).includes(w)))),
@@ -110,14 +115,50 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
         : null,
     };
 
+    /** 每件命中的专利取一处最能说明问题的原文：专利号、权利要求、说明书依次取；原文里截不出时只给位置 */
+    async function findExcerpts(documents: { docId: string; publications: string[] }[]) {
+      const best = new Map(
+        documents.flatMap((d) => {
+          const own = hits.get(d.docId) ?? [];
+          const hit = own.find((h) => h.in === 'number') ?? own.find((h) => h.in === 'claim' && h.direct) ?? own.find((h) => h.in === 'claim') ?? own.find((h) => h.in === 'description');
+          return hit ? [[d.docId, hit] as const] : [];
+        }),
+      );
+      const of = (place: Hit['in']) => [...best].filter(([, h]) => h.in === place).map(([id]) => id);
+      const claims = of('claim').length
+        ? await tx.select({ docId: patentClaims.docId, claimNo: patentClaims.claimNo, text: patentClaims.text, elements: patentClaims.elements }).from(patentClaims).where(inArray(patentClaims.docId, of('claim')))
+        : [];
+      const descriptions = of('description').length
+        ? await tx.select({ docId: patentDocuments.docId, text: patentDocuments.description }).from(patentDocuments).where(inArray(patentDocuments.docId, of('description')))
+        : [];
+      return new Map(
+        documents.flatMap(({ docId, publications }) => {
+          const hit = best.get(docId);
+          if (!hit) return [];
+          let text: string | null = null;
+          if (hit.in === 'number') text = publications.join('、');
+          if (hit.in === 'description') text = excerpt(descriptions.find((d) => d.docId === docId)?.text ?? '', highlight);
+          if (hit.in === 'claim') {
+            const claim = claims.find((c) => c.docId === docId && c.claimNo === hit.claimNo);
+            const ids = new Set(expanded.flatMap((e) => e.terms.map((t) => t.id)));
+            const parts = [...(claim?.elements ?? []).map((e) => e.feature), claim?.text ?? ''];
+            text = parts.map((p) => excerpt(p, highlight)).find((p) => p !== null) ?? claim?.elements?.find((e) => e.structure_terms.some((t) => ids.has(t)))?.feature ?? null;
+          }
+          return [[docId, { in: hit.in, claimNo: hit.claimNo ?? null, text }] as const];
+        }),
+      );
+    }
+
     async function findFamilies(familyIds: string[]) {
       if (!familyIds.length) return [];
       const { description: _d, searchText: _s, ...fields } = getTableColumns(patentDocuments);
       const documents = await tx.select(fields).from(patentDocuments).where(inArray(patentDocuments.familyId, familyIds)).orderBy(patentDocuments.country, patentDocuments.docId);
       const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, documents.map((d) => d.docId))).orderBy(patentRights.country);
       const rank = (rows: { light: keyof typeof LIGHT_ORDER }[]) => Math.min(...rows.map((r) => LIGHT_ORDER[r.light]));
+      const excerpts = await findExcerpts(documents);
       const members = documents.map((patent) => ({
         patent,
+        excerpt: excerpts.get(patent.docId) ?? null,
         rights: rights
           .filter((r) => r.docId === patent.docId)
           .map((right) => ({ right, ...explainLight(patent, right) }))

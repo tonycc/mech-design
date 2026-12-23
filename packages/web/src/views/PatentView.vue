@@ -1,0 +1,101 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import LightTag from '../components/LightTag.vue';
+import PageState from '../components/PageState.vue';
+import { type Api, useApi } from '../lib/api.ts';
+import { CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
+import { pageTitle } from '../lib/state.ts';
+
+const route = useRoute();
+const id = computed(() => String(route.params.id ?? ''));
+const { data, error, loading, reload } = useApi<Api['patent']>(() => (id.value ? { path: `patents/${encodeURIComponent(id.value)}` } : null));
+watch([data, () => route.path], () => { if (data.value) pageTitle.value = data.value.patent.title; }, { flush: 'post' });
+
+const asked = computed(() => Number(route.params.claim) || null);
+const split = computed(() => data.value?.claims.filter((c) => c.elements?.length) ?? []);
+const claim = computed(() => split.value.find((c) => c.claimNo === asked.value) ?? split.value[0]);
+/** 链接指向没有拆解的权利要求时，展开原文 */
+const others = computed(() => data.value?.claims.filter((c) => !c.elements?.length) ?? []);
+const openOthers = computed(() => !claim.value || others.value.some((c) => c.claimNo === asked.value));
+
+type Right = Api['patent']['rights'][number];
+/** 灯号、原因、到期日和备注都相同的国家合成一行 */
+const groups = computed(() => {
+  const map = new Map<string, Right & { countries: string[] }>();
+  for (const r of data.value?.rights ?? []) {
+    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn]);
+    const group = map.get(key);
+    if (group) group.countries.push(r.country);
+    else map.set(key, { ...r, countries: [r.country] });
+  }
+  return [...map.values()];
+});
+</script>
+
+<template>
+  <div class="ops-page">
+    <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
+    <template v-else>
+      <p class="muted">{{ data.patent.assigneeOrAuthor }}</p>
+      <div class="status-tabs">
+        <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
+          <span v-if="m.light" class="dot" :class="`dot--${m.light}`" />{{ countryName(m.country) }} <span class="mono">{{ m.effectivePublication }}</span>
+        </RouterLink>
+      </div>
+      <section class="content-panel content-panel--flush">
+        <div v-for="g in groups" :key="g.countries.join()" class="panel-item">
+          <div class="line">
+            <LightTag :light="g.light" :reason="g.reason" />
+            <details v-if="g.countries.length > 6"><summary>{{ g.countries.length }} 个国家</summary>{{ g.countries.map(countryName).join('、') }}</details>
+            <span v-else>{{ g.countries.map(countryName).join('、') }}</span>
+            <span v-if="g.estExpiry" class="muted tabular">预计 {{ g.estExpiry }} 到期</span>
+          </div>
+          <p v-if="g.note" class="muted">{{ g.note }}</p>
+          <p v-if="g.checkedBy">官方查册：{{ g.checkedBy }} {{ g.checkedOn }}</p>
+          <p v-if="g.light === 'WHITE'" class="muted">仅排除本件专利权利，仍须核对同部位其他有效专利</p>
+        </div>
+        <div class="panel-item line"><span>{{ RIGHT_TYPE[data.patent.patentRightType] }}</span><a :href="data.patent.sourceUrl" target="_blank" rel="noopener noreferrer">查看来源</a></div>
+        <div v-if="data.patent.scopeVsUs" class="panel-item">与美国版相比：{{ data.patent.scopeVsUs }}</div>
+      </section>
+
+      <template v-if="claim">
+        <div v-if="split.length > 1" class="status-tabs">
+          <RouterLink v-for="c in split" :key="c.claimNo" class="status-tab" :class="{ active: c === claim }" replace :to="`/patent/${encodeURIComponent(id)}/${c.claimNo}`">权利要求 {{ c.claimNo }}</RouterLink>
+        </div>
+        <section class="content-panel content-panel--flush">
+          <div class="panel-header"><h2 class="panel-title">权利要求 {{ claim.claimNo }}</h2><span v-if="claim.scopeDifferenceNote" class="muted">{{ claim.scopeDifferenceNote }}</span></div>
+          <div v-for="e in claim.elements" :key="e.id" class="pair">
+            <div class="original" :lang="data.patent.textLanguage">{{ e.quote }}</div>
+            <div>{{ e.feature }}<ul v-if="e.species.length"><li v-for="s in e.species" :key="s">{{ s }}</li></ul><div><span v-for="t in e.terms" :key="t" class="term-tag">{{ t }}</span></div></div>
+          </div>
+        </section>
+      </template>
+      <ElAlert v-else type="warning" :closable="false" title="这件专利还没有拆解要件，请直接看原文。" />
+
+      <details v-if="others.length" :key="`${id}-${asked}`" class="content-panel content-panel--flush fold" :open="openOthers">
+        <summary>{{ claim ? '其他权利要求' : '权利要求原文' }}</summary>
+        <div v-for="c in others" :key="c.claimNo" class="claim"><span>{{ c.claimNo }}　{{ CLAIM_KIND[c.kind] }}</span><span class="original" :lang="data.patent.textLanguage">{{ c.text }}</span></div>
+      </details>
+      <details v-if="data.patent.description" :key="id" class="content-panel content-panel--flush fold">
+        <summary>说明书原文</summary>
+        <div class="original description" :lang="data.patent.textLanguage">{{ data.patent.description }}</div>
+      </details>
+    </template>
+    <p class="page-note">未经专利代理人审核，外观设计未筛查</p>
+  </div>
+</template>
+
+<style scoped>
+.line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 14px; }
+details summary { cursor: pointer; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--color-border); }
+.pair > div { padding: 14px 16px; }
+.pair > div + div { border-left: 1px solid var(--color-border); }
+.claim { display: grid; grid-template-columns: 130px 1fr; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--color-border); }
+.description { max-width: 85ch; padding: 0 16px 16px; white-space: pre-wrap; }
+@media (max-width: 820px) {
+  .pair, .claim { grid-template-columns: 1fr; }
+  .pair > div + div { padding-top: 0; border-left: 0; }
+}
+</style>

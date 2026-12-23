@@ -8,13 +8,15 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "portal": "node scripts/portal.ts",
+    "ui:check": "node packages/web/scripts/ui-check.ts",
+    "typecheck": "tsc --noEmit && pnpm --filter @mech-design/web typecheck",
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",
     "records:check": "node packages/wiki-compiler/src/cli.ts check",
-    "records:import": "node packages/wiki-compiler/src/cli.ts import",
+    "records:import": "node --env-file-if-exists=deploy/.env packages/wiki-compiler/src/cli.ts import",
     "db:generate": "pnpm --filter @mech-design/server generate",
-    "db:migrate": "node packages/server/src/db/migrate.ts",
+    "db:migrate": "node --env-file-if-exists=deploy/.env packages/server/src/db/migrate.ts",
     "domains:check": "node packages/engine/src/cli.ts"
   },
   "devDependencies": {

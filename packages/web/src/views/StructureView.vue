@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import GapAlert from '../components/GapAlert.vue';
+import KnowledgeItem from '../components/KnowledgeItem.vue';
+import LightTag from '../components/LightTag.vue';
+import PageState from '../components/PageState.vue';
+import ScopeBar from '../components/ScopeBar.vue';
+import { type Api, useApi } from '../lib/api.ts';
+import { countryName, KNOWLEDGE_KIND, VERDICT_NAME } from '../lib/labels.ts';
+import { pageTitle, places, scope, startsEmpty } from '../lib/state.ts';
+import { decisiveTerms } from '../lib/verdict.ts';
+
+const route = useRoute();
+const id = computed(() => String(route.params.id ?? ''));
+const country = computed(() => String(route.params.country ?? ''));
+/** 链接里的国家可能不在已选地区里，也要一起查，否则会误显示没有查到专利 */
+const asked = computed(() => [...new Set([...places.value, ...(country.value ? [country.value] : [])])]);
+const { data, error, loading, reload } = useApi<Api['structure']>(() => (id.value ? { path: `structures/${encodeURIComponent(id.value)}`, query: { slot: scope.slot || undefined, countries: asked.value } } : null));
+watch([data, country], () => { if (data.value) pageTitle.value = data.value.structure.statement; }, { flush: 'post' });
+
+const tabs = computed(() => ['', ...asked.value]);
+const choosing = startsEmpty();
+const shown = computed(() => (country.value ? [country.value] : places.value));
+const results = (c: string) => data.value?.results?.filter((r) => r.country === c) ?? [];
+const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'].filter((k) => !data.value?.related.some((r) => r.kind === k)).map((k) => KNOWLEDGE_KIND[k]).join('、'));
+</script>
+
+<template>
+  <div class="ops-page">
+    <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
+    <template v-else>
+      <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
+      <ScopeBar v-if="choosing" />
+      <GapAlert v-if="!data.results" />
+      <template v-else>
+        <div class="status-tabs">
+          <RouterLink v-for="c in tabs" :key="c" class="status-tab" :class="{ active: country === c }" replace :to="`/structure/${encodeURIComponent(id)}${c ? `/${c}` : ''}`">{{ c ? countryName(c) : '全部' }}</RouterLink>
+        </div>
+        <section v-for="c in shown" :key="c" class="content-panel content-panel--flush">
+          <div class="panel-header">
+            <h2 class="panel-title">{{ countryName(c) }}</h2>
+            <span v-if="data.uncovered?.includes(c)" class="gap">未覆盖，可能还有其他专利</span>
+          </div>
+          <div v-for="r in results(c)" :key="r.docId" class="panel-item">
+            <p class="line">
+              <span v-if="r.comparison"><b>{{ VERDICT_NAME[r.comparison.verdict] }}</b>{{ decisiveTerms(r.comparison) ? `：${decisiveTerms(r.comparison)}` : '' }}</span>
+              <LightTag :light="r.light" :reason="r.reason" />
+              <RouterLink :to="`/patent/${encodeURIComponent(r.docId)}`" class="mono">{{ r.effectivePublication }}</RouterLink>
+            </p>
+            <template v-for="q in r.comparison?.claims ?? []" :key="q.claimNo">
+              <RouterLink v-for="e in q.elements" :key="e.id" class="original quote" :lang="r.textLanguage" :to="`/patent/${encodeURIComponent(r.docId)}/${q.claimNo}`">{{ q.claimNo }}. {{ e.quote }}</RouterLink>
+            </template>
+            <p v-if="r.comparison?.notCompared.length" class="muted">没有参与比对：权利要求 {{ r.comparison.notCompared.join('、') }}</p>
+          </div>
+          <div v-if="!results(c).length" class="panel-item muted">没有查到专利</div>
+        </section>
+        <p class="muted">只比字面，缺少要件的仍要看等同侵权</p>
+      </template>
+      <section v-if="data.related.length" class="content-panel content-panel--flush">
+        <div class="panel-header"><h2 class="panel-title">设计知识</h2></div>
+        <KnowledgeItem v-for="k in data.related" :key="k.recordId" :item="k" />
+      </section>
+      <p v-if="missing" class="muted">未录入：{{ missing }}</p>
+    </template>
+    <p class="page-note">未经专利代理人审核，外观设计未筛查</p>
+  </div>
+</template>
+
+<style scoped>
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.quote { display: block; margin-top: 6px; color: var(--color-text-primary); }
+.gap { color: var(--color-warning-strong); font-size: var(--font-size-caption); }
+</style>

@@ -7,7 +7,7 @@ import { REPO } from '../library.ts';
 const PRODUCT = /fishing|\breels?\b|\bgears?\b|chainring|渔轮|纺车|水滴轮|齿轮|主齿|小齿|链轮|SRAM|Shimano/i;
 
 it('packages/ 不含具体品类的词', () => {
-  const files = globSync('packages/**/*.{ts,json,sql,vue}', { cwd: REPO, exclude: (f) => f.includes('node_modules') });
+  const files = globSync('packages/**/*.{ts,json,sql,vue,css,html}', { cwd: REPO, exclude: (f) => /node_modules|dist/.test(f) });
   expect(files.length).toBeGreaterThan(15);
   const hits = files.flatMap((f) => readFileSync(join(REPO, f), 'utf8').split('\n').flatMap((line, i) => (PRODUCT.test(line) ? [`${f}:${i + 1} ${line.trim()}`] : [])));
   expect(hits).toEqual([]);

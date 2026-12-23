@@ -1,5 +1,7 @@
+name: "合页（虚构示例）"
 sub_architectures: [{id: butt_hinge, name: "平合页"}]
-component_slots: ["pin_joint"]
+component_slots:
+  - {id: pin_joint, name: "销轴连接"}
 parameters:
   - {id: pin_diameter, name: "销轴直径", type: number, unit: "mm", min: 1}
   - {id: hole_diameter, name: "孔径", type: number, unit: "mm", min: 1}
