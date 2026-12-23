@@ -20,12 +20,16 @@ export const StructureTerm = z.strictObject({
 export type StructureTerm = z.infer<typeof StructureTerm>;
 export const StructureTermsFile = z.strictObject({ structure_terms: z.array(StructureTerm) });
 
+export const ComponentSlot = z.strictObject({ id, name: nonEmpty });
+export type ComponentSlot = z.infer<typeof ComponentSlot>;
+
 export const SymptomTag = z.strictObject({ id, name: nonEmpty });
 export type SymptomTag = z.infer<typeof SymptomTag>;
 
 /** 编译知识包只需要这几项，领域包其余内容未齐时也能先入库专利 */
 export const DomainVocabulary = z.looseObject({
-  component_slots: z.array(id).min(1),
+  name: nonEmpty,
+  component_slots: z.array(ComponentSlot).min(1),
   structure_terms: z.array(StructureTerm),
   sub_architectures: z.array(z.looseObject({ id })).optional(),
   symptom_tags: z.array(SymptomTag).default([]),
@@ -45,8 +49,9 @@ const Parameter = z
   .refine((p) => (p.type !== 'number' && p.type !== 'integer') || p.unit !== undefined, '数值参数必须写单位，无量纲写 "1"');
 
 export const DomainSchema = z.strictObject({
+  name: nonEmpty,
   sub_architectures: z.array(z.strictObject({ id, name: nonEmpty })).min(1),
-  component_slots: z.array(id).min(1),
+  component_slots: z.array(ComponentSlot).min(1),
   parameters: z.array(Parameter).min(1),
   dimension_chains: z.array(z.strictObject({ id, name: nonEmpty, parameters: z.array(id).min(2) })),
   structure_options: z

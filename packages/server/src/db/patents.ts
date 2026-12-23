@@ -1,7 +1,7 @@
 import { explainLight, LIGHT_ORDER } from '@mech-design/shared';
 import { and, eq, exists, getTableColumns, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { Db } from './client.ts';
+import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
 import { patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
@@ -49,7 +49,7 @@ export async function claimsOf(tx: Tx, docIds: string[]) {
  * uncovered 是没有有效采集记录、或与官方库核对不一致的“国家 × 部位”，不为空时查出 0 件不代表没有风险。
  */
 export async function findPatents(db: Db, { domain, slots, countries, on }: PatentQuery) {
-  if (!slots.length || !countries.length) throw new Error('功能部位和国家都不能为空');
+  if (!slots.length || !countries.length) throw new UserError('功能部位和国家都不能为空');
   checkCountries(countries);
   return snapshot(db, async (tx) => {
     const rights = (await patentsInSlots(tx, { domain, slots, countries })).filter((r) => r.light !== 'WHITE');

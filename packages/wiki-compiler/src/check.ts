@@ -28,6 +28,7 @@ export function checkLibrary(library: Library): Issue[] {
     };
   };
 
+  checkSlots(library, error);
   checkTerms(library, error);
   checkSymptoms(library, error, warn);
   const uniqueFamily = unique('家族编号');
@@ -47,6 +48,20 @@ export function checkLibrary(library: Library): Issue[] {
 }
 
 type Report = (where: string, message: string) => void;
+
+function checkSlots(library: Library, error: Report) {
+  const domains = new Set<string>();
+  for (const [packageId, { name, componentSlots }] of library.vocabularies) {
+    if (domains.has(name)) error(packageId, `品类名称“${name}”重复`);
+    domains.add(name);
+    const seen = new Set<string>();
+    for (const slot of componentSlots) {
+      if (seen.has(slot.id)) error(packageId, `功能部位 ${slot.id} 重复`);
+      if (seen.has(slot.name)) error(packageId, `功能部位的名称“${slot.name}”重复`);
+      seen.add(slot.id).add(slot.name);
+    }
+  }
+}
 
 function checkSymptoms(library: Library, error: Report, warn: Report) {
   const ids = new Map<string, string>();

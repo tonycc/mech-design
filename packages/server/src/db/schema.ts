@@ -18,7 +18,10 @@ const searchColumn = () => text('search_text').notNull().default('');
 /** 每个品类一行，通用部分为 common；标准用语和记录在同一次导入里更新 */
 export const domainVocabularies = pgTable('domain_vocabularies', {
   domainId: text('domain_id').primaryKey(),
+  /** 品类和部位的中文名。旧库迁移后为空，须重新导入 */
+  name: text('name').notNull().default(''),
   componentSlots: jsonb('component_slots').$type<string[]>().notNull(),
+  slotNames: jsonb('slot_names').$type<Record<string, string>>().notNull().default({}),
   structureTerms: jsonb('structure_terms').$type<StructureTerm[]>().notNull(),
   symptomTags: jsonb('symptom_tags').$type<SymptomTag[]>().notNull().default([]),
 });
@@ -44,6 +47,8 @@ export const patentDocuments = pgTable(
     domainSlots: jsonb('domain_slots').$type<Record<string, string[]>>().notNull(),
     sourceUrl: text('source_url').notNull(),
     evidenceAnchors: jsonb('evidence_anchors').$type<PatentRecord['evidence_anchors']>(),
+    /** 与美国版权利要求相比的差异 */
+    scopeVsUs: text('scope_vs_us'),
     description: text('description').notNull(),
     searchText: searchColumn(),
   },
@@ -90,6 +95,7 @@ export const patentClaims = pgTable(
     refersTo: jsonb('refers_to').$type<number[]>().notNull(),
     text: text('text').notNull(),
     elements: jsonb('elements').$type<ClaimElement[]>(),
+    scopeDifferenceNote: text('scope_difference_note'),
     /** 原文或要件变了才变，标准用语增减不影响 */
     contentHash: text('content_hash').notNull(),
     searchText: searchColumn(),

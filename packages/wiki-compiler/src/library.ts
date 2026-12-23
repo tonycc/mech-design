@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import {
-  CoverageFile, type CoverageRecord, describeError, DomainVocabulary, FamilyRecord, KnowledgeFile, type KnowledgeRecord,
+  type ComponentSlot, CoverageFile, type CoverageRecord, describeError, DomainVocabulary, FamilyRecord, KnowledgeFile, type KnowledgeRecord,
   PatentRecord, PatentText, type ReferenceRecord, type StructureTerm, StructureTermsFile, type SymptomTag,
 } from '@mech-design/shared';
 import { parse } from 'yaml';
@@ -27,6 +27,8 @@ export interface Family {
   patents: PatentFile[];
 }
 export interface Vocabulary {
+  name: string;
+  componentSlots: ComponentSlot[];
   slots: Set<string>;
   architectures: Set<string> | undefined;
   terms: StructureTerm[];
@@ -135,6 +137,8 @@ export function readLibrary(root: string): Library {
   expectOnly(join(root, 'domains'), 'dir', () => true);
   const commonTerms = join(common, 'structure_terms.yaml');
   library.vocabularies.set(COMMON, {
+    name: '通用',
+    componentSlots: [],
     slots: new Set(),
     architectures: undefined,
     terms: (existsSync(commonTerms) && read(commonTerms, StructureTermsFile)?.structure_terms) || [],
@@ -144,7 +148,9 @@ export function readLibrary(root: string): Library {
     entries(dir, DOMAIN_ENTRIES);
     const vocabulary = read(join(dir, 'domain_schema.yaml'), DomainVocabulary);
     library.vocabularies.set(basename(dir), {
-      slots: new Set(vocabulary?.component_slots),
+      name: vocabulary?.name ?? basename(dir),
+      componentSlots: vocabulary?.component_slots ?? [],
+      slots: new Set(vocabulary?.component_slots.map((s) => s.id)),
       architectures: vocabulary?.sub_architectures && new Set(vocabulary.sub_architectures.map((a) => a.id)),
       terms: vocabulary?.structure_terms ?? [],
       symptoms: vocabulary?.symptom_tags ?? [],

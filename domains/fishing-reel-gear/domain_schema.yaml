@@ -1,5 +1,9 @@
 # 具体品类尚未选定，目前只有样板专利用到的部位和标准用语
-component_slots: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+name: "渔轮齿轮传动"
+component_slots:
+  - {id: main_shaft_axial_datum, name: "主轴轴向定位"}
+  - {id: main_shaft_bearing_support, name: "主轴轴承支撑"}
+  - {id: shim_adjustment, name: "垫片调隙"}
 
 structure_terms:
   - {id: body_with_lid, kind: "零件", name: "箱体与盖体组成的本体", synonyms: ["壳体与侧盖"], key: true}

@@ -94,7 +94,7 @@ export async function inspectDomain(dir: string): Promise<DomainReport> {
     const asset = 'domain_schema.yaml';
     const parameters = ids(asset, '参数', schema.parameters);
     const chains = ids(asset, '尺寸链', schema.dimension_chains);
-    const slots = new Set(schema.component_slots);
+    const slots = ids(asset, '功能部位', schema.component_slots);
     ids(asset, '结构选项', schema.structure_options);
     ids(asset, '标准用语', schema.structure_terms);
     ids(asset, '故障现象', schema.symptom_tags);

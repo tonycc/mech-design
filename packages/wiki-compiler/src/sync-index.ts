@@ -66,6 +66,7 @@ export async function importLibrary(db: Db, library: Library) {
     domainSlots: record.domain_slots,
     sourceUrl: record.source_url,
     evidenceAnchors: record.evidence_anchors ?? null,
+    scopeVsUs: record.scope_vs_us ?? null,
     description: text.description,
     searchText: searchText([
       family.title,
@@ -89,9 +90,9 @@ export async function importLibrary(db: Db, library: Library) {
     })),
   );
   const claims = patents.flatMap(({ record, text }) => {
-    const split = new Map(record.independent_claims.map((c) => [c.claim_no, c.elements]));
+    const split = new Map(record.independent_claims.map((c) => [c.claim_no, c]));
     return text.claims.map((c) => {
-      const elements = split.get(c.claim_no) ?? null;
+      const elements = split.get(c.claim_no)?.elements ?? null;
       return {
         docId: record.doc_id,
         claimNo: c.claim_no,
@@ -99,6 +100,7 @@ export async function importLibrary(db: Db, library: Library) {
         refersTo: c.refers_to,
         text: c.text,
         elements,
+        scopeDifferenceNote: split.get(c.claim_no)?.scope_difference_note ?? null,
         contentHash: claimContentHash(c.text, elements),
         searchText: searchText([
           c.text,
@@ -149,7 +151,10 @@ export async function importLibrary(db: Db, library: Library) {
     };
   });
 
-  const vocabularies = [...library.vocabularies].map(([domainId, v]) => ({ domainId, componentSlots: [...v.slots], structureTerms: v.terms, symptomTags: v.symptoms }));
+  const vocabularies = [...library.vocabularies].map(([domainId, v]) => ({
+    domainId, name: v.name, componentSlots: [...v.slots], slotNames: Object.fromEntries(v.componentSlots.map((s) => [s.id, s.name])),
+    structureTerms: v.terms, symptomTags: v.symptoms,
+  }));
 
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);

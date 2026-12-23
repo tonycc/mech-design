@@ -425,7 +425,7 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
     }
   });
   it('查不到时列出未覆盖的国家和部位；没选地区时不当作没有缺口', async () => {
-    expect(await find('不存在的词', ['US', 'JP'])).toEqual({ terms: [], families: [], knowledge: [], structures: [], symptoms: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });
+    expect(await find('不存在的词', ['US', 'JP'])).toEqual({ terms: [], highlight: ['不存在的词'], families: [], knowledge: [], structures: [], symptoms: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });
     expect((await find('不存在的词', ['JP', 'JP'])).uncovered).toHaveLength(1);
     expect((await find('不存在的词', [])).uncovered).toBeNull();
     await expect(find('pin', ['EP'])).rejects.toThrow('须写具体国家');

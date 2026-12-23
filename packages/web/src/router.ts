@@ -1,0 +1,40 @@
+import { createRouter, createWebHashHistory } from 'vue-router';
+import CatalogView from './views/CatalogView.vue';
+import FailureView from './views/FailureView.vue';
+import FamilyView from './views/FamilyView.vue';
+import KnowledgeView from './views/KnowledgeView.vue';
+import PatentsView from './views/PatentsView.vue';
+import PatentView from './views/PatentView.vue';
+import SearchView from './views/SearchView.vue';
+import SlotView from './views/SlotView.vue';
+import StatusView from './views/StatusView.vue';
+import StructureView from './views/StructureView.vue';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** 顶栏标题；内容决定标题的页面另用 setTitle */
+    title?: string;
+    /** 侧栏里选中的一项 */
+    nav: string;
+  }
+}
+
+export const router = createRouter({
+  history: createWebHashHistory(),
+  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
+  routes: [
+    { path: '/', redirect: '/kb' },
+    { path: '/kb', component: CatalogView, meta: { title: '目录', nav: 'kb' } },
+    { path: '/slot/:domain/:slot', component: SlotView, meta: { nav: 'kb' } },
+    { path: '/structure/:id/:country?', component: StructureView, meta: { nav: 'kb' } },
+    { path: '/patents', component: PatentsView, meta: { title: '专利', nav: 'kb' } },
+    { path: '/patents/expired', component: PatentsView, meta: { title: '专利', nav: 'kb' } },
+    { path: '/patent/:id/:claim?', component: PatentView, meta: { nav: 'kb' } },
+    { path: '/family/:id', component: FamilyView, meta: { nav: 'kb' } },
+    { path: '/status', component: StatusView, meta: { title: '各国法律状态', nav: 'kb' } },
+    { path: '/search', component: SearchView, meta: { title: '搜索', nav: 'kb' } },
+    { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
+    { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
+    { path: '/:rest(.*)*', redirect: '/kb' },
+  ],
+});

@@ -1,5 +1,6 @@
 import { Jurisdiction } from '@mech-design/shared';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { UserError } from './client.ts';
 import { patentCoverage } from './schema.ts';
 import type { Tx } from './snapshot.ts';
 
@@ -12,7 +13,7 @@ export interface Gap {
 export function checkCountries(countries: string[]): void {
   for (const c of countries) {
     const result = Jurisdiction.safeParse(c);
-    if (!result.success) throw new Error(result.error.issues[0]?.message);
+    if (!result.success) throw new UserError(result.error.issues[0]?.message);
   }
 }
 
