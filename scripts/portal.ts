@@ -1,10 +1,11 @@
 // 一条命令在本机打开门户：备好数据库、导入 records/、启动接口和页面，改代码后自动刷新
 import { type ChildProcess, execFileSync, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { type AddressInfo, createServer as createSocket } from 'node:net';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { type IncomingMessage, request, type ServerResponse } from 'node:http';
+import { createServer as createSocket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { connect, migrateAll, schema } from '@mech-design/server';
@@ -13,6 +14,7 @@ import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const WEB = join(ROOT, 'packages/web');
 const ENV = join(ROOT, 'deploy/.env');
 const DEMO_LIBRARY = join(ROOT, 'tests/fixtures/library');
 const demo = process.argv.includes('--demo');
@@ -20,14 +22,11 @@ const unknown = process.argv.slice(2).filter((a) => a !== '--demo');
 if (unknown.length) throw new Error(`不认识的参数 ${unknown.join(' ')}。用法：pnpm dev [--demo]`);
 const port = Number(process.env.PORT ?? 4317);
 
-/** 确认端口空着；写 0 时由系统分配一个 */
-function freePort(wanted: number): Promise<number> {
+/** 端口被占用时抛错 */
+function checkPort(wanted: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = createSocket().once('error', reject);
-    socket.listen(wanted, '127.0.0.1', () => {
-      const { port: actual } = socket.address() as AddressInfo;
-      socket.close(() => resolve(actual));
-    });
+    socket.listen(wanted, '127.0.0.1', () => socket.close(() => resolve()));
   });
 }
 
@@ -96,7 +95,7 @@ function readRecords() {
 }
 
 try {
-  await freePort(port);
+  await checkPort(port);
 } catch (e) {
   if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw e;
   console.error(`端口 ${port} 已被占用。门户可能已经在运行；要换端口，用 PORT=4318 pnpm dev`);
@@ -128,56 +127,87 @@ if (errors.length) {
 
 await close();
 
-const apiPort = await freePort(0);
+let api: ChildProcess | undefined;
+let apiPort: number | undefined;
+let launched = false;
+let started!: () => void;
+const ready = new Promise<void>((resolve) => { started = resolve; });
+
 const web = await createServer({
-  root: join(ROOT, 'packages/web'),
+  root: WEB,
   logLevel: 'warn',
   clearScreen: false,
-  server: { host: '127.0.0.1', port, strictPort: true, proxy: { '/api': `http://127.0.0.1:${apiPort}` } },
+  server: {
+    host: '127.0.0.1',
+    port,
+    strictPort: true,
+    cors: false,
+    // 默认整个仓库都能读到，包括 private/
+    fs: { allow: [WEB, join(ROOT, 'packages/shared/src'), join(ROOT, 'node_modules')] },
+  },
+  plugins: [{ name: 'api', configureServer: ({ middlewares }) => void middlewares.use('/api', forward) }],
 });
 
-let api: ChildProcess | undefined;
-/** 启动接口，等到能用或启动失败为止 */
+/** 把页面的请求转给接口。接口每次重启都换端口，所以不用固定地址的代理 */
+function forward(req: IncomingMessage & { originalUrl?: string | undefined }, res: ServerResponse) {
+  const fail = () => {
+    if (res.headersSent) return res.destroy();
+    res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({ message: '接口没有在运行，请查看启动门户的窗口' }));
+  };
+  if (!apiPort) return fail();
+  const { method, headers, originalUrl: path } = req;
+  req.pipe(request({ host: '127.0.0.1', port: apiPort, method, headers, path }, (reply) => {
+    res.writeHead(reply.statusCode!, reply.headers);
+    reply.on('error', fail).pipe(res);
+  }).on('error', fail));
+}
+
+/** 结束旧的接口，包括还没启动完的，再启动新的 */
 function startApi() {
-  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, API_PORT: String(apiPort) } }));
-  return new Promise<void>((resolve) => {
-    child.once('message', () => resolve());
-    child.once('exit', () => {
-      if (api === child) {
-        api = undefined;
-        console.error('接口已停止。改好代码并保存后会自动重启');
-      }
-      resolve();
-    });
+  const restarted = launched;
+  launched = true;
+  stopApi();
+  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url } }));
+  const slow = setTimeout(() => console.error('接口 10 秒还没有启动好，请检查刚改的代码；保存后会重新启动'), 10_000);
+  child.once('message', (actual) => {
+    clearTimeout(slow);
+    if (api !== child) return;
+    apiPort = actual as number;
+    started();
+    if (restarted) console.log('接口已重启');
+    web.ws.send({ type: 'full-reload' });
+  });
+  child.once('exit', () => {
+    clearTimeout(slow);
+    if (api !== child) return;
+    api = apiPort = undefined;
+    started();
+    console.error('接口已停止。改好代码并保存后会自动重启');
   });
 }
-async function stopApi() {
+function stopApi() {
   const child = api;
-  if (!child) return;
-  api = undefined;
-  await new Promise((resolve) => child.once('exit', resolve).kill());
+  api = apiPort = undefined;
+  child?.kill('SIGKILL');
 }
 
-const watched = ['server', 'shared'].map((name) => join(ROOT, 'packages', name, 'src'));
-web.watcher.add(watched);
-let timer: NodeJS.Timeout | undefined;
-let restarting = Promise.resolve();
-web.watcher.on('all', (_event, file) => {
-  if (!watched.some((dir) => file.startsWith(dir + sep))) return;
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    restarting = restarting.then(async () => {
-      await stopApi();
-      await startApi();
-      if (api) console.log('接口已重启');
-      web.ws.send({ type: 'full-reload' });
-    });
-  }, 200);
-});
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    stopApi();
+    void web.close().finally(() => process.exit(0));
+  });
+}
 
-await startApi();
+// 不用 Vite 的监听：改了 vite.config.ts 后它会重建，原来登记的就失效了
+let timer: NodeJS.Timeout | undefined;
+for (const name of ['server', 'shared']) {
+  watch(join(ROOT, 'packages', name, 'src'), { recursive: true }, () => {
+    clearTimeout(timer);
+    timer = setTimeout(startApi, 200);
+  });
+}
+
+startApi();
+await ready;
 await web.listen();
 console.log(`\n门户已启动：http://localhost:${port}\n改代码后自动刷新；按 Ctrl+C 停止`);
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void stopApi().then(() => web.close()).then(() => process.exit(0)));
-}
