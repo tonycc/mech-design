@@ -1,4 +1,4 @@
-import { compactNumber, excerpt, explainLight, LIGHT_ORDER, narrowerTerms, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm } from '@mech-design/shared';
+import { compactNumber, excerpt, explainLight, LIGHT_ORDER, narrowerTerms, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm, termLabel } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { type Db, UserError } from './client.ts';
@@ -104,7 +104,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       /** 命中的全部写法，用来高亮 */
       highlight,
       /** 除输入的词以外，同时查找的标准用语 */
-      terms: [...new Map(expanded.flatMap((e) => e.terms.filter((t) => normalizeSearch(t.name) !== e.word)).map((t) => [t.id, t])).values()],
+      terms: [...new Map(expanded.flatMap((e) => e.terms.filter((t) => normalizeSearch(t.name) !== e.word)).map((t) => [t.id, { ...t, name: termLabel(t) }])).values()],
       families: patents,
       knowledge: await describeSources(tx, records.filter((k) => k.kind !== 'structure')),
       /** 结构方案单列；所查用语写明有（yes）或须判断（unclear）的也算命中，是哪一种看 structureTerms */

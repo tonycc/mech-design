@@ -8,4 +8,5 @@ export * as schema from './db/schema.ts';
 export * from './db/search.ts';
 export * from './db/structures.ts';
 export * from './db/portal.ts';
+export * from './db/terms.ts';
 export * from './http/app.ts';

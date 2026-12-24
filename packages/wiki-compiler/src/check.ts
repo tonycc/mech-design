@@ -305,6 +305,7 @@ function checkKnowledge(library: Library, error: Report) {
       for (const [id, presence] of Object.entries(presences)) {
         const term = terms.find((t) => t.id === id);
         if (!term) error(where, `${record.record_id} 的标准用语 ${id} 不存在`);
+        else if (term.candidate) error(where, `${record.record_id} 用了候选用语 ${id}，须先处理成正式用语`);
         else if (presence === 'no') {
           for (const part of narrowerTerms(term, terms)) {
             if (presences[part.id] === 'yes' || presences[part.id] === 'unclear') {

@@ -190,7 +190,7 @@ it('按间隔排队；对方要求放慢时整个数据源暂停，不再请求'
 });
 
 it('停用的数据源不抓取；同时只能有一个抓取；坏记录不会写入', async () => {
-  await withFetchLock(db, () => expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('另一个抓取正在进行'));
+  await withFetchLock(db, () => expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('正在抓取或改动记录'));
   copy.edit(`${DOMAIN}/records/patents/FAM-DEMO/family.yaml`, (d) => d.members.push('JP1'));
   await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('现有记录有');
   copy.edit(`${DOMAIN}/records/patents/FAM-DEMO/family.yaml`, (d) => d.members.pop());
@@ -361,7 +361,7 @@ it('抓取期间数据库连接断开时中止并说明，不写入，锁随即�
     killed = rows.length;
     await new Promise((resolve) => setTimeout(resolve, 200));
   };
-  await expect(fetchFamily('US10000001B2', { ...options(), tools: { fetch: site.fetch, sleep } }, place)).rejects.toThrow('数据库连接断开，抓取已中止');
+  await expect(fetchFamily('US10000001B2', { ...options(), tools: { fetch: site.fetch, sleep } }, place)).rejects.toThrow('数据库连接断开，操作已中止');
   expect([killed, existsSync(copy.path(DIR))]).toEqual([1, false]);
   expect((await fetchFamily('US10000001B2', options(), place)).state).toBe('done');
 });

@@ -44,23 +44,24 @@ export const saveRaw = (db: Db, file: typeof rawFiles.$inferInsert) =>
   db.insert(rawFiles).values(file).onConflictDoUpdate({ target: rawFiles.path, set: { checkedAt: sql`now()` } });
 
 const LOCK = "hashtext('mech-design:fetch')";
-/** 同一时间只允许一个抓取；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
+/** 抓取和改动 records/ 的操作，同一时间只允许一个；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
 export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promise<T>): Promise<T> {
   const client = await (db as Db & { $client: Pool }).$client.connect();
   let lost = false;
   // 借出的连接没有监听时，数据库重启会让整个进程退出
   const onError = () => { lost = true; };
   client.on('error', onError);
-  const alive = () => { if (lost) throw new UserError('数据库连接断开，抓取已中止，请在数据库恢复后再试'); };
+  const alive = () => { if (lost) throw new UserError('数据库连接断开，操作已中止，请在数据库恢复后再试'); };
   let locked = false;
   try {
     locked = (await client.query<{ ok: boolean }>(`select pg_try_advisory_lock(${LOCK}) as ok`)).rows[0]!.ok;
-    if (!locked) throw new UserError('另一个抓取正在进行，请等它结束后再试');
+    if (!locked) throw new UserError('正在抓取或改动记录，请等它结束后再试');
     // 能拿到锁，说明以前没有结束的都已中断
     await db.update(ingestJobs).set({ state: 'interrupted', finishedAt: sql`now()` }).where(eq(ingestJobs.state, 'running'));
     return await run(alive);
   } catch (e) {
-    alive();
+    // 已经写明原因的照原样给出，如“记录已改好，但没有发布”
+    if (!(e instanceof UserError)) alive();
     throw e;
   } finally {
     if (locked && !lost) await client.query(`select pg_advisory_unlock(${LOCK})`).catch(onError);

@@ -1,5 +1,5 @@
 import fastifyStatic from '@fastify/static';
-import { DataSourceUpdate, Jurisdiction } from '@mech-design/shared';
+import { DataSourceUpdate, Jurisdiction, TermDecision } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
@@ -8,6 +8,7 @@ import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
 import { searchLibrary } from '../db/search.ts';
+import { listTerms } from '../db/terms.ts';
 
 /** 按本机时区取今天；用 UTC 的话，早上 8 点前会差一天 */
 const localToday = () => {
@@ -21,8 +22,10 @@ const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(
 const SourceId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表 */
-export function buildApp({ db, webRoot, collection = false, today = localToday }: { db: Db; webRoot?: string; collection?: boolean; today?: () => string }) {
+/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。resolveTerm 改动 records/ 并发布，由启动方传入 */
+export function buildApp({ db, webRoot, collection = false, resolveTerm, today = localToday }: {
+  db: Db; webRoot?: string; collection?: boolean; resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>; today?: () => string;
+}) {
   const app = fastify({ routerOptions: { maxParamLength: 200 } });
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
     const result = schema.safeParse(value);
@@ -65,6 +68,13 @@ export function buildApp({ db, webRoot, collection = false, today = localToday }
   if (collection) {
     app.get('/api/data-sources', () => listDataSources(db));
     app.put('/api/data-sources/:id', async (r) => found(await updateDataSource(db, parse(SourceId, id(r.params)), parse(DataSourceUpdate, r.body))));
+    app.get('/api/terms', () => listTerms(db));
+    if (resolveTerm) {
+      app.put('/api/terms/:id', async (r) => {
+        await resolveTerm(id(r.params), parse(TermDecision, r.body));
+        return {};
+      });
+    }
   }
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
   return app;
@@ -84,4 +94,5 @@ export interface Api {
   search: Awaited<ReturnType<typeof searchLibrary>>;
   failures: Awaited<ReturnType<typeof findFailures>>;
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
+  terms: Awaited<ReturnType<typeof listTerms>>;
 }
