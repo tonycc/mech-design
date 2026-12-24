@@ -11,6 +11,7 @@ import MethodView from './views/MethodView.vue';
 import ModelsView from './views/ModelsView.vue';
 import PatentsView from './views/PatentsView.vue';
 import PatentView from './views/PatentView.vue';
+import ReportsView from './views/ReportsView.vue';
 import SchedulesView from './views/SchedulesView.vue';
 import SearchView from './views/SearchView.vue';
 import SlotView from './views/SlotView.vue';
@@ -60,6 +61,7 @@ export const router = createRouter({
     { path: '/method/:kind?', component: MethodView, meta: { title: '处理方法', nav: 'method', allow: 'manage' } },
     { path: '/models', component: ModelsView, meta: { title: '大模型', nav: 'models', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
+    { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },
     { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },
     { path: '/:rest(.*)*', redirect: '/' },
   ],

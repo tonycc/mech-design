@@ -59,7 +59,7 @@ const failures = (row: Row) => row.related.filter((k) => k.kind === 'failure_mod
               <ElTableColumn label="容易出的问题" min-width="180">
                 <template #default="{ row }: { row: Row }">
                   <div v-for="k in failures(row)" :key="k.recordId">{{ k.statement }}</div>
-                  <span v-if="!failures(row).length" class="muted">未录入</span>
+                  <span v-if="!failures(row).length" class="muted">{{ row.disabledKinds.includes('failure_mode') ? '已停用' : '未录入' }}</span>
                 </template>
               </ElTableColumn>
             </ElTable>

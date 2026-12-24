@@ -12,11 +12,12 @@ const now = new Date();
 const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 const groups = computed(() => {
   if (!data.value) return [];
-  const { background, jobs, statuses, coverage } = data.value;
+  const { background, jobs, statuses, coverage, reports } = data.value;
   return [
     { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${j.request}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
     { name: '待查册', tone: 'warning' as const, items: statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/patent/${encodeURIComponent(s.docId)}` })) },
+    { name: '报错', tone: 'warning' as const, items: reports.map((r): Item => ({ key: `report-${r.id}`, kind: '报错', what: r.description, why: `${r.targetId}　${r.reportedBy} ${r.reportedOn}`, to: '/reports' })) },
     { name: '需重新检索', tone: 'warning' as const, items: coverage.map((c): Item => ({ key: `coverage-${c.domain}-${c.country}-${c.slot}`, kind: '需重新检索', what: `${domainName(c.domain)} ${slotName(c.domain, c.slot)} ${countryName(c.country)}`, why: c.validUntil < today ? `采集记录已于 ${c.validUntil} 过期` : `采集记录有效期至 ${c.validUntil}`, to: `/slot/${encodeURIComponent(c.domain)}/${encodeURIComponent(c.slot)}` })) },
   ];
 });

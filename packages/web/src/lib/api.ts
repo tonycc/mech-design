@@ -16,6 +16,9 @@ export function saveApi<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body
   return send<T>(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, '保存失败');
 }
 
+/** 加一后，正在显示的内容都重新读取；改动会影响多处内容时用 */
+export const revision = ref(0);
+
 /** 没有登录，或登录已失效 */
 export class SignedOut extends Error {}
 /** 这几个接口的 401 由调用的地方自己处理 */
@@ -87,6 +90,6 @@ export function useApi<T>(request: () => { path: string; query?: Query } | null)
       if (mine === current) loading.value = false;
     }
   };
-  watch(() => JSON.stringify(request()), load, { immediate: true });
+  watch([() => JSON.stringify(request()), revision], load, { immediate: true });
   return { data, answered, error, loading, reload: load };
 }

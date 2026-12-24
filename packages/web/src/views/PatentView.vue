@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router';
 import CustomerCheckDialog from '../components/CustomerCheckDialog.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
+import ReportError from '../components/ReportError.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { CHECK_RESULT, CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
@@ -68,6 +69,7 @@ async function revoke(g: Group) {
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
       <p class="muted">{{ data.patent.assigneeOrAuthor }}</p>
+      <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication" />
       <div class="status-tabs">
         <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
           <span v-if="m.light" class="dot" :class="`dot--${m.light}`" />{{ countryName(m.country) }} <span class="mono">{{ m.effectivePublication }}</span>

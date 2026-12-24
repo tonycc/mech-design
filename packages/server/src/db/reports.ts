@@ -1,0 +1,126 @@
+// 报告错误：任何人都能报，平台负责人处理。客户环境同样可用
+
+import { recordHash, type ReportCreate, type ReportStatus, type ReportTarget } from '@mech-design/shared';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { type Db, UserError } from './client.ts';
+import type { Handler } from './overrides.ts';
+import { designKnowledge, errorReports, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { snapshot, type Tx } from './snapshot.ts';
+
+interface Target {
+  type: ReportTarget;
+  label: string;
+  domainId: string | null;
+  /** 看得到的内容一改就变；核对人、核对日期不算内容 */
+  hash: string;
+  /** 更正设计知识时用；contentHash 是整条记录的校验值 */
+  knowledge: Pick<typeof designKnowledge.$inferSelect, 'kind' | 'statement' | 'conditions' | 'value' | 'unit' | 'contentHash'> | null;
+}
+
+/** 逐项列出参与校验的字段：以后加的字段不会让以前的报告都变成“已改过” */
+async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> {
+  const found = new Map<string, Target>();
+  if (!ids.length) return found;
+  for (const k of await tx.select().from(designKnowledge).where(inArray(designKnowledge.recordId, ids))) {
+    const { kind, statement, conditions, value, unit, contentHash } = k;
+    found.set(k.recordId, {
+      type: kind === 'structure' ? 'structure' : 'knowledge',
+      label: statement,
+      domainId: k.domainId,
+      hash: recordHash([
+        kind, statement, k.literalCheck, k.subArchitecture, k.appliesTo, k.metric, value, unit, k.severity, k.requiredMeasure, k.symptomTags,
+        k.structureTerms, k.equivalenceRisk, k.relatedRecords, k.sources, k.citedReferences, conditions, k.credibility,
+      ]),
+      knowledge: kind === 'structure' ? null : { kind, statement, conditions, value, unit, contentHash },
+    });
+  }
+  const patents = await tx
+    .select({
+      docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title, publication: patentDocuments.effectivePublication,
+      content: {
+        assignee: patentDocuments.assigneeOrAuthor, publications: patentDocuments.publications, type: patentDocuments.patentRightType, parseState: patentDocuments.parseState,
+        slots: patentDocuments.domainSlots, symptoms: patentDocuments.symptomTags, scopeVsUs: patentDocuments.scopeVsUs, description: sql<string>`md5(${patentDocuments.description})`,
+      },
+    })
+    .from(patentDocuments)
+    .where(inArray(patentDocuments.docId, ids));
+  if (!patents.length) return found;
+  const docIds = patents.map((p) => p.docId);
+  const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, docIds)).orderBy(asc(patentRights.docId), asc(patentRights.country));
+  const claims = await tx
+    .select({ docId: patentClaims.docId, no: patentClaims.claimNo, kind: patentClaims.kind, hash: patentClaims.contentHash, elements: patentClaims.elements, note: patentClaims.scopeDifferenceNote })
+    .from(patentClaims)
+    .where(inArray(patentClaims.docId, docIds))
+    .orderBy(asc(patentClaims.docId), asc(patentClaims.claimNo));
+  const members = await tx.select({ familyId: patentDocuments.familyId, slots: patentDocuments.domainSlots }).from(patentDocuments).where(inArray(patentDocuments.familyId, patents.map((p) => p.familyId)));
+  const domains = (slots: Record<string, string[]>) => Object.keys(slots).filter((d) => slots[d]!.length).sort();
+  for (const p of patents) {
+    found.set(p.docId, {
+      type: 'patent',
+      label: `${p.publication} ${p.title}`,
+      // 部位可以只标在同族的另一件上
+      domainId: domains(p.content.slots)[0] ?? members.filter((m) => m.familyId === p.familyId).flatMap((m) => domains(m.slots)).sort()[0] ?? null,
+      hash: recordHash([
+        p.title, p.publication, p.content,
+        rights.filter((r) => r.docId === p.docId).map((r) => [r.country, r.publicSourceStatus, r.officialRegisterVerified, r.statusLight, r.estExpiry, r.note]),
+        // 权利要求的校验值不含标准用语，用语标错正是要报告的
+        claims.filter((c) => c.docId === p.docId).map((c) => [c.no, c.kind, c.hash, c.note, c.elements?.map((e) => e.structure_terms) ?? null]),
+      ]),
+      knowledge: null,
+    });
+  }
+  return found;
+}
+
+/** 报告一条内容的错误；没有这条内容时返回 null */
+export async function createReport(db: Db, { targetId, description }: ReportCreate, { by, on }: Handler) {
+  return db.transaction(async (tx) => {
+    const target = (await findTargets(tx, [targetId])).get(targetId);
+    if (!target) return null;
+    await tx.insert(errorReports).values({
+      targetType: target.type, targetId, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, status: 'open',
+    });
+    return {};
+  }, { isolationLevel: 'repeatable read' });
+}
+
+const shown = {
+  id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn,
+  status: errorReports.status, resolutionNote: errorReports.resolutionNote, resolvedBy: errorReports.resolvedBy, resolvedOn: errorReports.resolvedOn,
+};
+/** 全部报告，显示在各条内容旁边；新的在前 */
+export const listReports = (db: Db) => db.select(shown).from(errorReports).orderBy(desc(errorReports.id));
+
+/** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除 */
+export const listReportsToHandle = (db: Db) =>
+  snapshot(db, async (tx) => {
+    const rows = await tx.select({ ...shown, targetType: errorReports.targetType, domainId: errorReports.domainId, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));
+    const targets = await findTargets(tx, [...new Set(rows.map((r) => r.targetId))]);
+    return rows.map(({ targetHash, ...r }) => {
+      const target = targets.get(r.targetId);
+      return {
+        ...r,
+        /** 报告之后内容又改过 */
+        changed: r.status === 'open' && target !== undefined && target.hash !== targetHash,
+        target: target ? { label: target.label, knowledge: target.knowledge } : null,
+      };
+    });
+  });
+
+const handled = (by: string | null) => Object.assign(new UserError(`这条报错已由${by}处理，请刷新页面`), { statusCode: 409 });
+
+/** 取一条待处理的报告；没有时返回 null，已处理的报错 */
+export async function getOpenReport(db: Db, id: number) {
+  const [report] = await db.select().from(errorReports).where(eq(errorReports.id, id));
+  if (report && report.status !== 'open') throw handled(report.resolvedBy);
+  return report ?? null;
+}
+
+/** 记下处理结果。两个人同时处理同一条时，后一个报错；没有这条时返回 null */
+export async function closeReport(db: Db | Tx, id: number, status: Exclude<ReportStatus, 'open'>, note: string, { by, on }: Handler) {
+  const { rowCount } = await db.update(errorReports).set({ status, resolutionNote: note, resolvedBy: by, resolvedOn: on }).where(and(eq(errorReports.id, id), eq(errorReports.status, 'open')));
+  if (rowCount) return {};
+  const [report] = await db.select({ by: errorReports.resolvedBy }).from(errorReports).where(eq(errorReports.id, id));
+  if (report) throw handled(report.by);
+  return null;
+}

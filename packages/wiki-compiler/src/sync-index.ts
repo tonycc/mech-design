@@ -1,4 +1,4 @@
-import { claimContentHash, compactNumber, recordHash, searchText } from '@mech-design/shared';
+import { claimContentHash, compactNumber, type KnowledgeRecord, recordHash, type ReferenceRecord, searchText } from '@mech-design/shared';
 import { type Db, schema } from '@mech-design/server';
 import { getTableColumns, type InferInsertModel, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -35,11 +35,17 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
   };
 }
 
+/** 引用的非专利出处 */
+const citedBy = (record: KnowledgeRecord, references: Map<string, ReferenceRecord>) => [...new Set(record.sources.map((s) => s.split('#')[0]!))].flatMap((id) => references.get(id) ?? []);
+const referencesOf = (library: Library) => new Map(library.references.map(({ record }) => [record.ref_id, record]));
+/** 与库里 design_knowledge.content_hash 相同的校验值，用来判断文件里的这条是否已经发布 */
+export const knowledgeHash = (library: Library, record: KnowledgeRecord): string => recordHash([record, citedBy(record, referencesOf(library))]);
+
 /**
  * 把整套知识导入数据库，只写知识表。全部在一个事务里完成：任何一处不合格就整体不导入。
  * 导入后知识表与文件完全一致，文件里已删除的记录也会从库里删除。
  */
-export async function importLibrary(db: Db, library: Library) {
+export async function importLibrary(db: Db | Tx, library: Library) {
   const errors = checkLibrary(library).filter((i) => i.level === 'error');
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
@@ -124,9 +130,9 @@ export async function importLibrary(db: Db, library: Library) {
     checkedBy: r.checked_by,
     validUntil: r.valid_until,
   }));
-  const references = new Map(library.references.map(({ record }) => [record.ref_id, record]));
+  const references = referencesOf(library);
   const knowledge = library.knowledge.map(({ packageId, record: r }) => {
-    const cited = [...new Set(r.sources.map((s) => s.split('#')[0]!))].flatMap((id) => references.get(id) ?? []);
+    const cited = citedBy(r, references);
     return {
       recordId: r.record_id,
       domainId: packageId,

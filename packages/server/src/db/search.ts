@@ -4,6 +4,7 @@ import type { PgColumn } from 'drizzle-orm/pg-core';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
 import { customerCheckOn, customerLight } from './customer.ts';
+import { inUse } from './overrides.ts';
 import { customerRegisterChecks, designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot } from './snapshot.ts';
 import { describeSources } from './sources.ts';
@@ -89,7 +90,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       const records = await tx
         .select({ id: designKnowledge.recordId, direct: matches(designKnowledge.searchText, own) })
         .from(designKnowledge)
-        .where(or(matches(designKnowledge.searchText, variants), ...terms.map((t) => sql`${designKnowledge.structureTerms} ->> ${t.id}::text in ('yes', 'unclear')`)));
+        .where(and(inUse, or(matches(designKnowledge.searchText, variants), ...terms.map((t) => sql`${designKnowledge.structureTerms} ->> ${t.id}::text in ('yes', 'unclear')`))));
       const before = knowledge;
       knowledge = new Map(records.filter((r) => !before || before.has(r.id)).map((r) => [r.id, r.direct && (before?.get(r.id) ?? true)]));
     }
