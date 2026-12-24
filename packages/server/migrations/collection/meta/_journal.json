@@ -29,6 +29,13 @@
       "when": 1798037952877,
       "tag": "0003_family_fetch",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798077169029,
+      "tag": "0004_simplify_data_sources",
+      "breakpoints": true
     }
   ]
 }

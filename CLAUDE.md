@@ -24,8 +24,6 @@ pnpm records:import   # 检查通过后导入数据库
 
 改了 `packages/server/src/db/` 的 `schema.ts`（知识库）或 `collection-schema.ts`（采集环境，不进客户数据库）后，运行 `pnpm db:generate --name <说明>` 生成迁移；手写的加 `--custom`，并用 `--only tables` 或 `--only collection` 指明写给哪一套。已合并的迁移不改，只新增。
 
-数据源的接口密钥写在 `deploy/.env`，变量名以 `SOURCE_KEY_` 开头，值用单引号括起来（不加的话 `#` 之后会丢），改完重启 `pnpm dev`。
-
 ## 规则
 
 - `packages/` 不得出现具体品类，注释和测试数据也不行；品类内容放 `domains/`，测试用虚构品类。

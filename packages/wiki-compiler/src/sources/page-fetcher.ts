@@ -101,7 +101,7 @@ export function pageFetcher({ db, root, jobId, sources, rawDir, reuse, pretendMi
         const until = await pauseSource(db, source.id, reply.pause);
         return { reason: `${reply.reason}，“${source.name}”暂停到 ${clock(until)}`, transient: true };
       }
-      if (!reply.transient || attempt >= retries!) return { reason: reply.reason, transient: reply.transient };
+      if (!reply.transient || attempt >= retries) return { reason: reply.reason, transient: reply.transient };
       // 越往后等得越久
       await sleep(2 ** attempt * 2000);
     }

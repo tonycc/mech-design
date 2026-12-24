@@ -1,9 +1,9 @@
 import fastifyStatic from '@fastify/static';
-import { DataSourceInput, DataSourceUpdate, Jurisdiction } from '@mech-design/shared';
+import { DataSourceUpdate, Jurisdiction } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
-import { createDataSource, listDataSources, updateDataSource } from '../db/data-sources.ts';
+import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
@@ -64,7 +64,6 @@ export function buildApp({ db, webRoot, collection = false, today = localToday }
   });
   if (collection) {
     app.get('/api/data-sources', () => listDataSources(db));
-    app.post('/api/data-sources', (r) => createDataSource(db, parse(DataSourceInput, r.body)));
     app.put('/api/data-sources/:id', async (r) => found(await updateDataSource(db, parse(SourceId, id(r.params)), parse(DataSourceUpdate, r.body))));
   }
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
