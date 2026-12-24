@@ -1,4 +1,4 @@
-import { SOURCE_STATES } from '@mech-design/shared';
+import { MODEL_APIS, MODEL_STEPS, SOURCE_STATES } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
@@ -91,3 +91,30 @@ export const pendingFetches = pgTable('pending_fetches', {
   triedAt: timestamp('tried_at', { withTimezone: true }).notNull(),
   nextTryAt: timestamp('next_try_at', { withTimezone: true }).notNull(),
 });
+
+/** 大模型。密钥加密后保存，主密钥只在服务端环境变量里 */
+export const modelSettings = pgTable(
+  'model_settings',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    name: text('name').notNull().unique('model_name_unique'),
+    api: text('api', { enum: MODEL_APIS }).notNull(),
+    url: text('url').notNull(),
+    model: text('model').notNull(),
+    /** 不用密钥的为空 */
+    sealedKey: text('sealed_key'),
+    /** 每次修改加 1 */
+    revision: integer('revision').notNull().default(1),
+  },
+  (t) => [oneOf('model_api_valid', t.api, MODEL_APIS)],
+);
+
+/** 各处理步骤用哪个大模型；没有这一行就是未设置 */
+export const modelSteps = pgTable(
+  'model_steps',
+  {
+    step: text('step', { enum: MODEL_STEPS }).primaryKey(),
+    modelId: integer('model_id').notNull().references(() => modelSettings.id, { onDelete: 'cascade' }),
+  },
+  (t) => [oneOf('model_step_valid', t.step, MODEL_STEPS)],
+);

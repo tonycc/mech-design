@@ -3,6 +3,8 @@ import CatalogView from './views/CatalogView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
 import KnowledgeView from './views/KnowledgeView.vue';
+import MethodView from './views/MethodView.vue';
+import ModelsView from './views/ModelsView.vue';
 import PatentsView from './views/PatentsView.vue';
 import PatentView from './views/PatentView.vue';
 import SearchView from './views/SearchView.vue';
@@ -38,6 +40,8 @@ export const router = createRouter({
     { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
     { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
     { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources' } },
+    { path: '/method/:kind?', component: MethodView, meta: { title: '处理方法', nav: 'method' } },
+    { path: '/models', component: ModelsView, meta: { title: '大模型', nav: 'models' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms' } },
     { path: '/:rest(.*)*', redirect: '/kb' },
   ],

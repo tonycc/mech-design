@@ -11,7 +11,7 @@ export function fetchApi<T>(path: string, query: Query = {}, signal?: AbortSigna
   return send<T>(`${path}?${params}`, signal ? { signal } : {}, '读取失败');
 }
 
-export function saveApi<T>(method: 'POST' | 'PUT', path: string, body: unknown): Promise<T> {
+export function saveApi<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown): Promise<T> {
   return send<T>(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, '保存失败');
 }
 

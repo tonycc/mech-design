@@ -12,6 +12,7 @@ import { connect, migrateAll, schema } from '@mech-design/server';
 import { checkLibrary, importLibrary, readLibrary, retryAndPublish } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
+import { ensureModelSecret } from './model-secret.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
@@ -57,6 +58,7 @@ function localDatabase(): string {
     const lines = readFileSync(ENV, 'utf8').split('\n').filter((l) => !/^\s*DB_PORT\s*=/.test(l));
     writeFileSync(ENV, [`DB_PORT=${chosen}`, ...lines.map((l) => (/^\s*DATABASE_URL\s*=/.test(l) ? l.replace(`127.0.0.1:${kept}/`, `127.0.0.1:${chosen}/`) : l))].join('\n'));
   }
+  if (ensureModelSecret(ENV)) console.log('已在 deploy/.env 新建加密大模型密钥用的 MODEL_KEY_SECRET，请与数据库一起保管。以前保存过的大模型密钥须重新填写');
   process.loadEnvFile(ENV);
   const { DB_PASSWORD, DB_PORT = '55417', DATABASE_URL = DB_PASSWORD && `postgres://postgres:${encodeURIComponent(DB_PASSWORD)}@127.0.0.1:${DB_PORT}/mech_design` } = process.env;
   if (!DATABASE_URL) throw new Error('deploy/.env 里没有 DB_PASSWORD，请补上后重试');

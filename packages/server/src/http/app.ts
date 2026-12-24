@@ -1,9 +1,10 @@
 import fastifyStatic from '@fastify/static';
-import { DataSourceUpdate, Jurisdiction, TermDecision } from '@mech-design/shared';
+import { DataSourceUpdate, Jurisdiction, ModelCreate, ModelRevision, ModelStep, ModelUpdate, StepModel, TermDecision } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
+import { createModel, deleteModel, listModels, setStepModel, testModel, updateModel } from '../db/models.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
@@ -19,12 +20,12 @@ const localToday = () => {
 const countries = z.string().default('').transform((s) => [...new Set(s.split(',').filter(Boolean))]).pipe(z.array(Jurisdiction));
 const Countries = z.object({ countries });
 const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(1) });
-const SourceId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
+const RowId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。resolveTerm 改动 records/ 并发布，由启动方传入 */
-export function buildApp({ db, webRoot, collection = false, resolveTerm, today = localToday }: {
-  db: Db; webRoot?: string; collection?: boolean; resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>; today?: () => string;
+/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。resolveTerm 改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSecret, today = localToday }: {
+  db: Db; webRoot?: string; collection?: boolean; resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>; modelSecret?: string | undefined; today?: () => string;
 }) {
   const app = fastify({ routerOptions: { maxParamLength: 200 } });
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
@@ -67,7 +68,13 @@ export function buildApp({ db, webRoot, collection = false, resolveTerm, today =
   });
   if (collection) {
     app.get('/api/data-sources', () => listDataSources(db));
-    app.put('/api/data-sources/:id', async (r) => found(await updateDataSource(db, parse(SourceId, id(r.params)), parse(DataSourceUpdate, r.body))));
+    app.put('/api/data-sources/:id', async (r) => found(await updateDataSource(db, parse(RowId, id(r.params)), parse(DataSourceUpdate, r.body))));
+    app.get('/api/models', () => listModels(db, modelSecret));
+    app.post('/api/models', (r) => createModel(db, parse(ModelCreate, r.body), modelSecret));
+    app.put('/api/models/:id', async (r) => found(await updateModel(db, parse(RowId, id(r.params)), parse(ModelUpdate, r.body), modelSecret)));
+    app.delete('/api/models/:id', async (r) => found(await deleteModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision)));
+    app.post('/api/models/:id/test', async (r) => found(await testModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision, modelSecret)));
+    app.put('/api/model-steps/:id', (r) => setStepModel(db, parse(ModelStep, id(r.params)), parse(StepModel, r.body).modelId));
     app.get('/api/terms', () => listTerms(db));
     if (resolveTerm) {
       app.put('/api/terms/:id', async (r) => {
@@ -94,5 +101,6 @@ export interface Api {
   search: Awaited<ReturnType<typeof searchLibrary>>;
   failures: Awaited<ReturnType<typeof findFailures>>;
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
+  models: Awaited<ReturnType<typeof listModels>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
 }

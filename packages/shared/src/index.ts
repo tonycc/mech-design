@@ -4,6 +4,8 @@ export * from './domain.ts';
 export * from './format.ts';
 export * from './hash.ts';
 export * from './knowledge.ts';
+export * from './method.ts';
+export * from './model.ts';
 export * from './patent.ts';
 export * from './units.ts';
 export * from './light.ts';
