@@ -22,8 +22,8 @@ export interface SplitOptions extends SplitTools {
   root: string;
   /** 即将改动 records/ 时调用，之后须发布 */
   onWrite?: () => void;
-  /** 一件处理完；problem 是没有通过、没有标完或跳过的原因 */
-  onResult?: (docId: string, problem?: string) => void;
+  /** 一件处理完；stored 表示结果已写入，problem 是没有通过、没有标完或跳过的原因 */
+  onResult?: (docId: string, stored: boolean, problem?: string) => void;
 }
 interface Unfinished { docId: string; problem: string }
 export interface SplitResult {
@@ -157,16 +157,17 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
           needSlots: Boolean(pending) || !slots[family.packageId]?.length,
           onStep: (message) => tools.onStep?.(docId, message),
         });
-        const problem = storeOutcome(root, docId, outcome, sameModel, () => { alive(); onWrite?.(); });
+        let stored = false;
+        const problem = storeOutcome(root, docId, outcome, sameModel, () => { alive(); onWrite?.(); stored = true; });
         if (problem) result.failed.push({ docId, problem });
         else if (splitting || outcome.slots) result.done.push(docId);
         if (outcome.slotProblem) result.unlabelled.push({ docId, problem: outcome.slotProblem });
         callError = outcome.callError;
-        onResult?.(docId, problem ?? outcome.slotProblem);
+        onResult?.(docId, stored, problem ?? outcome.slotProblem);
       } catch (e) {
         if (!(e instanceof ModelCallError)) throw e;
         result.skipped.push({ docId, problem: e.message });
-        onResult?.(docId, e.message);
+        onResult?.(docId, false, e.message);
         callError = e;
       }
       ids.shift();

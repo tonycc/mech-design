@@ -1,9 +1,9 @@
 // 运行一个任务：抓取、发布、拆解、再发布。每一步开始前记下进度，出错或中断后从那一步继续
 
 import {
-  beginJob, claimJob, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, type Job, logJob, duePublications, prunePending, sourcesReady, updateJob, UserError, withFetchLock,
+  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, type Job, logJob, duePublications, prunePending, saveProblem, sourcesReady, updateJob, UserError, withFetchLock,
 } from '@mech-design/server';
-import type { JobStep, LogLevel } from '@mech-design/shared';
+import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
 import { readGood } from './family-records.ts';
@@ -112,9 +112,10 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       await flush();
       const result = await splitHeld({
         ...fetching.split!, db, root, onWrite,
-        onResult: (docId, problem) => {
+        onResult: (docId, stored, problem) => {
           log(problem ? 'warn' : 'ok', `${docId}：${problem ?? '已处理'}`);
-          save(() => updateJob(db, job.id, { interruptions: 0 }));
+          // 跳过的不算进展，否则一直中断也停不下来
+          if (stored) save(() => updateJob(db, job.id, { interruptions: 0 }));
         },
       }, alive, targets);
       alive();
@@ -183,6 +184,31 @@ export async function enqueueRetries(db: Db, root: string): Promise<void> {
 
 /** 把到时间的定期任务排上队。现有记录不合格时抛错，改好后再排 */
 export const enqueueScheduled = (db: Db, root: string) => fireSchedules(db, () => readGood(root).families.map((f) => f.record.family_id));
+
+/** 关闭的任务写入了记录却没有发布的，补上 */
+async function publishClosed({ db, root, onPublish }: JobOptions): Promise<void> {
+  if (!(await hasUnpublished(db))) return;
+  await withFetchLock(db, () => importLibrary(db, readLibrary(root)));
+  onPublish?.();
+}
+const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknown>> = {
+  retry: ({ db, root }) => enqueueRetries(db, root),
+  schedule: ({ db, root }) => enqueueScheduled(db, root),
+  publish: publishClosed,
+};
+/** 做一项后台工作。出错时记下原因，列入待办，不影响其他任务；返回是否正常 */
+export async function runBackground(options: JobOptions, kind: BackgroundKind): Promise<boolean> {
+  try {
+    await BACKGROUND[kind](options);
+  } catch (e) {
+    // 锁被占用时过几秒再来
+    if (e instanceof BusyError) return true;
+    if (await saveProblem(options.db, kind, (e as Error).message)) console.error(e instanceof UserError ? e.message : e);
+    return false;
+  }
+  await clearProblem(options.db, kind);
+  return true;
+}
 
 /** 运行下一个排队的任务；没有时返回 undefined。锁被占用时抛出 BusyError，过一会儿再来 */
 export async function runNext(options: JobOptions): Promise<JobResult | undefined> {

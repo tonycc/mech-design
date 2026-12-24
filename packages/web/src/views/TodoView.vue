@@ -3,17 +3,18 @@ import { computed } from 'vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, useApi } from '../lib/api.ts';
-import { countryName, JOB_KIND } from '../lib/labels.ts';
+import { BACKGROUND, countryName, JOB_KIND } from '../lib/labels.ts';
 import { domainName, slotName } from '../lib/state.ts';
 
-interface Item { key: string; kind: string; what: string; why: string; to: string }
+interface Item { key: string; kind: string; what: string; why: string; to?: string }
 const { data, error, loading, reload } = useApi<Api['todo']>(() => ({ path: 'todo' }));
 const now = new Date();
 const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 const groups = computed(() => {
   if (!data.value) return [];
-  const { jobs, statuses, coverage } = data.value;
+  const { background, jobs, statuses, coverage } = data.value;
   return [
+    { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${j.request}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
     { name: '待查册', tone: 'warning' as const, items: statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/patent/${encodeURIComponent(s.docId)}` })) },
     { name: '需重新检索', tone: 'warning' as const, items: coverage.map((c): Item => ({ key: `coverage-${c.domain}-${c.country}-${c.slot}`, kind: '需重新检索', what: `${domainName(c.domain)} ${slotName(c.domain, c.slot)} ${countryName(c.country)}`, why: c.validUntil < today ? `采集记录已于 ${c.validUntil} 过期` : `采集记录有效期至 ${c.validUntil}`, to: `/slot/${encodeURIComponent(c.domain)}/${encodeURIComponent(c.slot)}` })) },
@@ -31,7 +32,7 @@ const items = computed(() => groups.value.flatMap((g) => g.items.map((i) => ({ .
         <ElTable :data="items" row-key="key" class="data-table" empty-text="没有待办">
           <ElTableColumn label="类型" width="130"><template #default="{ row }: { row: (typeof items)[number] }"><StatusTag :tone="row.tone">{{ row.kind }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="内容" min-width="320"><template #default="{ row }: { row: (typeof items)[number] }"><div class="stack-cell"><span>{{ row.what }}</span><span class="muted why">{{ row.why }}</span></div></template></ElTableColumn>
-          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof items)[number] }"><RouterLink :to="row.to" :aria-label="`查看 ${row.what}`">查看</RouterLink></template></ElTableColumn>
+          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof items)[number] }"><RouterLink v-if="row.to" :to="row.to" :aria-label="`查看 ${row.what}`">查看</RouterLink></template></ElTableColumn>
         </ElTable>
       </section>
     </template>
@@ -42,5 +43,5 @@ const items = computed(() => groups.value.flatMap((g) => g.items.map((i) => ({ .
 b { color: var(--color-text-heading); font-weight: 600; }
 .danger { color: var(--color-danger-strong); }
 .warning { color: var(--color-warning-strong); }
-.why { white-space: pre-line; }
+.why { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; white-space: pre-line; }
 </style>

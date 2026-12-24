@@ -1,4 +1,4 @@
-import { JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, SCHEDULE_KINDS, SOURCE_STATES } from '@mech-design/shared';
+import { BACKGROUND_KINDS, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, SCHEDULE_KINDS, SOURCE_STATES } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
@@ -87,6 +87,17 @@ export const schedules = pgTable(
     revision: integer('revision').notNull().default(1),
   },
   (t) => [oneOf('schedule_kind_valid', t.kind, SCHEDULE_KINDS), check('schedule_days_valid', sql`${t.days} between 1 and 365`)],
+);
+
+/** 后台没有做成的，恢复后删除 */
+export const backgroundProblems = pgTable(
+  'background_problems',
+  {
+    kind: text('kind', { enum: BACKGROUND_KINDS }).primaryKey(),
+    /** 原因；为空表示还没有开始做 */
+    message: text('message'),
+  },
+  (t) => [oneOf('background_kind_valid', t.kind, BACKGROUND_KINDS)],
 );
 
 /** 公开源最近一次给出的法律状态。与记录不同的列入待查册，不改灯号 */

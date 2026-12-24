@@ -3,7 +3,7 @@
 import {
   clearUnplaced, type Db, duePublications, holdUnplaced, type Job, ModelCallError, patentSources, settlePending, UserError,
 } from '@mech-design/server';
-import { type Crawl, crawlFamily, type Member } from './crawler.ts';
+import { type Crawl, crawlFamily, type FetchedPage, type GetPage, type Member } from './crawler.ts';
 import { checkStatus } from './legal-status.ts';
 import { awaited, byTitle, type Plan, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
 import { COMMON, type Family, type Library, readLibrary } from './library.ts';
@@ -195,6 +195,19 @@ export async function retryFamily(familyId: string, { db, root, tools, pretendMi
   }
 }
 
+/** 与抓取一样依次试各数据源、各语言的页面 */
+async function anyPage(request: GetPage, publication: string): Promise<FetchedPage | { problem: string }> {
+  const reasons = new Set<string>();
+  for (let source = 0; ; source++) {
+    for (const language of pageLanguages(publication)) {
+      const page = await request(publication, language, source);
+      if (!page) return { problem: [...reasons].join('；') || '没有取到' };
+      if ('html' in page) return page;
+      reasons.add(page.reason);
+    }
+  }
+}
+
 /** 复查一个家族各件的公开源法律状态。没有原文的由自动重试去取，已查册失效的不再查 */
 export async function checkFamilyStatus(familyId: string, { db, root, tools, pretendMissing = [] }: FetchOptions, { job, alive }: HeldJob, onResult: (docId: string, outcome: { changed: string } | { problem: string }) => void): Promise<{ checked: number; failed: number }> {
   const family = readGood(root).families.find((f) => f.record.family_id === familyId);
@@ -204,10 +217,10 @@ export async function checkFamilyStatus(familyId: string, { db, root, tools, pre
   let failed = 0;
   for (const { record } of patents) {
     alive();
-    const page = await request(record.effective_publication, pageLanguages(record.effective_publication)[0]!, 0);
-    if (!page || !('html' in page)) {
+    const page = await anyPage(request, record.effective_publication);
+    if ('problem' in page) {
       failed++;
-      onResult(record.doc_id, { problem: page?.reason ?? '没有取到' });
+      onResult(record.doc_id, page);
       continue;
     }
     const latest = readPageFacts(page.html).status;

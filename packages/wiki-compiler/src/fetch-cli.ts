@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { BusyError, connect, enqueueJobs, listPending, listUnplaced, migrateAll, SECRET_VARIABLE, UserError } from '@mech-design/server';
+import { BusyError, connect, enqueueFetch, listPending, listUnplaced, migrateAll, SECRET_VARIABLE, UserError } from '@mech-design/server';
 import { checkRequest } from './fetch-family.ts';
 import { fetchNow, type JobOptions, type JobResult, retryNow } from './jobs.ts';
 
@@ -44,7 +44,8 @@ try {
       if (result.state === 'needs_slots' && !values.domain) console.log('这是新家族，还没有写入。请加上 --domain 再运行一次；一天内不会重新抓取');
     } catch (e) {
       if (!(e instanceof BusyError) || values.fail.length) throw e;
-      await enqueueJobs(db, 'fetch', [checkRequest(root, positionals[0]!, place)], place);
+      const number = checkRequest(root, positionals[0]!, place);
+      if (!(await enqueueFetch(db, number, place))) throw new UserError(`${number} 已经在处理，这次指明的品类和部位没有采用。请等它结束后再运行一次`);
       console.log('正在抓取或改动记录，已排队，前面的结束后自动开始（须开着 pnpm dev），可在“任务”页查看');
     }
   }

@@ -1,4 +1,4 @@
-import type { DataSourceSettings, JobKind, JobState, LogLevel, Verdict } from '@mech-design/shared';
+import type { BackgroundKind, DataSourceSettings, JobKind, JobState, LogLevel, Verdict } from '@mech-design/shared';
 
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -23,6 +23,7 @@ export const SOURCE_STATE: Record<DataSourceSettings['state'], string> = { enabl
 export const SOURCE_TONE: Record<DataSourceSettings['state'], Tone> = { enabled: 'success', disabled: 'neutral' };
 
 export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员' };
+export const BACKGROUND: Record<BackgroundKind, string> = { retry: '自动重试', schedule: '定期任务', publish: '发布已关闭任务的内容' };
 export const JOB_STATE: Record<JobState, string> = { queued: '排队中', running: '运行中', done: '完成', needs_slots: '没有写入', failed: '失败', closed: '已关闭' };
 export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'info', done: 'success', needs_slots: 'warning', failed: 'danger', closed: 'neutral' };
 export const LOG_LEVEL: Record<LogLevel, string> = { ok: '正常', warn: '注意', bad: '失败' };

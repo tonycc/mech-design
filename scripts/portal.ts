@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { BusyError, connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
-import { checkLibrary, enqueueRetries, enqueueScheduled, importLibrary, readLibrary, runNext } from '@mech-design/wiki-compiler';
+import { checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { BACKGROUND_KINDS, type BackgroundKind } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { ensureModelSecret } from './model-secret.ts';
@@ -214,22 +215,23 @@ await web.listen();
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队。虚构品类不联网 */
 async function runJobs() {
   let last = '';
-  let retriesAt = 0;
+  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0 };
   for (;;) {
     let ran = false;
     const { db, close } = connect(url);
     try {
-      // 要读全部记录，不必太频繁
-      if (Date.now() >= retriesAt) {
-        await enqueueRetries(db, ROOT);
-        retriesAt = Date.now() + 60_000;
-      }
-      await enqueueScheduled(db, ROOT);
-      const result = await runNext({
+      const options: JobOptions = {
         db, root: ROOT, split: { secret: process.env[SECRET_VARIABLE] },
         onLog: (level, message, job) => (level === 'bad' ? console.error : console.log)(`任务 ${job.request}  ${message}`),
         onPublish: () => web.ws.send({ type: 'full-reload' }),
-      });
+      };
+      for (const kind of BACKGROUND_KINDS) {
+        if (Date.now() < nextAt[kind]) continue;
+        const ok = await runBackground(options, kind);
+        // 自动重试要读全部记录，出错的也不会马上恢复，都不必太频繁
+        if (!ok || kind === 'retry') nextAt[kind] = Date.now() + 60_000;
+      }
+      const result = await runNext(options);
       ran = Boolean(result);
       last = '';
     } catch (e) {
