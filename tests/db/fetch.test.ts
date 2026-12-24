@@ -389,3 +389,78 @@ it('新文本里没有设计知识引用的那一条时先不换，改好引用�
   expect(record('EP20000001.1')).toMatchObject({ effective_publication: 'EP3000001B2', total_claims_count: 1 });
   expect(await pendingNow()).toEqual([]);
 });
+
+const HU = { application: 'HU0800001A', publications: ['HU0800001D0'] };
+const checkedOn = () => parse(readFileSync(copy.path(`${DIR}/family.yaml`), 'utf8')).members_checked_on;
+
+it('正式申请没有公开文本的照样列出，不算没取全，也不重试；公开后再次抓取时换用', async () => {
+  const hu = { ...HU, publications: [...HU.publications] };
+  site.apps.push(hu);
+  const { notes } = await fetchFamily('US10000001B2', options(), place);
+  expect(notes.join()).not.toContain('有成员没有取到原文');
+  expect(record('HU0800001')).toMatchObject({ parse_state: 'not_fetched', effective_publication: 'HU0800001D0', rights: [{ status_light: 'YELLOW', note: expect.stringContaining('只登记了申请，没有公开文本') }] });
+  expect((await portal('HU0800001')).rights).toMatchObject([{ light: 'YELLOW', reason: '未取到原文' }]);
+  expect(await pendingNow()).toEqual([]);
+  const asked = site.asked.length;
+  expect(await retryMissing(options(), true)).toEqual([]);
+  expect(site.asked).toHaveLength(asked);
+
+  // 其他成员都取全时，家族的核对日期照常更新
+  copy.edit(`${DIR}/family.yaml`, (d) => { d.members_checked_on = '2020-01-01'; });
+  await fetchFamily('US10000001B2', options());
+  expect(checkedOn()).not.toBe('2020-01-01');
+
+  hu.publications.push('HUP0800001A1');
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(record('HU0800001')).toMatchObject({ parse_state: 'not_split', effective_publication: 'HUP0800001A1' });
+});
+
+it('只登记了申请的，页面没取到或公开文本没取到时仍要重试', async () => {
+  const hu = { ...HU, publications: [...HU.publications] };
+  site.apps.push(hu);
+  site.broken.set('HU0800001D0', down);
+  await fetchFamily('US10000001B2', options(), place);
+  expect(record('HU0800001D0').parse_state).toBe('not_fetched');
+  expect(await pendingNow()).toEqual(['HU0800001D0']);
+  copy.edit(`${DIR}/family.yaml`, (d) => { d.members_checked_on = '2020-01-01'; });
+  await fetchFamily('US10000001B2', options());
+  expect(checkedOn()).toBe('2020-01-01');
+
+  // 页面取到后换成正式编号，不再重试
+  site.broken.clear();
+  await retryMissing(options(), true);
+  expect(existsSync(copy.path(`${DIR}/HU0800001D0.yaml`))).toBe(false);
+  expect(record('HU0800001').effective_publication).toBe('HU0800001D0');
+  expect(await pendingNow()).toEqual([]);
+
+  hu.publications.push('HUP0800001A1');
+  site.broken.set('HUP0800001A1', down);
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(await pendingNow()).toEqual(['HUP0800001A1']);
+});
+
+it('其他页面已写明申请号、自己的页面却没取到的，不能当作没有公开文本，仍要重试', async () => {
+  site.apps.push({ ...HU, worldwide: true });
+  site.broken.set('HU0800001D0', down);
+  const { notes } = await fetchFamily('US10000001B2', options(), place);
+  // 编号已经是申请号，但页面没有读到
+  expect(record('HU0800001')).toMatchObject({ parse_state: 'not_fetched', rights: [{ note: expect.stringMatching(/^没有取到/) }] });
+  expect(record('HU0800001').raw_file).toBeUndefined();
+  expect(notes.join()).toContain('有成员没有取到原文');
+  expect(await pendingNow()).toEqual(['HU0800001D0']);
+  copy.edit(`${DIR}/family.yaml`, (d) => { d.members_checked_on = '2020-01-01'; });
+  await fetchFamily('US10000001B2', options());
+  expect(checkedOn()).toBe('2020-01-01');
+
+  site.broken.clear();
+  await makeDue();
+  expect((await retryMissing(options())).flatMap((r) => r.members.map((m) => m.docId))).toEqual(['HU0800001']);
+  expect(record('HU0800001')).toMatchObject({ raw_file: expect.stringContaining('HU0800001D0'), rights: [{ note: expect.stringMatching(/^只登记了申请，没有公开文本/) }] });
+  expect(readLibrary(copy.root).issues).toEqual([]);
+  expect(await pendingNow()).toEqual([]);
+  expect(await retryMissing(options(), true)).toEqual([]);
+  await fetchFamily('US10000001B2', options());
+  expect(checkedOn()).not.toBe('2020-01-01');
+});

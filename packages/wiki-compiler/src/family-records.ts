@@ -10,7 +10,7 @@ import { parseDocument, stringify } from 'yaml';
 import { checkLibrary } from './check.ts';
 import type { Crawl, Member } from './crawler.ts';
 import { type Family, type Issue, type Library, type PatentFile, readLibrary } from './library.ts';
-import { chooseEffective, grantStateOf, rightTypeOf } from './patent-number.ts';
+import { chooseEffective, grantStateOf, isFilingOnly, notMember, rightTypeOf } from './patent-number.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 
 export interface Target {
@@ -59,11 +59,19 @@ export function readGood(root: string): Library {
 
 const INACTIVE = /^(?:ceased|expired|withdrawn|abandoned|revoked|lapsed)/i;
 
+/**
+ * 只登记了申请、本来就没有公开文本的，再取也没有；以后公开了，由查找新成员带出。
+ * 须读到过它自己的页面（page）才算：申请号可能是从别的页面得知的，页面没取到时仍要重试
+ */
+const lacksText = (effective: string, page: string | undefined): boolean =>
+  // 不单独成件的（如以前收入的澳大利亚临时申请）不管读没读到页面，都不用再取
+  isFilingOnly(effective) && (page !== undefined || notMember(effective) !== undefined);
+
 /** 公开源状态只作参考；程序从不写白灯 */
 export function rightsOf(m: Member, on: string): RightRecord[] {
   const status = m.facts?.status;
   const granted = grantStateOf(m.effective) === 'granted';
-  const given = m.outcome === 'not_fetched' ? '没有取到' : status ? `公开源标为 ${status}` : '公开源没有给出法律状态';
+  const given = m.outcome === 'not_fetched' ? (lacksText(m.effective, m.page?.rawFile) ? '只登记了申请，没有公开文本' : '没有取到') : status ? `公开源标为 ${status}` : '公开源没有给出法律状态';
   const country = m.effective.slice(0, 2);
   const inactive = INACTIVE.test(status ?? '');
   // 是否授权都不知道的，不能写成审查中
@@ -103,7 +111,7 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
     relations: relations === 'UNKNOWN' ? (old?.relations ?? 'UNKNOWN') : relations,
     domain_slots: old?.domain_slots ?? {},
     source_url: m.url ?? `https://patents.google.com/patent/${m.effective}`,
-    ...(raw && m.outcome !== 'not_fetched' ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
+    ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
     ...(old?.evidence_anchors ? { evidence_anchors: old.evidence_anchors } : {}),
     rights: kept ?? rightsOf(m, on),
     total_claims_count: m.text?.claims.filter((c) => c.kind !== 'deleted').length ?? 0,
@@ -126,6 +134,7 @@ export const isUsable = (outcome: Member['outcome']) => outcome === 'complete' |
 /** 这一件还缺哪个文本，不缺时为 undefined。重试哪些、何时算取全，都以它为准 */
 export function awaited(record: PatentRecord, text: PatentText | undefined): string | undefined {
   const best = chooseEffective(record.publications);
+  if (lacksText(best, record.raw_file)) return undefined;
   const lacking = record.parse_state === 'not_fetched' || record.parse_state === 'failed' || text?.description_incomplete;
   return lacking || best !== record.effective_publication ? best : undefined;
 }
@@ -169,6 +178,8 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
   const files: Plan['files'] = new Map();
   const settled: Plan['settled'] = { done: [], missing: [] };
   const renamed = new Map<string, string>();
+  /** 本来就没有公开文本的，不算没取全 */
+  const textless = new Set<Member>();
   const put = (name: string, content: string | null) => {
     const path = join(dir, name);
     if (content === null ? existsSync(join(root, path)) : !existsSync(join(root, path)) || readFileSync(join(root, path), 'utf8') !== content) changes.set(path, content);
@@ -239,6 +250,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
     }
     files.set(m, join(dir, docId));
     records.set(docId, { record, text, from: old?.doc_id ?? docId });
+    if (lacksText(chooseEffective(record.publications), record.raw_file)) textless.add(m);
     const lacking = awaited(record, text);
     if (!lacking) settled.done.push(...record.publications);
     else settled.missing.push({ publication: lacking, reason: blocked ?? ((m.effective === lacking && m.problems.join('；')) || '没有取到'), transient: !blocked && m.transient });
@@ -277,7 +289,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
     put(`${from}.text.json`, null);
   }
   const previous = family?.record.members.map((id) => renamed.get(id) ?? id) ?? [];
-  const complete = !partial && !crawl.members.some((m) => m.outcome === 'not_fetched');
+  const complete = !partial && !crawl.members.some((m) => m.outcome === 'not_fetched' && !textless.has(m));
   if (!partial) for (const id of previous) if (![...files.values()].includes(join(dir, id))) notes.push(`${id} 在库里，但这次没有查到它属于这个家族，仍然保留`);
   const named = byTitle(crawl.members)[0]?.facts;
   const first = [...crawl.members].flatMap((m) => m.facts?.priorities ?? []).filter((r) => r.application && r.date).sort((a, b) => a.date!.localeCompare(b.date!))[0];

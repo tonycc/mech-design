@@ -1,5 +1,5 @@
 /** 虚构的专利站，按真实专利页的结构生成页面 */
-export interface App { application: string; publications: string[]; status?: string; parent?: [application: string, publication: string | null, relation: string]; children?: string[]; priority?: [application: string, publication?: string] }
+export interface App { application: string; publications: string[]; status?: string; parent?: [application: string, publication: string | null, relation: string]; children?: string[]; /** 页面的 Worldwide Applications 列出它的申请号，不用打开它自己的页面就能知道 */ worldwide?: boolean; priority?: [application: string, publication?: string] }
 
 const TEXT: Record<string, [claims: string[], description: string]> = {
   zh: [['一种铰链，包括两片页板和销轴。', '如权利要求1所述的铰链，其中销轴空心。'], '销轴由油槽润滑，页板为钢制。'],
@@ -7,7 +7,7 @@ const TEXT: Record<string, [claims: string[], description: string]> = {
   ja: [['二枚の羽根と軸とを備える蝶番。', '前記軸は中空である、請求項１に記載の蝶番。'], '軸は油溝によって潤滑される。'],
   de: [['Scharnier mit zwei Platten und einem Stift.', 'Scharnier nach Anspruch 1, wobei der Stift hohl ist.'], 'Der Stift wird durch eine Nut mit dem Öl geschmiert.'],
 };
-export const OFFICE: Record<string, string> = { CN: 'zh', JP: 'ja', DE: 'de', US: 'en', EP: 'en', WO: 'ja', MY: 'en' };
+export const OFFICE: Record<string, string> = { CN: 'zh', JP: 'ja', DE: 'de', US: 'en', EP: 'en', WO: 'ja', MY: 'en', HU: 'en' };
 
 const row = (kind: string, values: Record<string, string | null | undefined>) =>
   `<tr itemprop="${kind}">${Object.entries(values).flatMap(([k, v]) => (v ? [`<td><span itemprop="${k}">${v}</span></td>`] : [])).join('')}</tr>`;
@@ -32,16 +32,19 @@ export class Site {
     const shown = (text: string, translation: string) => (language === original ? text : `<span class="notranslate"><span class="google-src-text">${text}</span> ${translation}</span>`);
     const aside = language === original ? '' : '<aside><span itemprop="translatedLanguage">x</span></aside>';
     const partial = this.partial.has(publication);
-    return `<html><body><dd itemprop="publicationNumber">${publication}</dd><dd itemprop="applicationNumber">${app.application}</dd>
+    const html = `<html><body><dd itemprop="publicationNumber">${publication}</dd><dd itemprop="applicationNumber">${app.application}</dd>
       <span itemprop="title">${original === 'zh' ? '铰链' : 'Hinge'}</span><dd itemprop="assigneeOriginal">Example Co.</dd>
       ${app.status ? `<dd itemprop="legalStatusIfi"><span itemprop="status">${app.status}</span></dd>` : ''}
       <section itemprop="description"><h2>Description</h2>${aside}<div itemprop="content" html>${partial ? (language === original ? '' : `${shown(description, enDescription)}<p>This part was only translated.</p>`) : shown(description, enDescription)}</div></section>
       <section itemprop="claims"><h2>Claims (<span itemprop="count">2</span>)</h2>${aside}<div itemprop="content" html>${claims.map((c, i) => `<div class="claim" num="${i + 1}"><div class="claim-text">${shown(c, en[i]!)}</div></div>`).join('')}</div></section>
       <table>${app.publications.map((p, i) => row('pubs', { publicationNumber: p, publicationDate: `20${20 + i}-01-01` })).join('')}
       ${this.apps.filter((a) => a !== app && !a.parent).flatMap((a) => a.publications).map((p) => row('docdbFamily', { publicationNumber: p })).join('')}
+      ${this.apps.filter((a) => a !== app && a.worldwide).flatMap((a) => a.publications.map((p) => row('applications', { applicationNumber: a.application, representativePublication: p }))).join('')}
       ${app.parent ? row('parentApps', { applicationNumber: app.parent[0], relationType: app.parent[2], representativePublication: app.parent[1] }) : ''}
       ${(app.children ?? []).map((p) => row('childApps', { representativePublication: p })).join('')}
       ${app.priority ? row('appsClaimingPriority', { applicationNumber: app.priority[0], representativePublication: app.priority[1], priorityDate: '2019-01-01' }) : ''}</table></body></html>`;
+    // 只登记了申请的，页面没有权利要求和说明书
+    return /[AD]0$/.test(publication) ? html.replace(/<section[\s\S]*?<\/section>/g, '') : html;
   }
   readonly fetch = (async (input: string | URL | Request) => {
     const [, publication, language] = /\/patent\/([^/]+)\/(\w+)$/.exec(String(input))!;

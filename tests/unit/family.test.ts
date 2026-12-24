@@ -43,7 +43,12 @@ describe('专利号', () => {
     expect(pick('EP3000001A1', 'EP3000001B8')).toBe('EP3000001B8');
   });
   it('译本和国际申请不单独成件；德国 T5 和日本 JPWO 是独立的申请', () => {
-    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0', 'HU0800001D0', 'AU2008900001A0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished', undefined, undefined]);
+    expect(['WO2020000001A1', 'ES2000001T3', 'AT500001E', 'DE112020000001T5', 'JPWO2020000001A1', 'DE602020000001T2', 'DE602020000001D1', 'GB202000001D0', 'HU0800001D0'].map((p) => notMember(p)?.kind)).toEqual(['pct', 'translation', 'translation', undefined, undefined, 'translation', 'translation', 'unpublished', undefined]);
+  });
+  it('澳大利亚的 A0 只排除临时申请的号码，其他号码和其他国家的 A0 仍单独成件', () => {
+    expect(['AU2008900001A0', 'AUPP000001A0'].map((p) => notMember(p)?.reason)).toEqual(Array(2).fill('澳大利亚临时申请，只用作优先权，不公开也不授权'));
+    // 年份后第一位 1 是创新专利，2 至 7 是标准申请
+    expect(['AU2008100001A0', 'AU2008200001A0', 'AU2008900001A1', 'IL100001A0'].map((p) => notMember(p))).toEqual(Array(4).fill(undefined));
   });
 });
 
@@ -124,6 +129,15 @@ describe('查找家族', () => {
     expect(await parent(['US62/000,001', null, 'Continuation'])).toEqual([{ parent: 'US62000001', type: 'continuation', outside_family: 'provisional' }]);
     expect(await parent(['PCT/US2019/000001', null, 'Continuation'])).toMatchObject([{ outside_family: 'pct' }]);
     expect(await parent(['US15/000,001', null, 'Continuation-In-Part'])).toEqual([{ parent: 'US15000001', type: 'continuation_in_part', outside_family: 'unpublished' }]);
+  });
+  it('只登记了申请的：匈牙利的列为成员，公开后并成一件；英国的和澳大利亚临时申请不收入', async () => {
+    const hu: App = { application: 'HU0800001A', publications: ['HU0800001D0'] };
+    const site = new Site([...sampleApps(), hu, { application: 'GBGB2000001.1A', publications: ['GB202000001D0'] }, { application: 'AU2019900001A', publications: ['AU2019900001A0'] }]);
+    const crawl = await crawlFamily('US10000001B2', from(site));
+    expect(summary(crawl.members)).toEqual([...ALL, 'HU0800001 HU0800001D0 not_fetched'].sort());
+    expect(crawl.excluded.map((e) => e.publication)).toEqual(expect.arrayContaining(['GB202000001D0', 'AU2019900001A0']));
+    hu.publications.push('HUP0800001A1');
+    expect(summary((await crawlFamily('US10000001B2', from(site))).members)).toEqual([...ALL, 'HU0800001 HUP0800001A1 complete'].sort());
   });
   it('只共用优先权的不收入，但要列出来', async () => {
     const apps = sampleApps();
