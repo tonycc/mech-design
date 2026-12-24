@@ -119,23 +119,46 @@ it.each([
 
 it('正式用语不符的退回；候选用语不够准确的照常通过，记下疑问', async () => {
   const [formal] = first.terms;
-  const wrong = { wrong_terms: [formal], term_problem: '范围更宽' };
-  const m = model({ split: [good(), fix([{ ...first, terms: ['pair'] }], undefined, [{ id: 'pair', kind: '功能', name: '成对转动' }])], review: [judge(wrong), judge({ wrong_terms: ['pair'], term_problem: '名称不够准确' })] });
+  const wrong = { wrong_terms: [{ id: formal, problem: '范围更宽' }] };
+  const m = model({ split: [good(), fix([{ ...first, terms: ['pair'] }], undefined, [{ id: 'pair', kind: '功能', name: '成对转动' }])], review: [judge(wrong), judge({ wrong_terms: [{ id: 'pair', problem: '名称不够准确。' }] })] });
   const out = await run(m.ask);
   expect(m.count('split')).toBe(2);
   expect(m.asked[2]!.prompt).toContain('范围更宽');
-  expect(out.claims![0]!.elements[0]).toMatchObject({ structure_terms: ['pair'], term_doubt: '名称不够准确' });
+  expect(out.claims![0]!.elements[0]).toMatchObject({ structure_terms: ['pair'], term_doubts: [{ term: 'pair', problem: '名称不够准确' }] });
   expect(out.terms.map((t) => [t.id, t.kind])).toEqual([['pair', '功能']]);
-  // 正式和候选都有时，错的是正式用语仍要退回；要件只有正式用语、又漏了主要结构的也退回
+  // 正式和候选都有时，错的是正式用语仍要退回；漏了主要结构的也退回
   const mixed = changed((a) => { a.claims[0]!.elements[0]!.terms.push('pair'); a.new_terms = [{ id: 'pair', kind: '功能', name: '成对转动' }]; });
   expect((await run(model({ split: [mixed, fix([first])], review: [judge(wrong)] }).ask)).problem).toContain('范围更宽');
-  expect((await run(model({ split: [good(), fix([first])], review: [judge({ term_problem: '没有对应转动的用语' })] }).ask)).problem).toContain('没有对应转动');
+  expect((await run(model({ split: [good(), fix([first])], review: [judge({ missing_term: true, missing_problem: '没有对应转动的用语' })] }).ask)).problem).toContain('没有对应转动');
 });
 
-it('复核写了该要件没有列出的用语编号，再问一次', async () => {
-  const m = model({ review: [judge({ wrong_terms: ['nope'] }), pass] });
+it.each([
+  ['写了该要件没有列出的用语', { wrong_terms: [{ id: 'nope', problem: '不符' }] }, '没有列出的编号'],
+  ['有意见却没有指明用语', { missing_problem: '用语范围比引文宽' }, 'missing_term 是 false'],
+  ['把用语的意见写进了 problem', { problem: '用语范围比引文宽' }, 'ok 是 true'],
+  ['意见写在约定以外的字段', { term_problem: '用语范围比引文宽' }, 'term_problem'],
+])('复核%s：再问一次，仍这样就不算通过', async (_, change, reason) => {
+  const m = model({ review: [judge(change), pass] });
   expect((await run(m.ask)).claims).toHaveLength(2);
-  expect(m.asked[2]).toMatchObject({ step: 'review', prompt: expect.stringContaining('没有列出的编号') });
+  expect(m.asked[2]).toMatchObject({ step: 'review', prompt: expect.stringContaining(reason) });
+  expect((await run(model({ review: [judge(change)] }).ask)).problem).toContain(reason);
+});
+
+it('复核把没有意见写成“无”或 null，照常通过，不留疑问', async () => {
+  for (const change of [{ problem: '无', wrong_terms: [], missing_term: false, missing_problem: '无。' }, { problem: null, wrong_terms: null, missing_term: null, missing_problem: null }]) {
+    const m = model({ review: [judge(change)] });
+    expect((await run(m.ask)).claims).toEqual(done.independent_claims);
+    expect(m.count('review')).toBe(1);
+  }
+});
+
+it('类型只给复核看候选用语的，正式用语的不看', async () => {
+  const mixed = changed((a) => { a.claims[0]!.elements[0]!.terms = ['two_leaves', 'pair']; a.new_terms = [{ id: 'pair', kind: '功能', name: '成对转动' }]; });
+  const m = model({ split: [mixed] });
+  await run(m.ask);
+  expect(m.asked[0]!.prompt).toMatch(/two_leaves｜零件｜/);
+  expect(m.asked[1]!.prompt).toContain('pair｜功能｜成对转动');
+  expect(m.asked[1]!.prompt).not.toMatch(/two_leaves｜零件/);
 });
 
 it('没有现成用语的列为候选；叫法相同的用现有的，编号不与别处重复', async () => {
@@ -197,7 +220,7 @@ it('写入的引文是原文的一段，空白以原文为准', () => {
   expect(auditQuotes(1, slices.map((q, i) => ({ id: `F${i}`, source_clause_quote: q })), own)).toEqual([]);
   expect(claimContentHash(original, [])).toBe(claimContentHash(original.trim(), []));
   const [e] = done.independent_claims[0]!.elements;
-  expect(claimContentHash(original, [{ ...e!, term_doubt: '疑问' }])).toBe(claimContentHash(original, [e!]));
+  expect(claimContentHash(original, [{ ...e!, term_doubts: [{ term: e!.structure_terms[0]!, problem: '疑问' }] }])).toBe(claimContentHash(original, [e!]));
 });
 
 it('处理方法页把这几步标为已开放', () => {

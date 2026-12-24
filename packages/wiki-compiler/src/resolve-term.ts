@@ -75,7 +75,39 @@ function replaceInPatent(source: string, from: string, to: string): string {
   return spots.sort((a, b) => b.start - a.start).reduce((out, s) => out.slice(0, s.start) + s.text + out.slice(s.end), source);
 }
 
-function planMerge(root: string, library: Library, candidate: { packageId: string; term: StructureTerm }, into: string): Changes {
+/** 用语处理后，删去复核对它的疑问；其余排版和注释不变 */
+function dropDoubts(source: string, term: string): string {
+  const cuts: { start: number; end: number }[] = [];
+  /** 从所在行的开头删到内容最后一行的结尾 */
+  const lines = (from: number, to: number) => {
+    const next = source.indexOf('\n', source.slice(0, to).trimEnd().length);
+    cuts.push({ start: source.lastIndexOf('\n', from) + 1, end: next < 0 ? source.length : next + 1 });
+  };
+  const doc = parseDocument(source);
+  const claims = doc.get('independent_claims');
+  let flow = false;
+  for (const claim of isSeq(claims) ? claims.items : []) {
+    const elements = isMap(claim) ? claim.get('elements') : undefined;
+    for (const element of isSeq(elements) ? elements.items : []) {
+      const doubts = isMap(element) ? element.get('term_doubts') : undefined;
+      if (!isMap(element) || !isSeq(doubts)) continue;
+      const mine = doubts.items.filter((d) => isMap(d) && d.get('term') === term) as YAMLMap[];
+      if (!mine.length) continue;
+      const pair = element.items.find((p) => (p.key as Scalar).value === 'term_doubts')!;
+      const only = mine.length === doubts.items.length;
+      // 写在一行里的，或它是要件的第一项的，不能按行删
+      flow ||= Boolean(element.flow) || (only ? element.items[0] === pair : Boolean(doubts.flow));
+      if (only) lines((pair.key as Scalar).range![0], doubts.range![1]);
+      else for (const d of mine) lines(d.range![0], d.range![1]);
+      if (only) element.delete('term_doubts');
+      else doubts.items = doubts.items.filter((d) => !mine.includes(d as YAMLMap));
+    }
+  }
+  if (flow) return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  return cuts.sort((a, b) => b.start - a.start).reduce((out, c) => out.slice(0, c.start) + out.slice(c.end), source);
+}
+
+function planMerge(root: string, library: Library, candidate: { packageId: string; term: StructureTerm }, into: string, changes: Changes): void {
   const { packageId, term } = candidate;
   const target = findTerm(library, into);
   if (!target) throw new UserError('要并入的用语已不存在，请刷新后重试');
@@ -89,7 +121,6 @@ function planMerge(root: string, library: Library, candidate: { packageId: strin
   const part = [...callings, ...(term.short_name ? [term.short_name] : [])].find((c) => parts.has(normalizeSearch(c)));
   if (part) throw new UserError(`“${part}”是“${target.term.name}”所含的零件，范围更小，不能并入，请作为新用语`);
 
-  const changes: Changes = new Map();
   editTerm(root, changes, packageId, term.id, (_, list, index) => list.delete(index));
   editTerm(root, changes, target.packageId, into, (map) => {
     let synonyms = map.get('synonyms');
@@ -107,9 +138,8 @@ function planMerge(root: string, library: Library, candidate: { packageId: strin
   });
   for (const { where, record } of library.families.flatMap((f) => f.patents)) {
     if (!record.independent_claims.some((c) => c.elements.some((e) => e.structure_terms.includes(term.id)))) continue;
-    changes.set(where, replaceInPatent(readFileSync(join(root, where), 'utf8'), term.id, into));
+    changes.set(where, replaceInPatent(changes.get(where) ?? readFileSync(join(root, where), 'utf8'), term.id, into));
   }
-  return changes;
 }
 
 /** 全部合格才写入，写入后立即发布 */
@@ -138,9 +168,12 @@ export async function resolveTerm({ db, root }: { db: Db; root: string }, id: st
       return;
     }
 
-    let changes: Changes = new Map();
+    const changes: Changes = new Map();
+    for (const { where, record } of library.families.flatMap((f) => f.patents)) {
+      if (record.independent_claims.some((c) => c.elements.some((e) => e.term_doubts?.some((d) => d.term === id)))) changes.set(where, dropDoubts(readFileSync(join(root, where), 'utf8'), id));
+    }
     if (into === null) editTerm(root, changes, candidate.packageId, id, (map) => map.delete('candidate'));
-    else changes = planMerge(root, library, candidate, into);
+    else planMerge(root, library, candidate, into, changes);
     const errors = tryChanges(root, changes);
     if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${list(errors)}`);
     alive();

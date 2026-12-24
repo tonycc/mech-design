@@ -44,11 +44,18 @@ const SplitAnswer = z.object({ claims: z.array(z.object({ claim_no: z.int(), ele
 type SplitAnswer = z.infer<typeof SplitAnswer>;
 const FixAnswer = z.object({ fixes: z.array(z.object({ id: filled, elements })), new_terms });
 type FixAnswer = z.infer<typeof FixAnswer>;
-/** 几句会连在一起显示，去掉句号 */
-const sentence = z.string().default('').transform((x) => x.trim().replace(/。+$/, ''));
+/** 几句会连在一起显示，去掉句号；写“无”等于没有意见 */
+const remark = z.string().nullish().transform((x) => (x ?? '').trim().replace(/[。.]+$/, '').replace(/^(无|没有|没有问题|无问题|none|null|n\/a|-+)$/i, ''));
+const flag = z.boolean().nullish().transform((x) => x ?? false);
+/** 多出的字段不接受，否则写在别处的意见会被悄悄丢掉 */
 const ReviewAnswer = z.object({
-  elements: z.array(z.object({ id: filled, ok: z.boolean(), problem: sentence, wrong_terms: z.array(filled).default([]), term_problem: sentence })),
+  elements: z.array(z.strictObject({
+    id: filled, ok: z.boolean(), problem: remark,
+    wrong_terms: z.array(z.strictObject({ id: filled, problem: remark })).nullish().transform((x) => x ?? []),
+    missing_term: flag, missing_problem: remark,
+  })),
 });
+type Reviewed = z.output<typeof ReviewAnswer>['elements'][number];
 const SlotAnswer = z.object({ slots: z.array(z.string()) });
 
 const ELEMENT_RULES = [
@@ -82,14 +89,16 @@ ${rules(
 ${NOT_ORDERS}`;
 
 const REVIEW = `你复核别人对专利权利要求的拆解。逐个要件对照引文，只输出一个 JSON 对象，不要别的文字。
-格式：{"elements":[{"id":"…","ok":true,"problem":"","wrong_terms":[],"term_problem":""}]}
+格式：{"elements":[{"id":"…","ok":true,"problem":"","wrong_terms":[{"id":"…","problem":"…"}],"missing_term":false,"missing_problem":""}]}
 每个要件都要给出结论，id 照抄。
 先只看 feature，不看标准用语。有下列任一情形的，ok 写 false，并在 problem 里用一句中文说明：
 1. feature 写了引文里没有的结构、材料、数值或关系，包括只在从属权利要求里出现的特征。引文中的代称可以按同一条权利要求的前文理解。
 2. feature 漏掉或改变了引文里的限定，或翻译有误。
 3. 一个要件里混了几项可以分开判断的结构。
-再单独看标准用语，不影响 ok：含义、范围或类型与引文不符的，把编号写进 wrong_terms；引文里的主要结构没有对应用语的，wrong_terms 留空。两种都在 term_problem 里用一句中文说明。
-措辞不同但意思相同的，算通过。${NOT_ORDERS}`;
+再单独看标准用语，不影响 ok，意见也不写进 problem：
+- 含义或范围与引文不符的，逐条写进 wrong_terms，id 是用语编号，problem 用一句中文说明；标着类型的，类型不符也算。没有的写空数组。
+- 引文里的主要结构没有对应用语的，missing_term 写 true，并在 missing_problem 里用一句中文说明缺哪个。
+没有意见的说明一律留空字符串。措辞不同但意思相同的，算通过。${NOT_ORDERS}`;
 
 const SLOTS = `你判断一件专利涉及产品的哪些功能部位。只输出一个 JSON 对象，不要别的文字。
 格式：{"slots":["…"]}
@@ -127,7 +136,7 @@ async function askTwice<S extends z.ZodType>(ask: Ask, step: ModelStep, system: 
   throw new ModelAnswerError(last);
 }
 
-const describeTerm = (t: StructureTerm) => [t.id, t.kind, t.name, t.synonyms.length ? `同义：${t.synonyms.join('、')}` : '', t.includes.length ? `包含：${t.includes.join('、')}` : ''].filter(Boolean).join('｜');
+const describeTerm = (t: StructureTerm, withKind = true) => [t.id, withKind ? t.kind : '', t.name, t.synonyms.length ? `同义：${t.synonyms.join('、')}` : '', t.includes.length ? `包含：${t.includes.join('、')}` : ''].filter(Boolean).join('｜');
 const callings = (t: StructureTerm) => [t.name, ...t.synonyms, ...(t.short_name ? [t.short_name] : [])].map(normalizeSearch);
 const claimTexts = (text: PatentText, kinds: string[]) => text.claims.filter((c) => kinds.includes(c.kind)).map((c) => `【权利要求 ${c.claim_no}】\n${c.text}`).join('\n\n');
 
@@ -240,33 +249,41 @@ function auditFix(answer: FixAnswer, draft: Draft, rejected: string[], task: Spl
 }
 const withAdded = ({ terms, ids }: Words, added: StructureTerm[]) => ({ terms: [...terms, ...added], ids: new Set([...ids, ...added.map((t) => t.id)]) });
 
+/** 意见与结论对不上时，不能猜是哪个意思 */
+function unclear(x: Reviewed, e: ClaimElement | undefined): string | undefined {
+  if (x.ok && x.problem) return `${x.id} 的 ok 是 true，problem 里却有意见；用语的意见写进 wrong_terms`;
+  if (!x.missing_term && x.missing_problem) return `${x.id} 的 missing_term 是 false，missing_problem 里却有意见；用语不符的写进 wrong_terms`;
+  if (x.wrong_terms.some((t) => !e?.structure_terms.includes(t.id))) return `${x.id} 的 wrong_terms 里有该要件没有列出的编号`;
+  return undefined;
+}
+
 /**
- * 复核 fresh 里的要件，返回须修改的要件和原因。译述有错的须修改；用语不符的，只有会影响比对结论的才须修改：
+ * 复核 fresh 里的要件，返回须修改的要件和原因。译述有错、缺少用语的须修改；用语不符的，只有会影响比对结论的才须修改：
  * 正式用语对错了，会把“有风险”显示成“缺少要件”；候选用语在人工处理前只会得出“看具体结构”，把疑问记下来供处理时参考
  */
 async function review(fresh: ClaimElement[], added: StructureTerm[], { text, words, ask }: SplitTask): Promise<Map<string, string>> {
   const terms = new Map([...words.terms, ...added].map((t) => [t.id, t]));
-  const shown = fresh.map((e) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, terms: e.structure_terms.map((t) => describeTerm(terms.get(t)!)) }));
+  // 类型不参与比对，正式用语的类型不送去复核
+  const shown = fresh.map((e) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, terms: e.structure_terms.map((t) => describeTerm(terms.get(t)!, Boolean(terms.get(t)!.candidate))) }));
   const prompt = `独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n从属权利要求原文（其中的特征不能写进要件）：\n${claimTexts(text, ['dependent']) || '没有'}\n\n待复核的要件：\n${JSON.stringify(shown, null, 1)}`;
   const answer = await askTwice(ask, 'review', REVIEW, prompt, ReviewAnswer, (a) => {
     const lacking = fresh.filter((e) => !a.elements.some((x) => x.id === e.id)).map((e) => e.id);
     if (lacking.length) return `没有给出 ${lacking.join('、')} 的结论`;
-    const strange = a.elements.filter((x) => x.wrong_terms.some((t) => !fresh.find((e) => e.id === x.id)?.structure_terms.includes(t))).map((x) => x.id);
-    return strange.length ? `${strange.join('、')} 的 wrong_terms 里有该要件没有列出的编号` : undefined;
+    return a.elements.flatMap((x) => unclear(x, fresh.find((e) => e.id === x.id)) ?? []).join('；') || undefined;
   });
   const rejected = new Map<string, string>();
   for (const e of fresh) {
-    const formal = (t: string) => !terms.get(t)!.candidate;
     const found = answer.elements.filter((x) => x.id === e.id);
-    const reasons = found.filter((x) => !x.ok).map((x) => x.problem || '复核没有通过');
-    const doubts: string[] = [];
-    for (const { wrong_terms: wrong, term_problem: problem } of found) {
-      if (!wrong.length && !problem) continue;
-      const said = problem || `用语与引文不符：${wrong.map((t) => terms.get(t)!.name).join('、')}`;
-      (wrong.length ? wrong.some(formal) : e.structure_terms.every(formal)) ? reasons.push(said) : doubts.push(said);
-    }
-    if (doubts.length) e.term_doubt = doubts.join('；');
-    if (reasons.length) rejected.set(e.id, [...reasons, ...doubts].join('；'));
+    const wrong = found.flatMap((x) => x.wrong_terms).map(({ id, problem }) => ({ term: terms.get(id)!, problem: problem || '与引文不符' }));
+    const say = ({ term, problem }: typeof wrong[number]) => `用语“${term.name}”：${problem}`;
+    const doubts = wrong.filter((x) => x.term.candidate);
+    const reasons = [
+      ...found.filter((x) => !x.ok).map((x) => x.problem || '复核没有通过'),
+      ...found.filter((x) => x.missing_term).map((x) => x.missing_problem || '主要结构没有对应的用语'),
+      ...wrong.filter((x) => !x.term.candidate).map(say),
+    ];
+    if (doubts.length) e.term_doubts = doubts.map(({ term, problem }) => ({ term: term.id, problem }));
+    if (reasons.length) rejected.set(e.id, [...reasons, ...doubts.map(say)].join('；'));
   }
   return rejected;
 }
@@ -275,7 +292,7 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
   const { title, record, text, words, ask, spoil, onStep } = task;
   if (!record.independent_claim_numbers.length) return { terms: [], problem: '没有确定的独立权利要求，须先由人工确认类型' };
   const say = (message: string) => onStep?.(message);
-  const about = (terms: StructureTerm[]) => `专利名称：${title}\n原文语种：${record.text_language}\n\n独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n现有的标准用语（编号｜类型｜名称）：\n${terms.map(describeTerm).join('\n') || '没有'}`;
+  const about = (terms: StructureTerm[]) => `专利名称：${title}\n原文语种：${record.text_language}\n\n独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n现有的标准用语（编号｜类型｜名称）：\n${terms.map((t) => describeTerm(t)).join('\n') || '没有'}`;
   /** 引文核对过、只差几个要件没有通过复核的拆解 */
   let draft: Draft | undefined;
   let rejected = new Map<string, string>();
@@ -310,7 +327,7 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
           return { terms: [], problem: `复核没有给出可用的结果：${e.message}` };
         }
         problems = [...rejected].map(([id, why]) => `要件 ${id}：${why}`);
-        const doubts = checked.fresh.filter((e) => e.term_doubt && !rejected.has(e.id));
+        const doubts = checked.fresh.filter((e) => e.term_doubts && !rejected.has(e.id));
         say(`复核译述：${problems.length ? `没有通过。${problems.join('；')}` : '通过'}${doubts.length ? `。${doubts.length} 个要件的候选用语有疑问，处理候选用语时可以看到` : ''}`);
         if (!problems.length) return { claims: draft.claims, terms: draft.added };
         continue;

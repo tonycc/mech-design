@@ -67,11 +67,13 @@ export const ClaimElement = z.strictObject({
   source_clause_quote: nonEmpty,
   feature: nonEmpty,
   structure_terms: z.array(nonEmpty).min(1),
-  /** 复核认为候选用语不够准确的地方，处理候选用语时参考 */
-  term_doubt: nonEmpty.optional(),
+  /** 复核认为候选用语不够准确的地方，处理该用语时参考，处理后删去 */
+  term_doubts: z.array(z.strictObject({ term: nonEmpty, problem: nonEmpty })).min(1).optional(),
   genus_term: nonEmpty.optional(),
   covered_mechanical_species: z.array(nonEmpty).optional(),
   is_prior_art_baseline: z.boolean().optional(),
+}).superRefine((e, ctx) => {
+  for (const { term } of e.term_doubts ?? []) if (!e.structure_terms.includes(term)) ctx.addIssue({ code: 'custom', path: ['term_doubts'], message: `要件 ${e.id} 没有用到有疑问的用语 ${term}` });
 });
 export type ClaimElement = z.infer<typeof ClaimElement>;
 

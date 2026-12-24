@@ -27,7 +27,7 @@ export async function listTerms(db: Db) {
         ...option(term),
         domain: domain.name,
         sources: claims.filter((c) => c.elements!.some((e) => e.structure_terms.includes(term.id))).map(({ elements, ...c }) => ({
-          ...c, doubts: elements!.flatMap((e) => (e.term_doubt && e.structure_terms.includes(term.id) ? [e.term_doubt] : [])),
+          ...c, doubts: elements!.flatMap((e) => (e.term_doubts ?? []).filter((d) => d.term === term.id).map((d) => d.problem)),
         })),
         /** 只能并入同一品类或通用的正式用语 */
         targets: formal.filter((d) => d.id === domain.id || d.id === COMMON).flatMap((d) => d.terms.map(option)),

@@ -47,6 +47,7 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['已删除的也计入总数', `${FAMILY}/KR1020900000002.yaml`, (d) => { d.total_claims_count = 3; }, '权利要求总数应为 2'],
   ['未拆解却写了要件', US, (d) => { d.parse_state = 'not_split'; }, '已拆解的权利要求应为 []'],
   ['要件编号重复', US, (d) => { element(d, 0, 1).id = 'US-C1-F1'; }, '要件编号 US-C1-F1 重复'],
+  ['疑问指向没用到的用语', US, (d) => { element(d).term_doubts = [{ term: 'pin_cap', problem: '名称不够准确' }]; }, '没有用到有疑问的用语 pin_cap'],
   ['标准用语不存在', US, (d) => { element(d).structure_terms = ['no_such_term']; }, '标准用语 no_such_term 不存在'],
   ['原文被改动', US_TEXT, (d) => { d.claims[1].text += ' more'; }, '原文与校验值不符'],
   ['所引权利要求不存在', US_TEXT, (d) => { d.claims[1].refers_to = [9]; }, '所引的 9 无效'],
