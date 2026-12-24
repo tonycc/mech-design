@@ -16,7 +16,8 @@ type Json = Record<string, unknown>;
 const object = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : {});
 const list = (v: unknown): Json[] => (Array.isArray(v) ? v.map(object) : []);
 const string = (v: unknown) => (typeof v === 'string' ? v : '');
-interface Answer { text: string; cut?: boolean; refused?: boolean }
+/** reason 是对方给的结束原因；done 为真才算写完，不认识的和没给的都不算 */
+interface Answer { text: string; reason: string; done: boolean; cut?: boolean; refused?: boolean }
 interface Protocol {
   path: (t: ModelTarget) => string;
   headers: (key: string) => Record<string, string>;
@@ -35,7 +36,8 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
       const choice = list(reply.choices)[0];
       if (!choice) return null;
       const message = object(choice.message);
-      return { text: string(message.content), cut: choice.finish_reason === 'length', refused: choice.finish_reason === 'content_filter' || Boolean(message.refusal) };
+      const reason = string(choice.finish_reason);
+      return { text: string(message.content), reason, done: reason === 'stop', cut: reason === 'length', refused: reason === 'content_filter' || Boolean(message.refusal) };
     },
   },
   anthropic: {
@@ -45,9 +47,10 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
     body: ({ model }, { system, prompt }) => ({ model, max_tokens: MAX_TOKENS, ...(system ? { system } : {}), messages: [{ role: 'user', content: prompt }] }),
     read: (reply) => {
       if (!Array.isArray(reply.content)) return null;
+      const reason = string(reply.stop_reason);
       return {
         text: list(reply.content).filter((b) => b.type === 'text').map((b) => string(b.text)).join(''),
-        cut: reply.stop_reason === 'max_tokens' || reply.stop_reason === 'model_context_window_exceeded', refused: reply.stop_reason === 'refusal',
+        reason, done: reason === 'end_turn' || reason === 'stop_sequence', cut: reason === 'max_tokens' || reason === 'model_context_window_exceeded', refused: reason === 'refusal',
       };
     },
   },
@@ -56,13 +59,15 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
     headers: (key) => ({ 'x-goog-api-key': key }),
     body: (_, { system, prompt }) => ({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
     read: (reply) => {
-      if (reply.blockReason || object(reply.promptFeedback).blockReason) return { text: '', refused: true };
+      if (reply.blockReason || object(reply.promptFeedback).blockReason) return { text: '', reason: '', done: false, refused: true };
       const candidate = list(reply.candidates)[0];
       if (!candidate) return null;
       const reason = string(candidate.finishReason);
-      const cut = reason === 'MAX_TOKENS' || reason === 'CONTINUATION';
       // 思考过程不是答案
-      return { text: list(object(candidate.content).parts).filter((p) => p.thought !== true).map((p) => string(p.text)).join(''), cut, refused: !cut && !['', 'STOP'].includes(reason) };
+      return {
+        text: list(object(candidate.content).parts).filter((p) => p.thought !== true).map((p) => string(p.text)).join(''), reason, done: reason === 'STOP',
+        cut: reason === 'MAX_TOKENS' || reason === 'CONTINUATION', refused: ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'].includes(reason),
+      };
     },
   },
 };
@@ -120,6 +125,10 @@ export async function callModel(target: ModelTarget, request: ModelRequest, { fe
   if (!answer) throw fail('返回的内容不是这种接口的格式，请核对接口和地址');
   if (answer.refused) throw fail('模型拒绝回答');
   if (answer.cut) throw fail('回答太长，没有写完');
+  if (!answer.done) {
+    const reason = answer.reason.replace(/\s+/g, ' ').slice(0, 100);
+    throw fail(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`);
+  }
   if (!answer.text.trim()) throw fail('模型没有给出内容');
   return answer.text;
 }

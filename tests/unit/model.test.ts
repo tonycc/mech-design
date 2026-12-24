@@ -104,7 +104,7 @@ it.each(['https://llm.example.test', 'https://llm.example.test/v1beta'])('Gemini
   });
 });
 it('没有密钥的不发认证信息', async () => {
-  const { headers } = await ask(target('openai', undefined, null), reply({ choices: [{ message: { content: '答案' } }] }));
+  const { headers } = await ask(target('openai', undefined, null), reply({ choices: [{ finish_reason: 'stop', message: { content: '答案' } }] }));
   expect(headers).toEqual(json);
 });
 
@@ -123,6 +123,19 @@ it.each<[string, ModelApi, unknown, string]>([
   ['不是 JSON', 'gemini', '<html>', '不是这种接口的格式'],
 ])('%s的不算成功（%s）', async (_, api, body, message) => {
   expect(await failed(target(api), reply(body))).toContain(message);
+});
+const ended: Record<ModelApi, (reason: unknown, text?: string) => object> = {
+  openai: (finish_reason, content = '只有一半') => ({ choices: [{ finish_reason, message: { content } }] }),
+  anthropic: (stop_reason, text = '只有一半') => ({ stop_reason, content: [{ type: 'text', text }] }),
+  gemini: (finishReason, text = '只有一半') => ({ candidates: [{ finishReason, content: { parts: [{ text }] } }] }),
+};
+it.each(Object.keys(ended) as ModelApi[])('%s 接口的结束原因不认识或没有给出时，不当作写完', async (api) => {
+  expect(await failed(target(api), reply(ended[api]('insufficient_system_resource')))).toBe('调用没有成功：回答没有写完，对方给的结束原因是 insufficient_system_resource');
+  for (const none of [undefined, null, '']) expect(await failed(target(api), reply(ended[api](none)))).toBe('调用没有成功：回答没有写完，对方没有说明结束原因');
+  expect(await failed(target(api), reply(ended[api](`x ${KEY}`)))).toBe('调用没有成功：回答没有写完');
+});
+it('Anthropic 遇到停止词结束的算写完', async () => {
+  expect((await ask(target('anthropic'), reply(ended.anthropic('stop_sequence', '答案')))).text).toBe('答案');
 });
 it.each([[302, '没有跟随'], [401, '密钥不对'], [403, '密钥不对'], [404, '没有找到'], [400, '不接受这个请求（400）'], [429, '额度已用完'], [503, '对方服务出错（503）']])('对方返回 %i 时写明原因', async (status, message) => {
   expect(await failed(target('openai'), reply('x', { status }))).toContain(message);
