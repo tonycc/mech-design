@@ -1,0 +1,45 @@
+# 求解器各犯一种错，用来查看检查报出的提示
+solvers:
+  # 容差对保持力合适，对间隙过宽：间隙算错一倍也能通过
+  - id: loose_tolerance
+    name: "容差过宽"
+    tier: 1
+    entry: "solvers/loose_tolerance.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance, holding_force]
+    self_test: {input: {}, expected: {clearance: 0.05, holding_force: 200}, tolerance: 0.1}
+  - id: loop_on_import
+    name: "导入时死循环"
+    tier: 1
+    entry: "solvers/loop_on_import.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance]
+    self_test: {input: {}, expected: {clearance: 0.05}, tolerance: 0.00001}
+  - id: loop_in_solve
+    name: "计算时死循环"
+    tier: 1
+    entry: "solvers/loop_in_solve.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance]
+    self_test: {input: {}, expected: {clearance: 0.05}, tolerance: 0.00001}
+  - id: never_resolves
+    name: "一直不返回结果"
+    tier: 1
+    entry: "solvers/never_resolves.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance]
+    self_test: {input: {}, expected: {clearance: 0.05}, tolerance: 0.00001}
+  - id: exits_early
+    name: "没有结果就退出"
+    tier: 1
+    entry: "solvers/exits_early.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance]
+    self_test: {input: {}, expected: {clearance: 0.05}, tolerance: 0.00001}
+  - id: returns_nan
+    name: "返回 NaN"
+    tier: 1
+    entry: "solvers/returns_nan.ts"
+    sub_architectures: [butt_hinge]
+    metrics: [clearance]
+    self_test: {input: {}, expected: {clearance: 0.05}, tolerance: 0.00001}
