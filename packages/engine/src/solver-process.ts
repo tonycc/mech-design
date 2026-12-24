@@ -1,7 +1,10 @@
+import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import type { Solve } from '@mech-design/shared';
+import { killGroup } from './kill-group.ts';
 
-// 在单独的子进程里运行一个求解器，由 self-test.ts 启动和终止
+// 在单独的子进程里运行一个求解器，由 self-test.ts 启动和终止，参数是启动它的进程号
 
 export interface SolverTask {
   entry: string;
@@ -22,6 +25,8 @@ const describe = (value: unknown): string => {
 };
 
 async function run({ entry, input }: SolverTask): Promise<SolverMessage> {
+  // 看门狗就绪后才导入：求解器一旦死循环，就来不及再启动
+  await once(watchdog, 'message');
   await send({ stage: 'loading' });
   const { solve } = (await import(pathToFileURL(entry).href)) as { solve?: Solve };
   if (typeof solve !== 'function') return { failure: '没有导出 solve 函数' };
@@ -34,9 +39,11 @@ async function run({ entry, input }: SolverTask): Promise<SolverMessage> {
   return { output: Object.fromEntries(Object.entries(output).map(([k, v]) => [k, typeof v === 'number' ? v : describe(v)])) };
 }
 
+const watchdog = new Worker(new URL('./solver-watchdog.ts', import.meta.url), { workerData: Number(process.argv[2]) });
+
 const fail = (e: unknown) => send({ failure: `自检出错：${reason(e)}` });
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
-process.on('disconnect', () => process.exit());
+process.on('disconnect', () => killGroup(process.pid));
 // 一直监听，进程才不会在结果未定时自行退出；结束由父进程负责
 process.on('message', (task: SolverTask) => void run(task).then(send, fail));

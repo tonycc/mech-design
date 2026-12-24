@@ -2,6 +2,7 @@ import { fork } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { SolverManifest } from '@mech-design/shared';
+import { killGroup } from './kill-group.ts';
 import type { SolverMessage, SolverTask } from './solver-process.ts';
 
 type SelfTest = SolverManifest['solvers'][number]['self_test'];
@@ -44,14 +45,20 @@ export async function selfTest(entry: string, test: SelfTest, timeoutMs: number)
 
 type Result = Exclude<SolverMessage, { stage: unknown }>;
 
-/** 在子进程里导入并计算。同步死循环只能靠终止进程打断，进程确实退出后才返回 */
+/** 在子进程里导入并计算。同步死循环只能靠终止进程打断，进程退出后才返回 */
 function runSolver(task: SolverTask, timeoutMs: number): Promise<Result> {
   return new Promise((resolve) => {
     // 默认的 JSON 会把 NaN 变成 null，所以用 advanced
-    const child = fork(fileURLToPath(new URL('./solver-process.ts', import.meta.url)), [], { execArgv: [], serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    const child = fork(fileURLToPath(new URL('./solver-process.ts', import.meta.url)), [String(process.pid)], {
+      // 自成一个进程组，才能连同求解器启动的下级进程一起终止；这样终端的 Ctrl+C 到不了它，由看门狗处理
+      detached: process.platform !== 'win32',
+      execArgv: [],
+      serialization: 'advanced',
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    });
     let result: Result | undefined;
     let timer: NodeJS.Timeout | undefined;
-    const kill = () => child.kill('SIGKILL');
+    const kill = () => { if (child.pid) killGroup(child.pid); };
     const settle = (r: Result) => {
       clearTimeout(timer);
       result ??= r;
@@ -60,6 +67,8 @@ function runSolver(task: SolverTask, timeoutMs: number): Promise<Result> {
     const close = (fallback: string) => {
       clearTimeout(timer);
       process.off('exit', kill);
+      // 求解器自行退出时，下级进程可能还在
+      kill();
       resolve(result ?? { failure: fallback });
     };
     process.once('exit', kill);

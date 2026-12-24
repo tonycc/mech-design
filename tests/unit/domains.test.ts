@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DOMAIN_ASSETS, inspectDomain } from '@mech-design/engine';
 import { Copy, DEMO, DOMAIN, REPO } from '../library.ts';
@@ -52,11 +52,19 @@ describe('有问题的领域包不能挂载', () => {
     expect(await problems(copy.edit(`${DOMAIN}/${file}`, change).root)).toContain(message);
   });
 
-  it.each(['', '# 待补\n', '{}', '[]', 'rules: []', 'rules: [{id: null, when: ""}]', '&a [*a]'])('规则没有实质内容：%j', async (content) => {
+  it.each(['', '# 待补\n', '{}', '[]', 'rules: []', 'rules: [{id: null, when: ""}]', '&a [*a]', 'version: 1\nrules: []', 'version: 1\nnote: 说明', '请参考设计手册', '3'])('规则没有实质内容：%j', async (content) => {
     expect(await problems(copy.write(`${DOMAIN}/goal_to_brief_rules.yaml`, content).root)).toMatch(/^goal_to_brief_rules\.yaml {2}(文件是空的|规则是空的)/);
   });
 
-  it.each([['a.md', ''], ['a.md', ' \n\t'], ['a.md', '<!-- 待补 -->\n'], ['a.md', '#\n---\n'], ['a.yaml', '# 待补\n'], ['a.yaml', 'fields: []'], ['a.json', '{}'], ['a.txt', '\n']])('模板 %s 没有实质内容：%j', async (file, content) => {
+  it.each([
+    ['rules: [{id: R1, when: null, then: null}]', 'rules[0].when、rules[0].then'],
+    ['rules: [{id: R1, when: " ", then: {weights: {}, tags: []}}]', 'rules[0].when、rules[0].then.weights、rules[0].then.tags'],
+    ['note:\nrules: [{id: R1}]', 'note'],
+  ])('规则没有填完：%j', async (content, paths) => {
+    expect(await problems(copy.write(`${DOMAIN}/goal_to_brief_rules.yaml`, content).root)).toBe(`goal_to_brief_rules.yaml  规则没有填完，空的位置：${paths}；请填写，用不到的就删除`);
+  });
+
+  it.each([['a.md', '<br>\n'], ['a.html', '<html><head><title>模板</title></head><body><p class="note">&nbsp;</p></body></html>'], ['a.html', '<form><input type="submit" name="ok"><input></form>'], ['a.yaml', 'fields:\n'], ['a.yaml', 'fields: ""'], ['a.json', '{"fields": null}'], ['a.md', ''], ['a.md', ' \n\t'], ['a.md', '<!-- 待补 -->\n'], ['a.md', '#\n---\n'], ['a.yaml', '# 待补\n'], ['a.yaml', 'fields: []'], ['a.json', '{}'], ['a.txt', '\n']])('模板 %s 没有实质内容：%j', async (file, content) => {
     expect(await problems(copy.write(`${DOMAIN}/brief_templates/${file}`, content).root)).toMatch(new RegExp(`^brief_templates {2}${file} 没有实质内容.*$`));
   });
 
@@ -74,6 +82,35 @@ describe('有问题的领域包不能挂载', () => {
     copy.remove(`${DOMAIN}/${folder}`);
     mkdirSync(copy.path(`${DOMAIN}/${folder}`));
     expect(await problems(copy.write(`${DOMAIN}/${folder}/a.md`, '').root)).toContain(`${folder}/ 里的文件都没有实质内容：a.md`);
+  });
+
+  it.each(['records', 'wiki'])('%s 只有留空的字段，不算有内容', async (folder) => {
+    copy.remove(`${DOMAIN}/${folder}`);
+    mkdirSync(copy.path(`${DOMAIN}/${folder}`));
+    expect(await problems(copy.write(`${DOMAIN}/${folder}/a.yaml`, 'title: null\nbody: null\n').root)).toContain(`${folder}/ 里的文件都没有实质内容：a.yaml`);
+  });
+
+  it.each(['records', 'wiki', 'solvers', 'brief_templates'])('%s 里有读不了的文件：报出原因，不说成是空的', async (folder) => {
+    const found = await problems(copy.write(`${DOMAIN}/${folder}/bad.yaml`, 'a: [').write(`${DOMAIN}/${folder}/bad.json`, '{').root);
+    expect(found).toContain(`${folder}/bad.yaml 读取失败：`);
+    expect(found).toContain(`${folder}/bad.json 读取失败：`);
+    expect(found).not.toContain('没有实质内容');
+  });
+
+  it.each([['指向自身', 'loop', '无法读取：'], ['指向上级', '..', '是指向目录的符号链接'], ['指向不存在的位置', 'none', '无法读取：']])('符号链接%s', async (_name, target, message) => {
+    symlinkSync(target, copy.path(`${DOMAIN}/records/loop`));
+    expect(await problems(copy.root)).toMatch(new RegExp(`^records 与 wiki {2}records/loop ${message}.*$`));
+  });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('子目录没有读取权限', async () => {
+    const locked = copy.path(`${DOMAIN}/wiki/locked`);
+    mkdirSync(locked);
+    chmodSync(locked, 0);
+    try {
+      expect(await problems(copy.root)).toMatch(/^records 与 wiki {2}wiki\/locked 无法读取：.*$/);
+    } finally {
+      chmodSync(locked, 0o700);
+    }
   });
 
   const solver = 'solvers/clearance.ts';
@@ -109,6 +146,56 @@ describe('有问题的领域包不能挂载', () => {
     expect(report.problems.map((p) => p.message).join('\n')).toContain(message);
     expect(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0)).toThrow('ESRCH');
   }, 20_000);
+
+  /** 求解器先启动一个不会自行结束的下级进程，记下两个进程号，再执行 code */
+  const withChild = (code: string) => {
+    const file = copy.path('pids');
+    copy.write(`${DOMAIN}/${solver}`, `import { spawn } from 'node:child_process';
+import { renameSync, writeFileSync } from 'node:fs';
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+writeFileSync(${JSON.stringify(`${file}.tmp`)}, process.pid + ' ' + child.pid);
+renameSync(${JSON.stringify(`${file}.tmp`)}, ${JSON.stringify(file)});
+${code}`);
+    return () => readFileSync(file, 'utf8').split(' ').map(Number);
+  };
+  const running = (pids: number[]) => pids.filter((pid) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  });
+  const allGone = async (pids: number[]) => {
+    expect(pids).toHaveLength(2);
+    try {
+      await expect.poll(() => running(pids), { timeout: 5000 }).toEqual([]);
+    } finally {
+      for (const pid of running(pids)) process.kill(pid, 'SIGKILL');
+    }
+  };
+
+  it.each([
+    ['超时', 'export const solve = () => { for (;;); };', 'solve 超过 1 秒没有返回'],
+    ['正常得出结果', 'export const solve = () => ({ clearance: 0.05 });', ''],
+    ['提前退出', 'export const solve = () => process.exit(0);', '没有给出结果进程就退出了'],
+  ])('求解器%s后，它启动的下级进程也被终止', async (_name, code, message) => {
+    const pids = withChild(code);
+    const report = await inspectDomain(copy.path(DOMAIN), { solverTimeoutMs: 1000 });
+    expect(report.problems.map((p) => p.message).join('\n')).toContain(message);
+    expect(report.mountable).toBe(message === '');
+    await allGone(pids());
+  }, 20_000);
+
+  it.skipIf(process.platform === 'win32').each(['SIGKILL', 'SIGTERM', 'SIGHUP', 'SIGINT'] as const)('检查命令被 %s 终止，死循环的求解器和下级进程不残留', async (signal) => {
+    const pids = withChild('for (;;);');
+    const cli = spawn(process.execPath, [join(REPO, 'packages/engine/src/cli.ts'), copy.path('domains')], { stdio: 'ignore' });
+    const closed = new Promise((done) => cli.once('exit', (_code, by) => done(by)));
+    await expect.poll(() => existsSync(copy.path('pids')), { timeout: 8000 }).toBe(true);
+    expect(running(pids())).toHaveLength(2);
+    cli.kill(signal);
+    expect(await closed).toBe(signal);
+    await allGone(pids());
+  }, 20_000);
 });
 
 it('按提示的上限填写容差就能通过', async () => {
@@ -125,10 +212,15 @@ it('按提示的上限填写容差就能通过', async () => {
   }
 });
 
-it('空白表单模板可以挂载：字段写了名称，值留空', async () => {
+it.each([
+  ['form.yaml', 'target_price: null\nmarkets: []\n'],
+  ['form.json', '{"form": {"target_price": null}}'],
+  ['form.html', '<form><input name="target_price"><textarea name=\'scene\'></textarea></form>'],
+  ['form.html', '<p>目标售价</p>'],
+])('空白表单模板可以挂载：%s %j', async (file, content) => {
   const copy = new Copy();
   try {
-    copy.write(`${DOMAIN}/brief_templates/form.yaml`, 'target_price: null\nmarkets: []\n');
+    copy.write(`${DOMAIN}/brief_templates/${file}`, content);
     expect(await problems(copy.root)).toBe('');
   } finally {
     copy.dispose();
@@ -151,10 +243,12 @@ it('求解器留着定时器，命令也能正常结束', () => {
 it('故意写错的领域包列出全部问题', async () => {
   const report = await inspectDomain(join(REPO, 'tests/fixtures/broken-domains/demo-broken'), { solverTimeoutMs: 1000 });
   expect(report.problems.map((p) => `${p.asset}  ${p.message}`)).toEqual([
-    'goal_to_brief_rules.yaml  规则是空的：只有空的列表、对象或空值；请填写推导规则',
+    'goal_to_brief_rules.yaml  规则是空的：顶层须有写了内容的列表或对象，版本、说明等单个值不算；空的位置：rules；请填写推导规则',
     expect.stringMatching(/^brief_templates {2}comment_only\.md 没有实质内容/),
     expect.stringMatching(/^brief_templates {2}empty_fields\.yaml 没有实质内容/),
+    expect.stringMatching(/^brief_templates {2}tags_only\.html 没有实质内容/),
     'records 与 wiki  records/ 里的文件都没有实质内容：patents/empty.yaml；请至少写入一个文件的内容',
+    expect.stringMatching(/^records 与 wiki {2}wiki\/unreadable\.yaml 读取失败：/),
     expect.stringMatching(/^solver_manifest\.yaml {2}求解器 loose_tolerance 的自检容差 0\.1 过宽：指标 clearance /),
     expect.stringMatching(/^solvers {2}solvers\/loop_on_import\.ts 导入超过/),
     expect.stringMatching(/^solvers {2}solvers\/loop_in_solve\.ts solve 超过/),

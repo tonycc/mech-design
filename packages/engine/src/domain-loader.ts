@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describeError, DomainSchema, MetricsFile, RedlinesFile, SolverManifest } from '@mech-design/shared';
 import { parse } from 'yaml';
-import { emptyFileProblem, hasContent, listFiles } from './content.ts';
+import { EMPTY, inspectFile, listFiles, rulesProblem } from './content.ts';
 import { selfTest, SOLVER_TIMEOUT_MS, toleranceProblems } from './self-test.ts';
 
 export const DOMAIN_ASSETS = [
@@ -44,8 +44,15 @@ export async function inspectDomain(dir: string, { solverTimeoutMs = SOLVER_TIME
       report(asset, '文件缺失');
       return undefined;
     }
+    let text: string;
     try {
-      const value: unknown = parse(readFileSync(path, 'utf8'));
+      text = readFileSync(path, 'utf8');
+    } catch (e) {
+      report(asset, `文件无法读取：${(e as Error).message}`);
+      return undefined;
+    }
+    try {
+      const value: unknown = parse(text);
       if (value !== null && value !== undefined) return value;
       report(asset, '文件是空的');
     } catch (e) {
@@ -73,31 +80,45 @@ export async function inspectDomain(dir: string, { solverTimeoutMs = SOLVER_TIME
     return seen;
   };
 
-  /** 只要求有一个文件有内容，各文件是否合格由各自的检查负责 */
-  const checkFolder = (asset: DomainAsset, folder: string, prefix = '') => {
-    const files = listFiles(join(dir, folder));
-    if (!files.length) report(asset, `${prefix}缺失或为空`);
-    else if (files.every((f) => emptyFileProblem(join(dir, folder, f)))) report(asset, `${prefix}里的文件都没有实质内容：${files.join('、')}；请至少写入一个文件的内容`);
+  /** 读不了的逐个报出；没有内容的文件交给 onEmpty */
+  const checkFolder = (asset: DomainAsset, folder: string, prefix: string, onEmpty: (empty: string[], total: number) => void, form = false) => {
+    const { files, problems: unread } = listFiles(join(dir, folder));
+    for (const { path, reason } of unread) report(asset, `${folder}/${path} ${reason}`);
+    if (!files.length && !unread.length) report(asset, `${prefix}缺失或为空`);
+    const empty: string[] = [];
+    for (const file of files) {
+      const result = inspectFile(join(dir, folder, file), { form });
+      if (result.state === 'empty') empty.push(file);
+      if (result.state === 'unreadable') report(asset, `${folder}/${file} 读取失败：${result.reason}；请修正文件`);
+    }
+    onEmpty(empty, files.length + unread.length);
   };
+  /** 只要求有一个文件有内容，各文件是否合格由各自的检查负责 */
+  const checkAnyContent = (asset: DomainAsset, folder: string, prefix: string) =>
+    checkFolder(asset, folder, prefix, (empty, total) => {
+      if (total && empty.length === total) report(asset, `${prefix}里的文件都没有实质内容：${empty.join('、')}；请至少写入一个文件的内容`);
+    });
 
   const schema = load('domain_schema.yaml', DomainSchema);
   const metrics = load('metrics_and_test_methods.yaml', MetricsFile);
   const manifest = load('solver_manifest.yaml', SolverManifest);
-  checkFolder('solvers', 'solvers', '目录');
+  checkAnyContent('solvers', 'solvers', '目录');
   const rules = readYaml('goal_to_brief_rules.yaml');
-  if (rules !== undefined && !hasContent(rules)) report('goal_to_brief_rules.yaml', '规则是空的：只有空的列表、对象或空值；请填写推导规则');
+  const ruleProblem = rules === undefined ? undefined : rulesProblem(rules);
+  if (ruleProblem) report('goal_to_brief_rules.yaml', ruleProblem);
   const overlay = join(dir, 'overlay.md');
-  const overlayProblem = existsSync(overlay) ? emptyFileProblem(overlay) : undefined;
-  if (!existsSync(overlay)) report('overlay.md', '文件缺失或为空');
-  else if (overlayProblem) report('overlay.md', `${overlayProblem}；请写入设计规范`);
-  const redlines = load('domain_redlines.yaml', RedlinesFile);
-  const templates = listFiles(join(dir, 'brief_templates'));
-  if (!templates.length) report('brief_templates', '目录缺失或为空');
-  for (const file of templates) {
-    const problem = emptyFileProblem(join(dir, 'brief_templates', file));
-    if (problem) report('brief_templates', `${file} ${problem}；请写入模板内容，或删除这个文件`);
+  if (!existsSync(overlay)) {
+    report('overlay.md', '文件缺失或为空');
+  } else {
+    const result = inspectFile(overlay);
+    if (result.state === 'empty') report('overlay.md', `${EMPTY}；请写入设计规范`);
+    if (result.state === 'unreadable') report('overlay.md', `文件无法读取：${result.reason}`);
   }
-  for (const part of ['records', 'wiki']) checkFolder('records 与 wiki', part, `${part}/ `);
+  const redlines = load('domain_redlines.yaml', RedlinesFile);
+  checkFolder('brief_templates', 'brief_templates', '目录', (empty) => {
+    for (const file of empty) report('brief_templates', `${file} ${EMPTY}；请写入模板内容，或删除这个文件`);
+  }, true);
+  for (const part of ['records', 'wiki']) checkAnyContent('records 与 wiki', part, `${part}/ `);
 
   const metricIds = metrics && ids('metrics_and_test_methods.yaml', '指标', metrics.metrics);
   const redlineIds = redlines && ids('domain_redlines.yaml', '红线', redlines.redlines);
