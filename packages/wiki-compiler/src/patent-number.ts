@@ -41,14 +41,18 @@ export function grantStateOf(publication: string): (typeof GRANT_STATES)[number]
   return 'unknown';
 }
 
+/** 澳大利亚临时申请：2002 年 7 月起年份后的第一位是 9，此前以 P 加一个字母开头 */
+const isAustralianProvisional = (publication: string) => /^AU(?:\d{4}9\d{5}|P[A-Z]\d{6})A0$/.test(publication);
+
 /** 不单独成件的文本及原因 */
 export function notMember(publication: string): { kind: 'pct' | 'translation' | 'unpublished' | 'unknown_office'; reason: string } | undefined {
   const office = officeOf(publication);
   const kind = kindOf(publication);
   if (office === 'WO') return { kind: 'pct', reason: '国际申请本身不是专利权，须看它进入了哪些国家；没有列出的国家可能尚未公开' };
   if (!PatentOffice.safeParse(office).success) return { kind: 'unknown_office', reason: '不认识的国家或地区代码，没有收入' };
-  // 其他国家的 D0、A0 可能是正式申请，没有核对过的不排除
+  // D0、A0 只表示登记过申请，核对依据见方案 3.4 节。英国的正式申请公开后另有 A 号，会单独列出；匈牙利的 D0 有正式申请，照常收入；没有核对过的国家不排除
   if (office === 'GB' && kind === 'D0') return { kind: 'unpublished', reason: '只登记了申请，没有公开文本' };
+  if (isAustralianProvisional(publication)) return { kind: 'unpublished', reason: '澳大利亚临时申请，只用作优先权，不公开也不授权' };
   if (office === 'DE' && /^D\d$/.test(kind)) return { kind: 'translation', reason: '欧洲专利在德国的授权公告，归入该欧洲专利' };
   // 德国的 T5 是国际申请进入德国后的公开文本，不是译本
   const translation = /^T[1-4]?$/.test(kind) || (/^E\d?$/.test(kind) && ['AT', 'PT'].includes(office));
@@ -56,8 +60,10 @@ export function notMember(publication: string): { kind: 'pct' | 'translation' | 
   return undefined;
 }
 
+/** 只登记了申请的号码，本来就没有公开文本 */
+export const isFilingOnly = (publication: string): boolean => /^[AD]0$/.test(kindOf(publication));
 /** 检索报告、更正和只有申请号的，没有可用的全文 */
-const hasNoText = (publication: string) => /^(?:A[3-9]|R\d?|[AD]0)$/.test(kindOf(publication));
+const hasNoText = (publication: string) => /^(?:A[3-9]|R\d?)$/.test(kindOf(publication)) || isFilingOnly(publication);
 /** 美国 2001 年起授权文本才用 B1、B2，从 6167569 号开始；更早的号码带 B 的是再审证书 */
 const isReexamination = (publication: string) => /^US\d+C\d$/.test(publication) || (/^US\d+B\d$/.test(publication) && Number(/\d+/.exec(publication)![0]) < 6_167_569);
 /** 更正页、美国的再审证书和日本的登记号（C）：说明已经授权，但没有完整的权利要求。B9 是更正后的全文，德国 C2、俄罗斯 C1 是授权文本，都不在此列 */
