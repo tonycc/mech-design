@@ -40,6 +40,9 @@ export const patentDocuments = pgTable(
     effectivePublication: text('effective_publication').notNull(),
     textLanguage: text('text_language').notNull(),
     parseState: text('parse_state', { enum: PARSE_STATES }).notNull(),
+    /** 自动拆解没有通过的原因 */
+    splitProblem: text('split_problem'),
+    sameModelReview: boolean('same_model_review').notNull().default(false),
     grantState: text('grant_state', { enum: GRANT_STATES }).notNull(),
     relations: jsonb('relations').$type<PatentRecord['relations']>().notNull(),
     domainSlots: jsonb('domain_slots').$type<Record<string, string[]>>().notNull(),

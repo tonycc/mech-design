@@ -13,11 +13,18 @@ import { type Family, type Issue, type Library, type PatentFile, readLibrary } f
 import { chooseEffective, grantStateOf, rightTypeOf } from './patent-number.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 
-export interface Target { packageId: string; family?: Family | undefined; familyId: string; slots: Record<string, string[]> }
+export interface Target {
+  packageId: string;
+  family?: Family | undefined;
+  familyId: string;
+  slots: Record<string, string[]>;
+  /** 逐件标注的部位：专利编号 → 部位 */
+  docSlots?: Map<string, Record<string, string[]>>;
+}
 export type Changes = Map<string, string | null>;
 
 /** 把记录写回原文件，没变的内容和注释都保留 */
-function rewrite(path: string, before: object | undefined, record: Record<string, unknown>): string {
+export function rewrite(path: string, before: object | undefined, record: Record<string, unknown>): string {
   if (!before) return stringify(record, { lineWidth: 0 });
   const source = readFileSync(path, 'utf8');
   const doc = parseDocument(source);
@@ -40,6 +47,14 @@ function rewrite(path: string, before: object | undefined, record: Record<string
   for (const key of removed) doc.delete(key);
   for (const key of changed) doc.set(key, record[key]);
   return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+}
+
+/** 记录本来就不合格时不往下做：反正写不进去 */
+export function readGood(root: string): Library {
+  const library = readLibrary(root);
+  const errors = checkLibrary(library).filter((i) => i.level === 'error');
+  if (errors.length) throw new UserError(`现有记录有 ${errors.length} 处不合格，请先改好：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+  return library;
 }
 
 const INACTIVE = /^(?:ceased|expired|withdrawn|abandoned|revoked|lapsed)/i;
@@ -102,7 +117,7 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
 
 const TITLE_FIRST = ['CN', 'TW', 'US', 'EP'];
 /** 家族名称取中文原文，没有的取英文 */
-const byTitle = (members: Member[]) =>
+export const byTitle = (members: Member[]) =>
   [...members].filter((m) => m.facts?.title).sort((a, b) => rank(a) - rank(b));
 const rank = (m: Member) => (TITLE_FIRST.indexOf(m.docId.slice(0, 2)) + 5) % 5;
 
@@ -116,6 +131,7 @@ export function awaited(record: PatentRecord, text: PatentText | undefined): str
 }
 
 export interface Plan {
+  records: Map<string, { record: PatentRecord; text: PatentText | undefined }>;
   changes: Changes;
   notes: string[];
   /** 查到的成员写在哪个记录里 */
@@ -124,7 +140,7 @@ export interface Plan {
   settled: { done: string[]; missing: { publication: string; reason: string; transient: boolean }[] };
 }
 
-const joinSlots = (...all: PatentRecord['domain_slots'][]): PatentRecord['domain_slots'] => {
+export const joinSlots = (...all: PatentRecord['domain_slots'][]): PatentRecord['domain_slots'] => {
   const joined: PatentRecord['domain_slots'] = {};
   for (const slots of all) for (const [domain, list] of Object.entries(slots)) joined[domain] = [...new Set([...(joined[domain] ?? []), ...list])];
   return joined;
@@ -218,7 +234,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的要件仍然有效
-      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
+      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
       else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
     }
     files.set(m, join(dir, docId));
@@ -232,6 +248,11 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
     const seed = crawl.seed?.docId ?? '';
     const holder = records.get(renamed.get(seed) ?? seed) ?? [...records.values()][0]!;
     holder.record = { ...holder.record, domain_slots: joinSlots(holder.record.domain_slots, target.slots) };
+  }
+
+  for (const [id, slots] of target.docSlots ?? []) {
+    const labelled = records.get(id);
+    if (labelled) labelled.record = { ...labelled.record, domain_slots: joinSlots(labelled.record.domain_slots, slots) };
   }
 
   // 这次没有查到的成员也要看：母案可能刚成为成员，或换了编号
@@ -268,7 +289,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
   put('family.yaml', rewrite(join(root, dir, 'family.yaml'), family?.record, {
     family_id, title, assignee_or_author, priority_ref, members: [...new Set([...previous, ...records.keys()])], members_checked_on: complete ? on : members_checked_on, ...rest,
   }));
-  return { changes, notes, files, settled };
+  return { records, changes, notes, files, settled };
 }
 
 /** 全部写成，或一处也不改：先写好临时文件再逐个替换，中途失败就还原 */

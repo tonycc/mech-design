@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { type Db, UserError } from './client.ts';
-import { dataSources, fetchAttempts, ingestJobs, pendingFetches, rawFiles } from './collection-schema.ts';
+import { dataSources, fetchAttempts, ingestJobs, pendingFetches, rawFiles, unplacedFamilies } from './collection-schema.ts';
 
 export type FetchSource = Pick<typeof dataSources.$inferSelect, 'id' | 'name' | 'url' | 'intervalSeconds' | 'retries'>;
 
@@ -106,3 +106,16 @@ export async function duePublications(db: Db, wanted: string[]): Promise<string[
 }
 
 export const listPending = (db: Db) => db.select().from(pendingFetches).orderBy(asc(pendingFetches.nextTryAt));
+
+type Unplaced = Omit<typeof unplacedFamilies.$inferInsert, 'heldAt'>;
+const overlapping = (publications: string[]) => sql`${unplacedFamilies.publications} ?| array[${sql.join(publications.map((p) => sql`${p}`), sql`, `)}]::text[]`;
+/** 家族写入 records/ 后，不再等待选定部位 */
+export const clearUnplaced = (db: Pick<Db, 'delete'>, publications: string[]) => db.delete(unplacedFamilies).where(overlapping(publications));
+/** 同一家族从另一件抓取时编号可能不同，以公开号为准 */
+export const holdUnplaced = (db: Db, family: Unplaced) =>
+  db.transaction(async (tx) => {
+    await clearUnplaced(tx, family.publications);
+    await tx.insert(unplacedFamilies).values(family);
+  });
+export const listUnplaced = (db: Db) => db.select().from(unplacedFamilies).orderBy(asc(unplacedFamilies.heldAt));
+export const countUnplaced = (db: Db, domain: string) => db.$count(unplacedFamilies, eq(unplacedFamilies.domainId, domain));

@@ -30,6 +30,15 @@ function editTerm(root: string, changes: Changes, packageId: string, id: string,
   changes.set(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
 }
 
+/** 在用语表末尾新增候选用语 */
+export function addTerms(root: string, changes: Changes, packageId: string, terms: StructureTerm[]) {
+  const file = termsFile(packageId);
+  const doc = parseDocument(changes.get(file) ?? readFileSync(join(root, file), 'utf8'));
+  const list = doc.get('structure_terms') as YAMLSeq;
+  for (const { id, kind, name, key } of terms) list.add(doc.createNode({ id, kind, name, key, candidate: true }, { flow: true }));
+  changes.set(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+}
+
 /** 把一件专利里的用语编号换掉，只动写用语的那几处，其余排版和注释不变 */
 function replaceInPatent(source: string, from: string, to: string): string {
   const spots: { start: number; end: number; text: string }[] = [];

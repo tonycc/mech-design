@@ -8,8 +8,8 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { connect, migrateAll, schema } from '@mech-design/server';
-import { checkLibrary, importLibrary, readLibrary, retryAndPublish } from '@mech-design/wiki-compiler';
+import { connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
+import { checkLibrary, importLibrary, readLibrary, retryAndPublish, showSplit, splitFetched } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { ensureModelSecret } from './model-secret.ts';
@@ -215,6 +215,8 @@ await web.listen();
 async function retryInBackground() {
   let last = '';
   const unpublished = { value: false };
+  /** 刚取到、等着拆解的 */
+  const fetched = new Set<string>();
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 60_000));
     const store = connect(url);
@@ -224,6 +226,16 @@ async function retryInBackground() {
       for (const n of results.flatMap((r) => r.notes)) console.log(`提示  ${n}`);
       for (const m of results.flatMap((r) => r.members)) console.log(`重试 ${m.effective}：${m.outcome === 'complete' ? '已取到' : m.problems.join('；')}`);
       if (published) web.ws.send({ type: 'full-reload' });
+      for (const id of results.flatMap((r) => r.fetched)) fetched.add(id);
+      const split = await splitFetched({ db: store.db, root: ROOT, secret: process.env[SECRET_VARIABLE], onWrite: () => { unpublished.value = true; } }, fetched);
+      if (split) {
+        showSplit(split);
+        if (unpublished.value) {
+          await importLibrary(store.db, readLibrary(ROOT));
+          unpublished.value = false;
+          web.ws.send({ type: 'full-reload' });
+        }
+      }
       last = '';
     } catch (e) {
       // 每分钟都会再试，同样的错误只说一次

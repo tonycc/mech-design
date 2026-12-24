@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, stripBlank, type StructureTerm, textHash } from '@mech-design/shared';
+import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash } from '@mech-design/shared';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
+import { auditQuotes } from './verbatim-claim-auditor.ts';
 
 /** 展开法律状态：每个国家一条，EP 的 OTHERS 换成其余生效国 */
 export function expandRights(record: PatentRecord) {
@@ -221,23 +222,11 @@ function checkClaims(where: string, record: PatentRecord, text: PatentText, erro
 
   const ids = new Set<string>();
   for (const { claim_no, elements } of record.independent_claims) {
-    const own = stripBlank(claims.get(claim_no)?.text ?? '');
-    const others = text.claims.filter((c) => c.claim_no !== claim_no).map((c) => c.text);
-    let clean = true;
-    for (const e of elements) {
-      if (ids.has(e.id)) error(where, `要件编号 ${e.id} 重复`);
-      ids.add(e.id);
-      const quote = stripBlank(e.source_clause_quote);
-      if (own.includes(quote)) continue;
-      clean = false;
-      const elsewhere = [...others, text.description].some((t) => stripBlank(t).includes(quote));
-      error(where, elsewhere
-        ? `DEPENDENT_CLAIM_POLLUTION 要件 ${e.id} 的引文不在权利要求 ${claim_no} 内，而在其他权利要求或说明书里`
-        : `要件 ${e.id} 的引文在原文中找不到`);
+    for (const { id } of elements) {
+      if (ids.has(id)) error(where, `要件编号 ${id} 重复`);
+      ids.add(id);
     }
-    if (clean && elements.map((e) => stripBlank(e.source_clause_quote)).join('') !== own) {
-      error(where, `权利要求 ${claim_no} 的引文按顺序拼接后不等于全文，有遗漏、重复或顺序错误`);
-    }
+    for (const problem of auditQuotes(claim_no, elements, text)) error(where, problem);
   }
 }
 

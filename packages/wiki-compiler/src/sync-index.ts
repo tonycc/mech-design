@@ -61,6 +61,8 @@ export async function importLibrary(db: Db, library: Library) {
     effectivePublication: record.effective_publication,
     textLanguage: record.text_language,
     parseState: record.parse_state,
+    splitProblem: record.split_problem ?? null,
+    sameModelReview: record.same_model_review ?? false,
     grantState: record.grant_state,
     relations: record.relations,
     domainSlots: record.domain_slots,

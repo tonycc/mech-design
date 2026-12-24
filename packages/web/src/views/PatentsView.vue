@@ -31,7 +31,7 @@ const families = computed(() => (expired.value ? dead.data.value : active.data.v
       <ScopeBar slots />
       <ElAlert v-if="!chosen" type="warning" :closable="false" title="请先选择部位" />
       <GapAlert v-if="!places.length" />
-      <GapAlert v-else-if="active.data.value" :countries="active.data.value.uncovered" />
+      <GapAlert v-else-if="active.data.value" :countries="active.data.value.uncovered" :unplaced="active.data.value.unplaced" />
     </template>
     <PageState v-if="state.error.value || state.loading.value" :loading="state.loading.value" :error="state.error.value" @retry="state.reload" />
     <template v-else-if="families">

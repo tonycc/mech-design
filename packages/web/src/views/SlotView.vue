@@ -35,7 +35,7 @@ const failures = (row: Row) => row.related.filter((k) => k.kind === 'failure_mod
     <ScopeBar />
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
-      <GapAlert :countries="data.risks?.uncovered ?? null" />
+      <GapAlert :countries="data.risks?.uncovered ?? null" :unplaced="data.unplaced" />
       <template v-if="data.risks">
         <template v-if="rows.length">
           <section class="content-panel content-panel--flush">

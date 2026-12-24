@@ -8,3 +8,7 @@ export * from './crawler.ts';
 export * from './patent-number.ts';
 export * from './fetch-family.ts';
 export * from './resolve-term.ts';
+export * from './verbatim-claim-auditor.ts';
+export * from './split-claims.ts';
+export * from './split-family.ts';
+export * from './split-report.ts';

@@ -92,6 +92,19 @@ export const pendingFetches = pgTable('pending_fetches', {
   nextTryAt: timestamp('next_try_at', { withTimezone: true }).notNull(),
 });
 
+/** 一处部位也定不下来的家族，还没有写入 records/，等平台负责人选定 */
+export const unplacedFamilies = pgTable('unplaced_families', {
+  familyId: text('family_id').primaryKey(),
+  domainId: text('domain_id').notNull(),
+  title: text('title').notNull(),
+  /** 抓取时输入的公开号，选定部位后用它再抓一次 */
+  request: text('request').notNull(),
+  /** 为什么没有部位 */
+  reason: text('reason').notNull(),
+  publications: jsonb('publications').$type<string[]>().notNull(),
+  heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** 大模型。密钥加密后保存，主密钥只在服务端环境变量里 */
 export const modelSettings = pgTable(
   'model_settings',

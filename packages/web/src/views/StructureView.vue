@@ -38,6 +38,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
     <template v-else>
       <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
       <ScopeBar v-if="choosing" />
+      <GapAlert v-if="data.unplaced" :countries="[]" :unplaced="data.unplaced" />
       <GapAlert v-if="!data.results" />
       <template v-else>
         <div class="status-tabs">
