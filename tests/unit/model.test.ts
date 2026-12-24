@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { callModel, isSecret, type ModelTarget, newSecret, seal, unseal } from '@mech-design/server';
+import { callModel, fetchModelIds, isSecret, type ModelTarget, newSecret, seal, unseal } from '@mech-design/server';
 import { isSameModel, METHODS, MODEL_STEPS, type ModelApi, ModelCreate, ModelUpdate } from '@mech-design/shared';
 import { ensureModelSecret } from '../../scripts/model-secret.ts';
 
@@ -102,6 +102,41 @@ it.each(['https://llm.example.test', 'https://llm.example.test/v1beta'])('Gemini
     text: '答案', url: 'https://llm.example.test/v1beta/models/model%2Fa:generateContent', headers: { ...json, 'x-goog-api-key': KEY }, redirect: 'manual',
     body: { systemInstruction: { parts: [{ text: '规则' }] }, contents: [{ role: 'user', parts: [{ text: '问题' }] }] },
   });
+});
+const idsOf = (api: ModelApi, answer: Response) => fetchModelIds(target(api), { fetch: async () => answer }).then((r) => r.ids, (e: Error) => e.message);
+it('模型列表去重、排序，不列不能对话的和不能填写的', async () => {
+  expect(await idsOf('openai', reply({ data: [{ id: 'b' }, { id: 'a' }, { id: 'b' }, { id: '' }, { id: 'x\ny' }, {}] }))).toEqual(['a', 'b']);
+  expect(await idsOf('openai', reply([{ id: 'b' }, { id: 'a' }]))).toEqual(['a', 'b']);
+  expect(await idsOf('gemini', reply({ models: [{ name: 'models/chat', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] }))).toEqual(['chat']);
+});
+it.each<[string, Response, string]>([
+  ['对方没有这个功能', reply('x', { status: 404 }), '这个地址没有提供模型列表'],
+  ['对方不支持读取', reply('x', { status: 405 }), '这个地址没有提供模型列表'],
+  ['密钥不对', reply('x', { status: 401 }), '密钥不对，或没有读取模型列表的权限'],
+  ['格式不对', reply('<html>'), '不是这种接口的格式'],
+  ['一个也没有', reply({ data: [] }), '没有列出任何模型'],
+  ['说明里带有密钥', reply({ error: { message: `bad ${KEY}` } }, { status: 400 }), '没有取到模型列表：对方不接受这个请求（400），请核对接口和地址'],
+])('取模型列表时%s，写明原因', async (_, answer, message) => {
+  const said = await idsOf('openai', answer);
+  expect(said).toContain(message);
+  expect(said).not.toContain(KEY);
+});
+const paged = async (api: ModelApi, page: (n: number) => object) => {
+  const urls: string[] = [];
+  const found = await fetchModelIds(target(api), { fetch: async (url) => { urls.push(String(url).split('/models')[1]!); return reply(page(urls.length)); } });
+  return { urls, ...found };
+};
+it('模型列表分页的取到最后一页', async () => {
+  const data = (n: number) => ({ data: [{ id: `m${n}` }], has_more: n < 2, last_id: `m${n}` });
+  expect(await paged('anthropic', data)).toEqual({ urls: ['?limit=1000', '?limit=1000&after_id=m1'], ids: ['m1', 'm2'], partial: false });
+  expect(await paged('openai', data)).toEqual({ urls: ['', '?after=m1'], ids: ['m1', 'm2'], partial: false });
+  expect(await paged('gemini', (n) => ({ models: [{ name: `models/m${n}` }], ...(n < 2 ? { nextPageToken: 'a/b' } : {}) })))
+    .toEqual({ urls: ['?pageSize=1000', '?pageSize=1000&pageToken=a%2Fb'], ids: ['m1', 'm2'], partial: false });
+});
+it('页数太多、没给下一页标记或总给同一页时停下，注明没有取全', async () => {
+  const more = (last_id?: string) => ({ data: [{ id: 'm' }], has_more: true, last_id });
+  const seen = await Promise.all([paged('anthropic', (n) => more(`m${n}`)), paged('openai', () => more()), paged('openai', () => more('m'))]);
+  expect(seen.map((r) => [r.urls.length, r.ids, r.partial])).toEqual([[10, ['m'], true], [1, ['m'], true], [2, ['m'], true]]);
 });
 it('没有密钥的不发认证信息', async () => {
   const { headers } = await ask(target('openai', undefined, null), reply({ choices: [{ finish_reason: 'stop', message: { content: '答案' } }] }));

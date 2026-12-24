@@ -35,23 +35,28 @@ const Url = line('地址', 500).superRefine((value, ctx) => {
   if (/\/(?:chat\/completions|messages)\/*$|:generateContent$/.test(value)) wrong('地址不用写到具体的调用路径，请去掉最后一段');
 }).transform((value) => value.replace(/\/+$/, ''));
 
-export const ModelSettings = z.strictObject({
-  name: line('名称', 60),
-  api: z.enum(MODEL_APIS, '没有选择接口'),
-  url: Url,
-  model: line('模型', 200),
-});
+const place = { api: z.enum(MODEL_APIS, '没有选择接口'), url: Url };
+const Model = line('模型', 200);
+export const isModelId = (value: string) => Model.safeParse(value).data === value;
+export const ModelSettings = z.strictObject({ name: line('名称', 60), ...place, model: Model });
 export type ModelSettings = z.infer<typeof ModelSettings>;
 
 /** 只收可见的英文字符：带换行或中文的发不出去，报错时还会露出原文 */
 export const ModelKey = z.string('密钥不正确').trim().min(1, '没有填写密钥').max(4000, '密钥太长').regex(/^[\x21-\x7e]+$/, '密钥只能是英文字母、数字和符号，中间不能有空格');
 
-const revision = z.int('版本不正确').min(1, '版本不正确').max(2_147_483_647, '版本不正确');
+const int = (what: string) => z.int(`${what}不正确`).min(1, `${what}不正确`).max(2_147_483_647, `${what}不正确`);
+const revision = int('版本');
 /** 内部部署的可以没有密钥 */
 export const ModelCreate = z.strictObject({ settings: ModelSettings, key: ModelKey.optional() });
 export type ModelCreate = z.infer<typeof ModelCreate>;
+/** 还没保存时，用所填的地址和密钥取模型列表。修改时写 id，不填密钥就用已保存的 */
+export const ModelSource = z.strictObject({ ...place, key: ModelKey.optional(), id: int('编号').optional() });
+export type ModelSource = z.infer<typeof ModelSource>;
+/** 保存前测试 */
+export const ModelTrial = ModelSource.extend({ model: Model });
+export type ModelTrial = z.infer<typeof ModelTrial>;
 /** 不填密钥表示沿用原来的 */
 export const ModelUpdate = ModelCreate.extend({ revision });
 export type ModelUpdate = z.infer<typeof ModelUpdate>;
 export const ModelRevision = z.strictObject({ revision });
-export const StepModel = z.strictObject({ modelId: z.int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确').nullable() });
+export const StepModel = z.strictObject({ modelId: int('编号').nullable() });

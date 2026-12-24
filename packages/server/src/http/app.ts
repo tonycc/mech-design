@@ -1,11 +1,11 @@
 import fastifyStatic from '@fastify/static';
-import { DataSourceUpdate, Jurisdiction, ModelCreate, ModelRevision, ModelStep, ModelUpdate, StepModel, TermDecision } from '@mech-design/shared';
+import { DataSourceUpdate, Jurisdiction, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, StepModel, TermDecision } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { countUnplaced } from '../db/fetching.ts';
-import { createModel, deleteModel, listModels, setStepModel, testModel, updateModel } from '../db/models.ts';
+import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
@@ -80,8 +80,11 @@ export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSe
     app.get('/api/data-sources', () => listDataSources(db));
     app.put('/api/data-sources/:id', async (r) => found(await updateDataSource(db, parse(RowId, id(r.params)), parse(DataSourceUpdate, r.body))));
     app.get('/api/models', () => listModels(db, modelSecret));
-    app.post('/api/models', (r) => createModel(db, parse(ModelCreate, r.body), modelSecret));
-    app.put('/api/models/:id', async (r) => found(await updateModel(db, parse(RowId, id(r.params)), parse(ModelUpdate, r.body), modelSecret)));
+    const passed: PassedTrials = new Set();
+    app.post('/api/model-ids', (r) => listModelIds(db, parse(ModelSource, r.body), modelSecret));
+    app.post('/api/model-trials', (r) => tryModel(db, parse(ModelTrial, r.body), passed, modelSecret));
+    app.post('/api/models', (r) => createModel(db, parse(ModelCreate, r.body), passed, modelSecret));
+    app.put('/api/models/:id', async (r) => found(await updateModel(db, parse(RowId, id(r.params)), parse(ModelUpdate, r.body), passed, modelSecret)));
     app.delete('/api/models/:id', async (r) => found(await deleteModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision)));
     app.post('/api/models/:id/test', async (r) => found(await testModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision, modelSecret)));
     app.put('/api/model-steps/:id', (r) => setStepModel(db, parse(ModelStep, id(r.params)), parse(StepModel, r.body).modelId));
@@ -112,5 +115,6 @@ export interface Api {
   failures: Awaited<ReturnType<typeof findFailures>>;
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
   models: Awaited<ReturnType<typeof listModels>>;
+  modelIds: Awaited<ReturnType<typeof listModelIds>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
 }
