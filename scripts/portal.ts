@@ -82,18 +82,14 @@ async function demoDatabase(url: string): Promise<string> {
   return target.href;
 }
 
-/** 导入是整体替换，所以把仓库里的品类和虚构品类放到一起，一次导入 */
-function readRecords() {
-  if (!demo) return readLibrary(ROOT);
+/** 导入是整体替换，所以把仓库里的品类和虚构品类放到一起，一次导入。页面上的改动也只写进这份副本，退出时删除 */
+function demoLibrary(): string {
   const merged = mkdtempSync(join(tmpdir(), 'mech-portal-'));
-  try {
-    for (const from of [ROOT, DEMO_LIBRARY]) {
-      for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
-    }
-    return readLibrary(merged);
-  } finally {
-    rmSync(merged, { recursive: true, force: true });
+  process.once('exit', () => rmSync(merged, { recursive: true, force: true }));
+  for (const from of [ROOT, DEMO_LIBRARY]) {
+    for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
   }
+  return merged;
 }
 
 try {
@@ -110,7 +106,8 @@ const url = demo ? await demoDatabase(base) : base;
 const { db, close } = connect(url);
 await migrateAll(db, { collection: true });
 
-const library = readRecords();
+const libraryRoot = demo ? demoLibrary() : ROOT;
+const library = readLibrary(libraryRoot);
 const errors = checkLibrary(library).filter((i) => i.level === 'error');
 if (errors.length) {
   console.error(`有 ${errors.length} 处不合格，没有导入：`);
@@ -170,7 +167,7 @@ function startApi() {
   const restarted = launched;
   launched = true;
   stopApi();
-  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url } }));
+  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: libraryRoot } }));
   const slow = setTimeout(() => console.error('接口 10 秒还没有启动好，请检查刚改的代码；保存后会重新启动'), 10_000);
   child.once('message', (actual) => {
     clearTimeout(slow);
@@ -203,7 +200,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 // 不用 Vite 的监听：改了 vite.config.ts 后它会重建，原来登记的就失效了
 let timer: NodeJS.Timeout | undefined;
-for (const name of ['server', 'shared']) {
+for (const name of ['server', 'shared', 'wiki-compiler']) {
   watch(join(ROOT, 'packages', name, 'src'), { recursive: true }, () => {
     clearTimeout(timer);
     timer = setTimeout(startApi, 200);

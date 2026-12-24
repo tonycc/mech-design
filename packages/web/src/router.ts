@@ -10,6 +10,7 @@ import SlotView from './views/SlotView.vue';
 import SourcesView from './views/SourcesView.vue';
 import StatusView from './views/StatusView.vue';
 import StructureView from './views/StructureView.vue';
+import TermsView from './views/TermsView.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -37,6 +38,7 @@ export const router = createRouter({
     { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
     { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
     { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources' } },
+    { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms' } },
     { path: '/:rest(.*)*', redirect: '/kb' },
   ],
 });

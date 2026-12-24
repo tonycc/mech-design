@@ -16,8 +16,20 @@ export const StructureTerm = z.strictObject({
   /** 该用语包含的具体零件，范围比用语本身小 */
   includes: z.array(nonEmpty).default([]),
   key: z.boolean(),
+  /** 候选用语：还没有确定是新用语，还是已有用语的另一种叫法。可以用于专利要件，不能用于结构方案 */
+  candidate: z.literal(true).optional(),
+}).superRefine((t, ctx) => {
+  if (t.candidate && t.includes.length) ctx.addIssue({ code: 'custom', path: ['includes'], message: '候选用语先不写所含零件，转为正式用语后再写' });
 });
 export type StructureTerm = z.infer<typeof StructureTerm>;
+/** 页面上显示的名称，候选用语要能一眼认出 */
+export const termLabel = (t: StructureTerm, short = false) => `${(short && t.short_name) || t.name}${t.candidate ? '（候选）' : ''}`;
+
+/** 对候选用语的处理：into 为 null 时转为正式用语，否则并入该用语 */
+export const TermDecision = z
+  .strictObject({ into: id.nullable(), sameScope: z.boolean() })
+  .refine((d) => d.into === null || d.sameScope, '含义和范围完全相同才能并入，请先确认');
+export type TermDecision = z.infer<typeof TermDecision>;
 export const StructureTermsFile = z.strictObject({ structure_terms: z.array(StructureTerm) });
 
 export const ComponentSlot = z.strictObject({ id, name: nonEmpty });
