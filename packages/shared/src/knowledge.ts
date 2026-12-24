@@ -70,3 +70,4 @@ export const KnowledgeFile = z.strictObject({
   references: z.array(ReferenceRecord).default([]),
   knowledge: z.array(KnowledgeRecord),
 });
+export type KnowledgeFile = z.infer<typeof KnowledgeFile>;

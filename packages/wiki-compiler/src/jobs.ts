@@ -6,6 +6,7 @@ import {
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
+import { ingestUploadedPatent } from './ingest/upload-file.ts';
 import { readGood } from './family-records.ts';
 import { type Library, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
@@ -32,7 +33,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   // 不是第一次运行的，上次可能写了记录却没有发布
   const resumed = job.runs > 1;
   let step = job.step;
-  let written = resumed || job.kind === 'fetch';
+  let written = resumed || job.kind === 'fetch' || job.kind === 'upload';
   // 按先后写入，等写完再进入下一步
   let writes = Promise.resolve();
   let writeError: unknown;
@@ -78,11 +79,23 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     if (step === 'fetch' || step === 'place') {
       let familyId = job.request;
       if (step === 'place') enter('fetch');
-      if (job.kind === 'retry') {
+      if (job.kind === 'upload') {
+        const uploadId = job.place.uploadId;
+        if (!uploadId) throw new UserError('上传任务缺少原件记录');
+        const result = await ingestUploadedPatent(uploadId, fetching, job.place, held);
+        for (const n of result.notes) log('warn', n);
+        if (result.state !== 'done') {
+          log('warn', '没有写入，等待选定部位');
+          return { state: 'needs_slots' };
+        }
+        familyId = result.familyId;
+        targets = result.fetched;
+      } else if (job.kind === 'retry') {
         const result = await retryFamily(familyId, fetching, held, resumed || options.retryAll === true);
         for (const n of result.notes) log('warn', n);
         targets = result.fetched;
       } else {
+        if (job.kind === 'fetch' && job.place.query) log('ok', `检索式：${job.place.query}`);
         const input = job.kind === 'members' ? memberOf(readLibrary(root), familyId) : job.request;
         if (!input) return { state: 'done' };
         const known = new Set(readLibrary(root).families.flatMap((f) => f.record.members));

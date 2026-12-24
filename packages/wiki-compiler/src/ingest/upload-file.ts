@@ -1,0 +1,393 @@
+// 上传文件（论文、标准、手册、厂商资料与专利原件），保存原件并接入处理流程
+
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  attachUploadJob, clearUnplaced, type Db, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError, withFetchLock,
+} from '@mech-design/server';
+import { formatFromName, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
+import { parse, stringify } from 'yaml';
+import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
+import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
+import { type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf } from '../fetch-family.ts';
+import { COMMON, type Family, type Library, readLibrary } from '../library.ts';
+import { cleanNumber, docIdOf, notMember, pageLanguages } from '../patent-number.ts';
+import { readPageFacts } from '../patent-page.ts';
+import { pageFetcher, writeWhole } from '../sources/page-fetcher.ts';
+import { importLibrary } from '../sync-index.ts';
+import { extractText, verifyFileBytes } from './extract-text.ts';
+import { parsePlainPatent } from './patent-plain.ts';
+
+const packageDir = (domain: string) => (domain === COMMON ? COMMON : `domains/${domain}`);
+
+function decodeBase64(raw: string): Buffer {
+  const cleaned = raw.replace(/\s+/g, '');
+  if (!cleaned || cleaned.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) {
+    throw new UserError('上传的文件内容编码不正确');
+  }
+  const estimated = Math.floor((cleaned.length * 3) / 4);
+  if (estimated > UPLOAD_MAX_BYTES + 4) {
+    throw new UserError(`文件超过 ${Math.round(UPLOAD_MAX_BYTES / 1024 / 1024)} MB 上限`);
+  }
+  return Buffer.from(cleaned, 'base64');
+}
+
+function nextRefId(existing: Iterable<string>): string {
+  let max = 0;
+  for (const id of existing) {
+    const m = /^REF-(\d+)$/.exec(id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `REF-${String(max + 1).padStart(3, '0')}`;
+}
+
+function appendReference(root: string, domain: string, ref: ReferenceRecord): Changes {
+  const rel = `${packageDir(domain)}/records/knowledge/references.yaml`;
+  const full = join(root, rel);
+  const existing = existsSync(full) ? (parse(readFileSync(full, 'utf8')) as Partial<KnowledgeFile> | null) : null;
+  const content: KnowledgeFile = {
+    references: [...(existing?.references ?? []), ref],
+    knowledge: existing?.knowledge ?? [],
+  };
+  return new Map([[rel, stringify(content, { lineWidth: 0 })]]);
+}
+
+function findFamilyByNumber(library: Library, publication: string): Family | undefined {
+  return library.families.find((f) => f.patents.some(({ record }) => record.publications.includes(publication) || record.doc_id === publication));
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  const code = (e as { code?: string; cause?: { code?: string } } | undefined)?.code ?? (e as { cause?: { code?: string } } | undefined)?.cause?.code;
+  return code === '23505';
+}
+
+export interface UploadResult {
+  upload: UploadedFile;
+  jobId: number | null;
+}
+
+/** 上传文件或登记非专利出处。同一文件按 SHA-256 去重；非专利登记出处立即发布；专利原件排队走专利流程 */
+export async function uploadFile(
+  { db, root, runsJobs }: { db: Db; root: string; runsJobs: boolean },
+  input: UploadCreate,
+): Promise<UploadResult> {
+  const linkOnly = input.kind === 'product_literature' && !input.fileName && !input.contentBase64 && Boolean(input.url);
+  let format: UploadFormat | null = null;
+  let bytes: Buffer | null = null;
+  let sha256: string | null = null;
+
+  if (!linkOnly) {
+    format = formatFromName(input.fileName ?? '');
+    if (!format) throw new UserError('不支持这种文件格式，只支持 PDF、HTML 和 TXT');
+    bytes = decodeBase64(input.contentBase64 ?? '');
+    verifyFileBytes(format, bytes);
+    sha256 = createHash('sha256').update(bytes).digest('hex');
+    const duplicate = await findUploadBySha256(db, sha256);
+    if (duplicate) {
+      throw new UserError(`已有同一文件（${duplicate.fileName ?? duplicate.title}），没有重复上传`);
+    }
+  } else {
+    const duplicate = await findUploadByUrl(db, input.url!);
+    if (duplicate) throw new UserError(`这个链接已经登记过（${duplicate.title}），没有重复登记`);
+  }
+
+  if (input.kind === 'patent') {
+    if (!runsJobs) throw new UserError('这里不运行任务，请用 pnpm dev 启动门户，不加 --demo');
+    const publication = cleanNumber(input.publication ?? '');
+    if (!publication) throw new UserError(`“${input.publication}”不像公开号。请填写带国家代码的公开号，如 US1234567B2`);
+    const excluded = notMember(publication);
+    if (excluded) throw new UserError(`${publication} 不能作为专利原件导入：${excluded.reason}`);
+
+    const library = readLibrary(root);
+    const vocabulary = input.domain === COMMON ? undefined : library.vocabularies.get(input.domain);
+    if (!vocabulary) throw new UserError(`没有品类 ${input.domain}`);
+    const wrongSlots = input.slots.filter((s) => !vocabulary.slots.has(s));
+    if (wrongSlots.length) throw new UserError(`${input.domain} 没有部位 ${wrongSlots.join('、')}`);
+
+    const existingFamily = findFamilyByNumber(library, publication);
+    if (existingFamily && existingFamily.packageId !== COMMON && existingFamily.packageId !== input.domain) {
+      const existingName = library.vocabularies.get(existingFamily.packageId)?.name ?? existingFamily.packageId;
+      throw new UserError(`${publication} 已在品类“${existingName}”中，请选择该品类`);
+    }
+
+    const packageId = existingFamily?.packageId ?? input.domain;
+    let writtenAbs: string | null = null;
+
+    try {
+      const created = await db.transaction(async (tx) => {
+        const upload = await insertUpload(tx, {
+          refId: null,
+          domainId: packageId,
+          kind: 'patent',
+          fileName: input.fileName ?? null,
+          format,
+          path: null,
+          sha256,
+          publication,
+          title: publication,
+          authorOrPublisher: null,
+          edition: null,
+          url: input.url || null,
+          jobId: null,
+        });
+        const { id: jobId } = await enqueueManualJob(tx, 'upload', publication, {
+          domain: packageId,
+          ...(input.slots.length ? { slots: input.slots } : {}),
+          uploadId: upload.id,
+        });
+        // 以自增 upload.id 命名，避免并发上传互相覆盖或误删已入库原件
+        const rawRel = `${rawDirOf(packageId)}/${publication}.upload.${upload.id}.${sha256!.slice(0, 8)}.${format}`;
+        const rawAbs = join(root, rawRel);
+        await attachUploadJob(tx, upload.id, jobId, rawRel);
+        writeWhole(rawAbs, bytes!);
+        writtenAbs = rawAbs;
+        return { upload: { ...upload, path: rawRel, jobId }, jobId };
+      });
+      return created;
+    } catch (e) {
+      if (writtenAbs) rmSync(writtenAbs, { force: true });
+      if (isUniqueViolation(e)) {
+        const constraint = (e as { constraint?: string; cause?: { constraint?: string } }).constraint
+          ?? (e as { cause?: { constraint?: string } }).cause?.constraint;
+        if (constraint === 'ingest_jobs_open') throw new UserError(`${publication} 已在排队或处理中，请等它结束后再上传`);
+        throw new UserError('已有同一文件，没有重复上传');
+      }
+      throw e;
+    }
+  }
+
+  // 非专利文件或链接：登记出处到 records/knowledge/references.yaml 并立即发布
+  return withFetchLock(db, async (alive) => {
+    const library = readGood(root);
+    if (!library.vocabularies.has(input.domain)) throw new UserError(`没有品类 ${input.domain}`);
+    if (sha256) {
+      const duplicate = await findUploadBySha256(db, sha256);
+      if (duplicate) throw new UserError(`已有同一文件（${duplicate.fileName ?? duplicate.title}），没有重复上传`);
+    } else if (linkOnly) {
+      const duplicate = await findUploadByUrl(db, input.url!);
+      if (duplicate) throw new UserError(`这个链接已经登记过（${duplicate.title}），没有重复登记`);
+    }
+    const usedRefIds = new Set([...library.references.map((r) => r.record.ref_id), ...(await listUploadRefIds(db))]);
+    const refId = nextRefId(usedRefIds);
+    const rawRel = bytes && format ? `${packageDir(input.domain)}/raw/documents/${refId}.${format}` : null;
+    const rawAbs = rawRel ? join(root, rawRel) : null;
+
+    const reference: ReferenceRecord = {
+      ref_id: refId,
+      kind: input.kind as ReferenceRecord['kind'],
+      title: input.title!,
+      author_or_publisher: input.authorOrPublisher!,
+      edition: input.edition!,
+      ...(input.url ? { url: input.url } : {}),
+    };
+    const changes = appendReference(root, input.domain, reference);
+    const errors = tryChanges(root, changes);
+    if (errors.length) {
+      throw new UserError(`出处校验不通过，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+    }
+
+    const refRel = `${packageDir(input.domain)}/records/knowledge/references.yaml`;
+    const refAbs = join(root, refRel);
+    const beforeRef = existsSync(refAbs) ? readFileSync(refAbs, 'utf8') : null;
+
+    alive();
+    if (rawAbs && bytes) writeWhole(rawAbs, bytes);
+    let upload: UploadedFile;
+    let wroteRef = false;
+    try {
+      write(root, changes);
+      wroteRef = true;
+      upload = await insertUpload(db, {
+        refId,
+        domainId: input.domain,
+        kind: input.kind,
+        fileName: input.fileName ?? null,
+        format,
+        path: rawRel,
+        sha256,
+        publication: null,
+        title: input.title!,
+        authorOrPublisher: input.authorOrPublisher!,
+        edition: input.edition!,
+        url: input.url || null,
+        jobId: null,
+      });
+    } catch (e) {
+      if (wroteRef) {
+        if (beforeRef === null) rmSync(refAbs, { force: true });
+        else writeWhole(refAbs, beforeRef);
+      }
+      if (rawAbs) rmSync(rawAbs, { force: true });
+      if (isUniqueViolation(e)) throw new UserError('已有同一文件，没有重复上传');
+      throw e;
+    }
+
+    try {
+      await importLibrary(db, readLibrary(root));
+    } catch (e) {
+      console.error(e);
+      throw new UserError('文件与出处已保存，但未能发布到门户。请排除报错后运行 pnpm records:import');
+    }
+    return { upload, jobId: null };
+  });
+}
+
+export interface IngestUploadResult {
+  state: 'done' | 'unplaced';
+  familyId: string;
+  notes: string[];
+  fetched: string[];
+}
+
+/** 运行上传专利原件的解析与写入步骤：库里已有的补齐原文，新专利按专利流程建档并标注部位 */
+export async function ingestUploadedPatent(
+  uploadId: number,
+  options: FetchOptions,
+  place: { domain?: string; slots?: string[] },
+  { job, alive }: HeldJob,
+): Promise<IngestUploadResult> {
+  const { db, root, onMember, onWrite, onPlace, split } = options;
+  const file = await getUpload(db, uploadId);
+  if (!file || file.kind !== 'patent' || !file.publication || !file.path || !file.format) {
+    throw new UserError('找不到上传的专利原件记录');
+  }
+  const abs = join(root, file.path);
+  if (!existsSync(abs)) throw new UserError(`找不到已保存的原件文件：${file.path}`);
+
+  const publication = file.publication;
+  const bytes = readFileSync(abs);
+  const library = readGood(root);
+  const existingFamily = findFamilyByNumber(library, publication);
+  const packageId = existingFamily?.packageId ?? place.domain ?? file.domainId;
+  const slots = place.slots ?? [];
+  const defaultUrl = file.url ?? `https://patents.google.com/patent/${publication}`;
+
+  const notes: string[] = [];
+  let crawl: Crawl;
+  let crawledOnline = false;
+
+  // 尝试把 HTML 当作 Google Patents 专利页解析
+  let parsedAsPatentPage = false;
+  if (file.format === 'html') {
+    const html = new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, '');
+    const facts = readPageFacts(html);
+    if (facts.publication) {
+      parsedAsPatentPage = true;
+      const pagePub = cleanNumber(facts.publication);
+      if (pagePub !== publication) {
+        throw new UserError(`原件是 ${facts.publication}，不是 ${publication}`);
+      }
+      const docId = docIdOf(facts.application ?? publication);
+      const parsed = readText(html, docId, publication);
+      if (parsed.outcome === 'failed' || parsed.outcome === 'not_fetched') {
+        throw new UserError(`上传的专利页解析未通过：${parsed.problems.join('；') || '缺少原文'}`);
+      }
+      const uploadedPage = { html, url: defaultUrl, rawFile: file.path };
+
+      if (!existingFamily && (await sourcesReady(db))) {
+        // 新家族且有启用数据源：用上传页作种子继续抓取同族其余成员
+        const online = pageFetcher({
+          db, root, jobId: job.id, sources: await patentSources(db), since: job.since, pretendMissing: new Set(options.pretendMissing ?? []), ...options.tools, rawDir: rawDirOf(packageId),
+        });
+        const getPage: GetPage = async (pub, lang, source) => {
+          alive();
+          if (pub === publication && source === 0) return uploadedPage;
+          return online(pub, lang, source);
+        };
+        const stored = new Map(library.families.flatMap((f) => f.patents).flatMap(({ record }) => record.publications.map((p) => [p, { docId: record.doc_id, publications: record.publications }] as const)));
+        crawl = await crawlFamily(publication, getPage, { stored, ...(onMember ? { onMember } : {}) });
+        crawledOnline = true;
+      } else {
+        if (!existingFamily) notes.push('数据源未启用，仅导入上传的这一件专利');
+        const listed = facts.publications.map((r) => r.publication).filter((p): p is string => Boolean(p && !notMember(p)));
+        const lang = pageLanguages(publication).length === 2 ? pageLanguages(publication)[0]! : (facts.language ?? pageLanguages(publication)[0]!);
+        const member: Member = {
+          docId,
+          publications: [...new Set([publication, ...listed])],
+          effective: publication,
+          outcome: parsed.outcome,
+          text: parsed.text && { ...parsed.text, doc_id: docId },
+          language: lang,
+          page: uploadedPage,
+          facts,
+          url: defaultUrl,
+          problems: parsed.problems,
+          transient: false,
+        };
+        onMember?.(member);
+        crawl = { seed: member, members: [member], excluded: [], sharedPriority: [], misplaced: [], relations: new Map() };
+      }
+    }
+  }
+
+  if (!parsedAsPatentPage) {
+    const { text } = await extractText(file.format, bytes);
+    if (!text.trim()) {
+      throw new UserError(file.format === 'pdf' ? '这份 PDF 没有可提取的文字，可能是扫描件' : '文件里没有可读取的文字');
+    }
+    const parsed = parsePlainPatent(text, publication, publication);
+    if (parsed.outcome === 'failed') {
+      throw new UserError(`专利原件解析未通过：${parsed.problems.join('；')}`);
+    }
+    const member: Member = {
+      docId: publication,
+      publications: [publication],
+      effective: publication,
+      outcome: parsed.outcome,
+      text: parsed.text,
+      language: parsed.language,
+      page: { html: '', url: defaultUrl, rawFile: file.path },
+      facts: parsed.title
+        ? {
+            publication, application: undefined, title: parsed.title, assignee: undefined, status: undefined, expiration: undefined,
+            language: parsed.language, publications: [], family: [], parents: [], children: [], priorities: [], others: [],
+          }
+        : undefined,
+      url: defaultUrl,
+      problems: parsed.problems,
+      transient: false,
+    };
+    onMember?.(member);
+    crawl = { seed: member, members: [member], excluded: [], sharedPriority: [], misplaced: [], relations: new Map() };
+  }
+
+  const same = library.families.filter((f) =>
+    f.patents.some(({ record }) => crawl!.members.some((m) => record.doc_id === m.docId || record.publications.some((p) => m.publications.includes(p)))),
+  );
+  if (same.length > 1) throw new UserError(`这个家族的成员分在库里的几个家族：${same.map((f) => f.record.family_id).join('、')}，请先合并`);
+  const family = same[0] ?? existingFamily;
+  const familyId = family?.record.family_id ?? `FAM-${(crawl!.seed ?? crawl!.members[0]!).docId}`;
+  const target: Target = {
+    packageId: family?.packageId ?? packageId,
+    family,
+    familyId,
+    slots: slots.length ? { [packageId]: slots } : {},
+  };
+  const publications = crawl!.members.flatMap((m) => m.publications);
+  const writing = () => { alive(); onWrite?.(); };
+
+  if (!family && !slots.length) {
+    if (!split) throw new UserError('新家族没有指明部位');
+    const found = await placeNewFamily(
+      { db, split, onPlace },
+      library,
+      packageId,
+      planFamily(root, crawl!, target, localToday(), false).records,
+      byTitle(crawl!.members)[0]?.facts?.title ?? familyId,
+      alive,
+    );
+    if ('reason' in found) {
+      await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: publication, publications, reason: found.reason });
+      return { state: 'unplaced', familyId, notes: [...notes, found.reason], fetched: [] };
+    }
+    target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);
+  }
+
+  // 只有实际在线整簇抓取过才算全族核查；离线单件解析命中已有家族时按 partial 合并
+  const plan = writeFamily(root, crawl!, target, localToday(), !crawledOnline && Boolean(family), writing);
+  await clearUnplaced(db, publications);
+  await settlePending(db, plan.settled);
+  notes.push(...plan.notes);
+  return { state: 'done', familyId, notes, fetched: newlyFetched(plan, family) };
+}

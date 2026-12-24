@@ -1,12 +1,9 @@
 // 只看号码本身就能确定的事：哪一局、什么权利、有没有授权、是不是译本
 
-import { EPC_STATES, PatentOffice, type PATENT_RIGHT_TYPES, type GRANT_STATES } from '@mech-design/shared';
+import { cleanPatentNumber, EPC_STATES, PatentOffice, type PATENT_RIGHT_TYPES, type GRANT_STATES } from '@mech-design/shared';
 
 /** 整理输入的公开号：去掉空格、逗号、横线和斜线。不像公开号的返回 undefined */
-export function cleanNumber(input: string): string | undefined {
-  const value = input.normalize('NFKC').toUpperCase().replace(/[\s,/\-]+/g, '');
-  return /^[A-Z]{2}[A-Z]{0,2}\d{4,}(?:[A-Z]\d?)?$/.test(value) ? value : undefined;
-}
+export const cleanNumber = cleanPatentNumber;
 
 export const officeOf = (publication: string): string => publication.slice(0, 2);
 /** 文献种类代码，如 A1、B2；没写时为空 */

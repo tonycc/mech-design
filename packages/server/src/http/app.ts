@@ -1,5 +1,7 @@
 import fastifyStatic from '@fastify/static';
-import { DataSourceUpdate, JOB_KINDS, Jurisdiction, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision } from '@mech-design/shared';
+import {
+  DataSourceUpdate, JOB_KINDS, Jurisdiction, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PatentListImport, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+} from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
@@ -12,6 +14,7 @@ import {
 } from '../db/portal.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
+import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
 
 /** 按本机时区取今天；用 UTC 的话，早上 8 点前会差一天 */
 const localToday = () => {
@@ -28,8 +31,17 @@ const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
 /** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm 改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, modelSecret, today = localToday }: {
-  db: Db; webRoot?: string; collection?: boolean; runsJobs?: boolean; resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>; modelSecret?: string | undefined; today?: () => string;
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, uploadFile, importPatentList, createManualKnowledge, modelSecret, today = localToday }: {
+  db: Db;
+  webRoot?: string;
+  collection?: boolean;
+  runsJobs?: boolean;
+  resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>;
+  uploadFile?: (input: UploadCreate) => Promise<{ upload: UploadedFile; jobId: number | null }>;
+  importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
+  createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
+  modelSecret?: string | undefined;
+  today?: () => string;
 }) {
   const app = fastify({ routerOptions: { maxParamLength: 200 } });
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
@@ -43,6 +55,9 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   };
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof UserError) return reply.code(error.statusCode ?? 400).send({ message: error.message });
+    if (error.statusCode === 413) {
+      return reply.code(413).send({ message: request.url.startsWith('/api/uploads') ? '文件超过 30 MB 上限' : '请求内容过大' });
+    }
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
     console.error(error);
     return reply.code(500).send({ message: `${request.method === 'GET' ? '读取' : '保存'}失败，请查看启动门户的窗口里的报错` });
@@ -113,6 +128,17 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
         return {};
       });
     }
+    app.get('/api/uploads', () => listUploads(db));
+    app.get('/api/manual-sources', () => listManualSources(db));
+    if (uploadFile) {
+      app.post('/api/uploads', { bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body)));
+    }
+    if (importPatentList) {
+      app.post('/api/uploads/patent-list', (r) => importPatentList(parse(PatentListImport, r.body)));
+    }
+    if (createManualKnowledge) {
+      app.post('/api/knowledge/manual', (r) => createManualKnowledge(parse(ManualKnowledgeCreate, r.body)));
+    }
   }
   if (webRoot) app.register(fastifyStatic, { root: webRoot });
   return app;
@@ -139,4 +165,9 @@ export interface Api {
   job: NonNullable<Awaited<ReturnType<typeof getJob>>>;
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
+  uploads: Awaited<ReturnType<typeof listUploads>>;
+  manualSources: Awaited<ReturnType<typeof listManualSources>>;
+  uploadCreated: { upload: UploadedFile; jobId: number | null };
+  patentListImported: { jobs: { id: number; request: string }[]; query: string };
+  manualKnowledgeCreated: { recordId: string; kind: ManualKnowledgeCreate['kind']; source: string };
 }

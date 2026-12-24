@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-/** fetch 手动抓取；retry 自动重试没取全的；status 复查法律状态；members 查找家族新成员 */
-export const JOB_KINDS = ['fetch', 'retry', 'status', 'members'] as const;
+/** fetch 手动抓取；upload 上传专利原件；retry 自动重试没取全的；status 复查法律状态；members 查找家族新成员 */
+export const JOB_KINDS = ['fetch', 'upload', 'retry', 'status', 'members'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 /** needs_slots 没有写入：没有指明品类，或整个家族标不出部位；closed 不再处理 */
 export const JOB_STATES = ['queued', 'running', 'done', 'needs_slots', 'failed', 'closed'] as const;
@@ -17,6 +17,7 @@ export const JOB_STEP_NAME: Record<JobStep, string> = {
 /** 各类任务依次经过的步骤；新家族没有指明部位的才有“标注部位” */
 export const STEPS_OF: Record<JobKind, JobStep[]> = {
   fetch: ['fetch', 'place', 'publish', 'split', 'publish_split'],
+  upload: ['fetch', 'place', 'publish', 'split', 'publish_split'],
   retry: ['fetch', 'publish', 'split', 'publish_split'],
   members: ['fetch', 'publish', 'split', 'publish_split'],
   status: ['check'],

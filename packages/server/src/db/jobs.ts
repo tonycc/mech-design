@@ -14,21 +14,51 @@ const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : 'fe
 /** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
 const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
 
-const fresh = (kind: JobKind, request: string, place: Row['place']) => ({ kind, request, place, familyId: kind === 'fetch' ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
+const fresh = (kind: JobKind, request: string, place: Row['place']) => ({ kind, request, place, familyId: kind === 'fetch' || kind === 'upload' ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
 /** 排队。同一件事已在排队或运行的不重复；以前失败的从头再来，保留运行次数，好让上次没有拆完的接着拆；自动排队的不重开接连中断而停下的，那要由人决定 */
 export async function enqueueJobs(db: Db | Tx, kind: JobKind, requests: string[], place: Row['place'] = {}): Promise<void> {
   for (const request of requests) {
     const values = { ...fresh(kind, request, place), state: 'queued' as const };
-    await db.insert(ingestJobs).values(values).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} = 'failed' and (${ingestJobs.kind} = 'fetch' or ${ingestJobs.interruptions} < ${MAX_INTERRUPTIONS})` });
+    await db.insert(ingestJobs).values(values).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} = 'failed' and (${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.interruptions} < ${MAX_INTERRUPTIONS})` });
   }
+}
+/** 排队单个手动任务（抓取或上传）并返回任务编号；同公开号已在排队或运行的 upload 拒绝覆盖，旧失败的 upload 先关闭再新建独立任务 */
+export async function enqueueManualJob(db: Db | Tx, kind: 'fetch' | 'upload', request: string, place: Row['place']): Promise<{ id: number; updatedPlace: boolean }> {
+  if (kind === 'upload') {
+    const [active] = await db
+      .select({ id: ingestJobs.id })
+      .from(ingestJobs)
+      .where(and(eq(ingestJobs.kind, 'upload'), eq(ingestJobs.request, request), inArray(ingestJobs.state, ['queued', 'running'])));
+    if (active) throw new UserError(`${request} 已在排队或处理中，请等它结束后再上传`);
+    await db
+      .update(ingestJobs)
+      .set({ state: 'closed' })
+      .where(and(eq(ingestJobs.kind, 'upload'), eq(ingestJobs.request, request), eq(ingestJobs.state, 'failed')));
+    const [inserted] = await db
+      .insert(ingestJobs)
+      .values({ ...fresh('upload', request, place), state: 'queued' as const })
+      .returning({ id: ingestJobs.id });
+    return { id: inserted!.id, updatedPlace: true };
+  }
+  const same = and(eq(ingestJobs.kind, kind), eq(ingestJobs.request, request), OPEN);
+  const values = { ...fresh(kind, request, place), state: 'queued' as const };
+  await db.insert(ingestJobs).values(values).onConflictDoUpdate({
+    target: [ingestJobs.kind, ingestJobs.request],
+    targetWhere: OPEN,
+    set: values,
+    setWhere: sql`${ingestJobs.state} = 'failed'`,
+  });
+  let updatedPlace = true;
+  if (Object.keys(place).length) {
+    const { rowCount } = await db.update(ingestJobs).set({ place }).where(and(eq(ingestJobs.kind, 'fetch'), eq(ingestJobs.request, request), eq(ingestJobs.state, 'queued'), inArray(ingestJobs.step, ['fetch', 'place'])));
+    updatedPlace = Boolean(rowCount) || (await db.$count(ingestJobs, and(eq(ingestJobs.kind, 'fetch'), eq(ingestJobs.request, request), inArray(ingestJobs.state, ['queued', 'running']), sql`${ingestJobs.place} = ${JSON.stringify(place)}::jsonb`))) > 0;
+  }
+  const [row] = await db.select({ id: ingestJobs.id }).from(ingestJobs).where(same);
+  return { id: row!.id, updatedPlace };
 }
 /** 给手动抓取排队。已在排队的改用这次指明的品类和部位；已经取过、来不及改用的返回 false */
 export async function enqueueFetch(db: Db, request: string, place: Row['place']): Promise<boolean> {
-  await enqueueJobs(db, 'fetch', [request], place);
-  if (!Object.keys(place).length) return true;
-  const same = and(eq(ingestJobs.kind, 'fetch'), eq(ingestJobs.request, request));
-  const { rowCount } = await db.update(ingestJobs).set({ place }).where(and(same, eq(ingestJobs.state, 'queued'), inArray(ingestJobs.step, ['fetch', 'place'])));
-  return Boolean(rowCount) || (await db.$count(ingestJobs, and(same, inArray(ingestJobs.state, ['queued', 'running']), sql`${ingestJobs.place} = ${JSON.stringify(place)}::jsonb`))) > 0;
+  return (await enqueueManualJob(db, 'fetch', request, place)).updatedPlace;
 }
 
 /** 立即开始一个任务。须占着抓取锁，这时不会有别的任务在运行 */
@@ -51,8 +81,8 @@ export const sourcesReady = async (db: Db) => (await db.$count(dataSources, and(
 export async function claimJob(db: Db): Promise<Job | undefined> {
   const ready = await sourcesReady(db);
   const [next] = await db.select({ id: ingestJobs.id }).from(ingestJobs)
-    .where(and(eq(ingestJobs.state, 'queued'), ready ? undefined : sql`(${ingestJobs.kind} = 'fetch' or ${ingestJobs.step} not in ('fetch', 'check'))`))
-    .orderBy(sql`array_position(array['fetch', 'retry', 'status', 'members'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
+    .where(and(eq(ingestJobs.state, 'queued'), ready ? undefined : sql`(${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.step} not in ('fetch', 'check'))`))
+    .orderBy(sql`array_position(array['upload', 'fetch', 'retry', 'status', 'members'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
   if (!next) return undefined;
   await db.update(ingestJobs).set({ state: 'running', runs: sql`${ingestJobs.runs} + 1`, problem: null, finishedAt: null }).where(eq(ingestJobs.id, next.id));
   return readJob(db, next.id);

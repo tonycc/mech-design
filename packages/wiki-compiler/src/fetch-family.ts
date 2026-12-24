@@ -57,11 +57,47 @@ function hints(crawl: Crawl): string[] {
 /** 任务本身已经出错时，后续记录失败不再盖掉原来的错误 */
 const quietly = (work: Promise<unknown>) => work.catch(() => undefined);
 
-const rawDirOf = (packageId: string) => `${packageId === COMMON ? COMMON : `domains/${packageId}`}/raw/patents`;
+export const rawDirOf = (packageId: string) => `${packageId === COMMON ? COMMON : `domains/${packageId}`}/raw/patents`;
 /** 写入后才有原文的；原来就等着拆解的不算 */
-function newlyFetched(plan: Plan, family: Family | undefined): string[] {
+export function newlyFetched(plan: Plan, family: Family | undefined): string[] {
   const before = new Set((family?.patents ?? []).filter(isWaiting).map((p) => p.record.effective_publication));
   return [...plan.records].filter(([, r]) => isWaiting(r) && !before.has(r.record.effective_publication)).map(([id]) => id);
+}
+/** 逐件标注新家族的部位，标出一处就够写入；其余的在拆解时补标 */
+export async function placeNewFamily(
+  { db, split, onPlace }: { db: Db; split?: SplitTools | undefined; onPlace?: (() => void) | undefined },
+  library: Library,
+  packageId: string,
+  records: Plan['records'],
+  title: string,
+  alive: () => void,
+): Promise<{ docId: string; slots: string[] } | { title: string; reason: string }> {
+  const waiting = [...records].filter(([, r]) => isWaiting(r));
+  onPlace?.();
+  if (!waiting.length) return { title, reason: '没有可供标注的权利要求' };
+  const again = '家族还没有写入。排除问题后重试，不会重新抓取；也可以重新运行抓取命令，用 --slots 直接指明部位';
+  let problem = '';
+  try {
+    const { ask } = await modelAsk(db, split!, alive);
+    const errors = callErrorCounter();
+    for (const [docId, { text }] of waiting) {
+      try {
+        const { slots: chosen, slotProblem } = await chooseSlots({ title, text: text!, words: wordsFor(library, packageId, []), ask, onStep: (message) => split!.onStep?.(docId, message) });
+        if (chosen?.length) return { docId, slots: chosen };
+        problem ||= slotProblem ?? '';
+        errors.reset();
+      } catch (e) {
+        if (!(e instanceof ModelCallError)) throw e;
+        problem = e.message;
+        if (errors.stop(e)) break;
+      }
+    }
+  } catch (e) {
+    throw e instanceof UserError ? new UserError(`${e.message}\n${again}`) : e;
+  }
+  // 有的没有标完，不能说标不出
+  if (problem) throw new UserError(`标注部位没有完成：${problem}\n${again}`);
+  return { title, reason: '整个家族都标不出部位' };
 }
 /** 顺带比对公开源的法律状态 */
 async function checkStatuses(db: Db, crawl: Crawl, plan: Plan): Promise<void> {
@@ -93,35 +129,6 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
   if (pretend.has(number)) throw new UserError('输入的这一件取不到就列不出家族，请让其他成员取不到');
   const library = readGood(root);
   const packageId = library.families.find((f) => holds(f, [number]))?.packageId ?? domain ?? COMMON;
-  /** 逐件标注，标出一处就够写入；其余的在拆解时补标 */
-  const placeFamily = async (records: Plan['records'], title: string): Promise<{ docId: string; slots: string[] } | { title: string; reason: string }> => {
-    const waiting = [...records].filter(([, r]) => isWaiting(r));
-    onPlace?.();
-    if (!waiting.length) return { title, reason: '没有可供标注的权利要求' };
-    const again = '家族还没有写入。排除问题后重试，不会重新抓取；也可以重新运行抓取命令，用 --slots 直接指明部位';
-    let problem = '';
-    try {
-      const { ask } = await modelAsk(db, split!, alive);
-      const errors = callErrorCounter();
-      for (const [docId, { text }] of waiting) {
-        try {
-          const { slots: chosen, slotProblem } = await chooseSlots({ title, text: text!, words: wordsFor(library, packageId, []), ask, onStep: (message) => split!.onStep?.(docId, message) });
-          if (chosen?.length) return { docId, slots: chosen };
-          problem ||= slotProblem ?? '';
-          errors.reset();
-        } catch (e) {
-          if (!(e instanceof ModelCallError)) throw e;
-          problem = e.message;
-          if (errors.stop(e)) break;
-        }
-      }
-    } catch (e) {
-      throw e instanceof UserError ? new UserError(`${e.message}\n${again}`) : e;
-    }
-    // 有的没有标完，不能说标不出
-    if (problem) throw new UserError(`标注部位没有完成：${problem}\n${again}`);
-    return { title, reason: '整个家族都标不出部位' };
-  };
   const request = pageFetcher({
     db, root, jobId: job.id, sources: await patentSources(db), since: job.since, pretendMissing: pretend, ...tools, rawDir: rawDirOf(packageId),
   });
@@ -141,7 +148,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
   const writing = () => { alive(); onWrite?.(); };
   if (!family && !slots.length) {
     if (!split) throw new UserError('新家族没有指明部位');
-    const found = await placeFamily(planFamily(root, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId);
+    const found = await placeNewFamily({ db, split, onPlace }, library, packageId, planFamily(root, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId, alive);
     if ('reason' in found) {
       await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason });
       return { state: 'unplaced', familyId, crawl, notes: [...notes, found.reason], fetched: [] };

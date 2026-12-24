@@ -17,6 +17,7 @@ import StatusView from './views/StatusView.vue';
 import StructureView from './views/StructureView.vue';
 import TermsView from './views/TermsView.vue';
 import TodoView from './views/TodoView.vue';
+import UploadView from './views/UploadView.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -46,6 +47,7 @@ export const router = createRouter({
     { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
     { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
     { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources' } },
+    { path: '/upload/:tab?', component: UploadView, meta: { title: '上传与导入', nav: 'upload' } },
     { path: '/todo', component: TodoView, meta: { title: '待办', nav: 'todo' } },
     { path: '/jobs', component: JobsView, meta: { title: '任务', nav: 'jobs' } },
     { path: '/jobs/schedules', component: SchedulesView, meta: { title: '任务', nav: 'jobs' } },

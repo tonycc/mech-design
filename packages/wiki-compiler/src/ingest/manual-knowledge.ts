@@ -1,0 +1,123 @@
+// 手工录入单条设计知识，检查通过后写入 records/ 并立即发布
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type Db, UserError, withFetchLock } from '@mech-design/server';
+import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit } from '@mech-design/shared';
+import { parse, stringify } from 'yaml';
+import { type Changes, readGood, tryChanges, write } from '../family-records.ts';
+import { COMMON, type Library, readLibrary } from '../library.ts';
+import { cleanNumber } from '../patent-number.ts';
+import { importLibrary } from '../sync-index.ts';
+
+const packageDir = (domain: string) => (domain === COMMON ? COMMON : `domains/${domain}`);
+
+function nextRecordId(library: Library): string {
+  let max = 0;
+  for (const { record } of library.knowledge) {
+    const m = /^DK-MAN-(\d+)$/.exec(record.record_id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `DK-MAN-${String(max + 1).padStart(3, '0')}`;
+}
+
+/** 解析并校验手工录入的来源编号与位置 */
+function resolveSource(library: Library, rawRef: string, rawAnchor: string | undefined): string {
+  const ref = rawRef.trim();
+  const anchor = (rawAnchor ?? '').trim();
+
+  // 先查非专利出处（如 REF-001）
+  const reference = library.references.find((r) => r.record.ref_id === ref || r.record.ref_id === ref.toUpperCase());
+  if (reference) {
+    if (!anchor) throw new UserError('来源是已上传文件或文献时，必须填写页码或章节');
+    return `${reference.record.ref_id}#${anchor}`;
+  }
+
+  // 再查已入库专利（支持 doc_id 或任一公开号）
+  const upper = ref.toUpperCase();
+  const compact = cleanNumber(ref);
+  const patent = library.families
+    .flatMap((f) => f.patents)
+    .find(
+      ({ record }) =>
+        record.doc_id === ref ||
+        record.doc_id.toUpperCase() === upper ||
+        record.publications.some((p) => p === upper || (compact !== undefined && p === compact)),
+    );
+  if (!patent) {
+    throw new UserError(`来源编号“${ref}”不存在，请填写已入库的专利号或已上传文件的编号`);
+  }
+
+  if (!anchor || anchor === 'description') {
+    if (!patent.text.description) throw new UserError(`专利 ${patent.record.effective_publication} 没有说明书，请填写权利要求号`);
+    return `${patent.record.doc_id}#description`;
+  }
+  if (!/^\d+$/.test(anchor)) throw new UserError('引用专利时，位置请填写权利要求号（数字），引用说明书请留空');
+  const claim = patent.text.claims.find((c) => String(c.claim_no) === anchor && c.kind !== 'deleted');
+  if (!claim) throw new UserError(`专利 ${patent.record.effective_publication} 没有权利要求 ${anchor}`);
+  return `${patent.record.doc_id}#${anchor}`;
+}
+
+/** 手工录入一条设计知识：校验必填项、品类部位、来源编号，写盘校验通过后立即发布 */
+export async function createManualKnowledge(
+  { db, root }: { db: Db; root: string },
+  input: ManualKnowledgeCreate,
+): Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }> {
+  return withFetchLock(db, async (alive) => {
+    const library = readGood(root);
+    const vocabulary = library.vocabularies.get(input.domain);
+    if (!vocabulary) throw new UserError(`没有品类 ${input.domain}`);
+
+    const slot = input.slot?.trim() || undefined;
+    if (slot) {
+      if (input.domain === COMMON) throw new UserError('通用知识不能指定具体品类的部位');
+      if (!vocabulary.slots.has(slot)) throw new UserError(`品类“${vocabulary.name}”没有部位 ${slot}`);
+    } else if (input.kind === 'failure_mode') {
+      throw new UserError('失效模式必须选择部位');
+    }
+
+    const source = resolveSource(library, input.sourceRef, input.sourceAnchor);
+    const recordId = nextRecordId(library);
+    const hasValue = input.value !== undefined && input.value !== null;
+
+    const record: KnowledgeRecord = {
+      record_id: recordId,
+      kind: input.kind,
+      statement: input.statement,
+      ...(slot ? { applies_to: { component_slots: [slot], architectures: [] } } : {}),
+      ...(hasValue ? { metric: input.metric!, value: input.value!, unit: input.unit! as zUnit } : {}),
+      ...(input.kind === 'failure_mode' ? { severity: input.severity ?? null, required_measure: input.requiredMeasure! } : {}),
+      symptom_tags: [],
+      related_records: [],
+      sources: [source],
+      conditions: input.conditions,
+      credibility: '手工录入',
+      reviewed_by: null,
+    };
+
+    const rel = `${packageDir(input.domain)}/records/knowledge/manual.yaml`;
+    const full = join(root, rel);
+    const existing = existsSync(full) ? (parse(readFileSync(full, 'utf8')) as Partial<KnowledgeFile> | null) : null;
+    const fileData: Record<string, unknown> = {
+      ...(existing?.references?.length ? { references: existing.references } : {}),
+      knowledge: [...(existing?.knowledge ?? []), record],
+    };
+    const changes: Changes = new Map([[rel, stringify(fileData, { lineWidth: 0 })]]);
+    const errors = tryChanges(root, changes);
+    if (errors.length) {
+      throw new UserError(`记录校验不通过，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+    }
+
+    alive();
+    write(root, changes);
+    try {
+      await importLibrary(db, readLibrary(root));
+    } catch (e) {
+      console.error(e);
+      throw new UserError('记录已写入文件，但未能发布到门户。请排除报错后运行 pnpm records:import');
+    }
+    return { recordId, kind: input.kind, source };
+  });
+}
+
+type zUnit = ReturnType<(typeof Unit)['parse']>;

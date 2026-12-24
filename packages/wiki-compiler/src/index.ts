@@ -14,3 +14,8 @@ export * from './verbatim-claim-auditor.ts';
 export * from './split-claims.ts';
 export * from './split-family.ts';
 export * from './split-report.ts';
+export * from './ingest/extract-text.ts';
+export * from './ingest/patent-plain.ts';
+export * from './ingest/upload-file.ts';
+export * from './ingest/patent-list.ts';
+export * from './ingest/manual-knowledge.ts';
