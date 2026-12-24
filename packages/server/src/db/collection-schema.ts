@@ -99,6 +99,8 @@ export const unplacedFamilies = pgTable('unplaced_families', {
   title: text('title').notNull(),
   /** 抓取时输入的公开号，选定部位后用它再抓一次 */
   request: text('request').notNull(),
+  /** 为什么没有部位 */
+  reason: text('reason').notNull(),
   publications: jsonb('publications').$type<string[]>().notNull(),
   heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
 });

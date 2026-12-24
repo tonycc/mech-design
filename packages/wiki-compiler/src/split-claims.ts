@@ -1,7 +1,7 @@
 // 用大模型拆解一件专利的独立权利要求：拆解、核对引文、复核译述、标注部位。
 // 模型的回答都由程序核对，不通过就带着原因重拆；这里只算结果，不读写文件和数据库
 
-import { ModelAnswerError, type ModelRequest, UserError } from '@mech-design/server';
+import { ModelAnswerError, ModelCallError, type ModelRequest, UserError } from '@mech-design/server';
 import {
   type ClaimElement, type ComponentSlot, type ModelStep, normalizeSearch, type PatentRecord, type PatentText, stripBlank, StructureTerm, TERM_KINDS,
 } from '@mech-design/shared';
@@ -14,20 +14,25 @@ export type Ask = (step: ModelStep, request: ModelRequest) => Promise<string>;
 export interface Spoil { kind: 'missing' | 'dependent'; always: boolean }
 export interface Words {
   slots: ComponentSlot[];
-  /** 可用的标准用语。通过后新增的候选用语会加进来，同族后面几件接着用 */
+  /** 可用的标准用语 */
   terms: StructureTerm[];
   /** 全部品类已用的用语编号 */
   ids: Set<string>;
 }
 export interface Outcome {
-  /** 没有通过时为 undefined，原因在 problem */
+  /** 没有通过时为 undefined，原因在 problem；两者都没有表示这次不拆 */
   claims?: PatentRecord['independent_claims'] | undefined;
   problem?: string | undefined;
   /** 新增的候选用语 */
   terms: StructureTerm[];
-  slots: string[];
+  /** 这次标出的部位，空的表示确实标不出；没有标或没有完成时为 undefined */
+  slots?: string[] | undefined;
+  /** 标注没有完成的原因 */
+  slotProblem?: string | undefined;
+  /** 标注时调用出错；拆解的结果仍然有效 */
+  callError?: ModelCallError | undefined;
 }
-export interface SplitTask { title: string; record: PatentRecord; text: PatentText; words: Words; needSlots: boolean; ask: Ask; spoil?: Spoil | undefined; onStep?: ((message: string) => void) | undefined }
+export interface SplitTask { title: string; record: PatentRecord; text: PatentText; words: Words; needSplit: boolean; needSlots: boolean; ask: Ask; spoil?: Spoil | undefined; onStep?: ((message: string) => void) | undefined }
 
 const ATTEMPTS = 3;
 
@@ -187,7 +192,7 @@ async function review(claims: NonNullable<Outcome['claims']>, added: StructureTe
   return answer.elements.filter((e) => !e.ok && elements.some((x) => x.id === e.id)).map((e) => `要件 ${e.id}：${e.problem.trim() || '复核没有通过'}`);
 }
 
-async function split(task: SplitTask): Promise<Omit<Outcome, 'slots'>> {
+async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem' | 'terms'>> {
   const { title, record, text, words, ask, spoil, onStep } = task;
   if (!record.independent_claim_numbers.length) return { terms: [], problem: '没有确定的独立权利要求，须先由人工确认类型' };
   const say = (message: string) => onStep?.(message);
@@ -228,7 +233,7 @@ async function split(task: SplitTask): Promise<Omit<Outcome, 'slots'>> {
 }
 
 /** 要件没拆成也照样标注，否则新家族会因此查不到 */
-async function chooseSlots({ title, text, words, ask, onStep }: SplitTask): Promise<string[]> {
+export async function chooseSlots({ title, text, words, ask, onStep }: Pick<SplitTask, 'title' | 'text' | 'words' | 'ask' | 'onStep'>): Promise<Pick<Outcome, 'slots' | 'slotProblem'>> {
   const known = new Set(words.slots.map((s) => s.id));
   const prompt = `专利名称：${title}\n\n权利要求原文：\n${claimTexts(text, ['independent', 'cross_reference', 'to_confirm'])}\n\n部位清单（编号｜名称）：\n${words.slots.map((s) => `${s.id}｜${s.name}`).join('\n')}`;
   try {
@@ -238,19 +243,23 @@ async function chooseSlots({ title, text, words, ask, onStep }: SplitTask): Prom
     });
     const chosen = words.slots.filter((s) => slots.includes(s.id));
     onStep?.(`标注部位：${chosen.map((s) => s.name).join('、') || '定不下来'}`);
-    return chosen.map((s) => s.id);
+    return { slots: chosen.map((s) => s.id) };
   } catch (e) {
     if (!(e instanceof ModelAnswerError)) throw e;
     onStep?.(`标注部位：没有完成。${e.message}`);
-    return [];
+    return { slotProblem: e.message };
   }
 }
 
-/** 地址、密钥、网络等问题直接抛出，与这件专利无关，不记为拆解失败 */
+/** 拆解时地址、密钥、网络等问题直接抛出，不记为拆解失败；标注时出错的，拆好的要件照样返回 */
 export async function splitPatent(task: SplitTask): Promise<Outcome> {
-  const result = await split(task);
-  const slots = task.needSlots && task.words.slots.length ? await chooseSlots(task) : [];
-  task.words.terms.push(...result.terms);
-  for (const t of result.terms) task.words.ids.add(t.id);
-  return { ...result, slots };
+  const result = task.needSplit ? await split(task) : { terms: [] };
+  if (!task.needSlots || !task.words.slots.length) return result;
+  try {
+    return { ...result, ...(await chooseSlots(task)) };
+  } catch (e) {
+    if (!(e instanceof ModelCallError)) throw e;
+    task.onStep?.(`标注部位：没有完成。${e.message}`);
+    return { ...result, slotProblem: e.message, callError: e };
+  }
 }

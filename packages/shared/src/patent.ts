@@ -86,6 +86,8 @@ export const PatentRecord = z.strictObject({
   split_problem: nonEmpty.optional(),
   /** 拆解与复核用的是同一个模型 */
   same_model_review: z.literal(true).optional(),
+  /** 标注部位没有完成，须再标一次；确实标不出的不写 */
+  slots_pending: z.literal(true).optional(),
   grant_state: z.enum(GRANT_STATES),
   relations: z.union([
     z.literal('UNKNOWN'),
@@ -128,6 +130,7 @@ export const PatentRecord = z.strictObject({
 }).superRefine((p, ctx) => {
   if (!p.raw_file && p.parse_state !== 'not_fetched') ctx.addIssue({ code: 'custom', path: ['raw_file'], message: '没有写明原件' });
   if (p.split_problem && p.parse_state !== 'not_split') ctx.addIssue({ code: 'custom', path: ['split_problem'], message: '只有未拆解的才写没有通过的原因' });
+  if (p.slots_pending && (p.parse_state === 'not_fetched' || p.parse_state === 'failed')) ctx.addIssue({ code: 'custom', path: ['slots_pending'], message: '没有原文的不标部位待补' });
   if (p.same_model_review && p.parse_state !== 'elements_done') ctx.addIssue({ code: 'custom', path: ['same_model_review'], message: '只有已拆解的才标同模型复核' });
 });
 export type PatentRecord = z.infer<typeof PatentRecord>;

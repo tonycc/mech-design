@@ -3,6 +3,7 @@ CREATE TABLE "unplaced_families" (
 	"domain_id" text NOT NULL,
 	"title" text NOT NULL,
 	"request" text NOT NULL,
+	"reason" text NOT NULL,
 	"publications" jsonb NOT NULL,
 	"held_at" timestamp with time zone DEFAULT now() NOT NULL
 );

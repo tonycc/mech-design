@@ -3,9 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listUnplaced, migrateAll } from '@mech-design/server';
-import { MODEL_STEPS, StructureTerm } from '@mech-design/shared';
-import { checkLibrary, fetchFamily, importLibrary, readLibrary, retryMissing, splitWaiting, storeOutcome } from '@mech-design/wiki-compiler';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listUnplaced, migrateAll, withFetchLock } from '@mech-design/server';
+import { MODEL_STEPS } from '@mech-design/shared';
+import { checkLibrary, fetchFamily, importLibrary, readLibrary, retryMissing, splitFetched, splitWaiting } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 
@@ -37,6 +37,8 @@ class Model {
   wrong: string | undefined;
   /** 从第几次调用起连不上 */
   downFrom = Infinity;
+  /** 按步骤和原文决定这一次怎么答，优先于正常回答 */
+  special: ((step: string, prompt: string) => Response | undefined) | undefined;
   asked: { step: string; model: string; prompt: string }[] = [];
   readonly fetch = (async (_: unknown, init: RequestInit) => {
     const { model, messages } = JSON.parse(String(init.body)) as { model: string; messages: { content: string }[] };
@@ -44,6 +46,8 @@ class Model {
     const step = /"claims"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
     this.asked.push({ step, model, prompt });
     if (this.asked.length >= this.downFrom) return new Response('', { status: 500 });
+    const special = this.special?.(step, prompt);
+    if (special) return special;
     const answer = step === 'slots' ? { slots: this.slots }
       : step === 'review' ? { elements: [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], ok: true })) }
       : {
@@ -91,6 +95,9 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   await useModels();
   const { state } = await fetchFamily('US10000001B2', options(), hinge);
   expect(state).toBe('done');
+  // 写入前只标注到第一处，不拆解
+  expect(model.asked.map((a) => a.step)).toEqual(['slots']);
+  expect((await waiting([FAM])).done).toHaveLength(6);
   for (const id of ['US16000001', 'JP2019000001', 'DE102020000001.2', 'CN202010000001.5']) {
     expect(record(id)).toMatchObject({ parse_state: 'elements_done', domain_slots: { 'demo-hinge': ['pin_joint'] } });
     expect(record(id).same_model_review).toBeUndefined();
@@ -110,13 +117,14 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   expect(list.unplaced).toBe(0);
   // 都已拆完，不再调用
   const calls = model.asked.length;
-  expect(await waiting([FAM])).toEqual({ done: [], failed: [], left: [] });
+  expect(await waiting([FAM])).toEqual({ done: [], failed: [], unlabelled: [], skipped: [], left: [] });
   expect(model.asked).toHaveLength(calls);
 });
 
 it('同一个模型复核时在记录和页面上标明', async () => {
   await useModels('MODEL-A');
   await fetchFamily('US10000001B2', options(), hinge);
+  await waiting([FAM]);
   expect(record('US16000001').same_model_review).toBe(true);
   expect((await get<'patent'>('patents/US16000001')).patent.sameModelReview).toBe(true);
 });
@@ -127,13 +135,14 @@ it('整个家族都标不出部位的不写入，列入待处理；指明部位�
   expect((await fetchFamily('US10000001B2', options(), hinge)).state).toBe('unplaced');
   expect(existsSync(copy.path(DIR))).toBe(false);
   expect(readFileSync(copy.path(`${DOMAIN}/domain_schema.yaml`), 'utf8')).not.toContain('candidate');
-  expect(await listUnplaced(db)).toMatchObject([{ familyId: FAM, domainId: 'demo-hinge', request: 'US10000001B2', title: '铰链' }]);
+  expect(await listUnplaced(db)).toMatchObject([{ familyId: FAM, domainId: 'demo-hinge', request: 'US10000001B2', title: '铰链', reason: '整个家族都标不出部位' }]);
   // 从另一件抓取仍是同一个家族，不重复列
   await fetchFamily('JP7000001B2', options(), hinge);
   expect(await listUnplaced(db)).toHaveLength(1);
   // 其他专利照常导入，并注明还有没列出的
   expect((await get<'patents'>('patents?domain=demo-hinge&slot=pin_joint&countries=US')).unplaced).toBe(1);
   expect((await get<'slot'>('slot?domain=demo-hinge&slot=pin_joint&countries=US')).unplaced).toBe(1);
+  expect((await get<'structure'>('structures/ST-DEMO-001?countries=US')).unplaced).toBe(1);
   // 客户数据库没有这张表
   expect((await get<'slot'>('slot?domain=demo-hinge&slot=pin_joint&countries=US', false)).unplaced).toBe(0);
 
@@ -183,47 +192,89 @@ it('验收用的改坏：一直混入从属特征的标为未拆解，不影响�
   expect((await waiting(['US10000001B2'], true, { kind: 'missing', always: false })).done).toEqual(['US16000001']);
 });
 
-it('中途连不上时，拆好的都已保留，没拆的不写原因', async () => {
+const refuse = (status: number) => () => new Response('', { status });
+
+it('连续两件连不上就停下；拆好的都已保留，没拆的不写原因', async () => {
   await useModels();
   await fetchFamily('US10000001B2', options(), placed);
   // 第一件最多用 3 次，第二件没拆完就断开
   model.downFrom = 4;
   const result = await waiting([FAM]);
-  expect([result.done.length, result.left.length, result.error]).toEqual([1, 5, expect.stringContaining('对方服务出错')]);
-  for (const id of result.left) expect(record(id).split_problem).toBeUndefined();
+  expect([result.done.length, result.skipped.length, result.left.length, result.error]).toEqual([1, 2, 3, expect.stringContaining('对方服务出错')]);
+  const rest = [...result.skipped.map((x) => x.docId), ...result.left];
+  for (const id of rest) expect(record(id).split_problem).toBeUndefined();
   model.downFrom = Infinity;
-  expect((await waiting([FAM])).done).toEqual(result.left);
+  expect((await waiting([FAM])).done.sort()).toEqual(rest.sort());
 });
 
-it('没指明部位的新家族中途断开，标出部位的先写入，其余以后再拆', async () => {
-  await useModels();
-  model.downFrom = 4;
-  const { state, notes } = await fetchFamily('US10000001B2', options(), hinge);
-  expect([state, notes.join()]).toEqual(['done', expect.stringContaining('拆解中途停下')]);
-  const all = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!.patents.map((p) => p.record);
-  expect(all.map((r) => r.parse_state).sort()).toEqual(['elements_done', ...Array(all.length - 1).fill('not_split')]);
-  expect(all.every((r) => r.split_problem === undefined)).toBe(true);
-  model.downFrom = Infinity;
-  expect((await waiting([FAM])).done).toHaveLength(all.length - 1);
-  // 一件都没标出部位时不写入
-  await db.execute(sql`truncate unplaced_families`);
-  copy.remove(DIR);
-  model.downFrom = 1;
-  await expect(fetchFamily('US10000001B2', options(), hinge)).rejects.toThrow('家族还没有写入');
-  expect(existsSync(copy.path(DIR))).toBe(false);
-});
-
-it('先处理的一件没写成时，它新增的用语仍随同族其他件写入', async () => {
+it('对方不接受某几件的内容时跳过，不挡住其余的', async () => {
   await useModels();
   await fetchFamily('US10000001B2', options(), placed);
-  const cup = StructureTerm.parse({ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true });
-  const outcome = (claim: string, id: string, terms: StructureTerm[]) => ({ slots: [], terms, claims: [{ claim_no: 1, elements: [{ id, source_clause_quote: claim, feature: '铰链', structure_terms: ['cup'] }] }] });
-  const store = (id: string, o: ReturnType<typeof outcome>) => storeOutcome(copy.root, id, o, false, () => {}, [cup]);
-  expect(store('JP2019000001', outcome('不在原文里', 'JP-C1-F1', [cup]))).toContain('没有通过记录检查');
-  expect(readFileSync(copy.path(`${DOMAIN}/domain_schema.yaml`), 'utf8')).not.toContain('油杯');
-  expect(store('US16000001', outcome('A hinge comprising two leaves and a pin.', 'US-C1-F1', []))).toBeUndefined();
-  expect([record('JP2019000001').parse_state, record('US16000001').parse_state]).toEqual(['not_split', 'elements_done']);
+  model.special = (step, prompt) => (step === 'split' && /铰链，包括/.test(prompt) ? refuse(400)() : undefined);
+  const result = await waiting([FAM]);
+  // 中国两件排在最前，内容相同
+  expect([result.skipped.map((x) => x.docId), result.done.length, result.error]).toEqual([['CN202010000001.5', 'CN202110000002.6'], 4, undefined]);
+  expect(record('CN202010000001.5').split_problem).toBeUndefined();
+});
+
+it('回答中断、原因不明的算调用问题，不记为拆解失败', async () => {
+  await useModels();
+  await fetchFamily('US10000001B2', options(), placed);
+  model.special = () => Response.json({ choices: [{ finish_reason: 'insufficient_system_resource', message: { content: '半' } }] });
+  const result = await waiting(['US10000001B2']);
+  expect([result.failed, result.skipped.length]).toEqual([[], 1]);
+  expect(record('US16000001').split_problem).toBeUndefined();
+});
+
+it.each([['连不上', () => refuse(500)()], ['答非所问', () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '不确定' } }] })]])('标注部位时%s：先保存拆好的要件，以后只补标部位', async (_, broken) => {
+  await useModels();
+  await fetchFamily('US10000001B2', options(), placed);
+  model.special = (step) => (step === 'slots' ? broken() : undefined);
+  const result = await waiting(['JP2019000001']);
+  expect(result).toMatchObject({ done: ['JP2019000001'], unlabelled: [{ docId: 'JP2019000001' }] });
+  expect(record('JP2019000001')).toMatchObject({ parse_state: 'elements_done', slots_pending: true });
   expect(errors()).toEqual([]);
+  model.special = undefined;
+  model.asked = [];
+  expect((await waiting(['JP2019000001'])).unlabelled).toEqual([]);
+  expect(model.asked.map((a) => a.step)).toEqual(['slots']);
+  expect(record('JP2019000001')).toMatchObject({ parse_state: 'elements_done', domain_slots: { 'demo-hinge': ['pin_joint'] } });
+  expect(record('JP2019000001').slots_pending).toBeUndefined();
+});
+
+it('新家族标注没有完成的，不算标不出部位，也不写入', async () => {
+  await useModels();
+  for (const special of [() => refuse(500)(), () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '不确定' } }] })]) {
+    model.special = special;
+    await expect(fetchFamily('US10000001B2', options(), hinge)).rejects.toThrow(/标注部位没有完成[\s\S]*家族还没有写入/);
+  }
+  expect([existsSync(copy.path(DIR)), await listUnplaced(db)]).toEqual([false, []]);
+});
+
+it('没有可标注的权利要求时如实说明，不调用模型', async () => {
+  await useModels();
+  site.apps.splice(0, site.apps.length, { application: 'US29/000,001', publications: ['USD900001S1'], status: 'Active' });
+  expect((await fetchFamily('USD900001S1', options(), hinge)).state).toBe('unplaced');
+  expect([(await listUnplaced(db))[0]!.reason, model.asked.length]).toEqual(['没有可供标注的权利要求', 0]);
+});
+
+it('后台只拆这次才取到原文的；抢不到锁时留到下一轮', async () => {
+  await useModels();
+  site.broken.set('JP7000001B2', refuse(500));
+  site.broken.set('DE102020000001B4', refuse(500));
+  await fetchFamily('US10000001B2', options(), placed);
+  site.broken.delete('JP7000001B2');
+  const [first] = await retryMissing(options(), true);
+  // 其余没拆的是以前留下的，不算
+  expect(first!.fetched).toEqual(['JP2019000001']);
+  expect((await retryMissing(options(), true))[0]!.fetched).toEqual([]);
+
+  const queue = new Set([...first!.fetched, '已删除的']);
+  const again = () => splitFetched({ db, root: copy.root, ...split() }, queue);
+  await withFetchLock(db, async () => { await expect(again()).rejects.toThrow('正在抓取或改动记录'); });
+  expect([...queue]).toEqual(['JP2019000001']);
+  expect((await again())!.done).toEqual(['JP2019000001']);
+  expect([queue.size, await again()]).toEqual([0, undefined]);
 });
 
 it('只补说明书时保留没有通过的原因；换了文本后去掉，可以重新拆', async () => {

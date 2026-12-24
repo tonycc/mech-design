@@ -1,15 +1,15 @@
 // 抓取一个家族并写入 records/；自动重试没取全的
 
 import {
-  clearUnplaced, type Db, duePublications, finishJob, holdUnplaced, patentSources, settlePending, startJob, UserError, withFetchLock,
+  clearUnplaced, type Db, duePublications, finishJob, holdUnplaced, ModelCallError, patentSources, settlePending, startJob, UserError, withFetchLock,
 } from '@mech-design/server';
 import { type Crawl, crawlFamily, type Member } from './crawler.ts';
-import { awaited, byTitle, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
+import { awaited, byTitle, type Plan, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
 import { COMMON, type Family, type Library, readLibrary } from './library.ts';
 import { cleanNumber, notMember } from './patent-number.ts';
 import { type FetchTools, pageFetcher } from './sources/page-fetcher.ts';
-import { type Outcome, splitPatent } from './split-claims.ts';
-import { isWaiting, modelAsk, type SplitTools, storeOutcome, wordsFor } from './split-family.ts';
+import { chooseSlots } from './split-claims.ts';
+import { callErrorCounter, isWaiting, modelAsk, type SplitTools, wordsFor } from './split-family.ts';
 import { importLibrary } from './sync-index.ts';
 
 export interface FetchOptions {
@@ -22,10 +22,10 @@ export interface FetchOptions {
   onMember?: (m: Member) => void;
   /** 即将改动 records/ 时调用，之后须发布 */
   onWrite?: () => void;
-  /** 新家族没有指明部位时，由模型拆解并标注 */
+  /** 新家族没有指明部位时，由模型标注；要件由调用方写入后再拆 */
   split?: SplitTools;
 }
-/** needs_slots 没有指明品类，只列出成员；unplaced 是模型标不出部位，已列入待处理。两种都没有写入 */
+/** needs_slots 没有指明品类，只列出成员；unplaced 是没有部位，已列入待处理。两种都没有写入 */
 export interface FetchResult { state: 'done' | 'needs_slots' | 'unplaced'; familyId: string; crawl: Crawl; notes: string[] }
 
 const localToday = () => {
@@ -71,6 +71,34 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
     const before = library.families.find((f) => holds(f, [number]));
     const packageId = before?.packageId ?? domain ?? COMMON;
     const jobId = await startJob(db, number, false);
+    /** 逐件标注，标出一处就够写入；其余的在拆解时补标 */
+    const placeFamily = async (records: Plan['records'], title: string): Promise<{ docId: string; slots: string[] } | { title: string; reason: string }> => {
+      const waiting = [...records].filter(([, r]) => isWaiting(r));
+      if (!waiting.length) return { title, reason: '没有可供标注的权利要求' };
+      const again = '家族还没有写入。排除问题后再运行一次，或加 --slots 直接指明部位；一天内不会重新抓取';
+      let problem = '';
+      try {
+        const { ask } = await modelAsk(db, split!, alive);
+        const errors = callErrorCounter();
+        for (const [docId, { text }] of waiting) {
+          try {
+            const { slots: chosen, slotProblem } = await chooseSlots({ title, text: text!, words: wordsFor(library, packageId, []), ask, onStep: (message) => split!.onStep?.(docId, message) });
+            if (chosen?.length) return { docId, slots: chosen };
+            problem ||= slotProblem ?? '';
+            errors.reset();
+          } catch (e) {
+            if (!(e instanceof ModelCallError)) throw e;
+            problem = e.message;
+            if (errors.stop(e)) break;
+          }
+        }
+      } catch (e) {
+        throw e instanceof UserError ? new UserError(`${e.message}\n${again}`) : e;
+      }
+      // 有的没有标完，不能说标不出
+      if (problem) throw new UserError(`标注部位没有完成：${problem}\n${again}`);
+      return { title, reason: '整个家族都标不出部位' };
+    };
     try {
       const request = pageFetcher({
         db, root, jobId, sources: await patentSources(db), reuse: true, pretendMissing: pretend, ...tools,
@@ -91,40 +119,17 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
       const target: Target = { packageId: family?.packageId ?? packageId, family, familyId, slots: domain !== undefined && slots.length ? { [domain]: slots } : {} };
       const publications = crawl.members.flatMap((m) => m.publications);
       const writing = () => { alive(); onWrite?.(); };
-      const outcomes = new Map<string, Outcome>();
-      let sameModel = false;
       if (!family && !slots.length) {
         if (!split) throw new UserError('新家族没有指明部位');
-        // 先拆解和标注，标出部位才写入
-        const { records } = planFamily(root, crawl, target, localToday(), false);
-        const title = byTitle(crawl.members)[0]?.facts?.title ?? familyId;
-        const waiting = [...records].filter(([, r]) => isWaiting(r));
-        try {
-          const asking = await modelAsk(db, split, alive);
-          sameModel = asking.sameModel;
-          const words = wordsFor(library, packageId, []);
-          for (const [docId, { record, text }] of waiting) {
-            outcomes.set(docId, await splitPatent({ title, record, text: text!, words, needSlots: true, ask: asking.ask, spoil: split.spoil, onStep: (message) => split.onStep?.(docId, message) }));
-          }
-        } catch (e) {
-          if (!(e instanceof UserError)) throw e;
-          // 已经标出部位的先写入，拆好的不白费；其余的留着以后再拆
-          if ([...outcomes.values()].some((o) => o.slots.length)) notes.push(`拆解中途停下，已完成的照常写入：${e.message}`);
-          else throw new UserError(`${e.message}\n家族还没有写入。排除问题后再运行一次，或加 --slots 直接指明部位；一天内不会重新抓取`);
-        }
-        target.docSlots = new Map([...outcomes].filter(([, o]) => o.slots.length).map(([docId, o]) => [docId, { [packageId]: o.slots }]));
-        if (!target.docSlots.size) {
-          await holdUnplaced(db, { familyId, domainId: packageId, title, request: number, publications });
-          await finishJob(db, jobId, { state: 'needs_slots', familyId: null, notes: [...notes, '整个家族都标不出部位'] });
+        const found = await placeFamily(planFamily(root, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId);
+        if ('reason' in found) {
+          await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason });
+          await finishJob(db, jobId, { state: 'needs_slots', familyId: null, notes: [...notes, found.reason] });
           return { state: 'unplaced', familyId, crawl, notes };
         }
+        target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);
       }
       const plan = writeFamily(root, crawl, target, localToday(), false, writing);
-      const pool = [...outcomes.values()].flatMap((o) => o.terms);
-      for (const [docId, outcome] of outcomes) {
-        const problem = storeOutcome(root, docId, outcome, sameModel, writing, pool);
-        if (problem) notes.push(`${docId} 未拆解：${problem}`);
-      }
       await clearUnplaced(db, publications);
       await settlePending(db, plan.settled);
       notes.push(...plan.notes);
@@ -138,7 +143,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
 }
 
 /** error 表示这个家族没有更新成功，过一会儿再试 */
-export interface RetryResult { familyId: string; members: Member[]; notes: string[]; error?: string }
+export interface RetryResult { familyId: string; members: Member[]; notes: string[]; /** 这次才有原文、等待拆解的专利编号 */ fetched: string[]; error?: string }
 
 /** 重试没取到原文、解析失败和说明书不全的；all 为真时不管有没有到时间。一个家族出错不影响其他家族 */
 export async function retryMissing({ db, root, tools, pretendMissing = [], onMember, onWrite }: FetchOptions, all = false): Promise<RetryResult[]> {
@@ -178,14 +183,16 @@ export async function retryMissing({ db, root, tools, pretendMissing = [], onMem
         const plan = writeFamily(root, merged, { packageId: family.packageId, family, familyId, slots: {} }, localToday(), true, () => { alive(); onWrite?.(); });
         await settlePending(db, plan.settled);
         await finishJob(db, jobId, { state: 'done', familyId, notes: plan.notes });
-        results.push({ familyId, members: merged.members, notes: plan.notes });
+        const before = new Set(family.patents.filter(isWaiting).map((p) => p.record.effective_publication));
+        const fetched = [...plan.records].filter(([, r]) => isWaiting(r) && !before.has(r.record.effective_publication)).map(([id]) => id);
+        results.push({ familyId, members: merged.members, notes: plan.notes, fetched });
       } catch (e) {
         alive();
         const error = (e as Error).message;
         // 不推迟的话，每分钟都会重新请求
         await quietly(settlePending(db, { done: [], missing: starts.map((publication) => ({ publication, reason: error.split('\n')[0]!, transient: true })) }));
         await quietly(finishJob(db, jobId, { state: 'failed', familyId, notes: [error] }));
-        results.push({ familyId, members: [], notes: [], error });
+        results.push({ familyId, members: [], notes: [], fetched: [], error });
       }
     }
     return results;

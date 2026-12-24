@@ -7,7 +7,7 @@ import { showSplit, showStep } from './split-report.ts';
 import { importLibrary } from './sync-index.ts';
 
 const USAGE = `用法：
-  pnpm patents:split                     拆解全部还没拆的专利，以前没有通过的除外
+  pnpm patents:split                     拆解全部还没拆的专利，补标没有标完的部位；以前没有通过的除外
   pnpm patents:split <公开号或家族编号>    只拆这些，以前没有通过的重新拆
   加 --spoil missing 故意漏拆一条，加 --spoil dependent 故意混入从属特征，用于验收；默认只改坏第一次，再加 --always 每次都改坏`;
 
@@ -23,7 +23,7 @@ try {
   await migrateAll(db, { collection: true });
   const spoil: Spoil | undefined = kind && { kind, always };
   const result = await splitWaiting({ db, root, secret: process.env[SECRET_VARIABLE], spoil, onStep: showStep, onWrite: () => { written = true; } }, positionals, positionals.length > 0);
-  if (!result.done.length && !result.failed.length && !result.error) console.log('没有等待拆解的专利');
+  if (![result.done, result.failed, result.unlabelled, result.skipped].some((x) => x.length) && !result.error) console.log('没有等待拆解的专利');
   if (!showSplit(result)) process.exitCode = 1;
 } catch (e) {
   if (!(e instanceof UserError)) throw e;

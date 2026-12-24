@@ -9,7 +9,7 @@ import { importLibrary } from './sync-index.ts';
 
 const USAGE = `用法：
   pnpm patents:fetch <公开号>                                 列出整个家族；已在库里的家族同时更新
-  pnpm patents:fetch <公开号> --domain <品类>                    新家族由大模型拆解要件、标注部位，再写入并发布
+  pnpm patents:fetch <公开号> --domain <品类>                    新家族由大模型标注部位后写入并发布，再逐件拆解
   加 --slots <部位,部位> 自己指明部位，先发布再拆解
   pnpm patents:fetch --retry                                  立即重试没取全的
   加 --fail <公开号> 让这一件当作取不到，用于验收`;
@@ -31,7 +31,7 @@ const split = { secret: process.env[SECRET_VARIABLE], onStep: showStep };
 const options = { db, root, split, pretendMissing: values.fail, onMember: show, onWrite: () => { written = publish = true; } };
 const release = () => importLibrary(db, readLibrary(root));
 /** 先发布，再拆解：不等模型，也能查到这些专利 */
-async function splitFamilies(familyIds: string[]) {
+async function splitAfter(ids: string[]) {
   try {
     await release();
   } catch {
@@ -39,7 +39,7 @@ async function splitFamilies(familyIds: string[]) {
     return;
   }
   publish = false;
-  if (familyIds.length && !showSplit(await splitWaiting({ ...split, db, root, onWrite: options.onWrite }, familyIds))) process.exitCode = 1;
+  if (ids.length && !showSplit(await splitWaiting({ ...split, db, root, onWrite: options.onWrite }, ids))) process.exitCode = 1;
 }
 try {
   if (values.retry ? positionals.length || values.domain || values.slots : positionals.length !== 1) throw new UserError(USAGE);
@@ -55,7 +55,7 @@ try {
       }
     }
     publish = true;
-    await splitFamilies(results.filter((r) => !r.error).map((r) => r.familyId));
+    await splitAfter(results.flatMap((r) => r.fetched));
   } else {
     const slots = values.slots?.split(',').map((s) => s.trim()).filter(Boolean);
     const result = await fetchFamily(positionals[0]!, options, { ...(values.domain ? { domain: values.domain } : {}), ...(slots ? { slots } : {}) });
@@ -65,10 +65,10 @@ try {
     if (result.state === 'needs_slots') console.log('这是新家族，还没有写入。请加上 --domain 再运行一次；一天内不会重新抓取');
     else if (result.state === 'done') {
       publish = true;
-      await splitFamilies([result.familyId]);
+      await splitAfter([result.familyId]);
     }
   }
-  for (const u of await listUnplaced(db)) console.log(`待处理  ${u.request}  ${u.title}：整个家族都标不出部位，没有写入。请运行 pnpm patents:fetch ${u.request} --domain ${u.domainId} --slots <部位>`);
+  for (const u of await listUnplaced(db)) console.log(`待处理  ${u.request}  ${u.title}：${u.reason}，没有写入。请运行 pnpm patents:fetch ${u.request} --domain ${u.domainId} --slots <部位>`);
   for (const p of await listPending(db)) console.log(`待重试  ${p.publication}  已失败 ${p.failures} 次，${p.nextTryAt.toLocaleString('zh-CN', { hour12: false })} 之后自动重试（须开着 pnpm dev）：${p.reason}`);
 } catch (e) {
   if (!(e instanceof UserError)) throw e;

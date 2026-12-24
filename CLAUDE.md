@@ -17,7 +17,7 @@ pnpm records:check    # 检查专利与设计知识记录
 pnpm domains:check    # 检查领域包的 9 项资产
 pnpm patents:parse    # 解析已保存的专利页，与 .text.json 核对；--write 写入
 pnpm patents:fetch    # <公开号> 抓取整个家族，写入 records/ 并发布；新家族另加 --domain，部位由大模型标注，也可用 --slots 指明；--retry 立即重试没取全的
-pnpm patents:split    # 拆解还没拆的专利；加公开号或家族编号只拆这些，以前没有通过的也重拆
+pnpm patents:split    # 拆解还没拆的专利，补标没有标完的部位；加公开号或家族编号只拆这些，以前没有通过的也重拆
 pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ 里的真实专利页
 pnpm db:migrate       # 只建知识库的表；采集环境的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
 pnpm records:import   # 检查通过后导入数据库

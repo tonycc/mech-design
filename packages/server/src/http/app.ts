@@ -57,7 +57,8 @@ export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSe
     return { ...found(await getSlot(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
   });
   app.get('/api/structures/:id', async (r) => {
-    return found(await getStructure(db, { recordId: id(r.params), ...parse(Countries, r.query), on: today() }));
+    const data = found(await getStructure(db, { recordId: id(r.params), ...parse(Countries, r.query), on: today() }));
+    return { ...data, unplaced: await unplaced(data.structure.domainId) };
   });
   app.get('/api/patents', async (r) => {
     const query = parse(Slot, r.query);
@@ -101,7 +102,7 @@ export interface Api {
   catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean };
   knowledge: Awaited<ReturnType<typeof listKnowledge>>;
   slot: NonNullable<Awaited<ReturnType<typeof getSlot>>> & { unplaced: number };
-  structure: NonNullable<Awaited<ReturnType<typeof getStructure>>>;
+  structure: NonNullable<Awaited<ReturnType<typeof getStructure>>> & { unplaced: number };
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
   patent: NonNullable<Awaited<ReturnType<typeof getPatent>>>;

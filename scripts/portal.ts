@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
-import { checkLibrary, importLibrary, readLibrary, retryAndPublish, splitWaiting } from '@mech-design/wiki-compiler';
+import { checkLibrary, importLibrary, readLibrary, retryAndPublish, showSplit, splitFetched } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { ensureModelSecret } from './model-secret.ts';
@@ -215,6 +215,8 @@ await web.listen();
 async function retryInBackground() {
   let last = '';
   const unpublished = { value: false };
+  /** 刚取到、等着拆解的 */
+  const fetched = new Set<string>();
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 60_000));
     const store = connect(url);
@@ -224,13 +226,10 @@ async function retryInBackground() {
       for (const n of results.flatMap((r) => r.notes)) console.log(`提示  ${n}`);
       for (const m of results.flatMap((r) => r.members)) console.log(`重试 ${m.effective}：${m.outcome === 'complete' ? '已取到' : m.problems.join('；')}`);
       if (published) web.ws.send({ type: 'full-reload' });
-      // 只拆刚取到的。中途停下的不自动重来，免得反复花钱
-      const fetched = results.filter((r) => !r.error).map((r) => r.familyId);
-      if (fetched.length) {
-        const { done, failed, left, error } = await splitWaiting({ db: store.db, root: ROOT, secret: process.env[SECRET_VARIABLE], onWrite: () => { unpublished.value = true; } }, fetched);
-        for (const id of done) console.log(`已拆解 ${id}`);
-        for (const f of failed) console.log(`未拆解 ${f.docId}：${f.problem}`);
-        if (error) console.error(`拆解停在 ${left[0]}，还有 ${left.length} 件没有处理：${error}。排除问题后运行 pnpm patents:split`);
+      for (const id of results.flatMap((r) => r.fetched)) fetched.add(id);
+      const split = await splitFetched({ db: store.db, root: ROOT, secret: process.env[SECRET_VARIABLE], onWrite: () => { unpublished.value = true; } }, fetched);
+      if (split) {
+        showSplit(split);
         if (unpublished.value) {
           await importLibrary(store.db, readLibrary(ROOT));
           unpublished.value = false;

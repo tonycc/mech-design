@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { ModelAnswerError, UserError } from '@mech-design/server';
+import { ModelAnswerError, ModelCallError } from '@mech-design/server';
 import { claimContentHash, METHODS, StructureTerm, textHash } from '@mech-design/shared';
 import { type Ask, auditQuotes, readLibrary, sliceOriginal, splitPatent, type SplitTask, wordsFor } from '@mech-design/wiki-compiler';
 import { DEMO } from '../library.ts';
@@ -31,7 +31,7 @@ function model(answers: { split?: unknown[]; review?: unknown[]; slots?: unknown
   };
   return { ask, asked, count: (step: string) => asked.filter((a) => a.step === step).length };
 }
-const run = (ask: Ask, change: Partial<SplitTask> = {}) => splitPatent({ title: '合页', record, text, words: wordsFor(library, 'demo-hinge', []), needSlots: true, ask, ...change });
+const run = (ask: Ask, change: Partial<SplitTask> = {}) => splitPatent({ title: '合页', record, text, words: wordsFor(library, 'demo-hinge', []), needSplit: true, needSlots: true, ask, ...change });
 
 it('一次通过：编号由程序给，部位由模型标', async () => {
   const m = model({ split: [`好的：\n\`\`\`json\n${JSON.stringify(good())}\n\`\`\``] });
@@ -71,7 +71,7 @@ it('回答不是 JSON、没写完或被拒绝，算这一次没有通过', async
 });
 
 it('连不上模型时直接停下，不记为拆解失败', async () => {
-  await expect(run(model({ split: [() => { throw new UserError('连不上'); }] }).ask)).rejects.toThrow('连不上');
+  await expect(run(model({ split: [() => { throw new ModelCallError('连不上'); }] }).ask)).rejects.toThrow('连不上');
 });
 
 it('复核不通过时重拆；漏了结论的不算通过', async () => {
@@ -97,8 +97,8 @@ it('没有现成用语的列为候选；叫法相同的用现有的，编号不�
   const out = await run(model({ split: [answer] }).ask, { words });
   expect(out.claims![0]!.elements.map((e) => e.structure_terms)).toEqual([['two_leaves'], ['pin_tip_2']]);
   expect(out.terms).toEqual([StructureTerm.parse({ id: 'pin_tip_2', kind: '零件', name: '销尖', key: true, candidate: true })]);
-  // 同族下一件接着用
-  expect(words.terms.map((t) => t.id)).toContain('pin_tip_2');
+  // 写入后，同族下一件接着用
+  words.terms.push(...out.terms);
   const again = await run(model({ split: [answer] }).ask, { words });
   expect(again.terms).toEqual([]);
 });
@@ -117,8 +117,15 @@ it('没有独立权利要求的不调用拆解；部位不在清单里就再问�
   const out = await run(m.ask, { record: { ...record, independent_claim_numbers: [] } });
   expect(out).toMatchObject({ problem: expect.stringContaining('人工确认'), slots: ['pin_joint'] });
   expect([m.count('split'), m.count('slots')]).toEqual([0, 2]);
-  expect((await run(model({ slots: [{ slots: ['nope'] }] }).ask)).slots).toEqual([]);
-  expect((await run(m.ask, { needSlots: false })).slots).toEqual([]);
+  expect((await run(m.ask, { needSlots: false })).slots).toBeUndefined();
+});
+
+it('标注没有完成与确实标不出分开；出错时拆好的要件仍在', async () => {
+  expect(await run(model({ slots: [{ slots: [] }] }).ask)).toMatchObject({ slots: [] });
+  const bad = await run(model({ slots: [{ slots: ['nope'] }] }).ask);
+  expect([bad.slots, bad.slotProblem, bad.claims?.length]).toEqual([undefined, '清单里没有 nope', 2]);
+  const down = await run(model({ slots: [() => { throw new ModelCallError('连不上'); }] }).ask);
+  expect([down.slots, down.slotProblem, down.claims?.length, down.callError?.message]).toEqual([undefined, '连不上', 2, '连不上']);
 });
 
 it('验收用的改坏：只坏一次会重拆成功，每次都坏则不通过', async () => {
