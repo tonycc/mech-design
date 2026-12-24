@@ -8,8 +8,8 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { connect, migrateAll, schema } from '@mech-design/server';
-import { checkLibrary, importLibrary, readLibrary, retryAndPublish } from '@mech-design/wiki-compiler';
+import { connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
+import { checkLibrary, importLibrary, readLibrary, retryAndPublish, splitWaiting } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { ensureModelSecret } from './model-secret.ts';
@@ -224,6 +224,19 @@ async function retryInBackground() {
       for (const n of results.flatMap((r) => r.notes)) console.log(`提示  ${n}`);
       for (const m of results.flatMap((r) => r.members)) console.log(`重试 ${m.effective}：${m.outcome === 'complete' ? '已取到' : m.problems.join('；')}`);
       if (published) web.ws.send({ type: 'full-reload' });
+      // 只拆刚取到的。中途停下的不自动重来，免得反复花钱
+      const fetched = results.filter((r) => !r.error).map((r) => r.familyId);
+      if (fetched.length) {
+        const { done, failed, left, error } = await splitWaiting({ db: store.db, root: ROOT, secret: process.env[SECRET_VARIABLE], onWrite: () => { unpublished.value = true; } }, fetched);
+        for (const id of done) console.log(`已拆解 ${id}`);
+        for (const f of failed) console.log(`未拆解 ${f.docId}：${f.problem}`);
+        if (error) console.error(`拆解停在 ${left[0]}，还有 ${left.length} 件没有处理：${error}。排除问题后运行 pnpm patents:split`);
+        if (unpublished.value) {
+          await importLibrary(store.db, readLibrary(ROOT));
+          unpublished.value = false;
+          web.ws.send({ type: 'full-reload' });
+        }
+      }
       last = '';
     } catch (e) {
       // 每分钟都会再试，同样的错误只说一次

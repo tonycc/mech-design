@@ -7,6 +7,9 @@ export interface ModelTarget { api: ModelApi; url: string; model: string; key: s
 export interface ModelRequest { system?: string; prompt: string }
 export interface CallOptions { fetch?: typeof fetch; timeout?: number }
 
+/** 接通了，但这一次的回答不能用；换个问法或再问一次可能就好，与地址、密钥和网络无关 */
+export class ModelAnswerError extends UserError {}
+
 /** 不能超过 5 分钟：Node 自带的 fetch 等回应最多这么久 */
 const TIMEOUT = 240_000;
 /** Anthropic 必须写明上限，思考也算在内。其余接口用模型自己的上限 */
@@ -100,6 +103,7 @@ export async function callModel(target: ModelTarget, request: ModelRequest, { fe
   const { api, url, key } = target;
   const protocol = PROTOCOLS[api];
   const fail = (why: string) => new UserError(`调用没有成功：${why}`);
+  const unusable = (why: string) => new ModelAnswerError(`调用没有成功：${why}`);
   let status: number;
   let body: string;
   try {
@@ -123,12 +127,12 @@ export async function callModel(target: ModelTarget, request: ModelRequest, { fe
     answer = protocol.read(object(JSON.parse(body)));
   } catch { /* 下面一并说明 */ }
   if (!answer) throw fail('返回的内容不是这种接口的格式，请核对接口和地址');
-  if (answer.refused) throw fail('模型拒绝回答');
-  if (answer.cut) throw fail('回答太长，没有写完');
+  if (answer.refused) throw unusable('模型拒绝回答');
+  if (answer.cut) throw unusable('回答太长，没有写完');
   if (!answer.done) {
     const reason = answer.reason.replace(/\s+/g, ' ').slice(0, 100);
-    throw fail(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`);
+    throw unusable(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`);
   }
-  if (!answer.text.trim()) throw fail('模型没有给出内容');
+  if (!answer.text.trim()) throw unusable('模型没有给出内容');
   return answer.text;
 }

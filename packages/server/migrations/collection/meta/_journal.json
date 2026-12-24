@@ -43,6 +43,13 @@
       "when": 1798079348186,
       "tag": "0005_model_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798081232106,
+      "tag": "0006_claim_split",
+      "breakpoints": true
     }
   ]
 }

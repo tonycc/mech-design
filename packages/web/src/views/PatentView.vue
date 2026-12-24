@@ -3,6 +3,7 @@ import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
+import StatusTag from '../components/StatusTag.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
 import { pageTitle } from '../lib/state.ts';
@@ -64,7 +65,7 @@ const groups = computed(() => {
           <RouterLink v-for="c in split" :key="c.claimNo" class="status-tab" :class="{ active: c === claim }" replace :to="`/patent/${encodeURIComponent(id)}/${c.claimNo}`">权利要求 {{ c.claimNo }}</RouterLink>
         </div>
         <section class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">权利要求 {{ claim.claimNo }}</h2><span v-if="claim.scopeDifferenceNote" class="muted">{{ claim.scopeDifferenceNote }}</span></div>
+          <div class="panel-header"><h2 class="panel-title">权利要求 {{ claim.claimNo }}</h2><StatusTag v-if="data.patent.sameModelReview" tone="warning">同模型复核</StatusTag><span v-if="claim.scopeDifferenceNote" class="muted">{{ claim.scopeDifferenceNote }}</span></div>
           <div v-for="e in claim.elements" :key="e.id" class="pair">
             <div class="original" :lang="data.patent.textLanguage">{{ e.quote }}</div>
             <div>{{ e.feature }}<ul v-if="e.species.length"><li v-for="s in e.species" :key="s">{{ s }}</li></ul><div><span v-for="t in e.terms" :key="t" class="term-tag">{{ t }}</span></div></div>
@@ -73,7 +74,7 @@ const groups = computed(() => {
       </template>
       <ElAlert v-else-if="data.patent.parseState === 'not_fetched'" type="warning" :closable="false" title="这件专利没有取到原文，不能判断是否落入，请看来源。" />
       <ElAlert v-else-if="!data.claims.length" type="warning" :closable="false" title="这件专利的权利要求没有解析出来，请看来源。" />
-      <ElAlert v-else type="warning" :closable="false" title="这件专利还没有拆解要件，请直接看原文。" />
+      <ElAlert v-else type="warning" :closable="false" title="这件专利还没有拆解要件，请直接看原文。"><template v-if="data.patent.splitProblem" #default>{{ data.patent.splitProblem }}</template></ElAlert>
 
       <details v-if="others.length" :key="`${id}-${asked}`" class="content-panel content-panel--flush fold" :open="openOthers">
         <summary>{{ claim ? '其他权利要求' : '权利要求原文' }}</summary>

@@ -1,14 +1,15 @@
 // 抓取一个家族并写入 records/；自动重试没取全的
 
 import {
-  type Db, duePublications, finishJob, patentSources, settlePending, startJob, UserError, withFetchLock,
+  clearUnplaced, type Db, duePublications, finishJob, holdUnplaced, patentSources, settlePending, startJob, UserError, withFetchLock,
 } from '@mech-design/server';
-import { checkLibrary } from './check.ts';
 import { type Crawl, crawlFamily, type Member } from './crawler.ts';
-import { awaited, type Target, writeFamily } from './family-records.ts';
+import { awaited, byTitle, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
 import { COMMON, type Family, type Library, readLibrary } from './library.ts';
 import { cleanNumber, notMember } from './patent-number.ts';
 import { type FetchTools, pageFetcher } from './sources/page-fetcher.ts';
+import { type Outcome, splitPatent } from './split-claims.ts';
+import { isWaiting, modelAsk, type SplitTools, storeOutcome, wordsFor } from './split-family.ts';
 import { importLibrary } from './sync-index.ts';
 
 export interface FetchOptions {
@@ -21,21 +22,16 @@ export interface FetchOptions {
   onMember?: (m: Member) => void;
   /** 即将改动 records/ 时调用，之后须发布 */
   onWrite?: () => void;
+  /** 新家族没有指明部位时，由模型拆解并标注 */
+  split?: SplitTools;
 }
-export interface FetchResult { state: 'done' | 'needs_slots'; familyId: string; crawl: Crawl; notes: string[] }
+/** needs_slots 没有指明品类，只列出成员；unplaced 是模型标不出部位，已列入待处理。两种都没有写入 */
+export interface FetchResult { state: 'done' | 'needs_slots' | 'unplaced'; familyId: string; crawl: Crawl; notes: string[] }
 
 const localToday = () => {
   const d = new Date();
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 };
-
-/** 记录本来就不合格时不抓取：反正写不进去 */
-function readGood(root: string): Library {
-  const library = readLibrary(root);
-  const errors = checkLibrary(library).filter((i) => i.level === 'error');
-  if (errors.length) throw new UserError(`现有记录有 ${errors.length} 处不合格，请先改好：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-  return library;
-}
 
 /** 按公开号找库里的那一件 */
 const storedIn = (library: Library) => new Map(library.families.flatMap((f) => f.patents).flatMap(({ record }) => record.publications.map((p) => [p, { docId: record.doc_id, publications: record.publications }] as const)));
@@ -56,8 +52,8 @@ function hints(crawl: Crawl): string[] {
 /** 抓取本身已经出错时，记录失败不再盖掉原来的错误 */
 const quietly = (work: Promise<unknown>) => work.catch(() => undefined);
 
-/** 家族已在库里时补充和更新它；新家族须指明品类和部位，否则只列出成员，不写入 */
-export async function fetchFamily(input: string, { db, root, tools, pretendMissing = [], onMember, onWrite }: FetchOptions, place: { domain?: string; slots?: string[] } = {}): Promise<FetchResult> {
+/** 家族已在库里时补充和更新它。新家族须指明品类，否则只列出成员；没有指明部位的由模型标注，标不出的不写入，列入待处理 */
+export async function fetchFamily(input: string, { db, root, tools, pretendMissing = [], onMember, onWrite, split }: FetchOptions, place: { domain?: string; slots?: string[] } = {}): Promise<FetchResult> {
   const number = cleanNumber(input);
   if (!number) throw new UserError(`“${input}”不像公开号。请填写带国家代码的公开号，如 US1234567B2；申请号查不了`);
   const pretend = new Set(pretendMissing.map((p) => cleanNumber(p) ?? p));
@@ -65,7 +61,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
   return withFetchLock(db, async (alive) => {
     const library = readGood(root);
     const { domain, slots = [] } = place;
-    if (domain === undefined ? slots.length : !slots.length) throw new UserError('品类和部位须一起指明');
+    if (domain === undefined && slots.length) throw new UserError('指明部位时，须同时指明品类');
     if (domain !== undefined) {
       const known = domain === COMMON ? undefined : library.vocabularies.get(domain);
       if (!known) throw new UserError(`没有品类 ${domain}`);
@@ -87,12 +83,49 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
       const family = same[0];
       const familyId = family?.record.family_id ?? `FAM-${(crawl.seed ?? crawl.members[0]!).docId}`;
       const notes = hints(crawl);
-      if (!family && !slots.length) {
+      if (family && domain !== undefined && !slots.length) notes.push('家族已在库里，没有重新标注部位；要增加部位请加 --slots');
+      if (!family && domain === undefined) {
         await finishJob(db, jobId, { state: 'needs_slots', familyId: null, notes });
         return { state: 'needs_slots', familyId, crawl, notes };
       }
-      const target: Target = { packageId: family?.packageId ?? packageId, family, familyId, slots: domain !== undefined ? { [domain]: slots } : {} };
-      const plan = writeFamily(root, crawl, target, localToday(), false, () => { alive(); onWrite?.(); });
+      const target: Target = { packageId: family?.packageId ?? packageId, family, familyId, slots: domain !== undefined && slots.length ? { [domain]: slots } : {} };
+      const publications = crawl.members.flatMap((m) => m.publications);
+      const writing = () => { alive(); onWrite?.(); };
+      const outcomes = new Map<string, Outcome>();
+      let sameModel = false;
+      if (!family && !slots.length) {
+        if (!split) throw new UserError('新家族没有指明部位');
+        // 先拆解和标注，标出部位才写入
+        const { records } = planFamily(root, crawl, target, localToday(), false);
+        const title = byTitle(crawl.members)[0]?.facts?.title ?? familyId;
+        const waiting = [...records].filter(([, r]) => isWaiting(r));
+        try {
+          const asking = await modelAsk(db, split, alive);
+          sameModel = asking.sameModel;
+          const words = wordsFor(library, packageId, []);
+          for (const [docId, { record, text }] of waiting) {
+            outcomes.set(docId, await splitPatent({ title, record, text: text!, words, needSlots: true, ask: asking.ask, spoil: split.spoil, onStep: (message) => split.onStep?.(docId, message) }));
+          }
+        } catch (e) {
+          if (!(e instanceof UserError)) throw e;
+          // 已经标出部位的先写入，拆好的不白费；其余的留着以后再拆
+          if ([...outcomes.values()].some((o) => o.slots.length)) notes.push(`拆解中途停下，已完成的照常写入：${e.message}`);
+          else throw new UserError(`${e.message}\n家族还没有写入。排除问题后再运行一次，或加 --slots 直接指明部位；一天内不会重新抓取`);
+        }
+        target.docSlots = new Map([...outcomes].filter(([, o]) => o.slots.length).map(([docId, o]) => [docId, { [packageId]: o.slots }]));
+        if (!target.docSlots.size) {
+          await holdUnplaced(db, { familyId, domainId: packageId, title, request: number, publications });
+          await finishJob(db, jobId, { state: 'needs_slots', familyId: null, notes: [...notes, '整个家族都标不出部位'] });
+          return { state: 'unplaced', familyId, crawl, notes };
+        }
+      }
+      const plan = writeFamily(root, crawl, target, localToday(), false, writing);
+      const pool = [...outcomes.values()].flatMap((o) => o.terms);
+      for (const [docId, outcome] of outcomes) {
+        const problem = storeOutcome(root, docId, outcome, sameModel, writing, pool);
+        if (problem) notes.push(`${docId} 未拆解：${problem}`);
+      }
+      await clearUnplaced(db, publications);
       await settlePending(db, plan.settled);
       notes.push(...plan.notes);
       await finishJob(db, jobId, { state: 'done', familyId, notes });

@@ -4,6 +4,7 @@ import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
+import { countUnplaced } from '../db/fetching.ts';
 import { createModel, deleteModel, listModels, setStepModel, testModel, updateModel } from '../db/models.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
@@ -49,11 +50,19 @@ export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSe
   const id = (params: unknown) => (params as { id: string }).id;
   app.get('/api/catalog', async () => ({ ...(await getCatalog(db)), collection }));
   app.get('/api/knowledge', () => listKnowledge(db));
-  app.get('/api/slot', async (r) => found(await getSlot(db, { ...parse(Slot, r.query), on: today() })));
+  /** 还没有标注部位的家族数。按部位查不到它们，须另行注明 */
+  const unplaced = (domain: string) => (collection ? countUnplaced(db, domain) : 0);
+  app.get('/api/slot', async (r) => {
+    const query = parse(Slot, r.query);
+    return { ...found(await getSlot(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
+  });
   app.get('/api/structures/:id', async (r) => {
     return found(await getStructure(db, { recordId: id(r.params), ...parse(Countries, r.query), on: today() }));
   });
-  app.get('/api/patents', (r) => listPatents(db, { ...parse(Slot, r.query), on: today() }));
+  app.get('/api/patents', async (r) => {
+    const query = parse(Slot, r.query);
+    return { ...(await listPatents(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
+  });
   app.get('/api/patents/expired', () => listExpired(db));
   app.get('/api/patents/:id', async (r) => found(await getPatent(db, id(r.params))));
   app.get('/api/families/:id', async (r) => found(await getFamilyHead(db, id(r.params))));
@@ -91,9 +100,9 @@ export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSe
 export interface Api {
   catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean };
   knowledge: Awaited<ReturnType<typeof listKnowledge>>;
-  slot: NonNullable<Awaited<ReturnType<typeof getSlot>>>;
+  slot: NonNullable<Awaited<ReturnType<typeof getSlot>>> & { unplaced: number };
   structure: NonNullable<Awaited<ReturnType<typeof getStructure>>>;
-  patents: Awaited<ReturnType<typeof listPatents>>;
+  patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
   patent: NonNullable<Awaited<ReturnType<typeof getPatent>>>;
   family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;

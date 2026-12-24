@@ -32,6 +32,8 @@ const claim = (d: any, no: number) => d.claims.find((c: any) => c.claim_no === n
 const setText = (c: any, text: string) => Object.assign(c, { text, hash: textHash(text) });
 
 const cases: [name: string, file: string, change: Edit, message: string, also?: [file: string, change: Edit]][] = [
+  ['已拆解却写了没有通过的原因', US, (d) => { d.split_problem = '漏拆'; }, '只有未拆解的才写'],
+  ['未拆解却标同模型复核', US, (d) => { d.parse_state = 'not_split'; d.independent_claims = []; d.same_model_review = true; }, '只有已拆解的才标同模型复核'],
   ['引文有错字', US, (d) => { element(d).source_clause_quote += ' x'; }, '引文在原文中找不到'],
   ['引文混入从属权利要求', US, (d) => { element(d).source_clause_quote = 'wherein a bushing surrounds the pin'; }, 'DEPENDENT_CLAIM_POLLUTION'],
   ['引文混入说明书', US, (d) => { element(d).source_clause_quote = 'lubricated by an oil groove'; }, 'DEPENDENT_CLAIM_POLLUTION'],
