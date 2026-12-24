@@ -2,8 +2,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, UserError, withFetchLock } from '@mech-design/server';
-import { normalizeSearch, type StructureTerm, type TermDecision } from '@mech-design/shared';
+import { type Db, schema, UserError, withFetchLock } from '@mech-design/server';
+import { narrowerTerms, normalizeSearch, type StructureTerm, type TermDecision } from '@mech-design/shared';
 import { isMap, isSeq, parseDocument, Scalar, type YAMLMap, YAMLSeq } from 'yaml';
 import { checkLibrary } from './check.ts';
 import { type Changes, tryChanges, write } from './family-records.ts';
@@ -39,11 +39,28 @@ function replaceInPatent(source: string, from: string, to: string): string {
     for (const element of isSeq(elements) ? elements.items : []) {
       const terms = isMap(element) ? element.get('structure_terms') : undefined;
       if (!isSeq(terms)) continue;
-      const ids = terms.toJSON() as string[];
-      if (!ids.includes(from)) continue;
-      const [start, end] = terms.range!;
-      const ending = source.slice(start, end).endsWith('\n') ? '\n' : '';
-      spots.push({ start, end, text: `[${[...new Set(ids.map((t) => (t === from ? to : t)))].join(', ')}]${ending}` });
+      const items = terms.items as Scalar[];
+      let present = items.some((t) => t.value === to);
+      const extra: Scalar[] = [];
+      for (const item of items.filter((t) => t.value === from)) {
+        if (present) extra.push(item);
+        else spots.push({ start: item.range![0], end: item.range![1], text: to });
+        present = true;
+      }
+      if (!extra.length) continue;
+      if (terms.flow) {
+        const [start, end] = terms.range!;
+        const kept = new Set(items.map((t) => (t.value === from ? to : String(t.value))));
+        const own = spots.findIndex((s) => s.start >= start && s.end <= end);
+        if (own >= 0) spots.splice(own, 1);
+        spots.push({ start, end, text: `[${[...kept].join(', ')}]` });
+      } else {
+        // 分行书写的一条占一行，整行删掉
+        for (const { range } of extra) {
+          const next = source.indexOf('\n', range![1]);
+          spots.push({ start: source.lastIndexOf('\n', range![0]) + 1, end: next < 0 ? source.length : next + 1, text: '' });
+        }
+      }
     }
   }
   return spots.sort((a, b) => b.start - a.start).reduce((out, s) => out.slice(0, s.start) + s.text + out.slice(s.end), source);
@@ -56,7 +73,10 @@ function planMerge(root: string, library: Library, candidate: { packageId: strin
   if (target.term.candidate) throw new UserError(`“${target.term.name}”也是候选用语，请先处理它`);
   if (target.packageId !== packageId && target.packageId !== COMMON) throw new UserError(`“${target.term.name}”属于另一品类，不能并入`);
   const callings = [term.name, ...term.synonyms];
-  const parts = new Set(target.term.includes.map(normalizeSearch));
+  // 逐层往下找全：并入上层用语会让两条用语互相包含。通用用语在每个品类里都会用到，逐个品类查
+  const common = library.vocabularies.get(COMMON)?.terms ?? [];
+  const scopes = target.packageId === COMMON ? [...library.vocabularies.values()].map((v) => [...v.terms, ...common]) : [[...library.vocabularies.get(target.packageId)!.terms, ...common]];
+  const parts = new Set(scopes.flatMap((terms) => [target.term, ...narrowerTerms(target.term, terms)]).flatMap((t) => t.includes).map(normalizeSearch));
   const part = [...callings, ...(term.short_name ? [term.short_name] : [])].find((c) => parts.has(normalizeSearch(c)));
   if (part) throw new UserError(`“${part}”是“${target.term.name}”所含的零件，范围更小，不能并入，请作为新用语`);
 
@@ -91,7 +111,23 @@ export async function resolveTerm({ db, root }: { db: Db; root: string }, id: st
     const list = (issues: typeof existing) => issues.map((e) => `${e.where}  ${e.message}`).join('\n');
     if (existing.length) throw new UserError(`现有记录有 ${existing.length} 处不合格，请先改好：\n${list(existing)}`);
     const candidate = findTerm(library, id);
-    if (!candidate?.term.candidate) throw new UserError('这条候选用语已经处理过，请刷新页面');
+    const publish = async () => {
+      try {
+        await importLibrary(db, readLibrary(root));
+      } catch (e) {
+        console.error(e);
+        throw new UserError('记录已改好，但没有发布。请排除启动门户的窗口里的报错，再保存一次，或运行 pnpm records:import');
+      }
+    };
+    if (!candidate?.term.candidate) {
+      // 库里还是候选，说明上次改好了记录却没能发布，这次补上
+      const waiting = (await db.select().from(schema.domainVocabularies)).flatMap((v) => v.structureTerms).find((t) => t.id === id && t.candidate);
+      if (!waiting) throw new UserError('这条候选用语已经处理过，请刷新页面');
+      await publish();
+      const same = into === null ? candidate !== undefined : !candidate && findTerm(library, into)?.term.synonyms.includes(waiting.name);
+      if (!same) throw new UserError('这条候选用语上次已按另一种方式处理，现已发布，请刷新页面查看');
+      return;
+    }
 
     let changes: Changes = new Map();
     if (into === null) editTerm(root, changes, candidate.packageId, id, (map) => map.delete('candidate'));
@@ -100,11 +136,6 @@ export async function resolveTerm({ db, root }: { db: Db; root: string }, id: st
     if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${list(errors)}`);
     alive();
     write(root, changes);
-    try {
-      await importLibrary(db, readLibrary(root));
-    } catch (e) {
-      console.error(e);
-      throw new UserError('记录已改好，但没有发布。请查看启动门户的窗口里的报错，排除后运行 pnpm records:import');
-    }
+    await publish();
   });
 }

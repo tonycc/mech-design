@@ -62,7 +62,8 @@ export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promi
     await db.update(ingestJobs).set({ state: 'interrupted', finishedAt: sql`now()` }).where(eq(ingestJobs.state, 'running'));
     return await run(alive);
   } catch (e) {
-    alive();
+    // 已经写明原因的照原样给出，如“记录已改好，但没有发布”
+    if (!(e instanceof UserError)) alive();
     throw e;
   } finally {
     if (locked && !lost) await client.query(`select pg_advisory_unlock(${LOCK})`).catch(onError);

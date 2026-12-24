@@ -9,11 +9,11 @@ type Candidate = Api['terms']['candidates'][number];
 type Term = Api['terms']['domains'][number]['terms'][number];
 const { data, error, loading, reload } = useApi<Api['terms']>(() => ({ path: 'terms' }));
 const editing = ref<Candidate | null>(null);
-/** 没保存也重新读取：可能已在别处处理。其他页面的用语名称来自目录，保存后一并更新 */
-const closed = (saved: boolean) => {
+/** 没保存也重新读取：可能已在别处处理。其他页面的用语名称来自目录，一并更新 */
+const closed = () => {
   editing.value = null;
   void reload();
-  if (saved) void loadCatalog();
+  void loadCatalog();
 };
 </script>
 

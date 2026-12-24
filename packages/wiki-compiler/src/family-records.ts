@@ -1,8 +1,8 @@
 // 把取到的家族合并进 records/。已有的要件、部位和查册结果不动，只补缺的
 
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { UserError } from '@mech-design/server';
 import { OTHER_STATES, type PatentRecord, type PatentText, type RightRecord } from '@mech-design/shared';
@@ -271,10 +271,45 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
   return { changes, notes, files, settled };
 }
 
-export const write = (to: string, changes: Changes) => {
-  for (const [path, content] of changes) if (content !== null) writeWhole(join(to, path), content);
-  for (const [path, content] of changes) if (content === null) rmSync(join(to, path), { force: true });
-};
+/** 全部写成，或一处也不改：先写好临时文件再逐个替换，中途失败就还原 */
+export function write(to: string, changes: Changes): void {
+  const parts: string[] = [];
+  const created: string[] = [];
+  const done: { path: string; before: string | null }[] = [];
+  const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+  try {
+    for (const [file, content] of changes) {
+      if (content === null) continue;
+      const path = join(to, file);
+      const dir = mkdirSync(dirname(path), { recursive: true });
+      if (dir) created.push(dir);
+      parts.push(`${path}.part`);
+      writeFileSync(`${path}.part`, content);
+    }
+    // 先写后删
+    for (const [file, content] of [...changes].sort(([, a], [, b]) => Number(a === null) - Number(b === null))) {
+      const path = join(to, file);
+      const before = read(path);
+      if (content === null) rmSync(path, { force: true });
+      else renameSync(`${path}.part`, path);
+      done.push({ path, before });
+    }
+  } catch (e) {
+    const left: string[] = [];
+    const undo = (path: string, run: () => void) => {
+      try {
+        run();
+      } catch {
+        left.push(path);
+      }
+    };
+    for (const path of parts) undo(path, () => rmSync(path, { force: true }));
+    for (const { path, before } of done.reverse()) undo(path, () => (before === null ? rmSync(path, { force: true }) : writeWhole(path, before)));
+    for (const path of created) undo(path, () => rmSync(path, { recursive: true, force: true }));
+    const reason = (e as Error).message;
+    throw new UserError(left.length ? `写入记录失败，这些文件没能还原，请检查：${left.join('、')}。原因：${reason}` : `写入记录失败，已还原，没有保存。原因：${reason}`);
+  }
+}
 
 /** 在副本里改好再检查，返回不合格的地方 */
 export function tryChanges(root: string, changes: Changes): Issue[] {

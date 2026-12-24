@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import { type Api, saveApi } from '../lib/api.ts';
 
 const props = defineProps<{ term: Api['terms']['candidates'][number] }>();
-const emit = defineEmits<{ close: [saved: boolean] }>();
+defineEmits<{ close: [] }>();
 
 /** 作为新用语；用语编号里不会有 #，不会混淆 */
 const NEW = '#new';
@@ -11,7 +11,6 @@ const choice = ref('');
 const sameScope = ref(false);
 const visible = ref(true);
 const saving = ref(false);
-const saved = ref(false);
 const failure = ref('');
 const errors = ref<{ choice?: string; same?: string }>({});
 
@@ -27,7 +26,6 @@ async function save() {
   saving.value = true;
   try {
     await saveApi('PUT', `terms/${encodeURIComponent(props.term.id)}`, { into: merging ? choice.value : null, sameScope: merging });
-    saved.value = true;
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;
@@ -38,7 +36,7 @@ async function save() {
 </script>
 
 <template>
-  <ElDialog v-model="visible" :title="term.name" width="min(480px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="emit('close', saved)">
+  <ElDialog v-model="visible" :title="term.name" width="min(480px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="$emit('close')">
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <ElFormItem label="处理方式" :error="errors.choice">
