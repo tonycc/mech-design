@@ -139,6 +139,17 @@ describe('门户接口', () => {
       expect((await get('patents', 'patents', { ...slot, countries: 'KR' })).families).toEqual([]);
     });
   });
+  it('已授权但未拆解的专利显示黄灯，注明“已授权，未拆解”', async () => {
+    // 样板里已授权未拆解的 CN 是外观设计，门户不列，改用未拆解的 DE 实用新型
+    const granted = (c: Copy) => c.edit(`${FAMILY}/DE209000000004.yaml`, (d) => { Object.assign(d.rights[0], { public_source_status: 'GRANTED_ACTIVE', status_light: 'RED' }); });
+    await using(granted, async () => {
+      const { families } = await get('patents', 'patents', { ...slot, countries: 'DE' });
+      const de = families.flatMap((f) => f.patents).find((p) => p.docId === 'DE209000000004');
+      expect([de?.light, de?.reason]).toEqual(['YELLOW', '已授权，未拆解']);
+      const [status] = await get('status', 'status', { countries: 'DE' });
+      expect(status!.patents.find((p) => p.docId === 'DE209000000004')!.lights.DE).toMatchObject({ light: 'YELLOW', reason: '已授权，未拆解' });
+    });
+  });
   it('各国法律状态：EP 按生效国显示', async () => {
     const [group] = await get('status', 'status', { countries: 'US,DE' });
     const lights = Object.fromEntries(group!.patents.map((p) => [p.docId, Object.keys(p.lights)]));
