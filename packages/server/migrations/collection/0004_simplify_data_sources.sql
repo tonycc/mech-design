@@ -1,3 +1,7 @@
+-- 编号 1 是内置的 Google Patents。以前可能改过它的地址或获取方式，页面上已不能改回，先恢复；原来不能抓取的停用
+UPDATE "data_sources" SET "state" = case when "state" = 'enabled' and "kind" = 'patent' and "method" = 'by_number' and "uses" ? 'fetch' then 'enabled' else 'disabled' end,
+	"url" = 'https://patents.google.com', "kind" = 'patent', "method" = 'by_number', "uses" = '["fetch"]', "key_variable" = null,
+	"interval_seconds" = coalesce("interval_seconds", 5), "retries" = coalesce("retries", 3) WHERE "id" = 1;--> statement-breakpoint
 -- 只留程序能抓取的数据源。取过原件的有记录引用，不能删，改为停用
 DELETE FROM "data_sources" d WHERE not ("kind" = 'patent' and "method" = 'by_number' and "uses" ? 'fetch')
 	and not exists (select 1 from "fetch_attempts" f where f."source_id" = d."id") and not exists (select 1 from "raw_files" r where r."source_id" = d."id");--> statement-breakpoint

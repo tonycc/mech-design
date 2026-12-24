@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll, requireFetchSource } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
@@ -101,30 +101,45 @@ it.each([
 ])('绕过页面直接写库，%s 不合格也存不进去', async (column, value, constraint) => {
   await expect(db.execute(sql`update data_sources set ${sql.identifier(column)} = ${value}`)).rejects.toMatchObject({ cause: { constraint } });
 });
-it('从旧表升级：用不上的删除；取过原件的保留并停用，待确认的不会变成启用', async () => {
+/** 在单独的 schema 里建旧表，执行 before 后升级，返回剩下的数据源 */
+const upgrade = async (before: SQL) => {
   const dir = join(REPO, 'packages/server/migrations/collection');
   const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
   const latest = files.findIndex((f) => f.startsWith('0004_'));
-  const run = async (tx: Pick<Db, 'execute'>, names: string[]) => { for (const f of names) await tx.execute(sql.raw(readFileSync(join(dir, f), 'utf8').replaceAll('"public".', '"old".'))); };
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
+    const run = async (names: string[]) => { for (const f of names) await tx.execute(sql.raw(readFileSync(join(dir, f), 'utf8').replaceAll('"public".', '"old".'))); };
     await tx.execute(sql`create schema old`);
     await tx.execute(sql`set local search_path to old`);
-    await run(tx, files.slice(0, latest));
-    await tx.execute(sql`insert into data_sources (name, kind, region, url, uses, method, interval_seconds, retries, state) values
+    await run(files.slice(0, latest));
+    await tx.execute(before);
+    await run([files[latest]!]);
+    const { rows } = await tx.execute(sql`select name, url, interval_seconds, retries, state from data_sources order by id`);
+    await tx.execute(sql`drop schema old cascade`);
+    return rows;
+  });
+};
+const google = { name: 'Google Patents', url: 'https://patents.google.com', interval_seconds: 5, retries: 3, state: 'enabled' };
+
+it('从旧表升级：用不上的删除；取过原件的保留并停用，待确认的不会变成启用', async () => {
+  expect(await upgrade(sql.raw(`
+    insert into data_sources (name, kind, region, url, uses, method, interval_seconds, retries, state) values
       ('待确认的专利站', 'patent', '', 'https://a.example.test', '["fetch"]', 'by_number', 7, 1, 'to_confirm'),
       ('启用的论文站', 'paper', '', 'https://b.example.test', '["fetch"]', 'by_number', 5, 3, 'enabled'),
       ('启用的接口', 'patent', '', 'https://c.example.test', '["fetch"]', 'api', 5, 3, 'enabled'),
-      ('取过原件的', 'patent', '', 'https://d.example.test', '["check"]', 'upload', null, null, 'enabled')`);
-    await tx.execute(sql`insert into raw_files (path, publication, language, source_id, url, sha256, content_hash) select 'x', 'x', 'en', id, 'x', 'x', 'x' from data_sources where name = '取过原件的'`);
-    await run(tx, [files[latest]!]);
-    const { rows } = await tx.execute(sql`select name, interval_seconds, retries, state from data_sources order by id`);
-    expect(rows).toEqual([
-      { name: 'Google Patents', interval_seconds: 5, retries: 3, state: 'enabled' },
-      { name: '待确认的专利站', interval_seconds: 7, retries: 1, state: 'disabled' },
-      { name: '取过原件的', interval_seconds: 5, retries: 3, state: 'disabled' },
-    ]);
-    await tx.execute(sql`drop schema old cascade`);
-  });
+      ('取过原件的', 'patent', '', 'https://d.example.test', '["check"]', 'upload', null, null, 'enabled');
+    insert into raw_files (path, publication, language, source_id, url, sha256, content_hash) select 'x', 'x', 'en', id, 'x', 'x', 'x' from data_sources where name = '取过原件的'`))).toEqual([
+    google,
+    { name: '待确认的专利站', url: 'https://a.example.test', interval_seconds: 7, retries: 1, state: 'disabled' },
+    { name: '取过原件的', url: 'https://d.example.test', interval_seconds: 5, retries: 3, state: 'disabled' },
+  ]);
+});
+it.each([
+  ['地址', `url = 'https://wrong.example.test', interval_seconds = 9`, { interval_seconds: 9 }],
+  ['获取方式', `method = 'api', key_variable = 'SOURCE_KEY_X'`, { state: 'disabled' }],
+  ['用途', `uses = '["search"]', method = 'import_list', interval_seconds = null, retries = null`, { state: 'disabled' }],
+  ['启停', `state = 'disabled'`, { state: 'disabled' }],
+])('从旧表升级：改过 Google Patents 的%s，仍保留并恢复成能抓取的设置', async (_, change, expected) => {
+  expect(await upgrade(sql.raw(`update data_sources set ${change} where id = 1`))).toEqual([{ ...google, ...expected }]);
 });
 it('重新导入知识、重新启动后，数据源不变', async () => {
   const before = await list();
