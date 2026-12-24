@@ -209,6 +209,26 @@ describe('确认权利要求类型', () => {
   });
 });
 
+describe('解析失败的', () => {
+  it('不能确认类型或拆解，仍是解析失败，只列在未取全里', async () => {
+    copy.edit(US, (d) => { d.parse_state = 'failed'; d.independent_claims = []; });
+    await importLibrary(db, readLibrary(copy.root));
+    expect(errors()).toEqual([]);
+    const { version } = await patent();
+    await refused('PUT', 'patents/US90000001/claim-kinds', { version, kinds: [{ claimNo: 5, kind: 'independent' }] }, '请先重新抓取');
+    await refused('POST', 'patents/US90000001/split', { version }, '请先重新抓取');
+    const { kinds, missing } = await review();
+    expect([kinds, missing.map((m) => [m.docId, m.reason])]).toEqual([[], expect.arrayContaining([['US90000001', '解析失败']])]);
+  });
+});
+
+it('复查法律状态的任务没有做完时，还没拆解的照常列出', async () => {
+  await db.insert(c.ingestJobs).values({ kind: 'status', request: 'FAM-DEMO', familyId: 'FAM-DEMO', state: 'failed', step: 'check' });
+  expect((await review()).split.map((p) => p.docId)).toContain('EP90000003.1');
+  await db.insert(c.ingestJobs).values({ kind: 'retry', request: 'FAM-DEMO', familyId: 'FAM-DEMO', state: 'failed', step: 'fetch' });
+  expect((await review()).split).toEqual([]);
+});
+
 describe('重新抓取', () => {
   const hinge = { domain: 'demo-hinge', slots: ['pin_joint'] };
   it('没到自动重试的时间也立即再取；取到后不再列出', async () => {
@@ -326,6 +346,16 @@ describe('单条结论', () => {
     expect((await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === written.record_id)).toMatchObject({ contentHash: found.contentHash, reviewedBy: BY, reviewedOn: TODAY });
     copy.edit(MANUAL, (d) => { d.knowledge[0].statement = '又改过'; });
     await refused('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash }, '内容已经变了');
+  });
+  it('标为已核对只动核对人和日期，其余排版和注释不变', async () => {
+    const file = `${DOMAIN}/records/knowledge/basics.yaml`;
+    const before = text(file).replace('kind: "failure_mode"', 'kind: "mechanism"').replace('    symptom_tags: ["leaf_sagging"]\n', '').replace('    severity: null\n', '').replace(/ {4}required_measure: .*\n/, '').replace('statement: "销轴磨损后页板下垂"', 'statement: "销轴磨损后页板下垂"      # 对齐的注释');
+    copy.write(file, before);
+    await importLibrary(db, readLibrary(copy.root));
+    const { contentHash } = (await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === 'DK-DEMO-002')!;
+    await ok('PUT', 'knowledge/DK-DEMO-002/review', { version: contentHash });
+    const at = before.lastIndexOf('reviewed_by: null');
+    expect(text(file)).toBe(`${before.slice(0, at)}reviewed_by: "${BY}"\n    reviewed_on: "${TODAY}"${before.slice(at + 'reviewed_by: null'.length)}`);
   });
   it('不收录：不再列出，留下记录；专利不能这样处理', async () => {
     const id = await holdConclusion(db, '来源不完整', draft);

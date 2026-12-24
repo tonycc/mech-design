@@ -6,7 +6,7 @@ import {
   clearProblem, closeConclusion, type Db, type Handler, logHandled, markUnpublished, openConclusion, requestJob, UserError, withFetchLock,
 } from '@mech-design/server';
 import { claimContentHash, claimsHash, type ConclusionEdit, type ConfirmKinds, describeError, KnowledgeRecord, type PatentRecord, patentVersion, requiresApproval, withConfirmedKinds } from '@mech-design/shared';
-import { isMap, isSeq, parseDocument } from 'yaml';
+import { isMap, isScalar, isSeq, parseDocument, type YAMLMap } from 'yaml';
 import { type Changes, countClaims, readGood, rewrite, tryChanges, write } from './family-records.ts';
 import { appendKnowledge, nextRecordId } from './ingest/manual-knowledge.ts';
 import { type Library, type PatentFile, readLibrary } from './library.ts';
@@ -84,6 +84,10 @@ function outdate(record: PatentRecord): PatentRecord {
   const { reviewed_by: _by, reviewed_on: _on, split_problem: _problem, elements_outdated: _old, ...rest } = record;
   return { ...rest, parse_state: 'not_split', ...(record.independent_claims.length ? { elements_outdated: true } : {}) };
 }
+/** 解析失败和没有原文的，权利要求不完整：拆解或确认都会把异常掩盖掉，须先重新抓取 */
+function needsText({ parse_state }: PatentRecord) {
+  if (parse_state === 'failed' || parse_state === 'not_fetched') throw new UserError('这一件没有取到完整的原文，请先重新抓取');
+}
 const needsRunner = ({ runsJobs }: ReviewOptions) => { if (!runsJobs) throw new UserError('这里不运行任务，不能重新拆解。请用 pnpm dev 启动门户，不加 --demo'); };
 async function requestSplit(tx: Tx, { doc_id, family_id, effective_publication }: PatentRecord) {
   // 编号可能在排队期间更换，另以公开号指明
@@ -114,6 +118,7 @@ export async function splitAgain(options: ReviewOptions, docId: string, version:
     const patent = findPatent(library, docId);
     if (!patent) return null;
     if (versionOf(patent) !== version) return 'changed';
+    needsText(patent.record);
     const next = outdate(patent.record);
     if (!isWaiting({ record: next, text: patent.text })) throw new UserError('这一件没有可以拆解的权利要求');
     if (!next.independent_claim_numbers.length) throw new UserError('没有确定的独立权利要求，请先在“待处理”中确认类型');
@@ -134,6 +139,7 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
     if (!patent) return null;
     if (versionOf(patent) !== version) return 'changed';
     const { record, text } = patent;
+    needsText(record);
     const settled = kinds.filter((k) => !record.to_confirm_claim_numbers.includes(k.claimNo));
     if (settled.length) throw new UserError(`权利要求 ${settled.map((k) => k.claimNo).join('、')} 不用确认类型`);
     const hash = claimsHash(text.claims);
@@ -156,6 +162,17 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
     };
   });
 
+/** 就地写入核对人和日期，其余的排版和注释不动；写法特殊、不能就地写的返回 undefined */
+function signed(source: string, item: YAMLMap, { by, on }: Handler): string | undefined {
+  const pair = item.items.find((p) => isScalar(p.key) && p.key.value === 'reviewed_by');
+  if (item.flow || item.has('reviewed_on') || !pair || !isScalar(pair.key) || !isScalar(pair.value) || !pair.key.range || !pair.value.range) return undefined;
+  const at = pair.key.range[0];
+  const [from, to] = pair.value.range;
+  const end = source.indexOf('\n', to) < 0 ? source.length : source.indexOf('\n', to);
+  const indent = ' '.repeat(at - source.lastIndexOf('\n', at) - 1);
+  return `${source.slice(0, from)}${JSON.stringify(by)}${source.slice(to, end)}\n${indent}reviewed_on: ${JSON.stringify(on)}${source.slice(end)}`;
+}
+
 /** 设计知识与来源核对过。会参与判定的须由研发负责人审定，这里不接受 */
 export const markKnowledgeReviewed = (options: ReviewOptions, recordId: string, version: string, handler: Handler) =>
   change(options, async (library) => {
@@ -163,14 +180,13 @@ export const markKnowledgeReviewed = (options: ReviewOptions, recordId: string, 
     if (!found) return null;
     if (currentHash(library, found.record) !== version) return 'changed';
     if (requiresApproval(found.record.kind)) throw new UserError('这一类设计知识须由研发负责人审定，不能标为已核对');
-    const doc = parseDocument(readFileSync(join(options.root, found.where), 'utf8'));
+    const source = readFileSync(join(options.root, found.where), 'utf8');
+    const doc = parseDocument(source);
     const list = doc.get('knowledge');
     const item = isSeq(list) ? list.items.find((k) => isMap(k) && k.get('record_id') === recordId) : undefined;
     if (!isMap(item)) throw new UserError(`${found.where} 里找不到 ${recordId}`);
-    item.set('reviewed_by', handler.by);
-    item.set('reviewed_on', handler.on);
     return {
-      changes: new Map([[found.where, doc.toString({ lineWidth: 0, flowCollectionPadding: false })]]),
+      changes: new Map([[found.where, signed(source, item, handler) ?? (item.set('reviewed_by', handler.by), item.set('reviewed_on', handler.on), doc.toString({ lineWidth: 0, flowCollectionPadding: false }))]]),
       settle: (tx) => logHandled(tx, 'reviewed', { target: recordId, title: found.record.statement }, handler),
     };
   });

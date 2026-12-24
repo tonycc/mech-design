@@ -26,15 +26,16 @@ export async function readReview(tx: Tx) {
     // 只是说明书不全的不算：权利要求照常可用
     .where(and(isNotNull(patentDocuments.awaiting), or(inArray(patentDocuments.parseState, ['not_fetched', 'failed']), ne(patentDocuments.awaiting, patentDocuments.effectivePublication))))
     .orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId));
+  // 解析失败的权利要求不完整，只列在上面
   const doubtful = await tx.select({ ...patent, claimNo: patentClaims.claimNo, text: patentClaims.text }).from(patentClaims).innerJoin(patentDocuments, eq(patentDocuments.docId, patentClaims.docId))
-    .where(eq(patentClaims.kind, 'to_confirm')).orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId), asc(patentClaims.claimNo));
+    .where(and(eq(patentClaims.kind, 'to_confirm'), ne(patentDocuments.parseState, 'failed'))).orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId), asc(patentClaims.claimNo));
   const has = (kind: 'independent' | 'to_confirm') => sql`exists (select 1 from ${patentClaims} where ${patentClaims.docId} = ${patentDocuments.docId} and ${patentClaims.kind} = ${kind})`;
   const waiting = await tx.select(patent).from(patentDocuments)
     // 没有确定的独立权利要求时，须先确认类型
     .where(and(eq(patentDocuments.parseState, 'not_split'), ne(patentDocuments.patentRightType, 'design'), has('independent')))
     .orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId));
-  // 还没拆过的，有任务在做或失败待重试时不列；任务关闭后要列出来，否则没有人知道
-  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && (j.kind !== 'split' || j.request === p.docId)));
+  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态的不拆解，不算）；任务关闭后要列出来，否则没有人知道
+  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && j.kind !== 'status' && (j.kind !== 'split' || j.request === p.docId)));
   const claims = await hashesOf(tx, [...split, ...doubtful].map((p) => p.docId));
   const versionOf = (p: { docId: string; publication: string; parseState: string; splitProblem: string | null }) =>
     patentVersion({ effectivePublication: p.publication, parseState: p.parseState, splitProblem: p.splitProblem }, claims.filter((c) => c.docId === p.docId));
