@@ -1,63 +1,36 @@
 // 人工处理：标为已核对、退回重拆、确认权利要求类型、修改单条结论。改动写入 records/ 并发布，处理人和日期另记一行
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  clearProblem, closeConclusion, type Db, type Handler, logHandled, markUnpublished, openConclusion, requestJob, UserError, withFetchLock,
-} from '@mech-design/server';
+import { closeConclusion, type Db, type Handler, isKnowledgeDisabled, logHandled, openConclusion, requestJob, UserError, wasHandled, withFetchLock } from '@mech-design/server';
 import { claimContentHash, claimsHash, type ConclusionEdit, type ConfirmKinds, describeError, KnowledgeRecord, type PatentRecord, patentVersion, requiresApproval, withConfirmedKinds } from '@mech-design/shared';
-import { isMap, isScalar, isSeq, parseDocument, type YAMLMap } from 'yaml';
-import { type Changes, countClaims, readGood, rewrite, tryChanges, write } from './family-records.ts';
+import { commitRecords, mustPass, type Tx } from './commit-records.ts';
+import { editKnowledge } from './correct-knowledge.ts';
+import { type Changes, countClaims, readGood, rewrite } from './family-records.ts';
 import { appendKnowledge, nextRecordId } from './ingest/manual-knowledge.ts';
-import { type Library, type PatentFile, readLibrary } from './library.ts';
+import type { Library, PatentFile } from './library.ts';
 import { isWaiting } from './split-family.ts';
-import { currentHash, importLibrary } from './sync-index.ts';
+import { importLibrary, knowledgeHash } from './sync-index.ts';
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export interface ReviewOptions { db: Db; root: string; /** 有后台程序在运行任务；没有时不能重新拆解和抓取 */ runsJobs: boolean }
-interface Plan { changes: Changes; /** 与改动记录同成同败：记下处理人，排上任务 */ settle: (tx: Tx) => Promise<unknown> }
+interface Plan { changes: Changes; /** 与改动记录同成同败：排上任务，记下处理人；返回处理记录的编号 */ settle: (tx: Tx) => Promise<number> }
 
 const KIND_NAME = { independent: '独立', dependent: '从属', cross_reference: '引用其他主题', deleted: '已删除' };
-const CHANGED = '内容已经变了，请刷新页面，看过现在的内容再处理';
 
 /** 占着锁改记录：全部合格才写入，写入后立即发布。plan 返回 null 表示没有这一条，返回 'changed' 表示页面上看到的不是现在的内容 */
-async function change({ db, root, runsJobs }: ReviewOptions, plan: (library: Library) => Promise<Plan | null | 'changed'>): Promise<Record<string, never> | null> {
+async function change({ db, root }: ReviewOptions, plan: (library: Library) => Promise<Plan | null | 'changed'>): Promise<Record<string, never> | null> {
   return withFetchLock(db, async (alive) => {
-    const publish = async () => {
-      await importLibrary(db, readLibrary(root));
-      await clearProblem(db, 'publish');
-    };
-    const planned = await plan(readGood(root));
+    const library = readGood(root);
+    const planned = await plan(library);
     if (planned === null) return null;
     if (planned === 'changed') {
       // 记录可能改过却没有发布，这样刷新后看到的就是现在的内容
-      await publish();
-      throw new UserError(CHANGED);
+      await importLibrary(db, library);
+      throw new UserError('内容已经变了，请刷新页面，看过现在的内容再处理');
     }
     const { changes, settle } = planned;
-    const errors = changes.size ? tryChanges(root, changes) : [];
-    if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-    const before: Changes = new Map([...changes.keys()].map((file) => [file, existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null]));
-    let written = false;
-    try {
-      await db.transaction(async (tx) => {
-        await settle(tx);
-        // 万一没有发布成，由后台补上
-        await markUnpublished(tx);
-        alive();
-        write(root, changes);
-        written = true;
-      });
-    } catch (e) {
-      if (written) write(root, before);
-      throw e;
-    }
-    try {
-      await publish();
-    } catch (e) {
-      console.error(e);
-      throw new UserError(`记录已改好，但没有发布。${runsJobs ? '后台会自动补上；一直没有更新的，请' : '请'}排除启动门户的窗口里的报错，再运行 pnpm records:import`);
-    }
+    mustPass(root, changes);
+    await commitRecords({ db, root, alive }, changes, { settle, settled: wasHandled, words: { action: '处理', untouched: '记录没有改动' } });
     return {};
   });
 }
@@ -126,7 +99,7 @@ export async function splitAgain(options: ReviewOptions, docId: string, version:
       changes: fileChange(options.root, patent, next),
       settle: async (tx) => {
         await requestSplit(tx, next);
-        await logHandled(tx, patent.record.parse_state === 'elements_done' ? 'returned' : 'resplit', { target: docId, title: titleOf(library, patent) }, handler);
+        return logHandled(tx, patent.record.parse_state === 'elements_done' ? 'returned' : 'resplit', { target: docId, title: titleOf(library, patent) }, handler);
       },
     };
   });
@@ -157,36 +130,21 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
       changes: fileChange(options.root, patent, next),
       settle: async (tx) => {
         if (again) await requestSplit(tx, next);
-        await logHandled(tx, 'kinds', { target: docId, title: titleOf(library, patent), detail: kinds.map((k) => `权利要求 ${k.claimNo} ${KIND_NAME[k.kind]}`).join('、') }, handler);
+        return logHandled(tx, 'kinds', { target: docId, title: titleOf(library, patent), detail: kinds.map((k) => `权利要求 ${k.claimNo} ${KIND_NAME[k.kind]}`).join('、') }, handler);
       },
     };
   });
-
-/** 就地写入核对人和日期，其余的排版和注释不动；写法特殊、不能就地写的返回 undefined */
-function signed(source: string, item: YAMLMap, { by, on }: Handler): string | undefined {
-  const pair = item.items.find((p) => isScalar(p.key) && p.key.value === 'reviewed_by');
-  if (item.flow || item.has('reviewed_on') || !pair || !isScalar(pair.key) || !isScalar(pair.value) || !pair.key.range || !pair.value.range) return undefined;
-  const at = pair.key.range[0];
-  const [from, to] = pair.value.range;
-  const end = source.indexOf('\n', to) < 0 ? source.length : source.indexOf('\n', to);
-  const indent = ' '.repeat(at - source.lastIndexOf('\n', at) - 1);
-  return `${source.slice(0, from)}${JSON.stringify(by)}${source.slice(to, end)}\n${indent}reviewed_on: ${JSON.stringify(on)}${source.slice(end)}`;
-}
 
 /** 设计知识与来源核对过。会参与判定的须由研发负责人审定，这里不接受 */
 export const markKnowledgeReviewed = (options: ReviewOptions, recordId: string, version: string, handler: Handler) =>
   change(options, async (library) => {
     const found = library.knowledge.find((k) => k.record.record_id === recordId);
     if (!found) return null;
-    if (currentHash(library, found.record) !== version) return 'changed';
+    if (knowledgeHash(library, found.record) !== version) return 'changed';
     if (requiresApproval(found.record.kind)) throw new UserError('这一类设计知识须由研发负责人审定，不能标为已核对');
-    const source = readFileSync(join(options.root, found.where), 'utf8');
-    const doc = parseDocument(source);
-    const list = doc.get('knowledge');
-    const item = isSeq(list) ? list.items.find((k) => isMap(k) && k.get('record_id') === recordId) : undefined;
-    if (!isMap(item)) throw new UserError(`${found.where} 里找不到 ${recordId}`);
+    if (await isKnowledgeDisabled(options.db, recordId)) throw new UserError('这一条已停用，请先恢复再标为已核对');
     return {
-      changes: new Map([[found.where, signed(source, item, handler) ?? (item.set('reviewed_by', handler.by), item.set('reviewed_on', handler.on), doc.toString({ lineWidth: 0, flowCollectionPadding: false }))]]),
+      changes: new Map([[found.where, editKnowledge(readFileSync(join(options.root, found.where), 'utf8'), recordId, { reviewed_by: handler.by, reviewed_on: handler.on }, '请直接修改记录文件')]]),
       settle: (tx) => logHandled(tx, 'reviewed', { target: recordId, title: found.record.statement }, handler),
     };
   });

@@ -1,6 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
 } from '@mech-design/shared';
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -11,10 +11,12 @@ import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
 import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
+import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
-import { dropConclusion, type Handler, listReview, placeFamily, refetchPatent } from '../db/review.ts';
+import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
+import { dropConclusion, listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
@@ -43,8 +45,8 @@ export interface Reviewer {
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => Promise<object | null>;
 }
 
-/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm 和 reviewer 改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
+/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer 和 correctKnowledge 等改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
@@ -54,6 +56,8 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   uploadFile?: (input: UploadCreate) => Promise<{ upload: UploadedFile; jobId: number | null }>;
   importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
   createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
+  /** 更正设计知识并处理这条报错；没有这条报错时返回 null */
+  correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<object | null>;
   modelSecret?: string | undefined;
   sessionCookie?: string;
   today?: () => string;
@@ -61,7 +65,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   const app = fastify({ routerOptions: { maxParamLength: 200 } });
   const cookie = guard(app, db, sessionCookie);
   const needs = (allow: Permission) => ({ config: { allow } });
-  const [view, check, manage] = [needs('view'), needs('check'), needs('manage')];
+  const [view, report, check, approve, manage] = [needs('view'), needs('report'), needs('check'), needs('approve'), needs('manage')];
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
     const result = schema.safeParse(value);
     if (!result.success) throw new UserError(result.error.issues[0]?.message ?? '参数不正确');
@@ -113,7 +117,19 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.put('/api/accounts/:id/state', manage, async (r) => found(await setAccountEnabled(db, r.session!, parse(RowId, id(r.params)), parse(AccountState, r.body).enabled)));
   app.put('/api/accounts/:id/password', manage, async (r) => found(await resetPassword(db, r.session!, parse(RowId, id(r.params)), parse(PasswordReset, r.body).password)));
   app.get('/api/catalog', view, async () => ({ ...(await getCatalog(db)), collection }));
-  app.get('/api/knowledge', view, () => listKnowledge(db));
+  const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
+  // 已停用的只给能恢复它的人看
+  app.get('/api/knowledge', view, (r) => listKnowledge(db, { withDisabled: can(r.session!.user.role, 'approve') }));
+  app.put('/api/knowledge/:id/state', approve, async (r) => found(await setKnowledgeEnabled(db, id(r.params), parse(KnowledgeState, r.body).enabled, handler(r))));
+  app.get('/api/reports', view, () => listReports(db));
+  app.post('/api/reports', report, async (r) => found(await createReport(db, parse(ReportCreate, r.body), handler(r))));
+  const correct = collection ? correctKnowledge : undefined;
+  app.get('/api/reports/handling', manage, async () => ({ canCorrect: Boolean(correct), reports: await listReportsToHandle(db) }));
+  app.put('/api/reports/:id', manage, async (r) => {
+    const { result, note } = parse(ReportReply, r.body);
+    return found(await closeReport(db, parse(RowId, id(r.params)), result, note, handler(r)));
+  });
+  if (correct) app.put('/api/reports/:id/correction', manage, async (r) => found(await correct(parse(RowId, id(r.params)), parse(KnowledgeCorrection, r.body), handler(r))));
   /** 还没有标注部位的家族数。按部位查不到它们，须另行注明 */
   const unplaced = (domain: string) => (collection ? countUnplaced(db, domain) : 0);
   app.get('/api/slot', view, async (r) => {
@@ -186,8 +202,6 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
         return {};
       });
     }
-    /** 处理人取登录的账号，不接受页面传来的 */
-    const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
     app.get('/api/review', manage, () => listReview(db));
     app.post('/api/patents/:id/refetch', manage, async (r) => {
       mustRun();
@@ -202,11 +216,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/patents/:id/claim-kinds', manage, async (r) => found(await reviewer.confirmKinds(id(r.params), parse(ConfirmKinds, r.body), handler(r))));
-      app.put('/api/knowledge/:id/review', manage, async (r) => {
-        const { by, on } = handler(r);
-        found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, { by, on }));
-        return { reviewedBy: by, reviewedOn: on };
-      });
+      app.put('/api/knowledge/:id/review', manage, async (r) => found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/conclusions/:id', manage, async (r) => found(await reviewer.editConclusion(parse(RowId, id(r.params)), parse(ConclusionEdit, r.body), handler(r))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
@@ -237,6 +247,8 @@ export interface Api {
   accounts: Awaited<ReturnType<typeof listAccounts>>;
   catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean };
   knowledge: Awaited<ReturnType<typeof listKnowledge>>;
+  reports: Awaited<ReturnType<typeof listReports>>;
+  reportsToHandle: { canCorrect: boolean; reports: Awaited<ReturnType<typeof listReportsToHandle>> };
   slot: NonNullable<Awaited<ReturnType<typeof getSlot>>> & { unplaced: number };
   structure: NonNullable<Awaited<ReturnType<typeof getStructure>>> & { unplaced: number };
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
@@ -256,7 +268,6 @@ export interface Api {
   terms: Awaited<ReturnType<typeof listTerms>>;
   review: Awaited<ReturnType<typeof listReview>>;
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
-  knowledgeReviewed: { reviewedBy: string; reviewedOn: string };
   uploads: Awaited<ReturnType<typeof listUploads>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;
   uploadCreated: { upload: UploadedFile; jobId: number | null };

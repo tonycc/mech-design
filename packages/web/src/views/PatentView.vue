@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isReviewed } from '@mech-design/shared/review-state';
 import { ElMessageBox } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -6,6 +7,7 @@ import CustomerCheckDialog from '../components/CustomerCheckDialog.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
 import PatentReview from '../components/PatentReview.vue';
+import ReportError from '../components/ReportError.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { CHECK_RESULT, CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
@@ -68,7 +70,8 @@ async function revoke(g: Group) {
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
-      <div class="line"><span class="muted">{{ data.patent.assigneeOrAuthor }}</span><PatentReview :key="id" :data="data" @changed="reload" /></div>
+      <div class="line"><span class="muted">{{ data.patent.assigneeOrAuthor }}</span><span v-if="isReviewed(data.patent)" class="muted">{{ data.patent.reviewedBy }} 已核对 {{ data.patent.reviewedOn }}</span><StatusTag v-else tone="warning">未经人工核对</StatusTag></div>
+      <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication"><PatentReview :data="data" /></ReportError>
       <div class="status-tabs">
         <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
           <span v-if="m.light" class="dot" :class="`dot--${m.light}`" />{{ countryName(m.country) }} <span class="mono">{{ m.effectivePublication }}</span>

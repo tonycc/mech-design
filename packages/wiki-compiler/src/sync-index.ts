@@ -36,18 +36,19 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
   };
 }
 
-const citedReferences = (library: Library, { sources }: KnowledgeRecord) =>
-  [...new Set(sources.map((s) => s.split('#')[0]!))].flatMap((id) => library.references.find(({ record }) => record.ref_id === id)?.record ?? []);
-/** 设计知识的内容校验值。不含核对人和日期：核对没有改变内容 */
-export const knowledgeHash = ({ reviewed_by: _by, reviewed_on: _on, ...content }: KnowledgeRecord, cited: ReferenceRecord[]) => recordHash([content, cited]);
-/** 库里一条设计知识现在的校验值 */
-export const currentHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(record, citedReferences(library, record));
+/** 引用的非专利出处 */
+const citedBy = (record: KnowledgeRecord, references: Map<string, ReferenceRecord>) => [...new Set(record.sources.map((s) => s.split('#')[0]!))].flatMap((id) => references.get(id) ?? []);
+const referencesOf = (library: Library) => new Map(library.references.map(({ record }) => [record.ref_id, record]));
+/** 核对没有改变内容，所以不含核对人和日期 */
+const contentOf = ({ reviewed_by: _by, reviewed_on: _on, ...content }: KnowledgeRecord, cited: ReferenceRecord[]) => recordHash([content, cited]);
+/** 与库里 design_knowledge.content_hash 相同的校验值，用来判断文件里的这条是否已经发布 */
+export const knowledgeHash = (library: Library, record: KnowledgeRecord): string => contentOf(record, citedBy(record, referencesOf(library)));
 
 /**
  * 把整套知识导入数据库，只写知识表。全部在一个事务里完成：任何一处不合格就整体不导入。
  * 导入后知识表与文件完全一致，文件里已删除的记录也会从库里删除。
  */
-export async function importLibrary(db: Db, library: Library) {
+export async function importLibrary(db: Db | Tx, library: Library) {
   const errors = checkLibrary(library).filter((i) => i.level === 'error');
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
@@ -135,8 +136,9 @@ export async function importLibrary(db: Db, library: Library) {
     checkedBy: r.checked_by,
     validUntil: r.valid_until,
   }));
+  const references = referencesOf(library);
   const knowledge = library.knowledge.map(({ packageId, record: r }) => {
-    const cited = citedReferences(library, r);
+    const cited = citedBy(r, references);
     return {
       recordId: r.record_id,
       domainId: packageId,
@@ -160,7 +162,7 @@ export async function importLibrary(db: Db, library: Library) {
       credibility: r.credibility,
       reviewedBy: r.reviewed_by,
       reviewedOn: r.reviewed_on ?? null,
-      contentHash: knowledgeHash(r, cited),
+      contentHash: contentOf(r, cited),
       searchText: searchText([r.statement, r.literal_check, r.required_measure, r.equivalence_risk, r.conditions, ...namesOf(r.symptom_tags)]),
     };
   });

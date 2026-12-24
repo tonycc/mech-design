@@ -5,12 +5,11 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'dri
 import { type Db, UserError } from './client.ts';
 import { dataSources, ingestJobs, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { enqueueManualJob, requestJob } from './jobs.ts';
+import type { Handler } from './overrides.ts';
 import { domainVocabularies, patentClaims, patentDocuments } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 const HANDLED_LIMIT = 200;
-/** 处理人和日期，取自登录的账号 */
-export interface Handler { by: string; on: string }
 
 const patent = {
   docId: patentDocuments.docId, familyId: patentDocuments.familyId, country: patentDocuments.country, publication: patentDocuments.effectivePublication, title: patentDocuments.title,
@@ -19,7 +18,7 @@ const patent = {
 
 /** 现在要处理的，按类型分列 */
 export async function readReview(tx: Tx) {
-  const jobs = await tx.select({ id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, familyId: ingestJobs.familyId, state: ingestJobs.state }).from(ingestJobs)
+  const jobs = await tx.select({ id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, targets: ingestJobs.targets, familyId: ingestJobs.familyId, state: ingestJobs.state }).from(ingestJobs)
     .where(inArray(ingestJobs.state, ['queued', 'running', 'failed']));
   const missing = await tx.select({ ...patent, awaiting: sql<string>`${patentDocuments.awaiting}`, tried: pendingFetches.reason }).from(patentDocuments)
     .leftJoin(pendingFetches, eq(pendingFetches.publication, patentDocuments.awaiting))
@@ -35,7 +34,7 @@ export async function readReview(tx: Tx) {
     .where(and(eq(patentDocuments.parseState, 'not_split'), ne(patentDocuments.patentRightType, 'design'), has('independent')))
     .orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId));
   // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态的不拆解，不算）；任务关闭后要列出来，否则没有人知道
-  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && j.kind !== 'status' && (j.kind !== 'split' || j.request === p.docId)));
+  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && j.kind !== 'status' && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
   const claims = await hashesOf(tx, [...split, ...doubtful].map((p) => p.docId));
   const versionOf = (p: { docId: string; publication: string; parseState: string; splitProblem: string | null }) =>
     patentVersion({ effectivePublication: p.publication, parseState: p.parseState, splitProblem: p.splitProblem }, claims.filter((c) => c.docId === p.docId));
@@ -79,8 +78,12 @@ export const listReview = (db: Db) =>
   }));
 
 /** 记下谁在哪天怎么处理的 */
-export const logHandled = (tx: Pick<Tx, 'insert'>, action: ReviewAction, { target, title, detail }: { target: string; title: string; detail?: string | undefined }, { by, on }: Handler) =>
-  tx.insert(reviewItems).values({ action, target, title, detail: detail ?? null, handledBy: by, handledOn: on });
+export async function logHandled(tx: Pick<Tx, 'insert'>, action: ReviewAction, { target, title, detail }: { target: string; title: string; detail?: string | undefined }, { by, on }: Handler): Promise<number> {
+  const [row] = await tx.insert(reviewItems).values({ action, target, title, detail: detail ?? null, handledBy: by, handledOn: on }).returning({ id: reviewItems.id });
+  return row!.id;
+}
+/** 这一条有没有处理过 */
+export const wasHandled = async (tx: Pick<Tx, '$count'>, id: number) => (await tx.$count(reviewItems, and(eq(reviewItems.id, id), isNotNull(reviewItems.action)))) > 0;
 
 /** 单条结论没有通过检查时存下来，等人修改或不收录 */
 export async function holdConclusion(db: Pick<Db, 'insert'>, reason: string, input: ConclusionDraft): Promise<number> {
@@ -96,9 +99,10 @@ export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promis
   return { title: row.title, draft: row.draft };
 }
 /** 同时处理的，只有先到的一个算数 */
-export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited' | 'dropped'; target?: string; title?: string }, { by, on }: Handler): Promise<void> {
+export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited' | 'dropped'; target?: string; title?: string }, { by, on }: Handler): Promise<number> {
   const { rowCount } = await tx.update(reviewItems).set({ ...change, handledBy: by, handledOn: on }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
   if (!rowCount) throw new UserError('这一条已经处理过，请刷新页面');
+  return id;
 }
 /** 不收录：只用于还没发布的单条结论，专利不能这样隐藏 */
 export const dropConclusion = (db: Db, id: number, handler: Handler) =>

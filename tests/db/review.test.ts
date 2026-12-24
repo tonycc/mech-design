@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, holdConclusion, migrateAll, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, holdConclusion, migrateAll, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, MODEL_STEPS, textHash } from '@mech-design/shared';
 import { checkLibrary, fetchNow, importLibrary, type JobOptions, readLibrary, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
@@ -190,6 +190,35 @@ describe('标为已核对和退回重拆', () => {
   });
 });
 
+it('发布失败时，文件、任务和处理记录都不变，如实说明；排除后再点就成功', async () => {
+  const { version } = await patent();
+  await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
+    create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await refused('POST', 'patents/US90000001/split', { version }, '没有发布成功，记录已还原');
+  } finally {
+    quiet.mockRestore();
+    await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
+  }
+  expect((await patent()).version).toBe(version);
+  await act('split');
+});
+
+it('排队期间专利换了编号：不重复列出，任务照样只拆这一件', async () => {
+  await useModels();
+  const [OLD, NEW] = ['DE209000000004', 'DE209000000004U1'];
+  await act('split', OLD);
+  copy.edit(`${FAMILY}/${OLD}.yaml`, (d) => { d.doc_id = NEW; }).edit(`${FAMILY}/${OLD}.text.json`, (d) => { d.doc_id = NEW; }).edit(`${FAMILY}/family.yaml`, (d) => { d.members = d.members.map((m: string) => (m === OLD ? NEW : m)); });
+  for (const end of ['.yaml', '.text.json']) renameSync(copy.path(`${FAMILY}/${OLD}${end}`), copy.path(`${FAMILY}/${NEW}${end}`));
+  await importLibrary(db, readLibrary(copy.root));
+  expect((await review()).split.map((p) => p.docId)).not.toContain(NEW);
+  expect((await call('PUT', `patents/${OLD}/review`, { version: '000000000000' })).status).toBe(404);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  expect(model.asked.filter((a) => a.step === 'split')).toHaveLength(1);
+  expect((await patent(NEW)).patent.parseState).toBe('elements_done');
+});
+
 describe('确认权利要求类型', () => {
   it('列出原文；确认为独立的重新拆解，全文文件不变，按确认后的类型显示', async () => {
     await useModels();
@@ -344,6 +373,9 @@ describe('单条结论', () => {
     await ok('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash });
     expect(parse(text(MANUAL)).knowledge[0]).toMatchObject({ reviewed_by: BY, reviewed_on: TODAY });
     expect((await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === written.record_id)).toMatchObject({ contentHash: found.contentHash, reviewedBy: BY, reviewedOn: TODAY });
+    await setKnowledgeEnabled(db, written.record_id, false, { by: BY, on: TODAY });
+    await refused('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash }, '已停用');
+    await setKnowledgeEnabled(db, written.record_id, true, { by: BY, on: TODAY });
     copy.edit(MANUAL, (d) => { d.knowledge[0].statement = '又改过'; });
     await refused('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash }, '内容已经变了');
   });

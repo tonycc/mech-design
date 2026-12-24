@@ -5,6 +5,7 @@ import GapAlert from '../components/GapAlert.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
+import ReportError from '../components/ReportError.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, KNOWLEDGE_KIND, VERDICT_NAME } from '../lib/labels.ts';
@@ -29,13 +30,14 @@ const gap = (c: string) => {
   return `未覆盖${data.value!.structure.appliesTo!.component_slots.length > 1 ? `（${slots.join('、')}）` : ''}，可能还有其他专利`;
 };
 const results = (c: string) => data.value?.results?.filter((r) => r.country === c) ?? [];
-const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'].filter((k) => !data.value?.related.some((r) => r.kind === k)).map((k) => KNOWLEDGE_KIND[k]).join('、'));
+const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'].filter((k) => !data.value?.related.some((r) => r.kind === k) && !data.value?.disabledKinds.some((d) => d === k)).map((k) => KNOWLEDGE_KIND[k]).join('、'));
 </script>
 
 <template>
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
+      <ReportError :target-id="data.structure.recordId" :label="data.structure.statement" />
       <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
       <ScopeBar v-if="choosing" />
       <GapAlert v-if="data.unplaced" :countries="[]" :unplaced="data.unplaced" />
@@ -69,6 +71,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
         <div class="panel-header"><h2 class="panel-title">设计知识</h2></div>
         <KnowledgeItem v-for="k in data.related" :key="k.recordId" :item="k" />
       </section>
+      <p v-if="data.disabledKinds.length" class="muted">已停用：{{ data.disabledKinds.map((k) => KNOWLEDGE_KIND[k]).join('、') }}</p>
       <p v-if="missing" class="muted">未录入：{{ missing }}</p>
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>

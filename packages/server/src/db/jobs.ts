@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
 import { readReview } from './review.ts';
-import { domainVocabularies, patentCoverage, patentDocuments, patentRights } from './schema.ts';
+import { domainVocabularies, errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 type Row = typeof ingestJobs.$inferSelect;
@@ -146,12 +146,10 @@ export const retryJob = (db: Db, id: number) => changeFailed(db, id, { state: 'q
 export const closeJob = (db: Db, id: number) =>
   db.transaction(async (tx) => {
     const closed = await changeFailed(tx, id, { state: 'closed' });
-    if (closed && (await tx.$count(ingestJobs, and(eq(ingestJobs.id, id), ne(ingestJobs.kind, 'status'))))) await markUnpublished(tx);
+    if (closed && (await tx.$count(ingestJobs, and(eq(ingestJobs.id, id), ne(ingestJobs.kind, 'status'))))) await tx.insert(backgroundProblems).values({ kind: 'publish' }).onConflictDoNothing();
     return closed;
   });
 
-/** 记录已改、还没有发布；由后台补上 */
-export const markUnpublished = (db: Pick<Db, 'insert'>) => db.insert(backgroundProblems).values({ kind: 'publish' }).onConflictDoNothing();
 export const hasUnpublished = async (db: Db) => (await db.$count(backgroundProblems, eq(backgroundProblems.kind, 'publish'))) > 0;
 export const clearProblem = (db: Db, kind: BackgroundKind) => db.delete(backgroundProblems).where(eq(backgroundProblems.kind, kind));
 /** 与上次的原因不同时返回 true */
@@ -226,5 +224,6 @@ export const getTodo = (db: Db, on: string) =>
       const names = v.structureTerms.filter((t) => t.candidate).map((t) => t.name);
       return names.length ? [{ domain: v.domainId, names }] : [];
     });
-    return { background, jobs, review, terms, statuses, coverage };
+    const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
+    return { background, jobs, review, terms, statuses, coverage, reports };
   });

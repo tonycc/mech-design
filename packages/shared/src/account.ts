@@ -9,11 +9,11 @@ export const ROLE_NAME: Record<Role, string> = { platform_lead: '平台负责人
 export const PERMISSIONS = {
   /** 查看知识库、管理自己的登录 */
   view: ROLES,
-  /** 报告错误，接口见 P1-30 */
+  /** 报告错误 */
   report: ROLES,
   /** 登记本公司查册 */
   check: ['rd_lead'],
-  /** 审定失效模式和设计基线、停用设计知识，接口见 P1-50、P1-30 */
+  /** 停用和恢复设计知识；审定失效模式和设计基线，接口见 P1-50 */
   approve: ['rd_lead'],
   /** 采集、处理、维护、大模型和账号 */
   manage: ['platform_lead'],

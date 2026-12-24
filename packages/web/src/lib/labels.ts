@@ -1,4 +1,4 @@
-import type { BackgroundKind, DataSourceSettings, JobKind, JobState, LogLevel, ReviewAction, Verdict } from '@mech-design/shared';
+import type { BackgroundKind, DataSourceSettings, JobKind, JobState, LogLevel, ReportStatus, ReportTarget, ReviewAction, Verdict } from '@mech-design/shared';
 
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -31,5 +31,8 @@ export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'i
 export const REVIEW_ACTION: Record<ReviewAction, string> = {
   reviewed: '标为已核对', returned: '退回重拆', resplit: '重新拆解', refetch: '重新抓取', kinds: '确认类型', slots: '选定部位', edited: '修改', dropped: '不收录',
 };
+export const REPORT_STATUS: Record<ReportStatus, string> = { open: '待处理', corrected: '已更正', transferred: '已转去修改记录', rejected: '不是错误' };
+export const REPORT_TONE: Record<ReportStatus, Tone> = { open: 'warning', corrected: 'success', transferred: 'success', rejected: 'neutral' };
+export const REPORT_TARGET: Record<ReportTarget, string> = { patent: '专利', knowledge: '设计知识', structure: '结构方案' };
 export const LOG_LEVEL: Record<LogLevel, string> = { ok: '正常', warn: '注意', bad: '失败' };
 export const timeText = (t: string | Date | null) => (t ? new Date(t).toLocaleString('zh-CN', { hour12: false, dateStyle: 'short', timeStyle: 'short' }) : '');

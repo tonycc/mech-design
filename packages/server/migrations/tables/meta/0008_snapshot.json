@@ -1,5 +1,5 @@
 {
-  "id": "a2f17c88-db07-4278-bff3-c70bc1d4deb7",
+  "id": "868d2b59-8d98-44c4-a2de-b4010adfd107",
   "prevId": "62c25d5a-2885-4147-b259-e5823cc132d4",
   "version": "7",
   "dialect": "postgresql",
@@ -133,12 +133,6 @@
         "reviewed_by": {
           "name": "reviewed_by",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_on": {
-          "name": "reviewed_on",
-          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -539,24 +533,6 @@
           "notNull": true,
           "default": false
         },
-        "reviewed_by": {
-          "name": "reviewed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_on": {
-          "name": "reviewed_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "awaiting": {
-          "name": "awaiting",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "grant_state": {
           "name": "grant_state",
           "type": "text",
@@ -926,6 +902,70 @@
       },
       "isRLSEnabled": false
     },
+    "public.domain_overrides": {
+      "name": "domain_overrides",
+      "schema": "",
+      "columns": {
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "domain_id": {
+          "name": "domain_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_on": {
+          "name": "set_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "domain_overrides_kind_target_id_pk": {
+          "name": "domain_overrides_kind_target_id_pk",
+          "columns": [
+            "kind",
+            "target_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "override_kind_valid": {
+          "name": "override_kind_valid",
+          "value": "\"domain_overrides\".\"kind\" in ('knowledge_disabled')"
+        },
+        "override_target_filled": {
+          "name": "override_target_filled",
+          "value": "btrim(\"domain_overrides\".\"target_id\") <> ''"
+        },
+        "override_set_by_filled": {
+          "name": "override_set_by_filled",
+          "value": "btrim(\"domain_overrides\".\"set_by\") <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.error_reports": {
       "name": "error_reports",
       "schema": "",
@@ -1046,6 +1086,14 @@
         "error_report_status_filled": {
           "name": "error_report_status_filled",
           "value": "btrim(\"error_reports\".\"status\") <> ''"
+        },
+        "error_report_status_valid": {
+          "name": "error_report_status_valid",
+          "value": "\"error_reports\".\"status\" in ('open', 'corrected', 'transferred', 'rejected')"
+        },
+        "error_report_resolution_complete": {
+          "name": "error_report_resolution_complete",
+          "value": "num_nonnulls(\"error_reports\".\"resolution_note\", \"error_reports\".\"resolved_by\", \"error_reports\".\"resolved_on\") = case when \"error_reports\".\"status\" = 'open' then 0 else 3 end"
         }
       },
       "isRLSEnabled": false

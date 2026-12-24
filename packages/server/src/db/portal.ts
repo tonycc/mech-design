@@ -3,8 +3,9 @@ import { and, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
 import { customerCheckOn, customerLight } from './customer.ts';
+import { disabledOn, inUse, isDisabled } from './overrides.ts';
 import { patentsInSlots } from './patents.ts';
-import { customerRegisterChecks, designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { customerRegisterChecks, designKnowledge, domainOverrides, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { matches } from './search.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 import { describeSources } from './sources.ts';
@@ -30,12 +31,12 @@ export async function vocabulariesOf(tx: Tx) {
 
 const familyColumns = { familyId: patentDocuments.familyId, title: patentDocuments.title, assigneeOrAuthor: patentDocuments.assigneeOrAuthor, domainSlots: patentDocuments.domainSlots };
 
-/** 目录：全部品类、部位、专利家族和各类设计知识的条数 */
+/** 目录：全部品类、部位、专利家族和各类设计知识的条数。某一类全部停用时 n 为 0 */
 export async function getCatalog(db: Db) {
   return snapshot(db, async (tx) => {
     const vocabularies = await vocabulariesOf(tx);
     const documents = await tx.select(familyColumns).from(patentDocuments).orderBy(patentDocuments.familyId, patentDocuments.docId);
-    const counts = await tx.select({ kind: designKnowledge.kind, n: sql<number>`count(*)::int` }).from(designKnowledge).where(ne(designKnowledge.kind, 'structure')).groupBy(designKnowledge.kind);
+    const counts = await tx.select({ kind: designKnowledge.kind, n: sql<number>`(count(*) filter (where ${inUse}))::int` }).from(designKnowledge).where(ne(designKnowledge.kind, 'structure')).groupBy(designKnowledge.kind);
     return {
       domains: vocabularies.map((v) => ({
         id: v.domainId,
@@ -51,9 +52,17 @@ export async function getCatalog(db: Db) {
   });
 }
 
-/** 设计知识，不含结构方案 */
-export async function listKnowledge(db: Db) {
-  return snapshot(db, async (tx) => describeSources(tx, await tx.select(knowledgeFields).from(designKnowledge).where(ne(designKnowledge.kind, 'structure')).orderBy(designKnowledge.recordId)));
+/** 设计知识，不含结构方案。withDisabled 时连同已停用的一起列出，供研发负责人恢复 */
+export async function listKnowledge(db: Db, { withDisabled = false }: { withDisabled?: boolean } = {}) {
+  return snapshot(db, async (tx) => {
+    const rows = await tx
+      .select({ knowledge: knowledgeFields, disabled: { by: domainOverrides.setBy, on: domainOverrides.setOn } })
+      .from(designKnowledge)
+      .leftJoin(domainOverrides, disabledOn)
+      .where(and(ne(designKnowledge.kind, 'structure'), withDisabled ? undefined : inUse))
+      .orderBy(designKnowledge.recordId);
+    return describeSources(tx, rows.map(({ knowledge, disabled }) => ({ ...knowledge, disabled })));
+  });
 }
 
 /** 一个部位：各种结构的专利风险、失效模式（含通用的）和相关家族。没选国家时 risks 为 null */
@@ -65,7 +74,7 @@ export async function getSlot(db: Db, { domain, slot, countries, on }: Place & {
     const failureModes = await tx
       .select(knowledgeFields)
       .from(designKnowledge)
-      .where(and(eq(designKnowledge.kind, 'failure_mode'), inArray(designKnowledge.domainId, [domain, 'common']), sql`${designKnowledge.appliesTo} @> ${JSON.stringify({ component_slots: [slot] })}::jsonb`))
+      .where(and(inUse, eq(designKnowledge.kind, 'failure_mode'), inArray(designKnowledge.domainId, [domain, 'common']), sql`${designKnowledge.appliesTo} @> ${JSON.stringify({ component_slots: [slot] })}::jsonb`))
       .orderBy(designKnowledge.recordId);
     const families = await tx
       .select(familyColumns)
@@ -91,14 +100,16 @@ export async function getStructure(db: Db, { recordId, countries, on }: Place & 
     const slots = structure.appliesTo!.component_slots;
     const found = countries.length ? await findStructuresIn(tx, { domain: structure.domainId, slots, countries, on }) : null;
     const related = structure.relatedRecords.length
-      ? await tx.select(knowledgeFields).from(designKnowledge).where(inArray(designKnowledge.recordId, structure.relatedRecords)).orderBy(designKnowledge.recordId)
+      ? await tx.select({ knowledge: knowledgeFields, disabled: isDisabled }).from(designKnowledge).where(inArray(designKnowledge.recordId, structure.relatedRecords)).orderBy(designKnowledge.recordId)
       : [];
     const has = (presence: TermPresence) => vocabularies.flatMap((v) => v.structureTerms).filter((t) => structure.structureTerms![t.id] === presence);
     return {
       structure,
       /** 该结构含有的标准用语中，各自包括哪些具体零件 */
       includes: has('yes').filter((t) => t.includes.length).map((t) => ({ name: t.short_name ?? t.name, parts: t.includes })),
-      related: await describeSources(tx, related),
+      related: await describeSources(tx, related.filter((r) => !r.disabled).map((r) => r.knowledge)),
+      /** 相关知识中已停用的是哪几类，免得页面写成“未录入” */
+      disabledKinds: [...new Set(related.filter((r) => r.disabled).map((r) => r.knowledge.kind))],
       results: found && found.structures.find((s) => s.structure.recordId === recordId)!.results,
       uncovered: found?.uncovered ?? null,
     };
@@ -261,7 +272,7 @@ export async function findFailures(db: Db, { text, countries, on }: Place & { te
     const matched = new Set(
       (await tx.select({ id: designKnowledge.recordId }).from(designKnowledge).where(and(eq(designKnowledge.kind, 'failure_mode'), ...words.map((w) => matches(designKnowledge.searchText, [w.word, ...w.same]))))).map((r) => r.id),
     );
-    const all = await tx.select(knowledgeFields).from(designKnowledge).where(inArray(designKnowledge.kind, ['failure_mode', 'structure'])).orderBy(designKnowledge.recordId);
+    const all = await tx.select(knowledgeFields).from(designKnowledge).where(and(inUse, inArray(designKnowledge.kind, ['failure_mode', 'structure']))).orderBy(designKnowledge.recordId);
     const failureModes = all.filter((k) => k.kind === 'failure_mode' && (matched.has(k.recordId) || k.symptomTags.some((t) => tags.has(t))));
     const documents = await tx.select({ ...familyColumns, symptomTags: patentDocuments.symptomTags }).from(patentDocuments).orderBy(patentDocuments.familyId);
     const families = documents.filter((d) => d.symptomTags.some((t) => tags.has(t)));
