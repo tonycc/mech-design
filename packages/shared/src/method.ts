@@ -1,0 +1,49 @@
+import { MODEL_STEP_NAME, type ModelStep } from './model.ts';
+
+export interface MethodStep {
+  name: string;
+  by: '程序' | '研发负责人' | { model: ModelStep };
+  checks: string;
+  otherwise: string;
+  /** 已经能运行；做完一步改一步，说明须与实际运行一致 */
+  open: boolean;
+}
+
+const step = (name: string, by: '程序' | '研发负责人', checks: string, otherwise: string, open = false): MethodStep => ({ name, by, checks, otherwise, open });
+const byModel = (model: ModelStep, checks: string, otherwise: string, open = false): MethodStep => ({ name: MODEL_STEP_NAME[model], by: { model }, checks, otherwise, open });
+const approval = step('审定', '研发负责人', '设计基线和失效模式', '审定前不用于判定');
+
+/** 两条处理流程。检查规则由程序固定，不能在页面上关闭 */
+export const METHODS: Record<'patent' | 'document', { name: string; steps: MethodStep[] }> = {
+  patent: {
+    name: '专利',
+    steps: [
+      step('查找家族', '程序', '沿同族、母案和分案查找，与已入库的逐件对账', '输入的这一件取不到就停止，不写入', true),
+      step('抓取原文', '程序', '语种与该国一致，不收机器翻译', '按数据源的设置重试；仍取不到的标黄灯“未取到原文”，说明书不全的照常使用权利要求；都会稍后自动再取，其余继续', true),
+      step('解析权利要求', '程序', '条数、编号、独立项和引用关系', '标黄灯“解析失败”，稍后自动再取', true),
+      byModel('split', '只拆独立权利要求', '自动重拆'),
+      step('核对引文', '程序', '逐字出自该条原文，拼起来覆盖全文', '自动重拆，仍不通过的标为未拆解'),
+      byModel('review', '译述里没有原文没写的结构', '自动重拆，仍不一致的标为未拆解'),
+      byModel('slots', '选自该品类的部位，拿不准的一并标上', '一处也定不下来的进入待处理'),
+      step('发布', '程序', '新家族已指明品类和部位；全部记录通过检查', '没有指明的只列出成员；某一件不合格的标为“解析失败”，其余照常发布；其他地方不合格就都不写入', true),
+      byModel('knowledge', '机理、失效模式取自说明书，规避参考取自各国要件差异', '没有的不写'),
+      step('核对出处', '程序', '引文逐字出自原文，数值也在引文里', '自动重新提炼，仍不通过的进入待处理'),
+      byModel('knowledge_review', '原文能支持结论', '自动重新提炼，仍不通过的进入待处理'),
+      step('发布设计知识', '程序', '以上全部通过', '进入待处理'),
+      approval,
+    ],
+  },
+  document: {
+    name: '论文、标准与手册',
+    steps: [
+      step('保存原件', '程序', '按校验值去重', '提示已有同一文件'),
+      byModel('scan', '只处理扫描件', '识别不清的页列出来'),
+      step('提取文字', '程序', '每页都有文字', '没有文字的页列出来'),
+      byModel('conclusions', '每条只说一件事', '自动重拆'),
+      step('检查来源与单位', '程序', '有页码；有数值就有单位', '进入待处理'),
+      byModel('terms', '没有现成用语的列为候选', '按候选用语先发布'),
+      step('发布', '程序', '以上全部通过', '进入待处理'),
+      approval,
+    ],
+  },
+};
