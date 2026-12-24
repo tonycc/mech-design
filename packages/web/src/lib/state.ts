@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
-import { type Api, fetchApi } from './api.ts';
+import { type Api, fetchApi, saveApi, SignedOut } from './api.ts';
 import { ALL_COUNTRIES } from './labels.ts';
+import { enter, expire, expired, user } from './session.ts';
 
 /** 生产地、销售地和正在看的部位，记在这台电脑的浏览器里；没选过时为空，由使用者先选 */
 interface Scope {
@@ -43,6 +44,50 @@ export async function loadCatalog() {
     catalogError.value = (e as Error).message;
   }
 }
+export const sessionError = ref('');
+/** 只认最后一次问到的结果 */
+let asked = 0;
+/** 问服务端现在是哪个账号；第一次打开时连不上的，写明原因 */
+export async function loadSession() {
+  const mine = ++asked;
+  sessionError.value = '';
+  try {
+    const now = await fetchApi<Api['session']>('session');
+    if (mine === asked) enter(now);
+  } catch (e) {
+    if (mine !== asked) return;
+    if (e instanceof SignedOut) expire();
+    else if (user.value === undefined) sessionError.value = (e as Error).message;
+  }
+}
+/** 同一浏览器的标签页共用登录，一个登录或退出后，其他的重新核对 */
+const tabs = new BroadcastChannel('mech-design:session');
+tabs.onmessage = () => void loadSession();
+
+export async function logIn(username: string, password: string) {
+  const now = await saveApi<Api['session']>('POST', 'login', { username, password });
+  asked += 1;
+  enter(now);
+  tabs.postMessage('login');
+}
+export async function logOut() {
+  try {
+    await saveApi('POST', 'logout', {});
+  } catch (e) {
+    // 登录已经失效的，也算退出了
+    if (!(e instanceof SignedOut)) throw e;
+  }
+  asked += 1;
+  user.value = null;
+  expired.value = false;
+  tabs.postMessage('logout');
+}
+// 换账号后重新读取，不留下前一个账号的内容
+watch(user, (now) => {
+  catalog.value = null;
+  if (now) void loadCatalog();
+});
+
 /** 有部位的品类；通用部分没有部位 */
 export const domains = computed(() => catalog.value?.domains.filter((d) => d.slots.length) ?? []);
 export const domainName = (id: string) => catalog.value?.domains.find((d) => d.id === id)?.name ?? id;

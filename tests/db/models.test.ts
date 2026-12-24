@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { type Api, buildApp, callModel, connect, type Db, hasPgroonga, migrateAll, newSecret, requireStepModel } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -14,7 +15,7 @@ const SECRET = newSecret();
 const KEY = 'test-key-0123456789abcdef';
 let db: Db;
 let close: () => Promise<void>;
-let app: ReturnType<typeof buildApp>;
+let app: ReturnType<typeof signedIn>;
 let provider: Server;
 let base: string;
 let calls: { path: string; headers: IncomingHttpHeaders }[];
@@ -24,7 +25,7 @@ beforeAll(async () => {
   await admin.db.execute(sql`create database ${sql.identifier(name)}`);
   ({ db, close } = connect(url.href));
   await migrateAll(db, { withoutSearch: !(await hasPgroonga(admin.db)), collection: true });
-  app = buildApp({ db, collection: true, modelSecret: SECRET });
+  app = signedIn(buildApp({ db, collection: true, modelSecret: SECRET }), db);
   // 模拟三种接口的服务
   provider = createServer((q, s) => {
     q.resume();
@@ -69,7 +70,7 @@ const add = async (change: object = {}, key = KEY) => {
 };
 
 it('客户数据库的门户不开放大模型', async () => {
-  const customer = buildApp({ db });
+  const customer = signedIn(buildApp({ db }), db);
   try {
     for (const [method, path, body] of [['GET', 'models'], ['POST', 'models', { settings: settings() }], ['POST', 'model-ids', {}], ['POST', 'model-trials', trial()], ['PUT', 'models/1', {}], ['DELETE', 'models/1', { revision: 1 }], ['POST', 'models/1/test', { revision: 1 }], ['PUT', 'model-steps/split', { modelId: null }]] as [Method, string, object?][]) {
       expect((await send(method, path, body, customer)).status).toBe(404);
@@ -208,7 +209,7 @@ it('主密钥丢失或换过时，页面仍能打开，标明须重新填写，�
   const m = await add();
   await send('PUT', 'model-steps/split', { modelId: m.id });
   for (const modelSecret of [undefined, newSecret()]) {
-    const other = buildApp({ db, collection: true, modelSecret });
+    const other = signedIn(buildApp({ db, collection: true, modelSecret }), db);
     try {
       expect((await other.inject({ url: '/api/models' })).json<Api['models']>().models[0]!.key).toBe('unreadable');
       expect((await send('POST', `models/${m.id}/test`, { revision: 1 }, other)).body.message).toContain('密钥无法读取');

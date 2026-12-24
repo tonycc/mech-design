@@ -1,4 +1,6 @@
+import type { Permission } from '@mech-design/shared/account';
 import { createRouter, createWebHashHistory } from 'vue-router';
+import AccountsView from './views/AccountsView.vue';
 import CatalogView from './views/CatalogView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
@@ -27,6 +29,8 @@ declare module 'vue-router' {
     nav: string;
     /** 下级页面：直接打开链接时返回到这里 */
     back?: string;
+    /** 需要的权限；不写的都能打开 */
+    allow?: Permission;
   }
 }
 
@@ -34,7 +38,8 @@ export const router = createRouter({
   history: createWebHashHistory(),
   scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
   routes: [
-    { path: '/', redirect: '/kb' },
+    // 首页因角色而不同，登录后由 App.vue 转过去
+    { path: '/', component: { render: () => null }, meta: { nav: '' } },
     { path: '/kb', component: CatalogView, meta: { title: '目录', nav: 'kb' } },
     { path: '/slot/:domain/:slot', component: SlotView, meta: { nav: 'kb' } },
     { path: '/structure/:id/:country?', component: StructureView, meta: { nav: 'kb' } },
@@ -46,15 +51,16 @@ export const router = createRouter({
     { path: '/search', component: SearchView, meta: { title: '搜索', nav: 'kb' } },
     { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
     { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
-    { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources' } },
-    { path: '/upload/:tab?', component: UploadView, meta: { title: '上传与导入', nav: 'upload' } },
-    { path: '/todo', component: TodoView, meta: { title: '待办', nav: 'todo' } },
-    { path: '/jobs', component: JobsView, meta: { title: '任务', nav: 'jobs' } },
-    { path: '/jobs/schedules', component: SchedulesView, meta: { title: '任务', nav: 'jobs' } },
-    { path: '/jobs/:id(\\d+)', component: JobView, meta: { nav: 'jobs', back: '/jobs' } },
-    { path: '/method/:kind?', component: MethodView, meta: { title: '处理方法', nav: 'method' } },
-    { path: '/models', component: ModelsView, meta: { title: '大模型', nav: 'models' } },
-    { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms' } },
-    { path: '/:rest(.*)*', redirect: '/kb' },
+    { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources', allow: 'manage' } },
+    { path: '/upload/:tab?', component: UploadView, meta: { title: '上传与导入', nav: 'upload', allow: 'manage' } },
+    { path: '/todo', component: TodoView, meta: { title: '待办', nav: 'todo', allow: 'manage' } },
+    { path: '/jobs', component: JobsView, meta: { title: '任务', nav: 'jobs', allow: 'manage' } },
+    { path: '/jobs/schedules', component: SchedulesView, meta: { title: '任务', nav: 'jobs', allow: 'manage' } },
+    { path: '/jobs/:id(\\d+)', component: JobView, meta: { nav: 'jobs', back: '/jobs', allow: 'manage' } },
+    { path: '/method/:kind?', component: MethodView, meta: { title: '处理方法', nav: 'method', allow: 'manage' } },
+    { path: '/models', component: ModelsView, meta: { title: '大模型', nav: 'models', allow: 'manage' } },
+    { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
+    { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },
+    { path: '/:rest(.*)*', redirect: '/' },
   ],
 });

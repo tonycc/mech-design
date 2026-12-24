@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll, requireFetchSource } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { DEMO, REPO } from '../library.ts';
+import { signedIn } from '../login.ts';
 
 type Source = Api['dataSources'][number];
 const admin = connect();
@@ -14,7 +15,7 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = `/${name}`;
 let db: Db;
 let close: () => Promise<void>;
-let app: ReturnType<typeof buildApp>;
+let app: ReturnType<typeof signedIn>;
 let withoutSearch: boolean;
 let customerHasTable: boolean;
 
@@ -28,7 +29,7 @@ beforeAll(async () => {
   customerHasTable = await hasTable();
   await migrateAll(db, { withoutSearch, collection: true });
   await importLibrary(db, readLibrary(DEMO));
-  app = buildApp({ db, collection: true });
+  app = signedIn(buildApp({ db, collection: true }), db);
 });
 afterAll(async () => {
   await app?.close();
@@ -48,7 +49,7 @@ const change = async (id: number, settings: object) => put(id, { revision: (awai
 
 it('客户数据库不建采集环境的表，门户也不开放数据源', async () => {
   expect([customerHasTable, await hasTable()]).toEqual([false, true]);
-  const customer = buildApp({ db });
+  const customer = signedIn(buildApp({ db }), db);
   try {
     expect((await customer.inject({ url: '/api/catalog' })).json<Api['catalog']>().collection).toBe(false);
     for (const [method, path] of [['GET', ''], ['PUT', '/1']] as const) {

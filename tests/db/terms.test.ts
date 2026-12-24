@@ -6,6 +6,7 @@ import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll, withFetc
 import { importLibrary, readLibrary, resolveTerm } from '@mech-design/wiki-compiler';
 import { write } from '../../packages/wiki-compiler/src/family-records.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -18,7 +19,7 @@ const COMMON_TERMS = 'common/structure_terms.yaml';
 let db: Db;
 let close: () => Promise<void>;
 let copy: Copy;
-let app: ReturnType<typeof buildApp>;
+let app: ReturnType<typeof signedIn>;
 
 beforeAll(async () => {
   await admin.db.execute(sql`create database ${sql.identifier(name)}`);
@@ -47,7 +48,7 @@ beforeEach(async () => {
   swap(US, US_TERMS, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释');
   await importLibrary(db, readLibrary(copy.root));
   const { root } = copy;
-  app = buildApp({ db, collection: true, resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision) });
+  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision) }), db);
 });
 afterEach(async () => {
   await app.close();
@@ -254,7 +255,7 @@ it('现有记录不合格，或正在抓取时，不保存', async () => {
 });
 
 it('不在采集环境时没有这些接口', async () => {
-  const customer = buildApp({ db, resolveTerm: () => Promise.reject(new Error('不应调用')) });
+  const customer = signedIn(buildApp({ db, resolveTerm: () => Promise.reject(new Error('不应调用')) }), db);
   expect((await customer.inject({ url: '/api/terms' })).statusCode).toBe(404);
   expect((await customer.inject({ method: 'PUT', url: '/api/terms/conical_pin_tip', payload: { into: null, sameScope: false } })).statusCode).toBe(404);
   await customer.close();

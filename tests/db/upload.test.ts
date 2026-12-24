@@ -12,6 +12,7 @@ import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf } from '../pdf.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -54,14 +55,14 @@ async function call<T = any>(
   path: string,
   { payload, runsJobs = true }: { payload?: object; runsJobs?: boolean } = {},
 ): Promise<{ status: number; body: T }> {
-  const server = buildApp({
+  const server = signedIn(buildApp({
     db,
     collection: true,
     runsJobs,
     uploadFile: (input) => uploadFile({ db, root: copy.root, runsJobs }, input),
     importPatentList: (input) => importPatentList({ db, root: copy.root, runsJobs }, input),
     createManualKnowledge: (input) => createManualKnowledge({ db, root: copy.root }, input),
-  });
+  }), db);
   try {
     const r = await server.inject({ method, url: `/api/${path}`, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
     return { status: r.statusCode, body: r.json<T>() };
