@@ -112,9 +112,7 @@ export async function uploadFile(
     }
 
     const packageId = existingFamily?.packageId ?? input.domain;
-    const rawRel = `${rawDirOf(packageId)}/${publication}.upload.${sha256!.slice(0, 8)}.${format}`;
-    const rawAbs = join(root, rawRel);
-    writeWhole(rawAbs, bytes!);
+    let writtenAbs: string | null = null;
 
     try {
       const created = await db.transaction(async (tx) => {
@@ -124,7 +122,7 @@ export async function uploadFile(
           kind: 'patent',
           fileName: input.fileName ?? null,
           format,
-          path: rawRel,
+          path: null,
           sha256,
           publication,
           title: publication,
@@ -138,13 +136,23 @@ export async function uploadFile(
           ...(input.slots.length ? { slots: input.slots } : {}),
           uploadId: upload.id,
         });
-        await attachUploadJob(tx, upload.id, jobId);
-        return { upload: { ...upload, jobId }, jobId };
+        // 以自增 upload.id 命名，避免并发上传互相覆盖或误删已入库原件
+        const rawRel = `${rawDirOf(packageId)}/${publication}.upload.${upload.id}.${sha256!.slice(0, 8)}.${format}`;
+        const rawAbs = join(root, rawRel);
+        await attachUploadJob(tx, upload.id, jobId, rawRel);
+        writeWhole(rawAbs, bytes!);
+        writtenAbs = rawAbs;
+        return { upload: { ...upload, path: rawRel, jobId }, jobId };
       });
       return created;
     } catch (e) {
-      rmSync(rawAbs, { force: true });
-      if (isUniqueViolation(e)) throw new UserError('已有同一文件，没有重复上传');
+      if (writtenAbs) rmSync(writtenAbs, { force: true });
+      if (isUniqueViolation(e)) {
+        const constraint = (e as { constraint?: string; cause?: { constraint?: string } }).constraint
+          ?? (e as { cause?: { constraint?: string } }).cause?.constraint;
+        if (constraint === 'ingest_jobs_open') throw new UserError(`${publication} 已在排队或处理中，请等它结束后再上传`);
+        throw new UserError('已有同一文件，没有重复上传');
+      }
       throw e;
     }
   }
@@ -156,6 +164,9 @@ export async function uploadFile(
     if (sha256) {
       const duplicate = await findUploadBySha256(db, sha256);
       if (duplicate) throw new UserError(`已有同一文件（${duplicate.fileName ?? duplicate.title}），没有重复上传`);
+    } else if (linkOnly) {
+      const duplicate = await findUploadByUrl(db, input.url!);
+      if (duplicate) throw new UserError(`这个链接已经登记过（${duplicate.title}），没有重复登记`);
     }
     const usedRefIds = new Set([...library.references.map((r) => r.record.ref_id), ...(await listUploadRefIds(db))]);
     const refId = nextRefId(usedRefIds);
@@ -176,11 +187,17 @@ export async function uploadFile(
       throw new UserError(`出处校验不通过，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
     }
 
+    const refRel = `${packageDir(input.domain)}/records/knowledge/references.yaml`;
+    const refAbs = join(root, refRel);
+    const beforeRef = existsSync(refAbs) ? readFileSync(refAbs, 'utf8') : null;
+
     alive();
     if (rawAbs && bytes) writeWhole(rawAbs, bytes);
     let upload: UploadedFile;
+    let wroteRef = false;
     try {
       write(root, changes);
+      wroteRef = true;
       upload = await insertUpload(db, {
         refId,
         domainId: input.domain,
@@ -197,6 +214,10 @@ export async function uploadFile(
         jobId: null,
       });
     } catch (e) {
+      if (wroteRef) {
+        if (beforeRef === null) rmSync(refAbs, { force: true });
+        else writeWhole(refAbs, beforeRef);
+      }
       if (rawAbs) rmSync(rawAbs, { force: true });
       if (isUniqueViolation(e)) throw new UserError('已有同一文件，没有重复上传');
       throw e;
@@ -244,7 +265,7 @@ export async function ingestUploadedPatent(
 
   const notes: string[] = [];
   let crawl: Crawl;
-  let partial = Boolean(existingFamily);
+  let crawledOnline = false;
 
   // 尝试把 HTML 当作 Google Patents 专利页解析
   let parsedAsPatentPage = false;
@@ -276,7 +297,7 @@ export async function ingestUploadedPatent(
         };
         const stored = new Map(library.families.flatMap((f) => f.patents).flatMap(({ record }) => record.publications.map((p) => [p, { docId: record.doc_id, publications: record.publications }] as const)));
         crawl = await crawlFamily(publication, getPage, { stored, ...(onMember ? { onMember } : {}) });
-        partial = false;
+        crawledOnline = true;
       } else {
         if (!existingFamily) notes.push('数据源未启用，仅导入上传的这一件专利');
         const listed = facts.publications.map((r) => r.publication).filter((p): p is string => Boolean(p && !notMember(p)));
@@ -363,7 +384,8 @@ export async function ingestUploadedPatent(
     target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);
   }
 
-  const plan = writeFamily(root, crawl!, target, localToday(), partial, writing);
+  // 只有实际在线整簇抓取过才算全族核查；离线单件解析命中已有家族时按 partial 合并
+  const plan = writeFamily(root, crawl!, target, localToday(), !crawledOnline && Boolean(family), writing);
   await clearUnplaced(db, publications);
   await settlePending(db, plan.settled);
   notes.push(...plan.notes);

@@ -22,22 +22,34 @@ export async function enqueueJobs(db: Db | Tx, kind: JobKind, requests: string[]
     await db.insert(ingestJobs).values(values).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} = 'failed' and (${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.interruptions} < ${MAX_INTERRUPTIONS})` });
   }
 }
-/** 排队单个手动任务（抓取或上传）并返回任务编号；正在运行的 upload 不覆盖 */
+/** 排队单个手动任务（抓取或上传）并返回任务编号；同公开号已在排队或运行的 upload 拒绝覆盖，旧失败的 upload 先关闭再新建独立任务 */
 export async function enqueueManualJob(db: Db | Tx, kind: 'fetch' | 'upload', request: string, place: Row['place']): Promise<{ id: number; updatedPlace: boolean }> {
-  const same = and(eq(ingestJobs.kind, kind), eq(ingestJobs.request, request), OPEN);
   if (kind === 'upload') {
-    const [running] = await db.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'upload'), eq(ingestJobs.request, request), eq(ingestJobs.state, 'running')));
-    if (running) throw new UserError(`${request} 正在处理中，请等它结束后再上传`);
+    const [active] = await db
+      .select({ id: ingestJobs.id })
+      .from(ingestJobs)
+      .where(and(eq(ingestJobs.kind, 'upload'), eq(ingestJobs.request, request), inArray(ingestJobs.state, ['queued', 'running'])));
+    if (active) throw new UserError(`${request} 已在排队或处理中，请等它结束后再上传`);
+    await db
+      .update(ingestJobs)
+      .set({ state: 'closed' })
+      .where(and(eq(ingestJobs.kind, 'upload'), eq(ingestJobs.request, request), eq(ingestJobs.state, 'failed')));
+    const [inserted] = await db
+      .insert(ingestJobs)
+      .values({ ...fresh('upload', request, place), state: 'queued' as const })
+      .returning({ id: ingestJobs.id });
+    return { id: inserted!.id, updatedPlace: true };
   }
+  const same = and(eq(ingestJobs.kind, kind), eq(ingestJobs.request, request), OPEN);
   const values = { ...fresh(kind, request, place), state: 'queued' as const };
   await db.insert(ingestJobs).values(values).onConflictDoUpdate({
     target: [ingestJobs.kind, ingestJobs.request],
     targetWhere: OPEN,
     set: values,
-    setWhere: kind === 'upload' ? sql`${ingestJobs.state} in ('queued', 'failed')` : sql`${ingestJobs.state} = 'failed'`,
+    setWhere: sql`${ingestJobs.state} = 'failed'`,
   });
   let updatedPlace = true;
-  if (kind === 'fetch' && Object.keys(place).length) {
+  if (Object.keys(place).length) {
     const { rowCount } = await db.update(ingestJobs).set({ place }).where(and(eq(ingestJobs.kind, 'fetch'), eq(ingestJobs.request, request), eq(ingestJobs.state, 'queued'), inArray(ingestJobs.step, ['fetch', 'place'])));
     updatedPlace = Boolean(rowCount) || (await db.$count(ingestJobs, and(eq(ingestJobs.kind, 'fetch'), eq(ingestJobs.request, request), inArray(ingestJobs.state, ['queued', 'running']), sql`${ingestJobs.place} = ${JSON.stringify(place)}::jsonb`))) > 0;
   }

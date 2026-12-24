@@ -63,6 +63,7 @@ export async function extractPdfPages(bytes: Buffer): Promise<string[]> {
       }
       if (current.trim()) lines.push(current.trim());
       pages.push(lines.join('\n'));
+      page.cleanup();
     }
     return pages;
   } finally {

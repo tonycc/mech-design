@@ -97,32 +97,32 @@ function pickFile(e: Event) {
 
 async function submitUpload() {
   if (uploading.value) return;
-  uploadNotice.value = null;
-  const file = selectedFile.value;
-  if (file && file.size > UPLOAD_MAX_BYTES) {
-    uploadErrors.fileName = `文件超过 ${Math.round(UPLOAD_MAX_BYTES / 1024 / 1024)} MB 上限`;
-    return;
-  }
-  const contentBase64 = file && file.size > 0 && formatFromName(file.name) ? await fileToBase64(file) : undefined;
-  const payload = checkSchema(
-    UploadCreate,
-    {
-      domain: uploadForm.domain,
-      kind: uploadForm.kind,
-      fileName: file?.name,
-      contentBase64,
-      publication: uploadForm.kind === 'patent' ? uploadForm.publication : undefined,
-      slots: uploadForm.kind === 'patent' ? uploadForm.slots : [],
-      title: uploadForm.kind === 'patent' ? undefined : uploadForm.title,
-      authorOrPublisher: uploadForm.kind === 'patent' ? undefined : uploadForm.authorOrPublisher,
-      edition: uploadForm.kind === 'patent' ? undefined : uploadForm.edition,
-      url: uploadForm.url || undefined,
-    },
-    uploadErrors,
-  );
-  if (!payload) return;
   uploading.value = true;
+  uploadNotice.value = null;
   try {
+    const file = selectedFile.value;
+    if (file && file.size > UPLOAD_MAX_BYTES) {
+      uploadErrors.fileName = `文件超过 ${Math.round(UPLOAD_MAX_BYTES / 1024 / 1024)} MB 上限`;
+      return;
+    }
+    const contentBase64 = file && file.size > 0 && formatFromName(file.name) ? await fileToBase64(file) : undefined;
+    const payload = checkSchema(
+      UploadCreate,
+      {
+        domain: uploadForm.domain,
+        kind: uploadForm.kind,
+        fileName: file?.name,
+        contentBase64,
+        publication: uploadForm.kind === 'patent' ? uploadForm.publication : undefined,
+        slots: uploadForm.kind === 'patent' ? uploadForm.slots : [],
+        title: uploadForm.kind === 'patent' ? undefined : uploadForm.title,
+        authorOrPublisher: uploadForm.kind === 'patent' ? undefined : uploadForm.authorOrPublisher,
+        edition: uploadForm.kind === 'patent' ? undefined : uploadForm.edition,
+        url: uploadForm.url || undefined,
+      },
+      uploadErrors,
+    );
+    if (!payload) return;
     const res = await saveApi<Api['uploadCreated']>('POST', 'uploads', payload);
     if (res.jobId) {
       await router.push(`/jobs/${res.jobId}`);
@@ -243,15 +243,9 @@ function querySources(query: string, cb: (list: SourceOption[]) => void) {
 async function submitManual() {
   if (savingManual.value) return;
   manualNotice.value = null;
-  let value: number | undefined;
-  if (manualForm.valueText.trim() !== '') {
-    const n = Number(manualForm.valueText.trim());
-    if (!Number.isFinite(n)) {
-      manualErrors.value = '数值须为有效数字';
-      return;
-    }
-    value = n;
-  }
+  const rawValue = manualForm.valueText.trim();
+  const parsedValue = rawValue === '' ? undefined : Number(rawValue);
+  const badNumber = parsedValue !== undefined && !Number.isFinite(parsedValue);
   const payload = checkSchema(
     ManualKnowledgeCreate,
     {
@@ -262,7 +256,7 @@ async function submitManual() {
       conditions: manualForm.conditions,
       requiredMeasure: manualForm.kind === 'failure_mode' ? manualForm.requiredMeasure : undefined,
       severity: manualForm.kind === 'failure_mode' ? (manualForm.severity || null) : undefined,
-      value,
+      value: badNumber ? undefined : parsedValue,
       unit: manualForm.unit || undefined,
       metric: manualForm.metric || undefined,
       sourceRef: manualForm.sourceRef,
@@ -270,7 +264,8 @@ async function submitManual() {
     },
     manualErrors,
   );
-  if (!payload) return;
+  if (badNumber) manualErrors.value = '数值须为有效数字';
+  if (!payload || badNumber) return;
   savingManual.value = true;
   try {
     const res = await saveApi<Api['manualKnowledgeCreated']>('POST', 'knowledge/manual', payload);

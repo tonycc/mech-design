@@ -79,8 +79,15 @@ export const UploadCreate = z
     const hasFile = Boolean(u.fileName || u.contentBase64);
     const linkOnly = u.kind === 'product_literature' && !hasFile && Boolean(u.url);
     if (!linkOnly) {
-      if (!u.fileName) ctx.addIssue({ code: 'custom', path: ['fileName'], message: '请选择要上传的文件' });
-      else if (!formatFromName(u.fileName)) ctx.addIssue({ code: 'custom', path: ['fileName'], message: '不支持这种文件格式，只支持 PDF、HTML 和 TXT' });
+      if (!u.fileName) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fileName'],
+          message: u.kind === 'product_literature' ? '请选择要上传的文件，或填写来源链接' : '请选择要上传的文件',
+        });
+      } else if (!formatFromName(u.fileName)) {
+        ctx.addIssue({ code: 'custom', path: ['fileName'], message: '不支持这种文件格式，只支持 PDF、HTML 和 TXT' });
+      }
       if (!u.contentBase64) ctx.addIssue({ code: 'custom', path: ['fileName'], message: '文件内容为空' });
     }
     if (u.url && !z.url({ protocol: /^https?$/ }).safeParse(u.url).success) {

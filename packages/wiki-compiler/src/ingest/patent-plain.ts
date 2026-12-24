@@ -9,6 +9,8 @@ const CLAIMS_HEADING = /^(?:(?:what\s+is\s+claimed(?:\s+is)?|we\s+claim|i\s+clai
 const DESCRIPTION_HEADING = /^(?:(?:detailed\s+description(?:\s+of[\w\s-]+)?|description(?:\s+of[\w\s-]+)?|specification|technical\s+field|background(?:\s+of[\w\s-]+)?|summary(?:\s+of[\w\s-]+)?|beschreibung)\s*:?|(?:【\s*)?(?:说明\s*书|說明\s*書|技术\s*领域|技術\s*分野|发明\s*内容|具体\s*实施\s*方式|明細\s*書|発明の詳細な説明|발명의\s*설명|기술\s*분야)(?:\s*】)?\s*[:：]?)$/iu;
 const OTHER_HEADING = /^(?:(?:abstract|brief\s+description\s+of[\w\s-]+|zusammenfassung|abrégé)\s*:?|(?:【\s*)?(?:摘要|要約|요약|附图\s*说明|図面の簡単な説明|도면의\s*간단한\s*설명)(?:\s*】)?\s*[:：]?)$/iu;
 
+const CLAIMS_INLINE = /^(?:(?:what\s+is\s+claimed(?:\s+is)?|we\s+claim|i\s+claim|claims?|patentansprüche|ansprüche|revendications?)\s*[:：]|(?:【\s*)?(?:权利\s*要求书?|權利\s*要求書?|申請\s*專利\s*範圍|特許\s*請求\s*の\s*範囲|請求\s*の\s*範囲|청구\s*범위|특허\s*청구\s*범위)(?:\s*】)?\s*[:：])\s*(.+)$/iu;
+
 const PAGE_NOISE = /^(?:[-—–]\s*\d+\s*[-—–]|page\s+\d+(?:\s+of\s+\d+)?|第\s*\d+\s*页(?:\s*共\s*\d+\s*页)?)$/iu;
 
 /** 识别行首的权利要求编号（不支持小数如 1.5 mm） */
@@ -74,6 +76,13 @@ export function parsePlainPatent(rawText: string, docId: string, publication: st
       sawHeading = true;
       continue;
     }
+    const inlineClaims = trimmed ? CLAIMS_INLINE.exec(trimmed) : null;
+    if (inlineClaims) {
+      mode = 'claims';
+      sawHeading = true;
+      claimLines.push(inlineClaims[1]!);
+      continue;
+    }
     if (trimmed && DESCRIPTION_HEADING.test(trimmed)) {
       mode = 'description';
       sawHeading = true;
@@ -89,8 +98,8 @@ export function parsePlainPatent(rawText: string, docId: string, publication: st
     else if (mode === 'preamble') preamble.push(line);
   }
 
-  // 没有写区段标题时，直接从全文解析权利要求
-  const sourceClaimLines = sawHeading ? claimLines : lines;
+  // 没有写区段标题，或只有摘要/说明书标题未标出权利要求区段时，尝试从非说明书行解析
+  const sourceClaimLines = claimLines.length ? claimLines : sawHeading ? preamble : lines;
   const numbered = parseClaimsBlock(sourceClaimLines);
   const tree = parseClaimTree(numbered);
   const problems: string[] = [...tree.problems];

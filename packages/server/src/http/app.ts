@@ -55,7 +55,9 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   };
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof UserError) return reply.code(error.statusCode ?? 400).send({ message: error.message });
-    if (error.statusCode === 413) return reply.code(413).send({ message: '文件超过 30 MB 上限' });
+    if (error.statusCode === 413) {
+      return reply.code(413).send({ message: request.url.startsWith('/api/uploads') ? '文件超过 30 MB 上限' : '请求内容过大' });
+    }
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
     console.error(error);
     return reply.code(500).send({ message: `${request.method === 'GET' ? '读取' : '保存'}失败，请查看启动门户的窗口里的报错` });

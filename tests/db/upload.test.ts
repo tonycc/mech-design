@@ -465,3 +465,116 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   expect(sources.body.references.some((r) => r.refId === refId)).toBe(true);
   expect(sources.body.patents.some((p) => p.docId === existingDoc)).toBe(true);
 });
+
+it('并发重复上传专利原件不误删已入库原件；同公开号排队拦截、失败重传隔离任务与日志', async () => {
+  await useModels();
+  const textA = 'Claims\n1. A hinge with a hollow pin.\nDescription\nA hollow pin reduces weight.';
+  const reqA = {
+    domain: 'demo-hinge',
+    kind: 'patent' as const,
+    fileName: 'US12000001B2.txt',
+    contentBase64: Buffer.from(textA, 'utf8').toString('base64'),
+    publication: 'US12000001B2',
+    slots: ['pin_joint'],
+  };
+  // 并发提交同一专利原件：一个成功，一个去重失败，且已保存的磁盘文件不被误删
+  const [r1, r2] = await Promise.all([
+    call('POST', 'uploads', { payload: reqA }),
+    call('POST', 'uploads', { payload: reqA }),
+  ]);
+  const ok = [r1, r2].find((r) => r.status === 200)!;
+  const rejected = [r1, r2].find((r) => r.status === 400)!;
+  expect(ok.body.upload.path).toBeTruthy();
+  expect(existsSync(copy.path(ok.body.upload.path!))).toBe(true);
+  expect(rejected.body.message).toMatch(/已有同一文件|已在排队或处理中/);
+
+  // 同公开号尚在排队中时，上传不同内容的文件也应被拦截，不顶掉原任务
+  const queuedConflict = await call('POST', 'uploads', {
+    payload: {
+      ...reqA,
+      fileName: 'US12000001B2-v2.txt',
+      contentBase64: Buffer.from(`${textA}\nExtra note.`, 'utf8').toString('base64'),
+    },
+  });
+  expect(queuedConflict.status).toBe(400);
+  expect(queuedConflict.body.message).toContain('已在排队或处理中');
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+
+  // 第一次上传解析失败后，重新上传正确文件：旧失败任务标为 closed，新任务独立创建且日志不混杂
+  const bad = await call<Api['uploadCreated']>('POST', 'uploads', {
+    payload: {
+      domain: 'demo-hinge',
+      kind: 'patent',
+      fileName: 'CN188888888B-bad.txt',
+      contentBase64: Buffer.from('Claims\n1. English translation only.', 'utf8').toString('base64'),
+      publication: 'CN188888888B',
+      slots: ['pin_joint'],
+    },
+  });
+  expect(bad.status).toBe(200);
+  expect(await runNext(options())).toMatchObject({ state: 'failed' });
+
+  const good = await call<Api['uploadCreated']>('POST', 'uploads', {
+    payload: {
+      domain: 'demo-hinge',
+      kind: 'patent',
+      fileName: 'CN188888888B-good.txt',
+      contentBase64: Buffer.from('权利要求书\n1. 一种铰链，包括两片页板和销轴。\n说明书\n销轴穿设于页板之间。', 'utf8').toString('base64'),
+      publication: 'CN188888888B',
+      slots: ['pin_joint'],
+    },
+  });
+  expect(good.status).toBe(200);
+  expect(good.body.jobId).not.toBe(bad.body.jobId);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+
+  const oldJob = await call<Api['job']>('GET', `jobs/${bad.body.jobId}`);
+  const newJob = await call<Api['job']>('GET', `jobs/${good.body.jobId}`);
+  expect(oldJob.body.state).toBe('closed');
+  expect(newJob.body.state).toBe('done');
+  expect(newJob.body.logs.some((l) => l.level === 'bad')).toBe(false);
+});
+
+it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误报其他成员缺失', async () => {
+  await useModels();
+  // 先只抓美、中、日（模拟库里 DE 只有公开号 DE102020000001A1，尚不知道授权号 DE102020000001B4）
+  const fetched = await fetchNow({ ...options(), pretendMissing: ['DE102020000001B4'] }, 'US10000001B2', { domain: 'demo-hinge', slots: ['pin_joint'] });
+  expect(fetched.state).toBe('done');
+  // 把库里 DE 记录的 publications 改成仅含公开号，模拟新授权号尚未入库
+  const deYamlPath = copy.path(`${DOMAIN}/records/patents/FAM-US16000001/DE102020000001.2.yaml`);
+  const deRec = parse(readFileSync(deYamlPath, 'utf8'));
+  deRec.publications = ['DE102020000001A1'];
+  deRec.effective_publication = 'DE102020000001A1';
+  deRec.grant_state = 'published_only';
+  deRec.rights[0].public_source_status = 'PENDING';
+  deRec.rights[0].status_light = 'YELLOW';
+  const { writeFileSync } = await import('node:fs');
+  const { stringify } = await import('yaml');
+  writeFileSync(deYamlPath, stringify(deRec, { lineWidth: 0 }));
+  await importLibrary(db, readLibrary(copy.root));
+
+  // 停用在线数据源，上传 DE 授权文本 HTML（带原公开号和申请号）
+  await db.update(c.dataSources).set({ state: 'disabled' });
+  const deHtml = site.page('DE102020000001B4', 'de')!;
+  const up = await call<Api['uploadCreated']>('POST', 'uploads', {
+    payload: {
+      domain: 'demo-hinge',
+      kind: 'patent',
+      fileName: 'DE102020000001B4-offline.html',
+      contentBase64: Buffer.from(deHtml, 'utf8').toString('base64'),
+      publication: 'DE102020000001B4',
+    },
+  });
+  expect(up.status).toBe(200);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  const job = await call<Api['job']>('GET', `jobs/${up.body.jobId}`);
+  expect(job.body.logs.some((l) => l.message.includes('这次没有查到它属于这个家族'))).toBe(false);
+});
+
+it('专利号清单拦截不认识的国家代码', async () => {
+  const unknown = await call('POST', 'uploads/patent-list', {
+    payload: { domain: 'demo-hinge', numbers: 'ZZ123456A1', query: 'test' },
+  });
+  expect(unknown.status).toBe(400);
+  expect(unknown.body.message).toContain('不认识的国家或地区代码');
+});

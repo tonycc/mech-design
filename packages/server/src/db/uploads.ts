@@ -54,7 +54,8 @@ export const insertUpload = async (db: Db | Tx, file: NewUploadedFile) => {
   return row!;
 };
 
-export const attachUploadJob = (db: Db | Tx, id: number, jobId: number) => db.update(uploadedFiles).set({ jobId }).where(eq(uploadedFiles.id, id));
+export const attachUploadJob = (db: Db | Tx, id: number, jobId: number, path?: string) =>
+  db.update(uploadedFiles).set(path === undefined ? { jobId } : { jobId, path }).where(eq(uploadedFiles.id, id));
 
 /** 供手工录入页面联想的来源列表：已入库专利 + 已登记出处 */
 export const listManualSources = (db: Db) =>
