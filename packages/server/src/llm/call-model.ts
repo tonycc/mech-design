@@ -35,12 +35,20 @@ interface Protocol {
   body: (t: ModelTarget, r: ModelRequest) => Json;
   /** 不是这种接口的内容时返回 null */
   read: (reply: Json) => Answer | null;
-  listPath: (url: string) => string;
+  /** after 是上一页给出的下一页标记 */
+  listPath: (url: string, after: string) => string;
   /** 列出的模型；不是这种接口的内容时返回 null */
-  list: (reply: Json) => string[] | null;
+  list: (reply: unknown) => string[] | null;
+  /** 还有下一页时给出标记；说还有、却没给标记的返回空字符串 */
+  next: (reply: Json) => string | undefined;
 }
 
-const ids = (reply: Json) => (Array.isArray(reply.data) ? list(reply.data).map((m) => string(m.id)) : null);
+/** 有的兼容服务直接返回数组，没有外层的 data */
+const ids = (reply: unknown) => {
+  const data = Array.isArray(reply) ? reply : object(reply).data;
+  return Array.isArray(data) ? list(data).map((m) => string(m.id)) : null;
+};
+const lastId = (reply: Json) => (reply.has_more === true ? string(reply.last_id) : undefined);
 
 const PROTOCOLS: Record<ModelApi, Protocol> = {
   openai: {
@@ -55,8 +63,9 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
       const reason = string(choice.finish_reason);
       return { text: string(message.content), reason, done: reason === 'stop', cut: reason === 'length', refused: reason === 'content_filter' || Boolean(message.refusal) };
     },
-    listPath: () => '/models',
+    listPath: (_, after) => `/models${after && `?after=${encodeURIComponent(after)}`}`,
     list: ids,
+    next: lastId,
   },
   anthropic: {
     path: ({ url }) => `${/\/v1$/.test(url) ? '' : '/v1'}/messages`,
@@ -72,8 +81,9 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
       };
     },
     // 每页最多 1000 个，不写只给 20 个
-    listPath: (url) => `${/\/v1$/.test(url) ? '' : '/v1'}/models?limit=1000`,
+    listPath: (url, after) => `${/\/v1$/.test(url) ? '' : '/v1'}/models?limit=1000${after && `&after_id=${encodeURIComponent(after)}`}`,
     list: ids,
+    next: lastId,
   },
   gemini: {
     path: ({ url, model }) => `${/\/v1(?:beta)?$/.test(url) ? '' : '/v1beta'}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`,
@@ -90,11 +100,12 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
         cut: reason === 'MAX_TOKENS' || reason === 'CONTINUATION', refused: ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'].includes(reason),
       };
     },
-    listPath: (url) => `${/\/v1(?:beta)?$/.test(url) ? '' : '/v1beta'}/models?pageSize=1000`,
+    listPath: (url, after) => `${/\/v1(?:beta)?$/.test(url) ? '' : '/v1beta'}/models?pageSize=1000${after && `&pageToken=${encodeURIComponent(after)}`}`,
     // 只能算向量等不能对话的不列
-    list: (reply) => (Array.isArray(reply.models)
-      ? list(reply.models).filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent')).map((m) => string(m.name).replace(/^models\//, ''))
+    list: (reply) => (Array.isArray(object(reply).models)
+      ? list(object(reply).models).filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent')).map((m) => string(m.name).replace(/^models\//, ''))
       : null),
+    next: (reply) => string(reply.nextPageToken) || undefined,
   },
 };
 
@@ -106,13 +117,15 @@ function reveals(text: string, key: string | null): boolean {
   return false;
 }
 
-function refusal(status: number, body: string, key: string | null): string {
+/** listing 表示在取模型列表，这时还没有选模型 */
+function refusal(status: number, body: string, key: string | null, listing: boolean): string {
   if (status >= 300 && status < 400) return '对方要求转到别的地址，没有跟随，请填写最终的地址';
-  if (status === 401 || status === 403) return '密钥不对，或没有使用这个模型的权限';
+  if (status === 401 || status === 403) return `密钥不对，或没有${listing ? '读取模型列表' : '使用这个模型'}的权限`;
+  if (listing && [404, 405, 501].includes(status)) return '这个地址没有提供模型列表，请核对接口和地址';
   const reason = status === 404 ? '没有找到，请核对接口、地址和模型'
     : status === 429 ? '对方限制了请求次数，或额度已用完'
     : status >= 500 ? `对方服务出错（${status}）`
-    : `对方不接受这个请求（${status}），请核对接口和模型`;
+    : `对方不接受这个请求（${status}），请核对接口和${listing ? '地址' : '模型'}`;
   let said = '';
   try {
     const reply = object(JSON.parse(body));
@@ -143,24 +156,34 @@ async function request({ api, url, key }: Place, path: string, body: Json | unde
     // 原来的错误可能带有请求内容，不往外传
     throw fail((e as Error).name === 'TimeoutError' ? `等待超过 ${Math.round(timeout / 1000)} 秒没有回应` : '连不上，请核对地址和网络');
   }
-  if (!body && status === 404) throw fail('这个地址没有提供模型列表，请核对接口和地址');
-  if (status < 200 || status >= 300) throw fail(refusal(status, text, key), [400, 413, 422].includes(status));
+  if (status < 200 || status >= 300) throw fail(refusal(status, text, key, !body), [400, 413, 422].includes(status));
   return text;
 }
 
-/** 列出这个地址能用的模型 */
-export async function fetchModelIds(place: Place, options: CallOptions = {}): Promise<string[]> {
+const MAX_PAGES = 10;
+/** 列出这个地址能用的模型。partial 表示对方还有，没有取全 */
+export async function fetchModelIds(place: Place, options: CallOptions = {}): Promise<{ ids: string[]; partial: boolean }> {
   const fail: Fail = (why) => new ModelCallError(`没有取到模型列表：${why}`);
   const protocol = PROTOCOLS[place.api];
-  const body = await request(place, protocol.listPath(place.url), undefined, fail, options);
-  let found: string[] | null = null;
-  try {
-    found = protocol.list(object(JSON.parse(body)));
-  } catch { /* 下面一并说明 */ }
-  if (!found) throw fail('返回的内容不是这种接口的格式，请核对接口和地址');
-  const usable = [...new Set(found.filter(isModelId))].sort();
-  if (!usable.length) throw fail('对方没有列出任何模型，请核对密钥的权限');
-  return usable;
+  const all = new Set<string>();
+  const seen = new Set<string>();
+  let after: string | undefined = '';
+  for (let page = 0; page < MAX_PAGES && after !== undefined; page++) {
+    const body = await request(place, protocol.listPath(place.url, after), undefined, fail, options);
+    let reply: unknown;
+    try {
+      reply = JSON.parse(body);
+    } catch { /* 下面一并说明 */ }
+    const found = protocol.list(reply);
+    if (!found) throw fail('返回的内容不是这种接口的格式，请核对接口和地址');
+    for (const id of found) if (isModelId(id)) all.add(id);
+    seen.add(after);
+    after = protocol.next(object(reply));
+    // 没给标记，或给的还是前面那页，再取也是重复的
+    if (after !== undefined && seen.has(after)) break;
+  }
+  if (!all.size) throw fail('对方没有列出任何模型，请核对密钥的权限');
+  return { ids: [...all].sort(), partial: after !== undefined };
 }
 
 /** 返回答案正文。没有完整答案一律报错，不把半截内容当作结果 */

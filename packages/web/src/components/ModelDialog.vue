@@ -14,24 +14,30 @@ const visible = ref(true);
 const saving = ref(false);
 const failure = ref('');
 const errors = ref<Record<string, string>>({});
-const kept = computed(() => (old?.key === 'saved' && old.api === form.api && old.url === form.url ? '已保存，不修改请留空' : ''));
+/** 末尾的斜杠不算改动，保存时会去掉 */
+const where = () => JSON.stringify([form.api, form.url.trim().replace(/\/+$/, '')]);
+const home = old && where();
+const kept = computed(() => (old?.key === 'saved' && home === where() ? '已保存，不修改请留空' : ''));
 
 /** 保存还没有结果时不能关闭，否则看不到失败原因 */
 const closing = (done: () => void) => { if (!saving.value) done(); };
 
 /** 模型从对方的列表里选；影响调用的改动，测试通过才能保存 */
-const listed = ref<{ from: string; ids: string[] } | null>(null);
-const listing = ref(false);
-const testing = ref(false);
+const listed = ref<Api['modelIds'] & { from: string } | null>(null);
+/** 正在按哪些设置读取和测试；设置变了可以马上重来，旧的结果不用 */
+const listing = ref('');
+const testing = ref('');
+let listRun = 0;
+let testRun = 0;
 const passed = ref('');
-const place = () => JSON.stringify([form.api, form.url.trim(), key.value.trim()]);
+const place = () => JSON.stringify([where(), key.value.trim()]);
 const trial = () => JSON.stringify([place(), form.model]);
 const tested = computed(() => passed.value === trial());
 const before = old && trial();
 const ready = computed(() => tested.value || before === trial());
 
-// 换了接口或地址，原来选的模型不一定还有
-watch(() => [form.api, form.url.trim()].join(), () => { form.model = ''; });
+// 换了接口或地址，原来选的模型不一定还有；改回来的恢复
+watch(where, (now) => { form.model = old && now === home ? old.model : ''; });
 watch(place, () => {
   listed.value = null;
   delete errors.value.model;
@@ -50,34 +56,37 @@ const source = () => ({ api: form.api, url: form.url, ...typed(), ...(old ? { id
 
 async function list(open: boolean) {
   const from = place();
-  if (!open || listing.value || listed.value?.from === from) return;
+  if (!open || listing.value === from || listed.value?.from === from) return;
   const body = check(ModelSource, source());
   if (!body) return;
-  listing.value = true;
+  const run = ++listRun;
+  listing.value = from;
   try {
-    const ids = await saveApi<Api['modelIds']>('POST', 'model-ids', body);
-    if (from === place()) listed.value = { from, ids };
+    const found = await saveApi<Api['modelIds']>('POST', 'model-ids', body);
+    if (run === listRun && from === place()) listed.value = { ...found, from };
   } catch (e) {
-    if (from === place()) errors.value = { model: (e as Error).message };
+    if (run === listRun && from === place()) errors.value = { model: (e as Error).message };
   } finally {
-    listing.value = false;
+    if (run === listRun) listing.value = '';
   }
 }
 
 async function test() {
-  if (testing.value) return;
+  const tried = trial();
+  if (testing.value === tried) return;
   failure.value = '';
   const body = check(ModelTrial, { ...source(), model: form.model });
   if (!body) return;
-  const tried = trial();
-  testing.value = true;
+  const run = ++testRun;
+  testing.value = tried;
+  passed.value = '';
   try {
     await saveApi('POST', 'model-trials', body);
-    passed.value = tried;
+    if (run === testRun) passed.value = tried;
   } catch (e) {
-    if (tried === trial()) failure.value = (e as Error).message;
+    if (run === testRun && tried === trial()) failure.value = (e as Error).message;
   } finally {
-    testing.value = false;
+    if (run === testRun) testing.value = '';
   }
 }
 
@@ -110,14 +119,15 @@ async function save() {
       <ElFormItem label="地址" :error="errors.url"><ElInput v-model="form.url" placeholder="https://" /></ElFormItem>
       <ElFormItem label="密钥" :error="errors.key"><ElInput v-model="key" type="password" autocomplete="new-password" :placeholder="kept" /></ElFormItem>
       <ElFormItem label="模型" :error="errors.model">
-        <ElSelect v-model="form.model" filterable placeholder="请选择" :loading="listing" loading-text="正在读取" :no-data-text="errors.model || '没有读到模型'" @visible-change="list">
+        <ElSelect v-model="form.model" filterable placeholder="请选择" :loading="listing === place()" loading-text="正在读取" :no-data-text="errors.model || '没有读到模型'" @visible-change="list">
           <ElOption v-for="x in listed?.ids" :key="x" :value="x" :label="x" />
+          <template v-if="listed?.partial" #footer>对方的列表没有取全，可能缺少部分模型</template>
         </ElSelect>
       </ElFormItem>
       <ElAlert v-if="tested" type="success" :closable="false" title="测试通过" role="status" class="notice" />
       <div class="actions">
         <ElButton :disabled="saving" @click="visible = false">取消</ElButton>
-        <ElButton :loading="testing" :disabled="saving" @click="test">测试</ElButton>
+        <ElButton :loading="testing === trial()" :disabled="saving" @click="test">测试</ElButton>
         <ElButton type="primary" native-type="submit" :disabled="!ready" :loading="saving">保存</ElButton>
       </div>
     </ElForm>

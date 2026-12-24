@@ -166,9 +166,17 @@ it('没有测试通过的不能新增；测试后改了接口、地址、模型�
   // 名称不影响调用，末尾的斜杠不算改动
   expect(await create({ name: '换个名称', url: `${base}/` })).toBeUndefined();
 });
+it('重测没有通过的，以前的测试结果作废；已保存的仍可只改名称', async () => {
+  const key = 'expiring-key';
+  const m = await add({}, key);
+  redirect = `${base}/elsewhere`;
+  expect((await send('POST', 'model-trials', trial({}, key))).status).toBe(400);
+  expect((await send('POST', 'models', { settings: settings({ name: '乙' }), key })).body.message).toContain('请先测试');
+  expect((await send('PUT', `models/${m.id}`, { revision: 1, settings: settings({ name: '丙' }) })).body.name).toBe('丙');
+});
 it.each([['openai', '/models', ['model-a', 'model-b']], ['anthropic', '/v1/models?limit=1000', ['model-a', 'model-b']], ['gemini', '/v1beta/models?pageSize=1000', ['model-a']]])('%s 接口按所填的地址和密钥取模型列表', async (api, path, ids) => {
   const r = await app.inject({ method: 'POST', url: '/api/model-ids', payload: { api, url: base, key: KEY } });
-  expect([r.statusCode, r.json(), calls.map((c) => c.path)]).toEqual([200, ids, [path]]);
+  expect([r.statusCode, r.json(), calls.map((c) => c.path)]).toEqual([200, { ids, partial: false }, [path]]);
 });
 it('别的网站能直接提交的格式不会写入，也不会触发调用', async () => {
   const m = await add();

@@ -63,6 +63,8 @@ export async function tryModel(db: Db, { api, url, model, key, id }: ModelTrial,
   // 不能加密的存不进去，不必先花钱调用
   if (key) seal(key, secret);
   const tried = { api, url, model, key: await keyOf(db, { api, url, key, id }, secret) };
+  // 重测没有通过时，以前的结果不再算数
+  passed.delete(digest(tried));
   await ping(tried);
   passed.add(digest(tried));
   return {};
