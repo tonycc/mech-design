@@ -12,7 +12,6 @@ import { connect, migrateAll, schema } from '@mech-design/server';
 import { checkLibrary, importLibrary, readLibrary, retryAndPublish } from '@mech-design/wiki-compiler';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
-import { loadSourceKeys } from './source-keys.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
@@ -100,7 +99,6 @@ try {
   process.exit(1);
 }
 
-loadSourceKeys(ENV);
 const base = process.env.DATABASE_URL ?? localDatabase();
 const url = demo ? await demoDatabase(base) : base;
 const { db, close } = connect(url);

@@ -1,4 +1,4 @@
-import type { DataSourceInput, Verdict } from '@mech-design/shared';
+import type { DataSourceSettings, Verdict } from '@mech-design/shared';
 
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -19,8 +19,5 @@ export const COMMON_COUNTRIES = ['CN', 'US', 'JP', 'KR', 'TW', 'DE'];
 /** 可以生产或销售的全部国家，与服务端的校验范围相同 */
 export { ISO_COUNTRIES as ALL_COUNTRIES } from '@mech-design/shared/country-codes';
 
-export const SOURCE_KIND: Record<DataSourceInput['kind'], string> = { patent: '专利', paper: '论文', standard_manual: '标准与手册', vendor: '厂商资料' };
-export const SOURCE_USE: Record<DataSourceInput['uses'][number], string> = { search: '检索', fetch: '抓取', check: '核对', register: '查册' };
-export const SOURCE_METHOD: Record<DataSourceInput['method'], string> = { by_number: '按编号抓取', api: '接口调取', import_list: '人工检索后导入清单', upload: '上传文件', link_only: '只登记链接' };
-export const SOURCE_STATE: Record<DataSourceInput['state'], string> = { to_confirm: '待确认', enabled: '启用', disabled: '停用' };
-export const SOURCE_TONE: Record<DataSourceInput['state'], Tone> = { to_confirm: 'warning', enabled: 'success', disabled: 'neutral' };
+export const SOURCE_STATE: Record<DataSourceSettings['state'], string> = { enabled: '启用', disabled: '停用' };
+export const SOURCE_TONE: Record<DataSourceSettings['state'], Tone> = { enabled: 'success', disabled: 'neutral' };

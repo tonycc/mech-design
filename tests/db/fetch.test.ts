@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.execute(sql`truncate data_sources, ingest_jobs, fetch_attempts, raw_files, pending_fetches restart identity cascade`);
-  const [source] = await db.insert(c.dataSources).values({ name: '示例专利站', kind: 'patent', region: '各国', url: 'https://patents.example.test/', uses: ['fetch'], method: 'by_number', intervalSeconds: 5, retries: 2, state: 'enabled' }).returning();
+  const [source] = await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 2, state: 'enabled' }).returning();
   sourceId = source!.id;
   copy = new Copy();
   site = new Site(sampleApps());
@@ -195,7 +195,7 @@ it('停用的数据源不抓取；同时只能有一个抓取；坏记录不会�
   await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('现有记录有');
   copy.edit(`${DOMAIN}/records/patents/FAM-DEMO/family.yaml`, (d) => d.members.pop());
   await db.update(c.dataSources).set({ state: 'disabled' });
-  await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('没有可以抓取专利的数据源');
+  await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('没有启用的数据源');
   expect(site.asked).toEqual([]);
   const jobs = await db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id));
   expect(jobs.map((j) => j.state)).toEqual(['failed']);
@@ -349,7 +349,7 @@ it('没有启用的数据源时，重试不留下失败的任务', async () => {
   await fetchFamily('US10000001B2', options(), place);
   await makeDue();
   await db.update(c.dataSources).set({ state: 'disabled' });
-  await expect(retryMissing(options())).rejects.toThrow('没有可以抓取专利的数据源');
+  await expect(retryMissing(options())).rejects.toThrow('没有启用的数据源');
   expect(await db.select().from(c.ingestJobs)).toHaveLength(1);
 });
 

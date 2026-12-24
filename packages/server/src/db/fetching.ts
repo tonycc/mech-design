@@ -7,12 +7,10 @@ import { dataSources, fetchAttempts, ingestJobs, pendingFetches, rawFiles } from
 
 export type FetchSource = Pick<typeof dataSources.$inferSelect, 'id' | 'name' | 'url' | 'intervalSeconds' | 'retries'>;
 
-/** 可以按编号抓取专利的数据源，按登记顺序 */
+/** 启用的数据源，按登记顺序 */
 export async function patentSources(db: Db): Promise<FetchSource[]> {
-  const rows = await db.select().from(dataSources)
-    .where(and(eq(dataSources.kind, 'patent'), eq(dataSources.state, 'enabled'), eq(dataSources.method, 'by_number'), sql`${dataSources.uses} ? 'fetch'`))
-    .orderBy(asc(dataSources.id));
-  if (!rows.length) throw new UserError('没有可以抓取专利的数据源，请先在“数据源”页启用一个');
+  const rows = await db.select().from(dataSources).where(eq(dataSources.state, 'enabled')).orderBy(asc(dataSources.id));
+  if (!rows.length) throw new UserError('没有启用的数据源，请先在“数据源”页启用');
   return rows;
 }
 

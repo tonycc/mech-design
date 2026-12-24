@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type SQL, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll, requireFetchSource } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
-import { DEMO } from '../library.ts';
+import { DEMO, REPO } from '../library.ts';
 
 type Source = Api['dataSources'][number];
 const admin = connect();
@@ -35,125 +37,109 @@ afterAll(async () => {
   await admin.close();
 });
 
-const good = {
-  name: '示例库', kind: 'patent', region: '各国', url: 'https://example.test', uses: ['fetch'], method: 'by_number',
-  intervalSeconds: 5, retries: 3, keyVariable: null, state: 'enabled',
-};
-/** 按最新版本修改 */
-const change = async (id: number, source: object) => send('PUT', `/${id}`, { revision: (await list()).find((s) => s.id === id)?.revision ?? 1, source });
+const good = { intervalSeconds: 5, retries: 3, state: 'enabled' };
 const list = async () => (await app.inject({ url: '/api/data-sources' })).json<Source[]>();
-const send = async (method: 'POST' | 'PUT', path: string, payload: object) => {
-  const r = await app.inject({ method, url: `/api/data-sources${path}`, payload });
+const put = async (id: number | string, payload: object) => {
+  const r = await app.inject({ method: 'PUT', url: `/api/data-sources/${id}`, payload });
   return { status: r.statusCode, body: r.json<Source & { message?: string }>() };
 };
+/** 按最新版本修改 */
+const change = async (id: number, settings: object) => put(id, { revision: (await list()).find((s) => s.id === id)?.revision ?? 1, settings });
 
 it('客户数据库不建采集环境的表，门户也不开放数据源', async () => {
   expect([customerHasTable, await hasTable()]).toEqual([false, true]);
   const customer = buildApp({ db });
   try {
     expect((await customer.inject({ url: '/api/catalog' })).json<Api['catalog']>().collection).toBe(false);
-    for (const [method, path] of [['GET', ''], ['POST', ''], ['PUT', '/1']] as const) {
-      expect((await customer.inject({ method, url: `/api/data-sources${path}`, ...(method === 'GET' ? {} : { payload: good }) })).statusCode).toBe(404);
+    for (const [method, path] of [['GET', ''], ['PUT', '/1']] as const) {
+      expect((await customer.inject({ method, url: `/api/data-sources${path}`, ...(method === 'GET' ? {} : { payload: { revision: 1, settings: good } }) })).statusCode).toBe(404);
     }
   } finally {
     await customer.close();
   }
   expect((await app.inject({ url: '/api/catalog' })).json<Api['catalog']>().collection).toBe(true);
 });
-it('初始清单里官方库都是待确认，只有一个能抓取', async () => {
-  const all = await list();
-  expect(all).toHaveLength(9);
-  expect(all.filter((s) => s.uses.includes('register')).every((s) => s.state === 'to_confirm')).toBe(true);
-  expect(all.filter((s) => s.state === 'enabled' && s.uses.includes('fetch')).map((s) => s.name)).toEqual(['Google Patents']);
+it('只有 Google Patents 一个数据源，不能新增', async () => {
+  expect(await list()).toEqual([{ id: 1, name: 'Google Patents', url: 'https://patents.google.com', ...good, revision: 1 }]);
+  expect((await app.inject({ method: 'POST', url: '/api/data-sources', payload: good })).statusCode).toBe(404);
 });
-it('新增、修改、停用后立即生效；停用和待确认的不能抓取', async () => {
-  const { status, body } = await send('POST', '', { ...good, name: '流程' });
-  expect(status).toBe(200);
-  expect(await requireFetchSource(db, body.id)).toMatchObject({ intervalSeconds: 5, retries: 3 });
-  await change(body.id, { ...good, name: '流程', intervalSeconds: 9, state: 'to_confirm' });
-  expect((await list()).find((s) => s.id === body.id)).toMatchObject({ intervalSeconds: 9, state: 'to_confirm' });
-  await expect(requireFetchSource(db, body.id)).rejects.toThrow('待确认');
-  await change(body.id, { ...good, name: '流程', state: 'disabled' });
-  await expect(requireFetchSource(db, body.id)).rejects.toThrow('已停用');
-  await change(body.id, { ...good, name: '流程', uses: ['search'] });
-  await expect(requireFetchSource(db, body.id)).rejects.toThrow('不含抓取');
+it('修改和停用后立即生效；停用的不能抓取', async () => {
+  expect((await change(1, { ...good, intervalSeconds: 9, retries: 0 })).status).toBe(200);
+  expect(await requireFetchSource(db, 1)).toMatchObject({ intervalSeconds: 9, retries: 0 });
+  await change(1, { ...good, state: 'disabled' });
+  await expect(requireFetchSource(db, 1)).rejects.toThrow('已停用');
   await expect(requireFetchSource(db, 999_999)).rejects.toThrow('没有这个数据源');
+  await change(1, good);
 });
-it('重名、内容不合格、编号不存在时不保存，并说明原因', async () => {
-  const { body } = await send('POST', '', { ...good, name: '重名' });
+it('内容不合格、编号不存在时不保存，并说明原因', async () => {
   const before = await list();
-  expect(await send('POST', '', { ...good, name: ' 重名 ' })).toMatchObject({ status: 400, body: { message: '已有名为“重名”的数据源，请换一个名称' } });
-  expect(await change(body.id, { ...good, name: 'Google Patents' })).toMatchObject({ status: 400 });
-  expect(await change(body.id, { ...good, uses: [] })).toMatchObject({ status: 400, body: { message: '至少选一项用途' } });
-  expect((await change(999_999, { ...good, name: '不存在' })).status).toBe(404);
-  expect((await send('PUT', '/99999999999', { revision: 1, source: good })).status).toBe(400);
-  expect((await send('PUT', '/x', { revision: 1, source: good })).status).toBe(400);
+  expect(await change(1, { ...good, intervalSeconds: 0 })).toMatchObject({ status: 400, body: { message: '间隔至少 1 秒' } });
+  expect((await change(999_999, good)).status).toBe(404);
+  expect((await put('99999999999', { revision: 1, settings: good })).status).toBe(400);
+  expect((await put('x', { revision: 1, settings: good })).status).toBe(400);
   expect(await list()).toEqual(before);
 });
 it('打开弹窗后别处已改过，保存时报错，不会把停用的改回启用', async () => {
-  const { body } = await send('POST', '', { ...good, name: '两处修改' });
-  expect((await change(body.id, { ...good, name: '两处修改', state: 'disabled' })).body.revision).toBe(body.revision + 1);
-  const stale = await send('PUT', `/${body.id}`, { revision: body.revision, source: { ...good, name: '旧弹窗改名' } });
-  expect(stale).toMatchObject({ status: 400, body: { message: '“两处修改”已在别处改过，没有保存。请关闭后重新打开再改' } });
-  expect((await list()).find((s) => s.id === body.id)).toMatchObject({ name: '两处修改', state: 'disabled' });
-});
-it('名称含控制字符时说明原因，不是保存失败', async () => {
-  expect(await send('POST', '', { ...good, name: 'a\u0000b' })).toMatchObject({ status: 400, body: { message: '名称里有不能保存的控制字符' } });
+  const { revision } = (await list())[0]!;
+  expect((await change(1, { ...good, state: 'disabled' })).body.revision).toBe(revision + 1);
+  expect(await put(1, { revision, settings: good })).toMatchObject({ status: 400, body: { message: '“Google Patents”已在别处改过，没有保存。请关闭后重新打开再改' } });
+  expect((await list())[0]).toMatchObject({ state: 'disabled' });
+  await change(1, good);
 });
 it('别的网站能直接提交的格式不会写入', async () => {
   const before = await list();
   for (const type of ['text/plain', 'application/x-www-form-urlencoded']) {
-    const r = await app.inject({ method: 'POST', url: '/api/data-sources', headers: { 'content-type': type }, payload: JSON.stringify({ ...good, name: '外站' }) });
+    const r = await app.inject({ method: 'PUT', url: '/api/data-sources/1', headers: { 'content-type': type }, payload: JSON.stringify({ revision: before[0]!.revision, settings: { ...good, retries: 1 } }) });
     expect(r.statusCode).toBeGreaterThanOrEqual(400);
   }
   expect(await list()).toEqual(before);
 });
-it('绕过页面直接写库，缺间隔的抓取来源也存不进去', async () => {
-  await expect(db.execute(sql`insert into data_sources (name, kind, region, url, uses, method, state) values ('x', 'patent', '', 'https://example.test', '["fetch"]', 'by_number', 'enabled')`)).rejects.toThrow();
+it.each([
+  ['interval_seconds', 0, 'data_source_limits_valid'],
+  ['retries', 11, 'data_source_limits_valid'],
+  ['state', 'to_confirm', 'data_source_state_valid'],
+])('绕过页面直接写库，%s 不合格也存不进去', async (column, value, constraint) => {
+  await expect(db.execute(sql`update data_sources set ${sql.identifier(column)} = ${value}`)).rejects.toMatchObject({ cause: { constraint } });
+});
+/** 在单独的 schema 里建旧表，执行 before 后升级，返回剩下的数据源 */
+const upgrade = async (before: SQL) => {
+  const dir = join(REPO, 'packages/server/migrations/collection');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+  const latest = files.findIndex((f) => f.startsWith('0004_'));
+  return db.transaction(async (tx) => {
+    const run = async (names: string[]) => { for (const f of names) await tx.execute(sql.raw(readFileSync(join(dir, f), 'utf8').replaceAll('"public".', '"old".'))); };
+    await tx.execute(sql`create schema old`);
+    await tx.execute(sql`set local search_path to old`);
+    await run(files.slice(0, latest));
+    await tx.execute(before);
+    await run([files[latest]!]);
+    const { rows } = await tx.execute(sql`select name, url, interval_seconds, retries, state from data_sources order by id`);
+    await tx.execute(sql`drop schema old cascade`);
+    return rows;
+  });
+};
+const google = { name: 'Google Patents', url: 'https://patents.google.com', interval_seconds: 5, retries: 3, state: 'enabled' };
+
+it('从旧表升级：用不上的删除；取过原件的保留并停用，待确认的不会变成启用', async () => {
+  expect(await upgrade(sql.raw(`
+    insert into data_sources (name, kind, region, url, uses, method, interval_seconds, retries, state) values
+      ('待确认的专利站', 'patent', '', 'https://a.example.test', '["fetch"]', 'by_number', 7, 1, 'to_confirm'),
+      ('启用的论文站', 'paper', '', 'https://b.example.test', '["fetch"]', 'by_number', 5, 3, 'enabled'),
+      ('启用的接口', 'patent', '', 'https://c.example.test', '["fetch"]', 'api', 5, 3, 'enabled'),
+      ('取过原件的', 'patent', '', 'https://d.example.test', '["check"]', 'upload', null, null, 'enabled');
+    insert into raw_files (path, publication, language, source_id, url, sha256, content_hash) select 'x', 'x', 'en', id, 'x', 'x', 'x' from data_sources where name = '取过原件的'`))).toEqual([
+    google,
+    { name: '待确认的专利站', url: 'https://a.example.test', interval_seconds: 7, retries: 1, state: 'disabled' },
+    { name: '取过原件的', url: 'https://d.example.test', interval_seconds: 5, retries: 3, state: 'disabled' },
+  ]);
 });
 it.each([
-  ['kind', 'x', 'data_source_kind_valid'],
-  ['method', 'x', 'data_source_method_valid'],
-  ['state', 'x', 'data_source_state_valid'],
-  ['key_variable', 'DB_PASSWORD', 'data_source_key_is_variable_name'],
-])('绕过页面直接写库，%s 不合格也存不进去', async (column, value, constraint) => {
-  await expect(db.execute(sql`update data_sources set ${sql.identifier(column)} = ${value} where id = 2`)).rejects.toMatchObject({ cause: { constraint } });
-});
-it('密钥不出现在接口返回和日志里，包括出错时', async () => {
-  const secret = `test-${randomBytes(12).toString('hex')}`;
-  const seen: string[] = [];
-  const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation((...args) => { seen.push(args.map((a) => (a instanceof Error ? `${a.stack} ${JSON.stringify(a)} ${String(a.cause)}` : String(a))).join(' ')); }));
-  const call = async (method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => {
-    const r = await app.inject({ method, url: `/api/data-sources${path}`, ...(payload ? { payload } : {}) });
-    seen.push(r.body, JSON.stringify(r.headers));
-    return r;
-  };
-  const input = { ...good, name: '接口', method: 'api', keyVariable: 'SOURCE_KEY_TEST' };
-  try {
-    const { id, keyReady } = (await call('POST', '', input)).json<Source>();
-    expect(keyReady).toBe(false);
-    await expect(requireFetchSource(db, id)).rejects.toThrow('没有设置密钥变量 SOURCE_KEY_TEST');
-    vi.stubEnv('SOURCE_KEY_TEST', secret);
-    expect((await call('PUT', `/${id}`, { revision: 1, source: input })).json<Source>().keyReady).toBe(true);
-    await requireFetchSource(db, id);
-    await call('GET', '');
-    // 误把密钥填进各个字段，也不能原样带出来
-    expect((await call('PUT', `/${id}`, { revision: 2, source: { ...input, keyVariable: secret } })).statusCode).toBe(400);
-    expect((await call('PUT', `/${id}`, { revision: 2, source: { ...input, url: `https://example.test/?key=${secret}` } })).statusCode).toBe(400);
-    expect((await call('PUT', '/999999', { revision: 1, source: input })).statusCode).toBe(404);
-    await db.execute(sql`alter table data_sources rename to data_sources_away`);
-    try {
-      expect((await call('PUT', `/${id}`, { revision: 2, source: input })).json().message).toContain('保存失败');
-      expect((await call('GET', '')).json().message).toContain('读取失败');
-    } finally {
-      await db.execute(sql`alter table data_sources_away rename to data_sources`);
-    }
-  } finally {
-    spies.forEach((s) => s.mockRestore());
-    vi.unstubAllEnvs();
-  }
-  expect(seen.length).toBeGreaterThan(8);
-  expect(seen.join('\n')).not.toContain(secret);
+  ['地址', `url = 'https://wrong.example.test', interval_seconds = 9`, { interval_seconds: 9 }],
+  ['获取方式', `method = 'api', key_variable = 'SOURCE_KEY_X'`, { state: 'disabled' }],
+  ['用途', `uses = '["search"]', method = 'import_list', interval_seconds = null, retries = null`, { state: 'disabled' }],
+  ['启停', `state = 'disabled'`, { state: 'disabled' }],
+])('从旧表升级：改过 Google Patents 的%s，仍保留并恢复成能抓取的设置', async (_, change, expected) => {
+  expect(await upgrade(sql.raw(`update data_sources set ${change} where id = 1`))).toEqual([{ ...google, ...expected }]);
 });
 it('重新导入知识、重新启动后，数据源不变', async () => {
   const before = await list();
