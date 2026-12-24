@@ -1,0 +1,75 @@
+import { STATUS_LIGHTS } from '@mech-design/shared';
+import { sql } from 'drizzle-orm';
+import { type AnyPgColumn, check, date, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { oneOf } from './one-of.ts';
+
+// 客户自己的数据：导入知识包不读也不写这些表，也不加指向知识表的外键，知识包删掉某件专利后这里照样保留
+
+const filled = (name: string, column: AnyPgColumn) => check(name, sql`btrim(${column}) <> ''`);
+
+/** 门户账号；登录与权限见 P1-34 */
+export const users = pgTable(
+  'users',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    username: text('username').notNull().unique(),
+    displayName: text('display_name').notNull(),
+    role: text('role').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [filled('user_username_filled', t.username), filled('user_display_name_filled', t.displayName), filled('user_role_filled', t.role)],
+);
+
+/** 门户上报告的错误；target_type 不锁死，可以是专利、权利要求、设计知识等；处理流程见 P1-30 */
+export const errorReports = pgTable(
+  'error_reports',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id').notNull(),
+    /** 报告时那条内容的校验值，用来判断后来是否已经改过 */
+    targetHash: text('target_hash'),
+    domainId: text('domain_id'),
+    description: text('description').notNull(),
+    reportedBy: text('reported_by').notNull(),
+    reportedOn: date('reported_on').notNull(),
+    status: text('status').notNull(),
+    resolutionNote: text('resolution_note'),
+    resolvedBy: text('resolved_by'),
+    resolvedOn: date('resolved_on'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    filled('error_report_target_type_filled', t.targetType),
+    filled('error_report_target_id_filled', t.targetId),
+    filled('error_report_description_filled', t.description),
+    filled('error_report_reported_by_filled', t.reportedBy),
+    filled('error_report_status_filled', t.status),
+  ],
+);
+
+/** 客户自行查册的结论，每个“专利 × 国家”一条，只对本客户生效 */
+export const customerRegisterChecks = pgTable(
+  'customer_register_checks',
+  {
+    docId: text('doc_id').notNull(),
+    country: text('country').notNull(),
+    statusLight: text('status_light', { enum: STATUS_LIGHTS }).notNull(),
+    registerName: text('register_name').notNull(),
+    queryRef: text('query_ref').notNull(),
+    checkedBy: text('checked_by').notNull(),
+    checkedOn: date('checked_on').notNull(),
+    note: text('note'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.docId, t.country] }),
+    oneOf('customer_check_light_valid', t.statusLight, STATUS_LIGHTS),
+    filled('customer_check_register_filled', t.registerName),
+    filled('customer_check_query_filled', t.queryRef),
+    filled('customer_check_checker_filled', t.checkedBy),
+  ],
+);

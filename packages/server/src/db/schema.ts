@@ -8,7 +8,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-// 以下 7 张表的内容全部来自知识包，导入时整体替换；客户自己的数据另建表，不写进这里
+// 以下 7 张表的内容全部来自知识包，导入时整体替换；客户自己的数据另建表，见 customer-schema.ts
+export * from './customer-schema.ts';
 
 /** 检索用文本，导入时由 searchText 生成。旧库迁移后为空，须重新导入 */
 const searchColumn = () => text('search_text').notNull().default('');

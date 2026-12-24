@@ -1,10 +1,11 @@
 import fastifyStatic from '@fastify/static';
 import {
-  DataSourceUpdate, JOB_KINDS, Jurisdiction, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PatentListImport, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+  CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PatentListImport, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
 } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
+import { deleteCustomerCheck, saveCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
@@ -84,6 +85,18 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   });
   app.get('/api/patents/expired', () => listExpired(db));
   app.get('/api/patents/:id', async (r) => found(await getPatent(db, id(r.params))));
+  const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
+  /** 本公司查册：保存后立即生效，不进知识包 */
+  app.put('/api/patents/:id/customer-checks/:country', async (r) => {
+    const { docId, country } = checkKey(r.params);
+    const input = parse(CustomerCheckInput, r.body);
+    if (!(await saveCustomerCheck(db, docId, country, input))) throw Object.assign(new UserError(`${docId} 在 ${country} 没有法律状态，不能登记查册`), { statusCode: 404 });
+    return {};
+  });
+  app.delete('/api/patents/:id/customer-checks/:country', async (r) => {
+    const { docId, country } = checkKey(r.params);
+    return found(await deleteCustomerCheck(db, docId, country));
+  });
   app.get('/api/families/:id', async (r) => found(await getFamilyHead(db, id(r.params))));
   app.get('/api/status', (r) => getStatusMatrix(db, parse(Countries, r.query).countries));
   app.get('/api/search', (r) => {

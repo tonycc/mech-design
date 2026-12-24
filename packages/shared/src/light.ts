@@ -11,11 +11,31 @@ const SOURCE_REASON: Record<(typeof SOURCE_STATUSES)[number], string> = {
   PARSE_FAILED: '解析失败',
 };
 
-/** 显示用的灯号和原因。没有要件可比的一律黄灯，即使记录里是红灯；白灯只来自人工查册，不改动 */
-export function explainLight(
-  patent: { parseState: (typeof PARSE_STATES)[number] },
-  right: { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialRegisterVerified: boolean; statusLight: StatusLight },
-): { light: StatusLight; reason: string } {
+/** 客户查册叠加后的固定原因；不写客户的备注，第三方工具可以原样返回 */
+export const CUSTOMER_REASONS = ['客户查册失效', '客户查册有效', '客户查册存疑', '查册结论不一致'] as const;
+
+type Patent = { parseState: (typeof PARSE_STATES)[number] };
+type Right = { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialRegisterVerified: boolean; statusLight: StatusLight };
+
+/**
+ * 显示用的灯号和原因。没有要件可比的一律黄灯，即使记录里是红灯；白灯只来自人工查册，不改动。
+ * customer 是客户自行查册的结论：与产品方的查册结论不一致时显示黄灯并标出 conflict；
+ * 产品方没有查册时以客户为准，但客户查得有效也只在已授权、已拆解要件时才显示红灯。
+ */
+export function explainLight(patent: Patent, right: Right, customer?: { statusLight: StatusLight } | null): { light: StatusLight; reason: string; conflict?: true } {
+  const product = productLight(patent, right);
+  if (!customer) return product;
+  if (right.officialRegisterVerified) {
+    if (customer.statusLight !== right.statusLight) return { light: 'YELLOW', reason: '查册结论不一致', conflict: true };
+    return product;
+  }
+  if (customer.statusLight === 'WHITE') return { light: 'WHITE', reason: '客户查册失效' };
+  if (customer.statusLight === 'YELLOW') return { light: 'YELLOW', reason: '客户查册存疑' };
+  if (right.publicSourceStatus === 'GRANTED_ACTIVE' && patent.parseState === 'elements_done') return { light: 'RED', reason: '客户查册有效' };
+  return product;
+}
+
+function productLight(patent: Patent, right: Right): { light: StatusLight; reason: string } {
   if (right.statusLight === 'WHITE') return { light: 'WHITE', reason: '已查册失效' };
   if (patent.parseState === 'not_fetched') return { light: 'YELLOW', reason: '未取到原文' };
   if (patent.parseState === 'failed') return { light: 'YELLOW', reason: '解析失败' };
