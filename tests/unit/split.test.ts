@@ -74,6 +74,7 @@ it('连不上模型时直接停下，不记为拆解失败', async () => {
   await expect(run(model({ split: [() => { throw new ModelCallError('连不上'); }] }).ask)).rejects.toThrow('连不上');
 });
 
+const idsIn = (prompt: string) => [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => m[1]);
 /** 复核时只改第一个要件的结论 */
 const judge = (change: object) => (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, ...change })) });
 const first = good().claims[0]!.elements[0]!;
@@ -137,11 +138,31 @@ it.each([
   ['有意见却没有指明用语', { missing_problem: '用语范围比引文宽' }, 'missing_term 是 false'],
   ['把用语的意见写进了 problem', { problem: '用语范围比引文宽' }, 'ok 是 true'],
   ['意见写在约定以外的字段', { term_problem: '用语范围比引文宽' }, 'term_problem'],
-])('复核%s：再问一次，仍这样就不算通过', async (_, change, reason) => {
+])('复核%s：只就这个要件再问一次，仍这样就只退回它', async (_, change, reason) => {
   const m = model({ review: [judge(change), pass] });
   expect((await run(m.ask)).claims).toHaveLength(2);
   expect(m.asked[2]).toMatchObject({ step: 'review', prompt: expect.stringContaining(reason) });
-  expect((await run(model({ review: [judge(change)] }).ask)).problem).toContain(reason);
+  expect(idsIn(m.asked[2]!.prompt)).toEqual(['US-C1-F1']);
+  // 退回时带上复核的意见；修改后说清楚了就通过
+  const fixed = model({ split: [good(), fix([first])], review: [judge(change), judge(change), pass] });
+  expect((await run(fixed.ask)).claims).toEqual(done.independent_claims);
+  expect(fixed.asked[3]).toMatchObject({ step: 'split', prompt: expect.stringContaining('复核没有给出明确的结论') });
+  expect(fixed.asked[3]!.prompt).toContain(Object.values(change).flat().map((x) => (typeof x === 'string' ? x : x.problem))[0]);
+  expect(idsIn(fixed.asked[4]!.prompt)).toEqual(['US-C1-F1']);
+  // 始终说不清的不能算通过
+  const never = model({ split: [good(), fix([first])], review: [judge(change)] });
+  const out = await run(never.ask);
+  expect([out.claims, out.problem]).toEqual([undefined, expect.stringContaining(reason)]);
+  expect([never.count('split'), never.count('review')]).toEqual([3, 6]);
+});
+
+it('再问时没有回答好，第一次说清楚的结论仍然有效', async () => {
+  const second = done.independent_claims[0]!.elements[1]!;
+  const partly = (p: string) => ({ elements: [{ id: 'US-C1-F1', ok: true, problem: '说不清' }, { id: 'US-C1-F2', ok: false, problem: '漏了限定' }, ...pass(p).elements.slice(2)] });
+  const m = model({ split: [good(), { fixes: [fix([first]).fixes[0], { id: 'US-C1-F2', elements: [{ quote: second.source_clause_quote, feature: second.feature, terms: second.structure_terms }] }] }], review: [partly, '不是 JSON', pass] });
+  expect((await run(m.ask)).claims).toEqual(done.independent_claims);
+  expect(m.asked[3]!.prompt).toContain('漏了限定');
+  expect(m.asked[3]!.prompt).toContain('说不清');
 });
 
 it('复核把没有意见写成“无”或 null，照常通过，不留疑问', async () => {
