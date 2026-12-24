@@ -1,15 +1,18 @@
 // 报告错误：任何人都能报，平台负责人处理。客户环境同样可用
 
 import { recordHash, type ReportCreate, type ReportStatus, type ReportTarget } from '@mech-design/shared';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
-import type { Handler } from './overrides.ts';
+import { type Handler, isDisabled } from './overrides.ts';
 import { designKnowledge, errorReports, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 interface Target {
   type: ReportTarget;
+  /** 现在的编号，可能与报告时不同 */
+  id: string;
   label: string;
+  disabled: boolean;
   domainId: string | null;
   /** 看得到的内容一改就变；核对人、核对日期不算内容 */
   hash: string;
@@ -17,15 +20,31 @@ interface Target {
   knowledge: Pick<typeof designKnowledge.$inferSelect, 'kind' | 'statement' | 'conditions' | 'value' | 'unit' | 'contentHash'> | null;
 }
 
-/** 逐项列出参与校验的字段：以后加的字段不会让以前的报告都变成“已改过” */
+/** 专利原来用公开号作编号，查到申请号后换成申请号：旧编号在现在哪一件的公开号里，就对应到哪一件；对应到多件的不猜 */
+async function findRenamed(tx: Tx, ids: string[]): Promise<Map<string, string>> {
+  const renamed = new Map<string, string>();
+  if (!ids.length) return renamed;
+  const list = sql`${sql.param(ids)}::text[]`;
+  const rows = await tx.select({ docId: patentDocuments.docId, publications: patentDocuments.publications }).from(patentDocuments).where(sql`${patentDocuments.publications} ?| ${list}`);
+  const current = new Set((await tx.select({ docId: patentDocuments.docId }).from(patentDocuments).where(inArray(patentDocuments.docId, ids))).map((d) => d.docId));
+  for (const id of ids) {
+    const owners = rows.filter((r) => r.publications.includes(id));
+    if (!current.has(id) && owners.length === 1) renamed.set(id, owners[0]!.docId);
+  }
+  return renamed;
+}
+
+/** 以查询时的编号为键。逐项列出参与校验的字段：以后加的字段不会让以前的报告都变成“已改过” */
 async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> {
   const found = new Map<string, Target>();
   if (!ids.length) return found;
-  for (const k of await tx.select().from(designKnowledge).where(inArray(designKnowledge.recordId, ids))) {
+  for (const k of await tx.select({ ...getTableColumns(designKnowledge), disabled: isDisabled }).from(designKnowledge).where(inArray(designKnowledge.recordId, ids))) {
     const { kind, statement, conditions, value, unit, contentHash } = k;
     found.set(k.recordId, {
       type: kind === 'structure' ? 'structure' : 'knowledge',
+      id: k.recordId,
       label: statement,
+      disabled: k.disabled,
       domainId: k.domainId,
       hash: recordHash([
         kind, statement, k.literalCheck, k.subArchitecture, k.appliesTo, k.metric, value, unit, k.severity, k.requiredMeasure, k.symptomTags,
@@ -34,6 +53,8 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
       knowledge: kind === 'structure' ? null : { kind, statement, conditions, value, unit, contentHash },
     });
   }
+  const others = ids.filter((id) => !found.has(id));
+  const renamed = await findRenamed(tx, others);
   const patents = await tx
     .select({
       docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title, publication: patentDocuments.effectivePublication,
@@ -43,7 +64,7 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
       },
     })
     .from(patentDocuments)
-    .where(inArray(patentDocuments.docId, ids));
+    .where(inArray(patentDocuments.docId, others.map((id) => renamed.get(id) ?? id)));
   if (!patents.length) return found;
   const docIds = patents.map((p) => p.docId);
   const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, docIds)).orderBy(asc(patentRights.docId), asc(patentRights.country));
@@ -55,8 +76,10 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
   const members = await tx.select({ familyId: patentDocuments.familyId, slots: patentDocuments.domainSlots }).from(patentDocuments).where(inArray(patentDocuments.familyId, patents.map((p) => p.familyId)));
   const domains = (slots: Record<string, string[]>) => Object.keys(slots).filter((d) => slots[d]!.length).sort();
   for (const p of patents) {
-    found.set(p.docId, {
+    const target: Target = {
       type: 'patent',
+      id: p.docId,
+      disabled: false,
       label: `${p.publication} ${p.title}`,
       // 部位可以只标在同族的另一件上
       domainId: domains(p.content.slots)[0] ?? members.filter((m) => m.familyId === p.familyId).flatMap((m) => domains(m.slots)).sort()[0] ?? null,
@@ -67,7 +90,8 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
         claims.filter((c) => c.docId === p.docId).map((c) => [c.no, c.kind, c.hash, c.note, c.elements?.map((e) => e.structure_terms) ?? null]),
       ]),
       knowledge: null,
-    });
+    };
+    for (const id of others) if ((renamed.get(id) ?? id) === p.docId) found.set(id, target);
   }
   return found;
 }
@@ -78,7 +102,7 @@ export async function createReport(db: Db, { targetId, description }: ReportCrea
     const target = (await findTargets(tx, [targetId])).get(targetId);
     if (!target) return null;
     await tx.insert(errorReports).values({
-      targetType: target.type, targetId, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, status: 'open',
+      targetType: target.type, targetId: target.id, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, status: 'open',
     });
     return {};
   }, { isolationLevel: 'repeatable read' });
@@ -89,7 +113,12 @@ const shown = {
   status: errorReports.status, resolutionNote: errorReports.resolutionNote, resolvedBy: errorReports.resolvedBy, resolvedOn: errorReports.resolvedOn,
 };
 /** 全部报告，显示在各条内容旁边；新的在前 */
-export const listReports = (db: Db) => db.select(shown).from(errorReports).orderBy(desc(errorReports.id));
+export const listReports = (db: Db) =>
+  snapshot(db, async (tx) => {
+    const rows = await tx.select({ ...shown, targetType: errorReports.targetType }).from(errorReports).orderBy(desc(errorReports.id));
+    const renamed = await findRenamed(tx, [...new Set(rows.filter((r) => r.targetType === 'patent').map((r) => r.targetId))]);
+    return rows.map(({ targetType, ...r }) => ({ ...r, targetId: (targetType === 'patent' && renamed.get(r.targetId)) || r.targetId }));
+  });
 
 /** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除 */
 export const listReportsToHandle = (db: Db) =>
@@ -100,9 +129,10 @@ export const listReportsToHandle = (db: Db) =>
       const target = targets.get(r.targetId);
       return {
         ...r,
+        targetId: target?.id ?? r.targetId,
         /** 报告之后内容又改过 */
         changed: r.status === 'open' && target !== undefined && target.hash !== targetHash,
-        target: target ? { label: target.label, knowledge: target.knowledge } : null,
+        target: target ? { label: target.label, disabled: target.disabled, knowledge: target.knowledge } : null,
       };
     });
   });

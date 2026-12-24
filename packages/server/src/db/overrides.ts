@@ -1,11 +1,11 @@
 // 本地停用设计知识：只影响本客户，保存后立即生效，不进知识包
 
-import { and, eq, not, type SQL, sql } from 'drizzle-orm';
+import { and, eq, ne, not, type SQL, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { designKnowledge, domainOverrides, patentDocuments } from './schema.ts';
 
-/** 对应到停用记录，用于 left join */
-export const disabledOn = and(eq(domainOverrides.kind, 'knowledge_disabled'), eq(domainOverrides.targetId, designKnowledge.recordId));
+/** 对应到停用记录，用于 left join。后来改成结构方案的不算停用：结构方案不能停用，页面上也没有地方恢复 */
+export const disabledOn = and(ne(designKnowledge.kind, 'structure'), eq(domainOverrides.kind, 'knowledge_disabled'), eq(domainOverrides.targetId, designKnowledge.recordId));
 
 /** 这条知识是否已停用 */
 export const isDisabled = sql<boolean>`exists (select 1 from ${domainOverrides} where ${disabledOn})`;

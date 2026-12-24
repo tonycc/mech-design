@@ -29,7 +29,8 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
         <ElTableColumn label="内容" min-width="260">
           <template #default="{ row }: { row: Report }">
             <div class="stack-cell">
-              <RouterLink v-if="row.target" :to="link(row)">{{ row.target.label }}</RouterLink><span v-else>已移除</span>
+              <RouterLink v-if="row.target && !row.target.disabled" :to="link(row)">{{ row.target.label }}</RouterLink><span v-else>{{ row.target?.label ?? '已移除' }}</span>
+              <span v-if="row.target?.disabled"><StatusTag tone="neutral">已停用</StatusTag></span>
               <span class="muted">{{ REPORT_TARGET[row.targetType] }} <span class="mono">{{ row.targetId }}</span></span>
             </div>
           </template>

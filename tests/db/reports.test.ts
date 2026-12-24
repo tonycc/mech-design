@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
 import { correctKnowledge, importLibrary, readLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -156,6 +156,32 @@ describe('处理', () => {
   });
 });
 
+describe('专利由公开号改用申请号作编号后', () => {
+  const [OLD, NEW] = ['DE209000000004U1', 'DE209000000004'];
+  beforeEach(async () => {
+    // 先用公开号编号，报告后再换成申请号
+    copy.edit(`${FAMILY}/${NEW}.yaml`, (d) => { d.doc_id = OLD; }).edit(`${FAMILY}/${NEW}.text.json`, (d) => { d.doc_id = OLD; }).edit(`${FAMILY}/family.yaml`, (d) => { d.members = d.members.map((m: string) => (m === NEW ? OLD : m)); });
+    for (const end of ['.yaml', '.text.json']) renameSync(copy.path(`${FAMILY}/${NEW}${end}`), copy.path(`${FAMILY}/${OLD}${end}`));
+    await importLibrary(db, readLibrary(copy.root));
+    await report(OLD);
+    await importLibrary(db, readLibrary(DEMO));
+  });
+  it('原来的报错对应到现在的专利，内容没变的不算改过', async () => {
+    expect((await get('reports', 'reports')).map((r) => r.targetId)).toEqual([NEW]);
+    const [row] = (await queue()).reports;
+    expect([row!.targetId, row!.changed, row!.target?.label]).toEqual([NEW, false, expect.stringContaining(OLD)]);
+    // 没有刷新的页面还在用旧编号报告
+    await report(OLD, '第二条');
+    expect((await db.select().from(schema.errorReports)).map((r) => r.targetId).sort()).toEqual([NEW, OLD]);
+  });
+  it('旧编号同时在两件的公开号里时不猜', async () => {
+    await db.update(schema.patentDocuments).set({ publications: sql`publications || ${JSON.stringify([OLD])}::jsonb` }).where(sql`doc_id = ${US}`);
+    expect((await get('reports', 'reports'))[0]!.targetId).toBe(OLD);
+    expect((await queue()).reports[0]).toMatchObject({ targetId: OLD, target: null });
+    expect((await call('engineer', 'POST', 'reports', { targetId: OLD, description: '示例' })).status).toBe(404);
+  });
+});
+
 describe('更正设计知识', () => {
   it('保存后立即生效：只改那几处文字，清掉核对人，报错标为已更正', async () => {
     copy.write(BASICS, text().replace(`statement: "${FAILURE_TEXT}"`, `statement: "${FAILURE_TEXT}"   # 注释`).replace(/reviewed_by: null\n$/, 'reviewed_by: "示例核对人"  # 核对\n'));
@@ -171,7 +197,7 @@ describe('更正设计知识', () => {
     const { id } = await report(BASELINE);
     await refused(() => correct(id), '都没有改动');
     await refused(() => correct(id, { statement: ' 销轴与孔的间隙 ' }), '都没有改动');
-    await refused(() => correct(id, { statement: '销轴与孔的间隙为 0.08 mm' }), '与这条知识的数值 0.05 mm 不一致');
+    await refused(() => correct(id, { statement: '销轴与孔的间隙为 0.08 mm' }), '另记有数值 0.05 mm，结论里不能新写其他数（0.08 mm）');
     await refused(() => correct(id, { statement: '新结论', contentHash: '000000000000' }), '刚刚改过');
     for (const target of [US, STRUCTURE]) {
       const other = await report(target);
@@ -191,12 +217,100 @@ describe('更正设计知识', () => {
       create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await refused(() => correct(id, { statement: '新结论' }), '没有发布成功，记录和报错都没有改动');
+      await refused(() => correct(id, { statement: '新结论' }), '没有发布成功，记录已还原，报错仍待处理');
     } finally {
       quiet.mockRestore();
       await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
     }
     expect((await correct(id, { statement: '新结论' })).status).toBe(200);
+  });
+  /** 更正的事务结束后再出错：提交了却没收到确认，或没有提交成；reachable 为 false 时，之后一直连不上 */
+  const interrupt = (commits: boolean, reachable = true) => {
+    const original = db.transaction.bind(db);
+    let broken = false;
+    return vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
+      if (broken && !reachable) throw new Error('模拟仍连不上');
+      let wrote = false;
+      const result = original(async (tx) => {
+        const value = await run(tx);
+        const [report] = await tx.select().from(schema.errorReports).where(sql`status = 'corrected'`);
+        wrote = !broken && Boolean(report);
+        if (wrote && !commits) throw new Error('模拟提交失败');
+        return value;
+      }, config);
+      try {
+        return await result;
+      } finally {
+        if (wrote) {
+          broken = true;
+          throw new Error('模拟连接中断');
+        }
+      }
+    });
+  };
+  const quietly = async <T>(run: () => Promise<T>) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      return { result: await run(), logged: log.mock.calls.map((c) => String(c[0])).join('\n') };
+    } finally {
+      log.mockRestore();
+    }
+  };
+  it('已经提交、只是没收到确认的，不还原文件，按成功处理', async () => {
+    const { id } = await report(FAILURE);
+    const spy = interrupt(true);
+    try {
+      const { result, logged } = await quietly(() => correct(id, { statement: '新结论' }));
+      expect([result.status, logged]).toEqual([200, expect.stringContaining('模拟连接中断')]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, '新结论', 'corrected']);
+  });
+  it('提交时出错、确认没有提交的，还原文件', async () => {
+    const { id } = await report(FAILURE);
+    const spy = interrupt(false);
+    try {
+      await quietly(() => refused(() => correct(id, { statement: '新结论' }), '没有发布成功，记录已还原'));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it('连不上数据库、不知道有没有提交的，保留新文件并如实说明', async () => {
+    const { id } = await report(FAILURE);
+    const { knowledge } = (await queue()).reports[0]!.target!;
+    const spy = interrupt(true, false);
+    try {
+      const { result, logged } = await quietly(() => call('platform_lead', 'PUT', `reports/${id}/correction`, { statement: '新结论', conditions: knowledge!.conditions, contentHash: knowledge!.contentHash, note: '示例' }));
+      expect(result).toEqual({ status: 400, body: { message: expect.stringMatching(/不知道这次更正有没有发布。.*basics\.yaml 里已是新内容，没有还原/) } });
+      expect(logged).toMatch(/模拟连接中断[^]*模拟仍连不上/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(text()).toContain('新结论');
+  });
+  it('发布失败后文件也还原不了的，写明是哪个文件，两个错误都记下', async () => {
+    const { id } = await report(FAILURE);
+    // 临时文件的位置被目录占住，还原时写不进去
+    const spy = interrupt(false);
+    const original = spy.getMockImplementation()!;
+    spy.mockImplementation(async (run, config) => {
+      try {
+        return await original(run, config);
+      } catch (e) {
+        mkdirSync(copy.path(`${BASICS}.part/x`), { recursive: true });
+        throw e;
+      }
+    });
+    try {
+      const { result, logged } = await quietly(() => correct(id, { statement: '新结论' }));
+      expect(result.body.message).toContain(`报错仍待处理，但 ${BASICS} 没能还原`);
+      expect(result.body.message).not.toContain('已还原');
+      expect(logged).toMatch(/模拟[^]*写入记录失败/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, FAILURE_TEXT, 'open']);
   });
   it('上次写好文件后中断的，再保存一次就补上；文件被别人改过的，发布后请人重新核对', async () => {
     const { id } = await report(FAILURE);
@@ -255,6 +369,27 @@ describe('停用设计知识', () => {
     expect(risks!.structures.map((s) => [s.structure.recordId, s.related.map((k) => k.recordId), s.disabledKinds])).toEqual([
       [STRUCTURE, [], ['failure_mode']], ['ST-DEMO-002', [BASELINE], ['failure_mode']], ['ST-DEMO-003', [BASELINE], ['failure_mode']],
     ]);
+  });
+  it('停用的编号后来改成结构方案的，不算停用', async () => {
+    await state(BASELINE, false);
+    const [structure] = await db.select().from(schema.designKnowledge).where(sql`record_id = ${STRUCTURE}`);
+    const drop = (d: any) => { for (const s of d.knowledge) s.related_records = (s.related_records ?? []).filter((r: string) => r !== BASELINE); };
+    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => {
+      drop(d);
+      d.knowledge.push({ ...d.knowledge[0], record_id: BASELINE, related_records: [] });
+    });
+    await importLibrary(db, readLibrary(copy.root));
+    const page = await get('structure', `structures/${BASELINE}?countries=US`);
+    expect([page.structure.statement, page.results!.length > 0]).toEqual([structure!.statement, true]);
+    expect((await get('slot', `slot?${slot}&countries=US`)).risks!.structures.map((s) => s.structure.recordId)).toContain(BASELINE);
+    await report(BASELINE);
+    expect((await queue()).reports[0]!.target!.disabled).toBe(false);
+  });
+  it('处理报错时看得出这条已停用', async () => {
+    await report(FAILURE);
+    await report(US);
+    await state(FAILURE, false);
+    expect((await queue()).reports.map((r) => [r.targetId, r.target!.disabled])).toEqual([[US, false], [FAILURE, true]]);
   });
   it('专利和结构方案不能停用，不存在的找不到，都不留记录', async () => {
     expect(await state(US, false)).toEqual({ status: 400, body: { message: '专利不能停用，有错误请报告' } });

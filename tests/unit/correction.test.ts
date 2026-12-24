@@ -6,12 +6,20 @@ describe('带数值的知识，结论不能与数值矛盾', () => {
   it.each([
     ['改成别的数', '销轴与孔的间隙为 0.08 mm，销径 8 mm', '0.08 mm'],
     ['换了单位', '销轴与孔的间隙为 0.05 um，销径 8 mm', '0.05 um'],
-    ['换成同单位的中文写法', '间隙为 0.08毫米', '0.08 mm'],
-    ['全角数字', '间隙为 ０．０８ｍｍ', '0.08 mm'],
-    ['数后紧跟文字', '间隙不超过0.08mm时可用', '0.08 mm'],
+    ['换成同单位的中文写法', '间隙为 0.08毫米', '0.08毫米'],
+    ['全角数字', '间隙为 ０．０８ｍｍ', '0.08mm'],
+    ['数后紧跟文字', '间隙不超过0.08mm时可用', '0.08mm'],
     ['负数', '间隙为 -0.05 mm', '-0.05 mm'],
-    ['区间', '间隙为 0.05–0.1 mm', '0.1 mm'],
-    ['带千位分隔', '间隙为 1,200 mm', '1200 mm'],
+    ['区间的一端没写单位', '间隙为 0.05–0.1 mm', '0.05'],
+    ['区间的另一端不同', '间隙为 0.05 mm–0.1 mm', '0.1 mm'],
+    ['漏写单位', '间隙为 0.05', '0.05'],
+    ['换成别的单位', '间隙为 80 um', '80 um'],
+    ['写了不认识的单位', '间隙为 0.05 mil', '0.05 mil'],
+    ['写成单位长度上的数', '间隙为 0.05 mm/m', '0.05 mm/m'],
+    ['省略小数点前的 0', '间隙为 .08 mm', '.08 mm'],
+    ['紧跟在字母后', '间隙 D0.08 mm', '0.08 mm'],
+    ['增加其他单位的数', '20 N 载荷下，间隙为 0.05 mm', '20 N'],
+    ['带千位分隔', '间隙为 1,200 mm', '1,200 mm'],
   ])('%s时拒绝', (_name, corrected, conflict) => {
     expect(conflictingValue(clearance, corrected)).toBe(conflict);
   });
@@ -19,19 +27,25 @@ describe('带数值的知识，结论不能与数值矛盾', () => {
     ['不动数字', '销轴与销孔的单边间隙为 0.05 mm，销径 8 mm'],
     ['换一种写法', '间隙为 0.050mm'],
     ['结论里不再写数', '销轴与孔的间隙'],
-    ['增加其他单位的数', '20 N 载荷下，间隙为 0.05 mm'],
-    ['零件编号', '第1轴承处的间隙为 0.05 mm'],
+    ['增加序号', '第1轴承、第 12 级处的间隙为 0.05 mm'],
+    ['删掉其中一个数', '销径 8 mm'],
   ])('%s时可以保存', (_name, corrected) => {
     expect(conflictingValue(clearance, corrected)).toBeUndefined();
+  });
+  it('原来没有写数的，也不能写进别的数', () => {
+    for (const [corrected, conflict] of [['间隙为 80 um', '80 um'], ['间隙为 0.05–0.1 mm', '0.05'], ['间隙为 0.05', '0.05'], ['间隙为 0.05 mm', undefined]] as const) {
+      expect(conflictingValue({ ...clearance, statement: '销轴与孔的间隙' }, corrected)).toBe(conflict);
+    }
   });
   it('原来写错、改成与数值一致的可以保存；没有数值的不查', () => {
     expect(conflictingValue({ ...clearance, statement: '间隙为 0.08 mm' }, '间隙为 0.05 mm')).toBeUndefined();
     expect(conflictingValue({ statement: '间隙为 0.08 mm' }, '间隙为 0.1 mm')).toBeUndefined();
   });
-  it('没有单位的数值只和没写单位的数比', () => {
+  it('没有单位的数值', () => {
     const ratio = { statement: '摩擦系数为 0.1', value: 0.1, unit: '1' as const };
     expect(conflictingValue(ratio, '摩擦系数为 0.2')).toBe('0.2');
-    expect(conflictingValue(ratio, '8 mm 销轴的摩擦系数为 0.1')).toBeUndefined();
+    expect(conflictingValue(ratio, '摩擦系数为 0.1 mm')).toBe('0.1 mm');
+    expect(conflictingValue(ratio, '干摩擦系数为 0.1')).toBeUndefined();
   });
 });
 

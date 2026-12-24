@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { closeReport, type Db, describeError, getOpenReport, type Handler, schema, UserError, withFetchLock } from '@mech-design/server';
 import { type KnowledgeCorrection, type KnowledgeRecord, UNITS } from '@mech-design/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
 import { type Changes, readGood, tryChanges, write } from './family-records.ts';
 import { readLibrary } from './library.ts';
@@ -16,29 +16,23 @@ import { importLibrary, knowledgeHash } from './sync-index.ts';
 const UNIT_ALIASES: Record<string, string> = { 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY' };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const UNIT = [...UNITS.filter((u) => u !== '1'), ...Object.keys(UNIT_ALIASES)].sort((a, b) => b.length - a.length).map((u) => escape(u.normalize('NFKC'))).join('|');
-const QUANTITY = new RegExp(`(?<![\\w.第])(?:(?<![\\d%])-)?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)\\s*(?:(${UNIT})(?![A-Za-z]))?`, 'gu');
+/** “第 2 级”这类序号不算；不认识的单位照原文留着，不当作没有单位 */
+const QUANTITY = new RegExp(`(?<![\\d.]|第\\s*)(?:(?<![\\w%])(-))?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*\\.\\d+|\\d+)(?:\\s*(?:(${UNIT})(?![A-Za-z\\d/·*^])|([A-Za-zμΩ°%‰][^\\s,，。；;、）)]*)))?`, 'gu');
 
+interface Quantity { value: number; unit: string; text: string }
 /** 文字里的数量；没有写单位的记为 1 */
-function quantities(text: string): { value: number; unit: string }[] {
-  const plain = text.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-');
-  return [...plain.matchAll(QUANTITY)].map(([whole, digits, unit]) => ({
-    value: (whole.startsWith('-') ? -1 : 1) * Number(digits!.replaceAll(',', '')),
-    unit: unit ? (UNIT_ALIASES[unit] ?? unit) : '1',
+const quantities = (text: string): Quantity[] =>
+  [...text.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').matchAll(QUANTITY)].map(([whole, sign, digits, known, other]) => ({
+    value: Number((sign ?? '') + digits!.replaceAll(',', '')),
+    unit: known ? (UNIT_ALIASES[known] ?? known) : (other ?? '1'),
+    text: whole.trim(),
   }));
-}
 
-/**
- * 带数值的知识，数值另存一栏，不在这里改。新结论里写进了与它同单位的其他数，或把原来写着的这个数换成了别的，就与数值矛盾。
- * 返回新结论里矛盾的那个数；没有矛盾时返回 undefined
- */
+/** 带数值的知识，数值另记一栏，不在这里改。返回新结论里新出现、又与该数值和单位不都相同的数；原来写着的可以保留或删掉 */
 export function conflictingValue({ statement, value, unit }: Pick<KnowledgeRecord, 'statement' | 'value' | 'unit'>, corrected: string): string | undefined {
   if (value === undefined || !unit) return undefined;
-  const mine = (q: { value: number; unit: string }) => q.value === value && q.unit === unit;
-  const [before, after] = [quantities(statement), quantities(corrected)];
-  const added = after.filter((a) => !before.some((b) => b.value === a.value && b.unit === a.unit) && !mine(a));
-  const replaced = before.some(mine) && !after.some(mine);
-  const wrong = added.find((q) => q.unit === unit) ?? (replaced ? added[0] : undefined);
-  return wrong && `${wrong.value}${wrong.unit === '1' ? '' : ` ${wrong.unit}`}`;
+  const allowed = [{ value, unit: unit as string }, ...quantities(statement)];
+  return quantities(corrected).find((q) => !allowed.some((a) => a.value === q.value && a.unit === q.unit))?.text;
 }
 
 /** 只替换这一条里改动的几个值，其余文字、排版和注释都不动 */
@@ -69,7 +63,21 @@ export function editKnowledge(source: string, recordId: string, changes: Partial
   return edited;
 }
 
-/** 更正并处理这条报错；没有这条报错时返回 null。不成功时，文件、门户和报错都不变 */
+/** 提交时连接中断，可能已经生效。锁住这一行再看，等还没结束的提交有了结果；查不到时返回 undefined */
+async function wasCorrected(db: Db, reportId: number): Promise<boolean | undefined> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`set local lock_timeout = '10s'`);
+      const [report] = await tx.select({ status: schema.errorReports.status }).from(schema.errorReports).where(eq(schema.errorReports.id, reportId)).for('update');
+      return report?.status === 'corrected';
+    });
+  } catch (e) {
+    console.error(describeError(e));
+    return undefined;
+  }
+}
+
+/** 更正并处理这条报错；没有这条报错时返回 null。检查不通过或发布失败时，文件、门户和报错都不变；还原不了，或不知道有没有发布的，如实说明 */
 export async function correctKnowledge({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<object | null> {
   return withFetchLock(db, async (alive) => {
     const report = await getOpenReport(db, reportId);
@@ -93,7 +101,7 @@ export async function correctKnowledge({ db, root }: { db: Db; root: string }, r
       if (published.contentHash !== input.contentHash) throw new UserError('这条知识刚刚改过，没有保存。请刷新页面，核对后再更正');
       if (same('statement') && same('conditions')) throw new UserError('结论和适用条件都没有改动，没有保存');
       const conflict = same('statement') ? undefined : conflictingValue(record, input.statement);
-      if (conflict) throw new UserError(`结论里的 ${conflict} 与这条知识的数值 ${record.value}${record.unit === '1' ? '' : ` ${record.unit}`} 不一致。数值本身有错时，请直接修改记录，再选“已转去修改记录”`);
+      if (conflict) throw new UserError(`这条知识另记有数值 ${record.value}${record.unit === '1' ? '' : ` ${record.unit}`}，结论里不能新写其他数（${conflict}）。请直接修改记录，再选“已转去修改记录”`);
       changes.set(where, editKnowledge(readFileSync(join(root, where), 'utf8'), report.targetId, {
         ...(same('statement') ? {} : { statement: input.statement }),
         ...(same('conditions') ? {} : { conditions: input.conditions }),
@@ -118,10 +126,22 @@ export async function correctKnowledge({ db, root }: { db: Db; root: string }, r
         return closed;
       });
     } catch (e) {
-      if (written) write(root, before);
-      if (e instanceof UserError) throw e;
+      // 还没有动文件，或 write 自己已经还原
+      if (!written && e instanceof UserError) throw e;
       console.error(describeError(e));
-      throw new UserError('没有发布成功，记录和报错都没有改动。请排除启动门户的窗口里的报错后再试');
+      if (!written) throw new UserError('没有发布成功，记录和报错都没有改动。请排除启动门户的窗口里的报错后再试');
+      const committed = await wasCorrected(db, reportId);
+      if (committed) return {};
+      if (committed === undefined) {
+        throw new UserError(`数据库连接中断，不知道这次更正有没有发布。${where} 里已是新内容，没有还原。请重启门户，核对门户上的内容和这条报错`);
+      }
+      try {
+        write(root, before);
+      } catch (failure) {
+        console.error(failure);
+        throw new UserError(`没有发布成功，报错仍待处理，但 ${where} 没能还原，里面可能还是新内容，请人工检查`);
+      }
+      throw new UserError('没有发布成功，记录已还原，报错仍待处理。请排除启动门户的窗口里的报错后再试');
     }
   });
 }
