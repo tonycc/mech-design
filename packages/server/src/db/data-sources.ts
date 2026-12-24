@@ -6,7 +6,7 @@ import { dataSources } from './collection-schema.ts';
 type Row = typeof dataSources.$inferSelect;
 const keyReady = (name: string | null) => name !== null && Boolean(process.env[name]);
 /** 只告诉页面密钥有没有设置，不返回密钥 */
-const describe = (row: Row) => ({ ...row, keyReady: keyReady(row.keyVariable) });
+const describe = ({ nextFetchAt: _n, pausedUntil: _p, ...row }: Row) => ({ ...row, keyReady: keyReady(row.keyVariable) });
 
 export async function listDataSources(db: Db) {
   return (await db.select().from(dataSources).orderBy(asc(dataSources.id))).map(describe);

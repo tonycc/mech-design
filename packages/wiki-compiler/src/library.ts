@@ -103,12 +103,18 @@ export function readLibrary(root: string): Library {
       const ids = new Set(files.filter((f) => f !== 'family.yaml').map((f) => f.replace(/(\.text\.json|\.yaml)$/, '')));
       for (const id of ids) {
         const yamlPath = join(path, `${id}.yaml`);
-        if (!files.includes(`${id}.yaml`) || !files.includes(id + TEXT)) {
+        if (!files.includes(`${id}.yaml`)) {
           error(join(path, id), '每个申请须同时有 .yaml 和 .text.json');
           continue;
         }
         const patent = read(yamlPath, PatentRecord);
-        const text = read(join(path, id + TEXT), PatentText);
+        const hasText = files.includes(id + TEXT);
+        if (patent && !hasText && patent.parse_state !== 'not_fetched' && patent.parse_state !== 'failed') {
+          error(join(path, id), '每个申请须同时有 .yaml 和 .text.json；只有未取到原文和解析失败的可以没有全文');
+          continue;
+        }
+        if (patent && hasText && patent.parse_state === 'not_fetched') error(yamlPath, '标为未取到原文，却有全文文件');
+        const text = hasText ? read(join(path, id + TEXT), PatentText) : patent && { doc_id: patent.doc_id, publication: patent.effective_publication, claims: [], description: '' };
         if (patent && patent.doc_id !== id) error(yamlPath, `文件名与 doc_id ${patent.doc_id} 不一致`);
         if (patent && text) patents.push({ where: rel(yamlPath), record: patent, text });
       }

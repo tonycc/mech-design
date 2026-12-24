@@ -71,6 +71,8 @@ const groups = computed(() => {
           </div>
         </section>
       </template>
+      <ElAlert v-else-if="data.patent.parseState === 'not_fetched'" type="warning" :closable="false" title="这件专利没有取到原文，不能判断是否落入，请看来源。" />
+      <ElAlert v-else-if="!data.claims.length" type="warning" :closable="false" title="这件专利的权利要求没有解析出来，请看来源。" />
       <ElAlert v-else type="warning" :closable="false" title="这件专利还没有拆解要件，请直接看原文。" />
 
       <details v-if="others.length" :key="`${id}-${asked}`" class="content-panel content-panel--flush fold" :open="openOthers">
@@ -78,9 +80,10 @@ const groups = computed(() => {
         <div v-for="c in others" :key="c.claimNo" class="claim"><span>{{ c.claimNo }}　{{ CLAIM_KIND[c.kind] }}</span><span class="original" :lang="data.patent.textLanguage">{{ c.text }}</span></div>
       </details>
       <details v-if="data.patent.description" :key="id" class="content-panel content-panel--flush fold">
-        <summary>说明书原文</summary>
+        <summary>说明书原文{{ data.patent.descriptionComplete ? '' : '（不全）' }}</summary>
         <div class="original description" :lang="data.patent.textLanguage">{{ data.patent.description }}</div>
       </details>
+      <ElAlert v-else-if="!data.patent.descriptionComplete" type="warning" :closable="false" title="说明书没有取到原文，请看来源。" />
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>
   </div>

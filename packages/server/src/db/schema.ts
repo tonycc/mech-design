@@ -48,6 +48,7 @@ export const patentDocuments = pgTable(
     /** 与美国版权利要求相比的差异 */
     scopeVsUs: text('scope_vs_us'),
     description: text('description').notNull(),
+    descriptionComplete: boolean('description_complete').notNull().default(true),
     searchText: searchColumn(),
   },
   (t) => [
