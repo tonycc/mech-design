@@ -2,8 +2,9 @@ import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, searchWo
 import { and, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
+import { customerCheckOn, customerLight } from './customer.ts';
 import { patentsInSlots } from './patents.ts';
-import { designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { customerRegisterChecks, designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { matches } from './search.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 import { describeSources } from './sources.ts';
@@ -105,16 +106,26 @@ export async function getStructure(db: Db, { recordId, countries, on }: Place & 
 }
 
 type Right = typeof patentRights.$inferSelect;
-const lit = (patent: { parseState: typeof patentDocuments.$inferSelect['parseState'] }, right: Right) => ({ ...right, ...explainLight(patent, right) });
+type CustomerCheck = typeof customerRegisterChecks.$inferSelect;
+/** product 是不计客户查册时的结果，与客户结论不一致时一并列出 */
+const lit = (patent: { parseState: typeof patentDocuments.$inferSelect['parseState'] }, { right, customer }: { right: Right; customer: CustomerCheck | null }) => {
+  const { light, reason } = explainLight(patent, right);
+  return { ...right, product: { light, reason }, customer, conflict: false, ...explainLight(patent, right, customer) };
+};
 const byLight = <T extends { light: keyof typeof LIGHT_ORDER }>(a: T, b: T) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light];
 
-/** 一件专利：同族各件、各国法律状态、权利要求与要件、说明书 */
+/** 一件专利：同族各件、各国法律状态（含本公司查册）、权利要求与要件、说明书 */
 export async function getPatent(db: Db, docId: string) {
   return snapshot(db, async (tx) => {
     const [patent] = await tx.select({ ...patentFields, description: patentDocuments.description }).from(patentDocuments).where(eq(patentDocuments.docId, docId));
     if (!patent) return null;
     const members = await tx.select(patentFields).from(patentDocuments).where(eq(patentDocuments.familyId, patent.familyId)).orderBy(patentDocuments.country, patentDocuments.docId);
-    const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, members.map((m) => m.docId))).orderBy(patentRights.country);
+    const rights = await tx
+      .select({ right: patentRights, customer: customerRegisterChecks })
+      .from(patentRights)
+      .leftJoin(customerRegisterChecks, customerCheckOn)
+      .where(inArray(patentRights.docId, members.map((m) => m.docId)))
+      .orderBy(patentRights.country);
     const { searchText: _s, contentHash: _c, ...claimFields } = getTableColumns(patentClaims);
     const claims = await tx.select(claimFields).from(patentClaims).where(eq(patentClaims.docId, docId)).orderBy(patentClaims.claimNo);
     const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
@@ -125,9 +136,9 @@ export async function getPatent(db: Db, docId: string) {
         docId: m.docId,
         country: m.country,
         effectivePublication: m.effectivePublication,
-        light: rights.filter((r) => r.docId === m.docId).map((r) => lit(m, r)).sort(byLight)[0]?.light ?? null,
+        light: rights.filter((r) => r.right.docId === m.docId).map((r) => lit(m, r)).sort(byLight)[0]?.light ?? null,
       })),
-      rights: rights.filter((r) => r.docId === docId).map((r) => lit(patent, r)).sort(byLight),
+      rights: rights.filter((r) => r.right.docId === docId).map((r) => lit(patent, r)).sort(byLight),
       claims: claims.map((c) => ({ ...c, elements: c.elements?.map(element) ?? null })),
     };
   });
@@ -189,17 +200,20 @@ export async function listPatents(db: Db, { domain, slot, countries, on }: Place
   });
 }
 
-/** 所有品类中经查册确认失效的专利 */
+/** 所有品类中经查册确认失效的专利，含本公司查册失效的；与客户查册结论不一致的不列 */
 export async function listExpired(db: Db) {
   return snapshot(db, async (tx) => {
     const { description: _x, searchText: _y, ...fields } = getTableColumns(patentDocuments);
     const rows = await tx
-      .select({ patent: fields, right: patentRights })
+      .select({ patent: fields, right: patentRights, customer: customerRegisterChecks.statusLight })
       .from(patentRights)
       .innerJoin(patentDocuments, eq(patentDocuments.docId, patentRights.docId))
-      .where(and(eq(patentRights.statusLight, 'WHITE'), ne(patentDocuments.patentRightType, 'design')))
+      .leftJoin(customerRegisterChecks, customerCheckOn)
+      .where(ne(patentDocuments.patentRightType, 'design'))
       .orderBy(patentDocuments.familyId, patentRights.country);
-    return groupByFamily(tx, rows.map((r) => ({ ...r, ...explainLight(r.patent, r.right) })));
+    // 白灯由叠加后的灯号决定，不在查询里按记录的灯号筛
+    const lit = rows.map(({ customer, ...r }) => ({ ...r, ...explainLight(r.patent, r.right, customerLight(customer)) }));
+    return groupByFamily(tx, lit.filter((r) => r.light === 'WHITE'));
   });
 }
 
@@ -209,14 +223,20 @@ export async function getStatusMatrix(db: Db, countries: string[]) {
   return snapshot(db, async (tx) => {
     const vocabularies = await vocabulariesOf(tx);
     const documents = await tx.select(patentFields).from(patentDocuments).where(ne(patentDocuments.patentRightType, 'design')).orderBy(patentDocuments.familyId, patentDocuments.country, patentDocuments.docId);
-    const rights = countries.length ? await tx.select().from(patentRights).where(inArray(patentRights.country, countries)) : [];
+    const rights = countries.length
+      ? await tx
+          .select({ right: patentRights, customer: customerRegisterChecks.statusLight })
+          .from(patentRights)
+          .leftJoin(customerRegisterChecks, customerCheckOn)
+          .where(inArray(patentRights.country, countries))
+      : [];
     return vocabularies.flatMap((v) => {
       const patents = documents
         .filter((d) => documents.some((m) => m.familyId === d.familyId && m.domainSlots[v.domainId]?.length))
         .map((d) => ({
           docId: d.docId,
           effectivePublication: d.effectivePublication,
-          lights: Object.fromEntries(rights.filter((r) => r.docId === d.docId).map((r) => [r.country, explainLight(d, r)])),
+          lights: Object.fromEntries(rights.filter((r) => r.right.docId === d.docId).map((r) => [r.right.country, explainLight(d, r.right, customerLight(r.customer))])),
         }));
       return patents.length ? [{ domain: v.domainId, name: v.name, patents }] : [];
     });

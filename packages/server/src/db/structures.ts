@@ -19,7 +19,7 @@ const knowledgeWhere = (tx: Tx, where: SQL | undefined) => tx.select(fields).fro
 
 /**
  * 一个部位的各种结构，对照所选国家的专利逐件给出结果。结果由程序现算，不存库。
- * 白灯专利也列出，但不比对，comparison 为 null；外观设计不比对，只给件数。
+ * 白灯专利（含本公司查册失效的）也列出，但不比对，comparison 为 null；外观设计不比对，只给件数。
  * patents 是该部位的全部专利，没有录入结构时也照样列出。uncovered 不为空时，没有查到专利不代表没有风险。
  */
 export async function findStructures(db: Db, { domain, slot, countries, on }: StructureQuery) {
@@ -44,7 +44,7 @@ export async function findStructuresIn(tx: Tx, { domain, slots, countries, on }:
   const claims = await claimsOf(tx, compared.map((r) => r.patent.docId));
   const vocabularies = await tx.select().from(domainVocabularies).where(inArray(domainVocabularies.domainId, [domain, 'common']));
   const terms = vocabularies.flatMap((v) => v.structureTerms);
-  const summary = ({ patent, right, light, reason }: (typeof rows)[number]) => ({
+  const summary = ({ patent, right, light, reason, conflict }: (typeof rows)[number]) => ({
     country: right.country,
     docId: patent.docId,
     title: patent.title,
@@ -52,6 +52,7 @@ export async function findStructuresIn(tx: Tx, { domain, slots, countries, on }:
     effectivePublication: patent.effectivePublication,
     light,
     reason,
+    conflict: Boolean(conflict),
   });
   return {
     structures: structures.map((structure) => ({

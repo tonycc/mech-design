@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { ElMessageBox } from 'element-plus';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import CustomerCheckDialog from '../components/CustomerCheckDialog.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
-import { type Api, useApi } from '../lib/api.ts';
-import { CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
+import { type Api, saveApi, useApi } from '../lib/api.ts';
+import { CHECK_RESULT, CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
 import { pageTitle } from '../lib/state.ts';
 
 const route = useRoute();
@@ -21,23 +23,49 @@ const others = computed(() => data.value?.claims.filter((c) => !c.elements?.leng
 const openOthers = computed(() => !claim.value || others.value.some((c) => c.claimNo === asked.value));
 
 type Right = Api['patent']['rights'][number];
-/** 灯号、原因、到期日和备注都相同的国家合成一行 */
+type Group = Right & { countries: string[] };
+/** 灯号、原因、到期日、备注和两方的查册结论都相同的国家合成一行 */
 const groups = computed(() => {
-  const map = new Map<string, Right & { countries: string[] }>();
+  const map = new Map<string, Group>();
   for (const r of data.value?.rights ?? []) {
-    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn]);
+    const c = r.customer;
+    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn, r.product, c && [c.statusLight, c.registerName, c.queryRef, c.checkedBy, c.checkedOn, c.note]]);
     const group = map.get(key);
     if (group) group.countries.push(r.country);
     else map.set(key, { ...r, countries: [r.country] });
   }
   return [...map.values()];
 });
+
+/** 正在登记或修改的一行 */
+const editing = ref<Group | null>(null);
+const failure = ref('');
+const closed = () => {
+  editing.value = null;
+  void reload();
+};
+async function revoke(g: Group) {
+  failure.value = '';
+  const names = g.countries.map(countryName).join('、');
+  try {
+    await ElMessageBox.confirm(`撤销后 ${names} 按产品方结论显示灯号`, '撤销本公司查册', { confirmButtonText: '撤销', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' });
+  } catch {
+    return;
+  }
+  try {
+    for (const country of g.countries) await saveApi('DELETE', `patents/${encodeURIComponent(data.value!.patent.docId)}/customer-checks/${encodeURIComponent(country)}`, {});
+  } catch (e) {
+    failure.value = (e as Error).message;
+  }
+  await reload();
+}
 </script>
 
 <template>
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
+      <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
       <p class="muted">{{ data.patent.assigneeOrAuthor }}</p>
       <div class="status-tabs">
         <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
@@ -51,9 +79,20 @@ const groups = computed(() => {
             <details v-if="g.countries.length > 6"><summary>{{ g.countries.length }} 个国家</summary>{{ g.countries.map(countryName).join('、') }}</details>
             <span v-else>{{ g.countries.map(countryName).join('、') }}</span>
             <span v-if="g.estExpiry" class="muted tabular">预计 {{ g.estExpiry }} 到期</span>
+            <span class="check-actions">
+              <template v-if="g.customer">
+                <button class="text-link" :aria-label="`修改 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="editing = g">修改</button>
+                <button class="text-link" :aria-label="`撤销 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="revoke(g)">撤销</button>
+              </template>
+              <button v-else class="text-link" :aria-label="`登记 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="editing = g">登记本公司查册</button>
+            </span>
           </div>
           <p v-if="g.note" class="muted">{{ g.note }}</p>
-          <p v-if="g.checkedBy">官方查册：{{ g.checkedBy }} {{ g.checkedOn }}</p>
+          <p v-if="g.checkedBy">{{ g.customer ? '产品方查册' : '官方查册' }}：<template v-if="g.customer">{{ g.product.reason }}　</template>{{ g.checkedBy }} {{ g.checkedOn }}</p>
+          <template v-if="g.customer">
+            <p>本公司查册：{{ CHECK_RESULT[g.customer.statusLight] }}　{{ g.customer.registerName }} <span class="mono">{{ g.customer.queryRef }}</span>　{{ g.customer.checkedBy }} {{ g.customer.checkedOn }}</p>
+            <p v-if="g.customer.note" class="muted">{{ g.customer.note }}</p>
+          </template>
           <p v-if="g.light === 'WHITE'" class="muted">仅排除本件专利权利，仍须核对同部位其他有效专利</p>
         </div>
         <div class="panel-item line"><span>{{ RIGHT_TYPE[data.patent.patentRightType] }}</span><a :href="data.patent.sourceUrl" target="_blank" rel="noopener noreferrer">查看来源</a></div>
@@ -87,10 +126,12 @@ const groups = computed(() => {
       <ElAlert v-else-if="!data.patent.descriptionComplete" type="warning" :closable="false" title="说明书没有取到原文，请看来源。" />
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>
+    <CustomerCheckDialog v-if="editing && data" :doc-id="data.patent.docId" :countries="editing.countries" :check="editing.customer" @close="closed" />
   </div>
 </template>
 
 <style scoped>
+.check-actions { display: inline-flex; gap: 12px; margin-left: auto; }
 .line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 14px; }
 details summary { cursor: pointer; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--color-border); }
