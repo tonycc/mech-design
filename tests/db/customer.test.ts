@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, findPatents, findStructures, hasPgroonga, migrateAll, schema } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, FAMILY } from '../library.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -11,7 +12,7 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = `/${name}`;
 let db: Db;
 let close: () => Promise<void>;
-let app: ReturnType<typeof buildApp>;
+let app: ReturnType<typeof signedIn>;
 const search = await hasPgroonga(admin.db);
 
 beforeAll(async () => {
@@ -19,7 +20,7 @@ beforeAll(async () => {
   ({ db, close } = connect(url.href));
   await migrateAll(db, { withoutSearch: !search });
   // 客户数据库没有采集环境的表，登记查册不依赖它们
-  app = buildApp({ db, today: () => '2026-12-23' });
+  app = signedIn(buildApp({ db, today: () => '2026-12-23' }), db, 'rd_lead');
   await importLibrary(db, readLibrary(DEMO));
 });
 afterEach(async () => {
@@ -78,10 +79,10 @@ describe('客户数据表的约束', () => {
     await expect(db.insert(schema.customerRegisterChecks).values(row)).rejects.toMatchObject({ cause: { code: '23505' } });
   });
   it('用户名不能重复', async () => {
-    const user = { username: 'dup', displayName: '甲', role: 'platform_lead', passwordHash: 'x' };
+    const user = { username: 'dup', displayName: '甲', role: 'platform_lead' as const, passwordHash: 'x' };
     await db.insert(schema.users).values(user);
     await expect(db.insert(schema.users).values(user)).rejects.toMatchObject({ cause: { code: '23505' } });
-    await db.delete(schema.users);
+    await db.delete(schema.users).where(eq(schema.users.username, 'dup'));
   });
 });
 
@@ -174,11 +175,12 @@ it('重新导入知识后，账号、报告的错误和客户查册都原样保�
   await put(KR, 'KR', { statusLight: 'RED' });
   await db.insert(schema.customerRegisterChecks).values({ ...check, statusLight: 'WHITE', docId: 'US-REMOVED', country: 'US' });
   const all = async () => [
-    await db.select().from(schema.users), await db.select().from(schema.errorReports),
+    await db.select().from(schema.users).orderBy(schema.users.id), await db.select().from(schema.errorReports),
     await db.select().from(schema.customerRegisterChecks).orderBy(schema.customerRegisterChecks.docId),
   ];
   const before = await all();
-  expect(before.map((rows) => rows.length)).toEqual([1, 1, 2]);
+  // 调接口用的账号也在里面
+  expect(before.map((rows) => rows.length)).toEqual([2, 1, 2]);
   await importLibrary(db, readLibrary(DEMO));
   expect(await all()).toEqual(before);
   await withVerified(async () => {

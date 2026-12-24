@@ -7,12 +7,13 @@ const { db } = connect();
 // 记录所在的目录由 portal.ts 指明；没有指明时不能改动用语，免得写错地方
 const root = process.env.LIBRARY_ROOT;
 const runsJobs = process.env.RUNS_JOBS === '1';
-// 还没有登录，只允许本机访问
+// 只允许本机访问
 const app = buildApp({
   db,
   collection: true,
   runsJobs,
   modelSecret: process.env[SECRET_VARIABLE],
+  sessionCookie: `mech_session_${process.env.PORTAL_PORT ?? '0'}`,
   ...(root
     ? {
         resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision),

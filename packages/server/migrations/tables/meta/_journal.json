@@ -50,6 +50,13 @@
       "when": 1798126742258,
       "tag": "0006_customer_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798130360226,
+      "tag": "0007_accounts",
+      "breakpoints": true
     }
   ]
 }

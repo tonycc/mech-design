@@ -9,6 +9,7 @@ import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary,
 import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -60,7 +61,7 @@ const only = async () => {
 };
 const published = async (id: string) => (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = ${id}`)).rows[0]?.s;
 async function call<T = any>(method: 'GET' | 'POST' | 'PUT', path: string, { payload, ...app }: { payload?: object; collection?: boolean; runsJobs?: boolean; today?: () => string } = {}): Promise<{ status: number; body: T }> {
-  const server = buildApp({ db, collection: true, runsJobs: true, ...app });
+  const server = signedIn(buildApp({ db, collection: true, runsJobs: true, ...app }), db);
   try {
     const r = await server.inject({ method, url: `/api/${path}`, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
     return { status: r.statusCode, body: r.json<T>() };

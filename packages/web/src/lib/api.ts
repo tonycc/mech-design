@@ -1,5 +1,6 @@
 import type { Api } from '@mech-design/server';
 import { ref, shallowRef, type Ref, watch } from 'vue';
+import { expire, user } from './session.ts';
 
 export type { Api };
 /** 去掉 undefined 的查询参数；数组用逗号连接 */
@@ -16,6 +17,7 @@ export function saveApi<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body
 }
 
 async function send<T>(path: string, init: RequestInit, failure: string): Promise<T> {
+  const asked = user.value;
   let response: Response;
   try {
     response = await fetch(`/api/${path}`, init);
@@ -24,6 +26,7 @@ async function send<T>(path: string, init: RequestInit, failure: string): Promis
     throw new Error('连不上门户服务，请确认启动窗口还开着');
   }
   const body = (await response.json().catch(() => ({}))) as T & { message?: string };
+  if (response.status === 401) expire(asked);
   if (!response.ok) throw new Error(body.message ?? failure);
   return body;
 }

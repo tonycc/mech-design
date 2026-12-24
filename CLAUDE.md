@@ -8,7 +8,8 @@
 
 ```bash
 pnpm install
-pnpm dev              # 本机打开门户，自动备好数据库，改代码后自动刷新，并在后台运行任务和定期任务；--demo 另加虚构品类，不运行任务
+pnpm dev              # 本机打开门户，自动备好数据库，改代码后自动刷新，并在后台运行任务和定期任务；--demo 另加虚构品类和三种角色的账号，不运行任务
+pnpm accounts:reset   # <账号> 忘记密码时换成随机密码；首个平台负责人账号由 pnpm dev 第一次启动时新建并显示
 pnpm typecheck
 pnpm test             # 不需要数据库
 pnpm test:db          # 需要 DATABASE_URL，会新建临时库，用完删除

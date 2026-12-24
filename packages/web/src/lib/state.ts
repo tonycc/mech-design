@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
-import { type Api, fetchApi } from './api.ts';
+import { type Api, fetchApi, saveApi } from './api.ts';
 import { ALL_COUNTRIES } from './labels.ts';
+import { user } from './session.ts';
 
 /** 生产地、销售地和正在看的部位，记在这台电脑的浏览器里；没选过时为空，由使用者先选 */
 interface Scope {
@@ -43,6 +44,29 @@ export async function loadCatalog() {
     catalogError.value = (e as Error).message;
   }
 }
+/** 问服务端现在是哪个账号；没有登录时 user 变为 null，连不上时写明原因 */
+export const sessionError = ref('');
+export async function loadSession() {
+  sessionError.value = '';
+  try {
+    user.value = await fetchApi<Api['session']>('session');
+  } catch (e) {
+    if (user.value === undefined) sessionError.value = (e as Error).message;
+  }
+}
+export async function logIn(username: string, password: string) {
+  user.value = await saveApi<Api['session']>('POST', 'login', { username, password });
+}
+export async function logOut() {
+  await saveApi('POST', 'logout', {});
+  user.value = null;
+}
+// 换账号后重新读取，不留下前一个账号的内容
+watch(user, (now) => {
+  catalog.value = null;
+  if (now) void loadCatalog();
+});
+
 /** 有部位的品类；通用部分没有部位 */
 export const domains = computed(() => catalog.value?.domains.filter((d) => d.slots.length) ?? []);
 export const domainName = (id: string) => catalog.value?.domains.find((d) => d.id === id)?.name ?? id;

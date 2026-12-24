@@ -228,7 +228,7 @@ domains/fishing-reel-gear/
 
 **多品类查看**：门户不设品类切换，目录、搜索、设计知识、标准用语、任务和待处理等页面直接列出所有已加载品类的内容，按品类分组；按部位查专利时，选定部位即确定品类。
 
-**本机打开**：运行 `pnpm dev`，自动启动数据库、导入记录、打开页面并打印网址，改代码后自动刷新；`--demo` 另加测试用的虚构品类，存放在单独的库里。登录功能完成前，门户只允许本机访问。
+**本机打开**：运行 `pnpm dev`，自动启动数据库、导入记录、打开页面并打印网址，改代码后自动刷新；`--demo` 另加测试用的虚构品类，存放在单独的库里。门户须登录，只允许本机访问。第一次启动时新建一个平台负责人账号，随机密码只在窗口里显示一次；忘记密码时在本机运行 `pnpm accounts:reset <账号>`。`--demo` 每次启动都给三种角色各一个账号换新密码并显示。
 
 **内容纠错**：门户的每条结论都可“报告错误”，只提交记录编号和问题描述，不含项目数据；平台负责人核实后，在下一版知识包更正；此前客户可在本地停用该条设计知识，专利记录不能停用。
 
@@ -779,7 +779,7 @@ structure_terms:
 | | `failure_cases` | **客户** | **结构化故障案例表**：每条有 `case_id`（由工作台登记时生成）和状态（处理中 / 待验证 / 已验证），记录产品结构与参数、失效现象、工况、根因与整改方案；只有“已验证”的案例用于检索与 DFMEA 补充 |
 | **文档层** | `documents` | **客户** | 图纸、检测报告、8D 原件、模拟结果文件的索引：存放路径、校验值、关联项目与访问权限 |
 
-*(另设五张辅助表，都归客户：`redline_proposals` 专存待研发负责人确认的红线新增/修改提议；`users` 保存账号；`access_tokens` 保存第三方工具的接入令牌（只存校验值）、所属账号、停用时间和调用记录；`error_reports` 保存报告的错误（内容类型与编号、报告时的内容校验值、描述、报告人与日期、处理状态和说明）；`customer_register_checks` 保存客户自行查册的结论，每个“专利 × 国家”一条，记录结论、登记簿、查询编号、查册人、日期和备注。除 `redline_proposals` 外的四张和 `domain_overrides` 在 Phase 1 先建。`users`、`error_reports` 和 `customer_register_checks` 各自独立，表定义在 `customer-schema.ts`，不加指向知识表的外键，更新知识包时不读也不写，知识包里已移除的专利，其查册结论仍保留。)*
+*(另设六张辅助表，都归客户：`redline_proposals` 专存待研发负责人确认的红线新增/修改提议；`users` 保存账号、角色和密码的校验值；`user_sessions` 保存登录会话（只存令牌的校验值）、所属账号和过期时间，停用账号或重设密码时删除；`access_tokens` 保存第三方工具的接入令牌（只存校验值）、所属账号、停用时间和调用记录；`error_reports` 保存报告的错误（内容类型与编号、报告时的内容校验值、描述、报告人与日期、处理状态和说明）；`customer_register_checks` 保存客户自行查册的结论，每个“专利 × 国家”一条，记录结论、登记簿、查询编号、查册人、日期和备注。除 `redline_proposals` 外的五张和 `domain_overrides` 在 Phase 1 先建。`users`、`error_reports` 和 `customer_register_checks` 各自独立，`user_sessions` 只指向 `users`，表定义在 `customer-schema.ts`，不加指向知识表的外键，更新知识包时不读也不写，知识包里已移除的专利，其查册结论仍保留。)*
 
 *(产品方的采集环境另有十四张表，不随产品发布，也不进客户数据库：`data_sources` 数据源、`raw_files` 抓取原件索引与校验值、`uploaded_files` 上传原件与外部出处索引、`ingest_jobs` 采集与处理任务、`job_logs` 任务每一步的结果、`fetch_attempts` 每次请求的结果、`pending_fetches` 没取全的专利何时重试、`unplaced_families` 标不出部位的家族、`review_items` 待处理的异常、`model_settings` 大模型、`model_steps` 各步骤选用的模型、`schedules` 定期任务、`legal_status_checks` 公开源最近一次的法律状态、`background_problems` 后台没有做成的排队和发布。大模型密钥加密后存入 `model_settings`，加密用的主密钥 `MODEL_KEY_SECRET` 只放服务端环境变量，丢失后须重新填写各密钥。表定义在 `collection-schema.ts`，迁移单独放在 `migrations/collection`，客户部署不执行。它们只管理过程，知识仍以 `records/` 为唯一依据。)*
 
@@ -998,7 +998,7 @@ mech-design/
 │   │   ├── src/fto-screener.ts               # 生产国+销售国红灯与黄灯发明/实用新型全量提取与比对清单生成
 │   │   └── src/maturity-gate.ts              # 方案成熟度判定与放行关口 (4.3 节)
 │   ├── server/                               # 核心服务端 (Fastify + Drizzle ORM + pi-coding-agent / pi-agent-core)
-│   │   ├── src/db/schema.ts                  # 23 张领域中立核心表 + 五张辅助表定义
+│   │   ├── src/db/schema.ts                  # 23 张领域中立核心表 + 六张辅助表定义
 │   │   ├── src/mcp/tools.ts                  # 17 个领域中立工具注册 (样机实测录入不开放给 Agent)；[Phase 1] 先向第三方工具开放 4 个只读查询
 │   │   ├── src/workflow/                     # 流程控制器与后台任务队列：步骤、轮次、预算、重试、断点恢复
 │   │   └── src/agent/pi-orchestrator.ts      # 各步骤内的 Agent 会话、独立红军会话与轨迹归档
@@ -1030,7 +1030,7 @@ mech-design/
 客户服务器
 ├── 应用与知识包                              # 按版本安装和升级
 ├── 客户插件                                  # 客户自有模拟软件的适配器，如自研齿轮模拟软件
-├── PostgreSQL 16                             # 知识表随知识包更新；其余 16 张核心表与五张辅助表归客户
+├── PostgreSQL 16                             # 知识表随知识包更新；其余 16 张核心表与六张辅助表归客户
 ├── 文档存储                                  # 图纸、检测报告、8D 原件、模拟结果文件
 └── 每日备份                                  # 数据库与文档存储
 ```

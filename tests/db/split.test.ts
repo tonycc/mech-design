@@ -10,6 +10,7 @@ import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -57,7 +58,7 @@ const placed = { ...hinge, slots: ['pin_joint'] };
 const FAM = 'FAM-US16000001';
 async function get<K extends keyof Api>(path: string, collection = true): Promise<Api[K]> {
   await importLibrary(db, readLibrary(copy.root));
-  const app = buildApp({ db, collection });
+  const app = signedIn(buildApp({ db, collection }), db);
   try {
     return (await app.inject({ url: `/api/${path}` })).json<Api[K]>();
   } finally {

@@ -1,29 +1,47 @@
 <script setup lang="ts">
-import { ChatDotSquare, Collection, Connection, Cpu, Coin, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Timer, Upload } from '@element-plus/icons-vue';
+import { ArrowDown, ChatDotSquare, Collection, Connection, Cpu, Coin, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Timer, Upload, User } from '@element-plus/icons-vue';
+import { ElMessage } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { catalog, pageTitle } from '../lib/state.ts';
+import { can, user } from '../lib/session.ts';
+import { catalog, logOut, pageTitle } from '../lib/state.ts';
+import PasswordDialog from './PasswordDialog.vue';
+
+const props = defineProps<{ denied: boolean }>();
 
 const route = useRoute();
 const router = useRouter();
 const open = ref(false);
 const folded = reactive(new Set<string>());
 const toggle = (name: string) => (folded.has(name) ? folded.delete(name) : folded.add(name));
-const title = computed(() => route.meta.title ?? pageTitle.value);
+const title = computed(() => (props.denied ? '没有权限' : route.meta.title ?? pageTitle.value));
 watch(title, (t) => { document.title = t ? `${t} · 机械设计管理平台` : '机械设计管理平台'; }, { immediate: true });
 watch(() => route.path, () => { open.value = false; pageTitle.value = ''; });
 
-const parent = computed(() => route.meta.back ?? (route.meta.nav === 'kb' && route.path !== '/kb' ? '/kb' : undefined));
+const parent = computed(() => (props.denied ? undefined : route.meta.back ?? (route.meta.nav === 'kb' && route.path !== '/kb' ? '/kb' : undefined)));
 /** 直接打开链接时没有上一页，回到上级 */
 const back = () => (window.history.state?.back ? router.back() : router.push(parent.value ?? '/kb'));
 
+/** 采集环境的管理页面 */
+const collects = computed(() => Boolean(catalog.value?.collection) && can('manage'));
 const groups = computed(() => [
-  ...(catalog.value?.collection ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),
+  ...(collects.value ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),
   { name: '知识库', items: [{ key: 'kb', name: '目录', icon: Collection }, { key: 'knowledge', name: '设计知识', icon: Opportunity }] },
-  ...(catalog.value?.collection ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'upload', name: '上传与导入', icon: Upload }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
-  { name: '系统', items: [...(catalog.value?.collection ? [{ key: 'models', name: '大模型', icon: ChatDotSquare }] : []), { key: '', name: 'MCP 接入', icon: Connection }] },
+  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'upload', name: '上传与导入', icon: Upload }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
+  { name: '系统', items: [...(collects.value ? [{ key: 'models', name: '大模型', icon: ChatDotSquare }] : []), { key: '', name: 'MCP 接入', icon: Connection }, ...(can('manage') ? [{ key: 'accounts', name: '账号', icon: User }] : [])] },
   { name: '设计项目', items: [{ key: '', name: '智能体设计', icon: Cpu }, { key: '', name: '独立审查', icon: Finished }, { key: '', name: '样机实测', icon: Lock }] },
 ]);
+
+const changing = ref(false);
+async function leave() {
+  try {
+    await logOut();
+  } catch (e) {
+    // 会话已经失效的，也算退出了
+    if (user.value) return void ElMessage.error((e as Error).message);
+  }
+  await router.replace('/');
+}
 </script>
 
 <template>
@@ -49,8 +67,18 @@ const groups = computed(() => [
       <button class="menu" aria-label="打开导航" @click="open = true"><ElIcon :size="20"><Menu /></ElIcon></button>
       <button v-if="parent" class="back text-link" @click="back">‹ 返回</button>
       <h1>{{ title }}</h1>
+      <ElDropdown v-if="user" trigger="click">
+        <button class="user">{{ user.displayName }}<ElIcon><ArrowDown /></ElIcon></button>
+        <template #dropdown>
+          <ElDropdownMenu>
+            <ElDropdownItem @click="changing = true">修改密码</ElDropdownItem>
+            <ElDropdownItem @click="leave">退出登录</ElDropdownItem>
+          </ElDropdownMenu>
+        </template>
+      </ElDropdown>
     </header>
     <main><slot /></main>
+    <PasswordDialog v-if="changing" @close="changing = false" />
   </div>
 </template>
 
@@ -73,6 +101,7 @@ a.item.active { color: var(--color-primary); background: var(--color-primary-lig
 header { position: sticky; z-index: 20; top: 0; display: flex; min-height: 52px; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--color-border); background: var(--color-bg-base); }
 .back { flex: none; padding: 4px 12px 4px 0; border-right: 1px solid var(--color-border); }
 h1 { min-width: 0; flex: 1; margin: 0; overflow: hidden; color: var(--color-text-heading); font-size: var(--font-size-header); font-weight: 700; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.user { display: flex; max-width: 180px; align-items: center; gap: 6px; padding: 4px 0; border: 0; color: inherit; background: none; cursor: pointer; white-space: nowrap; }
 .menu { display: none; padding: 4px; border: 0; color: inherit; background: none; cursor: pointer; }
 main { padding: 10px 14px 60px; }
 .scrim { position: fixed; z-index: 25; inset: 0; background: color-mix(in srgb, var(--color-text-heading) 50%, transparent); }

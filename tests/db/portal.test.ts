@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -13,14 +14,14 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = `/${name}`;
 let db: Db;
 let close: () => Promise<void>;
-let app: ReturnType<typeof buildApp>;
+let app: ReturnType<typeof signedIn>;
 const search = await hasPgroonga(admin.db);
 
 beforeAll(async () => {
   await admin.db.execute(sql`create database ${sql.identifier(name)}`);
   ({ db, close } = connect(url.href));
   await migrateAll(db, { withoutSearch: !search });
-  app = buildApp({ db, today: () => '2026-12-23' });
+  app = signedIn(buildApp({ db, today: () => '2026-12-23' }), db, 'engineer');
   await importLibrary(db, readLibrary(DEMO));
 });
 it('空闲连接被数据库断开后，门户不退出，下次查询照常', async () => {

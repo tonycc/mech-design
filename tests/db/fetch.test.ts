@@ -8,6 +8,7 @@ import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
+import { signedIn } from '../login.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -47,7 +48,7 @@ const DIR = `${DOMAIN}/records/patents/FAM-US16000001`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
 const portal = async (id: string) => {
   await importLibrary(db, readLibrary(copy.root));
-  const app = buildApp({ db });
+  const app = signedIn(buildApp({ db }), db);
   try {
     return (await app.inject({ url: `/api/patents/${id}` })).json<Api['patent']>();
   } finally {

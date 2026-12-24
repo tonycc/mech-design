@@ -21,6 +21,7 @@
     "records:import": "node --env-file-if-exists=deploy/.env packages/wiki-compiler/src/cli.ts import",
     "db:generate": "pnpm --filter @mech-design/server generate",
     "db:migrate": "node --env-file-if-exists=deploy/.env packages/server/src/db/migrate.ts",
+    "accounts:reset": "node --env-file-if-exists=deploy/.env scripts/reset-password.ts",
     "domains:check": "node packages/engine/src/cli.ts"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@ import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { CHECK_RESULT, CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
+import { can } from '../lib/session.ts';
 import { pageTitle } from '../lib/state.ts';
 
 const route = useRoute();
@@ -79,7 +80,7 @@ async function revoke(g: Group) {
             <details v-if="g.countries.length > 6"><summary>{{ g.countries.length }} 个国家</summary>{{ g.countries.map(countryName).join('、') }}</details>
             <span v-else>{{ g.countries.map(countryName).join('、') }}</span>
             <span v-if="g.estExpiry" class="muted tabular">预计 {{ g.estExpiry }} 到期</span>
-            <span class="check-actions">
+            <span v-if="can('check')" class="check-actions">
               <template v-if="g.customer">
                 <button class="text-link" :aria-label="`修改 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="editing = g">修改</button>
                 <button class="text-link" :aria-label="`撤销 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="revoke(g)">撤销</button>

@@ -1,26 +1,38 @@
-import { STATUS_LIGHTS } from '@mech-design/shared';
+import { ROLES, STATUS_LIGHTS } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { type AnyPgColumn, check, date, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, check, date, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 客户自己的数据：导入知识包不读也不写这些表，也不加指向知识表的外键，知识包删掉某件专利后这里照样保留
 
 const filled = (name: string, column: AnyPgColumn) => check(name, sql`btrim(${column}) <> ''`);
 
-/** 门户账号；登录与权限见 P1-34 */
+/** 门户账号；password_hash 只存加盐的校验值，角色的权限见 shared 的 account.ts */
 export const users = pgTable(
   'users',
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     username: text('username').notNull().unique(),
     displayName: text('display_name').notNull(),
-    role: text('role').notNull(),
+    role: text('role', { enum: ROLES }).notNull(),
     passwordHash: text('password_hash').notNull(),
     disabledAt: timestamp('disabled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [filled('user_username_filled', t.username), filled('user_display_name_filled', t.displayName), filled('user_role_filled', t.role)],
+  (t) => [filled('user_username_filled', t.username), filled('user_display_name_filled', t.displayName), filled('user_role_filled', t.role), oneOf('user_role_valid', t.role, ROLES)],
+);
+
+/** 登录会话；只存令牌的校验值。停用账号或重设密码时删除 */
+export const userSessions = pgTable(
+  'user_sessions',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('user_sessions_user').on(t.userId)],
 );
 
 /** 门户上报告的错误；target_type 不锁死，可以是专利、权利要求、设计知识等；处理流程见 P1-30 */

@@ -8,9 +8,9 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { BusyError, connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
+import { BusyError, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE } from '@mech-design/server';
 import { checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
-import { BACKGROUND_KINDS, type BackgroundKind } from '@mech-design/shared';
+import { BACKGROUND_KINDS, type BackgroundKind, ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { ensureModelSecret } from './model-secret.ts';
@@ -168,7 +168,7 @@ function startApi() {
   const restarted = launched;
   launched = true;
   stopApi();
-  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: libraryRoot, ...(demo ? {} : { RUNS_JOBS: '1' }) } }));
+  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: libraryRoot, PORTAL_PORT: String(port), ...(demo ? {} : { RUNS_JOBS: '1' }) } }));
   const slow = setTimeout(() => console.error('接口 10 秒还没有启动好，请检查刚改的代码；保存后会重新启动'), 10_000);
   child.once('message', (actual) => {
     clearTimeout(slow);
@@ -247,4 +247,24 @@ async function runJobs() {
 }
 if (!demo) void runJobs();
 
+/** 新建的账号；密码只在这里显示一次，所以等门户打开后再建 */
+async function newAccounts(): Promise<NewAccount[]> {
+  const { db, close } = connect(url);
+  try {
+    if (demo) return await resetDemoAccounts(db);
+    const first = await ensureFirstAccount(db);
+    return first ? [first] : [];
+  } catch (e) {
+    console.error('没有建好登录账号，请解决后重新启动：', describeError(e));
+    return [];
+  } finally {
+    await close();
+  }
+}
+const accounts = await newAccounts();
+
 console.log(`\n门户已启动：http://localhost:${port}\n改代码后自动刷新；按 Ctrl+C 停止`);
+if (accounts.length) {
+  console.log(demo ? '\n演示账号，每次启动都换新密码：' : '\n已新建平台负责人账号，密码只显示这一次，请登录后修改：');
+  for (const a of accounts) console.log(`  ${ROLE_NAME[a.role]}　账号 ${a.username}　密码 ${a.password}`);
+}
