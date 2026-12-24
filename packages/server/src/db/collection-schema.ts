@@ -1,6 +1,6 @@
-import { MODEL_APIS, MODEL_STEPS, SOURCE_STATES } from '@mech-design/shared';
+import { JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, SCHEDULE_KINDS, SOURCE_STATES } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 产品方采集环境的表，不随产品发布，也不进客户数据库；迁移单独放在 migrations/collection
@@ -27,25 +27,79 @@ export const dataSources = pgTable(
   ],
 );
 
-export const JOB_STATES = ['running', 'done', 'needs_slots', 'failed', 'interrupted'] as const;
-
-/** 每次抓取一行 */
+/** 每个任务从抓取一直到发布拆解结果。失败的重试时仍用这一行，成功后就不再是失败的 */
 export const ingestJobs = pgTable(
   'ingest_jobs',
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-    /** 输入的专利号；自动重试时为家族编号 */
+    kind: text('kind', { enum: JOB_KINDS }).notNull(),
+    /** 手动抓取的为输入的专利号，其余为家族编号 */
     request: text('request').notNull(),
-    retry: boolean('retry').notNull(),
+    /** 抓取时指明的品类和部位，重试时照用 */
+    place: jsonb('place').$type<{ domain?: string; slots?: string[] }>().notNull().default({}),
     state: text('state', { enum: JOB_STATES }).notNull(),
+    /** 正在做或停在哪一步 */
+    step: text('step', { enum: JOB_STEPS }).notNull(),
     familyId: text('family_id'),
-    /** 结果说明，逐条列出 */
-    notes: jsonb('notes').$type<string[]>().notNull().default([]),
+    /** 要拆解哪些：家族编号或专利编号，抓取完成时确定 */
+    targets: jsonb('targets').$type<string[]>().notNull().default([]),
+    /** 失败原因 */
+    problem: text('problem'),
+    /** 开始过几次 */
+    runs: integer('runs').notNull().default(0),
+    /** 没有进展而接连中断的次数，太多就不再自动继续 */
+    interruptions: integer('interruptions').notNull().default(0),
+    /** 重试不改，用来判断哪些原件是这个任务取的 */
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
   },
-  (t) => [oneOf('ingest_job_state_valid', t.state, JOB_STATES)],
+  (t) => [
+    oneOf('ingest_job_kind_valid', t.kind, JOB_KINDS),
+    oneOf('ingest_job_state_valid', t.state, JOB_STATES),
+    oneOf('ingest_job_step_valid', t.step, JOB_STEPS),
+    // 同一件事没有做完时不另建任务
+    uniqueIndex('ingest_jobs_open').on(t.kind, t.request).where(sql`state in ('queued', 'running', 'failed')`),
+  ],
 );
+
+/** 任务每一步的结果，只增不改 */
+export const jobLogs = pgTable(
+  'job_logs',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    jobId: integer('job_id').notNull().references(() => ingestJobs.id),
+    step: text('step', { enum: JOB_STEPS }).notNull(),
+    level: text('level', { enum: LOG_LEVELS }).notNull(),
+    message: text('message').notNull(),
+    loggedAt: timestamp('logged_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [oneOf('job_log_step_valid', t.step, JOB_STEPS), oneOf('job_log_level_valid', t.level, LOG_LEVELS), index('job_logs_job').on(t.jobId)],
+);
+
+export const schedules = pgTable(
+  'schedules',
+  {
+    kind: text('kind', { enum: SCHEDULE_KINDS }).primaryKey(),
+    days: integer('days').notNull(),
+    enabled: boolean('enabled').notNull(),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }).notNull(),
+    /** 每次修改加 1 */
+    revision: integer('revision').notNull().default(1),
+  },
+  (t) => [oneOf('schedule_kind_valid', t.kind, SCHEDULE_KINDS), check('schedule_days_valid', sql`${t.days} between 1 and 365`)],
+);
+
+/** 公开源最近一次给出的法律状态。与记录不同的列入待查册，不改灯号 */
+export const legalStatusChecks = pgTable('legal_status_checks', {
+  docId: text('doc_id').primaryKey(),
+  /** 第一次看到的状态；记录里没有写明公开源状态时，与它比 */
+  first: text('first').notNull(),
+  latest: text('latest').notNull(),
+  /** 记录所依据的状态；没有变化时为空 */
+  changedFrom: text('changed_from'),
+  changedOn: date('changed_on'),
+  checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** 每次请求一行，只增不改 */
 export const fetchAttempts = pgTable(

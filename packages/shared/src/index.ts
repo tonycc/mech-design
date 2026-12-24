@@ -3,6 +3,7 @@ export * from './data-source.ts';
 export * from './domain.ts';
 export * from './format.ts';
 export * from './hash.ts';
+export * from './job.ts';
 export * from './knowledge.ts';
 export * from './method.ts';
 export * from './model.ts';

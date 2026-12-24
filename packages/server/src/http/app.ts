@@ -1,10 +1,11 @@
 import fastifyStatic from '@fastify/static';
-import { DataSourceUpdate, Jurisdiction, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, StepModel, TermDecision } from '@mech-design/shared';
+import { DataSourceUpdate, JOB_KINDS, Jurisdiction, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision } from '@mech-design/shared';
 import fastify from 'fastify';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { countUnplaced } from '../db/fetching.ts';
+import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
 import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
@@ -22,11 +23,13 @@ const countries = z.string().default('').transform((s) => [...new Set(s.split(',
 const Countries = z.object({ countries });
 const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(1) });
 const RowId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
+const Kinds = z.object({ kinds: z.string().default('').transform((s) => s.split(',').filter(Boolean)).pipe(z.array(z.enum(JOB_KINDS, '没有这种任务'))) });
+const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。resolveTerm 改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSecret, today = localToday }: {
-  db: Db; webRoot?: string; collection?: boolean; resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>; modelSecret?: string | undefined; today?: () => string;
+/** 门户的接口。还没有登录，只能监听本机地址；写入的接口必须带 JSON 内容，别的网站提交的表单不会生效。页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm 改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, modelSecret, today = localToday }: {
+  db: Db; webRoot?: string; collection?: boolean; runsJobs?: boolean; resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>; modelSecret?: string | undefined; today?: () => string;
 }) {
   const app = fastify({ routerOptions: { maxParamLength: 200 } });
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
@@ -88,6 +91,21 @@ export function buildApp({ db, webRoot, collection = false, resolveTerm, modelSe
     app.delete('/api/models/:id', async (r) => found(await deleteModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision)));
     app.post('/api/models/:id/test', async (r) => found(await testModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision, modelSecret)));
     app.put('/api/model-steps/:id', (r) => setStepModel(db, parse(ModelStep, id(r.params)), parse(StepModel, r.body).modelId));
+    app.get('/api/todo', () => getTodo(db, today()));
+    app.get('/api/jobs', (r) => listJobs(db, parse(Kinds, r.query).kinds));
+    app.get('/api/jobs/:id', async (r) => found(await getJob(db, parse(RowId, id(r.params)))));
+    const mustRun = () => { if (!runsJobs) throw new UserError('这里不运行任务，请用 pnpm dev 启动门户，不加 --demo'); };
+    app.post('/api/jobs/:id/retry', async (r) => {
+      mustRun();
+      return found(await retryJob(db, parse(RowId, id(r.params))));
+    });
+    app.post('/api/jobs/:id/close', async (r) => found(await closeJob(db, parse(RowId, id(r.params)))));
+    app.get('/api/schedules', () => listSchedules(db));
+    app.put('/api/schedules/:id', (r) => updateSchedule(db, parse(Schedule, id(r.params)), parse(ScheduleUpdate, r.body)));
+    app.post('/api/schedules/:id/run', (r) => {
+      mustRun();
+      return runScheduleNow(db, parse(Schedule, id(r.params)));
+    });
     app.get('/api/terms', () => listTerms(db));
     if (resolveTerm) {
       app.put('/api/terms/:id', async (r) => {
@@ -116,5 +134,9 @@ export interface Api {
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
   models: Awaited<ReturnType<typeof listModels>>;
   modelIds: Awaited<ReturnType<typeof listModelIds>>;
+  todo: Awaited<ReturnType<typeof getTodo>>;
+  jobs: Awaited<ReturnType<typeof listJobs>>;
+  job: NonNullable<Awaited<ReturnType<typeof getJob>>>;
+  schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
 }

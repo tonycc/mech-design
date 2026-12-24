@@ -1,0 +1,361 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { asc, eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueJobs, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
+import { MODEL_STEPS } from '@mech-design/shared';
+import { enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runNext } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN } from '../library.ts';
+import { Model } from '../model.ts';
+import { sampleApps, Site } from '../patent-site.ts';
+
+const admin = connect();
+const name = `mech_test_${randomBytes(4).toString('hex')}`;
+const url = new URL(process.env.DATABASE_URL!);
+url.pathname = `/${name}`;
+let db: Db;
+let close: () => Promise<void>;
+let copy: Copy;
+let site: Site;
+let model: Model;
+
+beforeAll(async () => {
+  await admin.db.execute(sql`create database ${sql.identifier(name)}`);
+  ({ db, close } = connect(url.href));
+  await migrateAll(db, { withoutSearch: !(await hasPgroonga(admin.db)), collection: true });
+});
+afterAll(async () => {
+  await close?.();
+  await admin.db.execute(sql`drop database if exists ${sql.identifier(name)}`);
+  await admin.close();
+});
+beforeEach(async () => {
+  await db.execute(sql`truncate data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`update schedules set enabled = true, days = 30, revision = 1, next_run_at = now() + interval '30 days'`);
+  await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
+  copy = new Copy();
+  site = new Site(sampleApps());
+  model = new Model();
+  await importLibrary(db, readLibrary(copy.root));
+});
+afterEach(() => copy.dispose());
+
+async function useModels() {
+  const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
+  await db.insert(c.modelSteps).values(MODEL_STEPS.map((step) => ({ step, modelId: row!.id })));
+}
+const options = (): JobOptions => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } } });
+const hinge = { domain: 'demo-hinge' };
+const placed = { ...hinge, slots: ['pin_joint'] };
+const FAM = 'FAM-US16000001';
+const DIR = `${DOMAIN}/records/patents/${FAM}`;
+const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
+const down = () => new Response('', { status: 500 });
+const only = async () => {
+  const rows = await db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id));
+  expect(rows).toHaveLength(1);
+  return rows[0]!;
+};
+const published = async (id: string) => (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = ${id}`)).rows[0]?.s;
+async function call<T = any>(method: 'GET' | 'POST' | 'PUT', path: string, { payload, ...app }: { payload?: object; collection?: boolean; runsJobs?: boolean; today?: () => string } = {}): Promise<{ status: number; body: T }> {
+  const server = buildApp({ db, collection: true, runsJobs: true, ...app });
+  try {
+    const r = await server.inject({ method, url: `/api/${path}`, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
+    return { status: r.statusCode, body: r.json<T>() };
+  } finally {
+    await server.close();
+  }
+}
+const todo = async (today = '2026-01-01') => (await call<Api['todo']>('GET', 'todo', { today: () => today })).body;
+const cutLock = async () => {
+  await admin.db.execute(sql`select pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'advisory' and d.datname = ${name}`);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+};
+const scheduleNow = (kind: 'status' | 'members') => db.update(c.schedules).set({ nextRunAt: sql`now() - interval '100 days'` }).where(eq(c.schedules.kind, kind));
+async function drain() {
+  const results = [];
+  for (let r = await runNext(options()); r; r = await runNext(options())) results.push(r);
+  return results;
+}
+
+it('一个任务从抓取做到发布拆解结果，每一步都有结果', async () => {
+  await useModels();
+  expect((await fetchNow(options(), 'US10000001B2', hinge)).state).toBe('done');
+  const { id } = await only();
+  const { body: job } = await call<Api['job']>('GET', `jobs/${id}`);
+  expect(job).toMatchObject({ kind: 'fetch', state: 'done', familyId: FAM, title: '铰链', problem: null });
+  expect([...new Set(job.logs.map((l) => l.step))]).toEqual(['fetch', 'place', 'publish', 'split', 'publish_split']);
+  expect(job.logs.map((l) => l.message)).toEqual(expect.arrayContaining(['US10000001B2：已取到', 'US16000001：已处理']));
+  expect(await published('US16000001')).toBe('elements_done');
+  expect([await runNext(options()), (await todo()).jobs]).toEqual([undefined, []]);
+});
+
+it('没有设置模型时停在拆解，专利照常发布；设置后重试只拆解，不重新抓取', async () => {
+  const failed = await fetchNow(options(), 'US10000001B2', placed);
+  expect(failed).toMatchObject({ state: 'failed', problem: expect.stringContaining('还没有设置大模型') });
+  const { id, step } = await only();
+  expect([step, await published('US16000001')]).toEqual(['split', 'not_split']);
+  expect((await todo()).jobs).toMatchObject([{ id, problem: failed.problem }]);
+  await useModels();
+  const asked = site.asked.length;
+  expect((await call('POST', `jobs/${id}/retry`)).status).toBe(200);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  expect([site.asked.length, (await only()).state, await published('JP2019000001')]).toEqual([asked, 'done', 'elements_done']);
+  expect((await todo()).jobs).toEqual([]);
+  // 已经完成的不能再重试
+  expect((await call('POST', `jobs/${id}/retry`)).body.message).toContain('状态已经变了');
+});
+
+it('拆解中途停下时已拆好的先发布，重试只拆其余的', async () => {
+  await useModels();
+  model.downFrom = 6;
+  expect(await fetchNow(options(), 'US10000001B2', placed)).toMatchObject({ state: 'failed', problem: expect.stringMatching(/\d 件没有处理完/) });
+  const done = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!.patents.filter((p) => p.record.parse_state === 'elements_done').map((p) => p.record.doc_id);
+  expect(done.length).toBeGreaterThan(0);
+  for (const id of done) expect(await published(id)).toBe('elements_done');
+  model.downFrom = Infinity;
+  model.asked = [];
+  await call('POST', `jobs/${(await only()).id}/retry`);
+  expect((await runNext(options()))?.state).toBe('done');
+  expect(model.asked.filter((a) => a.step === 'split')).toHaveLength(6 - done.length);
+});
+
+it('拆解时服务中断：下次从中断处继续，已拆好的不重拆', async () => {
+  await useModels();
+  let splits = 0;
+  model.special = (step) => {
+    if (step === 'split' && ++splits === 3) void cutLock();
+    return undefined;
+  };
+  const slow = { ...options(), split: { secret: undefined, call: { fetch: (async (...a: Parameters<typeof fetch>) => { const r = await model.fetch(...a); await new Promise((resolve) => setTimeout(resolve, 150)); return r; }) as typeof fetch } } };
+  await expect(fetchNow(slow, 'US10000001B2', placed)).rejects.toThrow('数据库连接断开');
+  expect(await only()).toMatchObject({ state: 'running', step: 'split' });
+  const asked = site.asked.length;
+  const rest = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!.patents.filter((p) => p.record.parse_state === 'not_split').length;
+  expect(rest).toBeLessThan(6);
+  model.special = undefined;
+  model.asked = [];
+  expect((await runNext(options()))?.state).toBe('done');
+  expect([site.asked.length, model.asked.filter((a) => a.step === 'split').length, await published('US16000001')]).toEqual([asked, rest, 'elements_done']);
+});
+
+it('接连中断三次就停下，不再自动继续；点重试才继续', async () => {
+  await enqueueJobs(db, 'fetch', ['US10000001B2'], placed);
+  await useModels();
+  const dying = { ...options(), tools: { sleep: async () => cutLock(), fetch: site.fetch } };
+  for (let i = 0; i < 3; i++) await expect(runNext(dying)).rejects.toThrow('数据库连接断开');
+  expect(await runNext(options())).toBeUndefined();
+  expect(await only()).toMatchObject({ state: 'failed', problem: '接连中断 3 次，已停下' });
+  await call('POST', `jobs/${(await only()).id}/retry`);
+  expect((await runNext(options()))?.state).toBe('done');
+});
+
+it('标注部位没有完成的，隔了一天再重试也不重新抓取', async () => {
+  await useModels();
+  model.downFrom = 1;
+  expect((await fetchNow(options(), 'US10000001B2', hinge)).problem).toContain('标注部位没有完成');
+  expect([(await only()).step, existsSync(copy.path(DIR))]).toEqual(['place', false]);
+  await db.update(c.ingestJobs).set({ startedAt: sql`now() - interval '3 days'` });
+  await db.update(c.rawFiles).set({ checkedAt: sql`now() - interval '2 days'` });
+  model.downFrom = Infinity;
+  const asked = site.asked.length;
+  await call('POST', `jobs/${(await only()).id}/retry`);
+  expect([(await runNext(options()))?.state, site.asked.length]).toEqual(['done', asked]);
+});
+
+it('写了记录却没有发布的，停在发布这一步，重试时补上', async () => {
+  await db.execute(sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception '磁盘已满'; end $$`);
+  await db.execute(sql`create trigger refuse before insert on patent_documents execute function refuse()`);
+  try {
+    expect((await fetchNow(options(), 'US10000001B2', placed)).state).toBe('failed');
+  } finally {
+    await db.execute(sql`drop function refuse cascade`);
+  }
+  expect([(await only()).step, existsSync(copy.path(DIR)), await published('US16000001')]).toEqual(['publish', true, undefined]);
+  await useModels();
+  await call('POST', `jobs/${(await only()).id}/retry`);
+  expect([(await runNext(options()))?.state, await published('US16000001')]).toEqual(['done', 'elements_done']);
+});
+
+it('别的操作占着锁时任务留在队列里；手动的排在自动的前面', async () => {
+  await enqueueJobs(db, 'status', ['FAM-DEMO']);
+  await enqueueJobs(db, 'fetch', ['US10000001B2'], placed);
+  await withFetchLock(db, () => expect(runNext(options())).rejects.toThrow('正在抓取或改动记录'));
+  const states = async () => (await db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id))).map((j) => j.state);
+  expect(await states()).toEqual(['queued', 'queued']);
+  expect((await runNext(options()))?.job.kind).toBe('fetch');
+  // 同一件事没有做完时不重复排队
+  await enqueueJobs(db, 'status', ['FAM-DEMO']);
+  expect(await states()).toEqual(['queued', 'failed']);
+});
+
+it('没取到的到时间自动重试并拆解；数据源停用时不排队', async () => {
+  await useModels();
+  site.broken.set('JP7000001B2', down);
+  await fetchNow(options(), 'US10000001B2', placed);
+  await enqueueRetries(db, copy.root);
+  expect(await runNext(options())).toBeUndefined();
+  site.broken.clear();
+  await db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
+  await db.update(c.dataSources).set({ state: 'disabled' });
+  await enqueueRetries(db, copy.root);
+  expect(await runNext(options())).toBeUndefined();
+  await db.update(c.dataSources).set({ state: 'enabled' });
+  await enqueueRetries(db, copy.root);
+  expect(await runNext(options())).toMatchObject({ job: { kind: 'retry', request: FAM }, state: 'done' });
+  expect([await published('JP2019000001'), await db.$count(c.pendingFetches)]).toEqual(['elements_done', 0]);
+});
+
+it('重试取到了却没拆成，之后因另一件再次重试时一并拆完', async () => {
+  await useModels();
+  for (const p of ['JP7000001B2', 'DE102020000001B4']) site.broken.set(p, down);
+  await fetchNow(options(), 'US10000001B2', placed);
+  site.broken.delete('JP7000001B2');
+  model.asked = [];
+  model.downFrom = 1;
+  expect(await retryNow(options())).toMatchObject([{ state: 'failed' }]);
+  model.downFrom = Infinity;
+  await db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
+  await enqueueRetries(db, copy.root);
+  expect((await runNext(options()))?.state).toBe('done');
+  expect(await published('JP2019000001')).toBe('elements_done');
+});
+
+it('一个家族重试出错时推迟再试，不影响其他家族', async () => {
+  await useModels();
+  const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US19000001B2'], status: 'Active' }]);
+  const both = { ...options(), tools: { sleep: async () => {}, fetch: ((u: string) => (/CN333|US19000/.test(u) ? other : site).fetch(u)) as typeof fetch } };
+  site.broken.set('JP7000001B2', down);
+  other.broken.set('CN333000001B', down);
+  await fetchNow(both, 'US10000001B2', placed);
+  await fetchNow(both, 'US19000001B2', placed);
+  other.broken.clear();
+  site.broken.clear();
+  // 排在前面的家族中途出错
+  const results = await retryNow({ ...both, onLog: (level, _, job) => { if (job.request === FAM && level !== 'bad') throw new Error('磁盘已满'); } });
+  expect(results.map((r) => [r.job.request, r.state])).toEqual([[FAM, 'failed'], ['FAM-US19000001', 'done']]);
+  expect(await published('CN209900000001.0')).toBe('elements_done');
+  const [pending] = await db.select().from(c.pendingFetches);
+  expect([pending!.publication, pending!.failures, pending!.nextTryAt > new Date()]).toEqual(['JP7000001B2', 2, true]);
+});
+
+it('定期任务到时间才排队，错过几次只补一次；数据源恢复后才开始', async () => {
+  await enqueueScheduled(db, copy.root);
+  expect(await db.$count(c.ingestJobs)).toBe(0);
+  await scheduleNow('status');
+  await db.update(c.dataSources).set({ pausedUntil: sql`now() + interval '1 hour'` });
+  await enqueueScheduled(db, copy.root);
+  expect(await db.$count(c.ingestJobs)).toBe(0);
+  await db.update(c.dataSources).set({ pausedUntil: null });
+  await enqueueScheduled(db, copy.root);
+  await enqueueScheduled(db, copy.root);
+  const families = readLibrary(copy.root).families.length;
+  expect(await db.$count(c.ingestJobs)).toBe(families);
+  const [{ nextRunAt } = { nextRunAt: new Date(0) }] = await db.select().from(c.schedules).where(eq(c.schedules.kind, 'status'));
+  expect(Math.round((nextRunAt.getTime() - Date.now()) / 86_400_000)).toBe(30);
+});
+
+it('现有记录不合格时自动任务不排队，改好后照常', async () => {
+  await useModels();
+  site.broken.set('JP7000001B2', down);
+  await fetchNow(options(), 'US10000001B2', placed);
+  await db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
+  await scheduleNow('status');
+  const family = `${DOMAIN}/records/patents/FAM-DEMO/family.yaml`;
+  copy.edit(family, (d) => d.members.push('JP1'));
+  await expect(enqueueRetries(db, copy.root)).rejects.toThrow('现有记录有');
+  await expect(enqueueScheduled(db, copy.root)).rejects.toThrow('现有记录有');
+  expect(await db.$count(c.ingestJobs)).toBe(1);
+  copy.edit(family, (d) => d.members.pop());
+  await enqueueRetries(db, copy.root);
+  await enqueueScheduled(db, copy.root);
+  expect(await db.$count(c.ingestJobs)).toBe(2 + readLibrary(copy.root).families.length);
+});
+
+it('法律状态有变化的列入待查册，不改记录和灯号；取不到的不算变化，查册后移出', async () => {
+  await useModels();
+  await fetchNow(options(), 'US10000001B2', placed);
+  expect((await todo()).statuses).toEqual([]);
+  const files = () => ['US16000001', 'EP20000001.1', 'JP2019000001', 'DE102020000001.2'].map((id) => readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
+  const before = files();
+  const of = (application: string) => site.apps.find((a) => a.application === application)!;
+  of('US16/000,001').status = 'Expired - Fee Related';
+  // 已授权的欧洲专利，总状态也要比
+  of('EP20000001.1A').status = 'Expired - Lifetime';
+  // 同是失效，写法不同不算
+  of('JP2019000001A').status = 'Expired - Lifetime';
+  site.broken.set('DE102020000001B4', down);
+  await db.delete(c.rawFiles);
+  // 手工录入的语种写法与网址里的不同
+  copy.edit(`${DIR}/CN202010000001.5.yaml`, (d) => { d.text_language = 'zh-CN'; });
+  site.asked.length = 0;
+  await enqueueJobs(db, 'status', [FAM]);
+  expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('1 件没有查到') });
+  expect(site.asked).toContain('CN111000001B/zh');
+  expect(files()).toEqual(before);
+  expect((await todo()).statuses.map((s) => [s.docId, s.from, s.to])).toEqual([['EP20000001.1', 'Active', 'Expired - Lifetime'], ['US16000001', 'Active', 'Expired - Fee Related']]);
+  // 重试只查没查到的
+  site.broken.clear();
+  site.asked.length = 0;
+  await call('POST', `jobs/${(await todo()).jobs[0]!.id}/retry`);
+  expect((await runNext(options()))?.state).toBe('done');
+  expect(new Set(site.asked.map((a) => a.split('/')[0]))).toEqual(new Set(['DE102020000001B4']));
+
+  copy.edit(`${DIR}/US16000001.yaml`, (d) => { d.rights = [{ countries: ['US'], public_source_status: 'INACTIVE_REPORTED', official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2099-01-01' }]; });
+  await importLibrary(db, readLibrary(copy.root));
+  expect((await todo()).statuses.map((s) => s.docId)).toEqual(['EP20000001.1']);
+  // 状态又变回去的，再查一次后移出
+  of('EP20000001.1A').status = 'Active';
+  await db.delete(c.rawFiles);
+  await enqueueJobs(db, 'status', [FAM]);
+  await drain();
+  expect((await todo()).statuses).toEqual([]);
+});
+
+it('查找家族新成员：自动抓取、发布并拆解', async () => {
+  await useModels();
+  await fetchNow(options(), 'US10000001B2', placed);
+  site.apps.push({ application: 'CN202310000009.9A', publications: ['CN999000009B'], status: 'Active' });
+  await db.delete(c.rawFiles);
+  await enqueueJobs(db, 'members', [FAM]);
+  const result = await runNext(options());
+  expect(result?.state).toBe('done');
+  const { body } = await call<Api['job']>('GET', `jobs/${result!.job.id}`);
+  expect(body.logs.map((l) => l.message)).toContain('新成员：CN202310000009.9');
+  expect([record('CN202310000009.9').parse_state, await published('CN202310000009.9')]).toEqual(['elements_done', 'elements_done']);
+});
+
+it('采集记录到期前 14 天列入待办，过期的也列', async () => {
+  const [row] = (await db.execute<{ d: string }>(sql`select min(valid_until)::text as d from patent_coverage`)).rows;
+  const day = (offset: number) => new Date(Date.parse(row!.d) + offset * 86_400_000).toISOString().slice(0, 10);
+  expect((await todo(day(-15))).coverage).toEqual([]);
+  expect((await todo(day(-14))).coverage).toMatchObject([{ country: 'DE', validUntil: row!.d }, { country: 'US' }]);
+  expect((await todo(day(1))).coverage[0]).toMatchObject({ validUntil: row!.d });
+});
+
+it('关闭后不再列入待办；不运行任务的门户不能重试；客户环境没有这些页面', async () => {
+  await fetchNow(options(), 'US10000001B2', placed);
+  const { id } = await only();
+  expect((await call('POST', `jobs/${id}/retry`, { runsJobs: false })).body.message).toContain('不运行任务');
+  expect((await call('POST', `jobs/${id}/close`)).status).toBe(200);
+  expect([(await todo()).jobs, (await only()).state]).toEqual([[], 'closed']);
+  expect((await call('POST', 'jobs/999/retry')).status).toBe(404);
+  expect((await call('GET', 'jobs?kinds=nope')).body.message).toBe('没有这种任务');
+  for (const path of ['todo', 'jobs', 'schedules']) expect((await call('GET', path, { collection: false })).status).toBe(404);
+});
+
+it('修改定期任务：从现在起算；旧版本、不合格的和停用后立即运行都拒绝', async () => {
+  const put = (days: unknown, enabled: boolean, revision: number) => call('PUT', 'schedules/status', { payload: { revision, settings: { days, enabled } } });
+  const { body } = await put(7, true, 1);
+  expect(body).toMatchObject({ days: 7, revision: 2 });
+  expect(Math.round((Date.parse(body.nextRunAt) - Date.now()) / 86_400_000)).toBe(7);
+  expect((await put(8, true, 1)).body.message).toContain('已在别处改过');
+  for (const [days, message] of [[0, '间隔至少 1 天'], [366, '间隔最多 365 天'], [1.5, '间隔须为整数'], [null, '间隔须为整数']] as const) expect((await put(days, true, 2)).body.message).toBe(message);
+  expect((await call('POST', 'schedules/status/run')).status).toBe(200);
+  await enqueueScheduled(db, copy.root);
+  expect(await db.$count(c.ingestJobs)).toBeGreaterThan(0);
+  await put(7, false, 2);
+  expect((await call('POST', 'schedules/status/run')).body.message).toContain('已停用');
+  expect((await call('POST', 'schedules/nope/run')).body.message).toBe('没有这项定期任务');
+});

@@ -3,7 +3,8 @@
 import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { type Db, UserError } from './client.ts';
-import { dataSources, fetchAttempts, ingestJobs, pendingFetches, rawFiles, unplacedFamilies } from './collection-schema.ts';
+import { dataSources, fetchAttempts, pendingFetches, rawFiles, unplacedFamilies } from './collection-schema.ts';
+import { requeueInterrupted } from './jobs.ts';
 
 export type FetchSource = Pick<typeof dataSources.$inferSelect, 'id' | 'name' | 'url' | 'intervalSeconds' | 'retries'>;
 
@@ -35,13 +36,16 @@ export const logFetch = (db: Db, attempt: typeof fetchAttempts.$inferInsert) => 
 
 /** 最近存下的原件，新的在前 */
 export const findRaw = (db: Db, publication: string, language: string, sourceId: number) =>
-  db.select({ path: rawFiles.path, url: rawFiles.url, contentHash: rawFiles.contentHash, recent: sql<boolean>`${rawFiles.checkedAt} > now() - interval '24 hours'` })
+  db.select({ path: rawFiles.path, url: rawFiles.url, contentHash: rawFiles.contentHash, checkedAt: rawFiles.checkedAt })
     .from(rawFiles)
     .where(and(eq(rawFiles.publication, publication), eq(rawFiles.language, language), eq(rawFiles.sourceId, sourceId)))
     .orderBy(desc(rawFiles.checkedAt));
 
 export const saveRaw = (db: Db, file: typeof rawFiles.$inferInsert) =>
   db.insert(rawFiles).values(file).onConflictDoUpdate({ target: rawFiles.path, set: { checkedAt: sql`now()` } });
+
+/** 别的操作正占着锁，过一会儿再来就行 */
+export class BusyError extends UserError {}
 
 const LOCK = "hashtext('mech-design:fetch')";
 /** 抓取和改动 records/ 的操作，同一时间只允许一个；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
@@ -55,9 +59,8 @@ export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promi
   let locked = false;
   try {
     locked = (await client.query<{ ok: boolean }>(`select pg_try_advisory_lock(${LOCK}) as ok`)).rows[0]!.ok;
-    if (!locked) throw new UserError('正在抓取或改动记录，请等它结束后再试');
-    // 能拿到锁，说明以前没有结束的都已中断
-    await db.update(ingestJobs).set({ state: 'interrupted', finishedAt: sql`now()` }).where(eq(ingestJobs.state, 'running'));
+    if (!locked) throw new BusyError('正在抓取或改动记录，请等它结束后再试');
+    await requeueInterrupted(db);
     return await run(alive);
   } catch (e) {
     // 已经写明原因的照原样给出，如“记录已改好，但没有发布”
@@ -69,13 +72,6 @@ export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promi
     client.release(lost);
   }
 }
-
-export async function startJob(db: Db, request: string, retry: boolean): Promise<number> {
-  const [job] = await db.insert(ingestJobs).values({ request, retry, state: 'running' }).returning({ id: ingestJobs.id });
-  return job!.id;
-}
-export const finishJob = (db: Db, id: number, result: Pick<typeof ingestJobs.$inferInsert, 'state' | 'familyId' | 'notes'>) =>
-  db.update(ingestJobs).set({ ...result, finishedAt: sql`now()` }).where(eq(ingestJobs.id, id));
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -97,9 +93,10 @@ export async function settlePending(db: Db, outcome: { done: string[]; missing: 
   }
 }
 
-/** 从还缺的专利里挑出到时间该重试的；不再缺的一并清掉 */
+/** 清掉不再缺的；wanted 须是全库还缺的 */
+export const prunePending = (db: Db, wanted: string[]) => db.delete(pendingFetches).where(wanted.length ? notInArray(pendingFetches.publication, wanted) : sql`true`);
+/** 从还缺的专利里挑出到时间该重试的 */
 export async function duePublications(db: Db, wanted: string[]): Promise<string[]> {
-  await db.delete(pendingFetches).where(wanted.length ? notInArray(pendingFetches.publication, wanted) : sql`true`);
   const waiting = await db.select({ publication: pendingFetches.publication }).from(pendingFetches).where(sql`${pendingFetches.nextTryAt} > now()`);
   const later = new Set(waiting.map((w) => w.publication));
   return wanted.filter((p) => !later.has(p));

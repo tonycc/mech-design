@@ -34,15 +34,15 @@ interface Options extends FetchTools {
   sources: FetchSource[];
   /** 原件放在哪，相对于仓库 */
   rawDir: string;
-  /** 一天内取过的直接用，中断后不必重来；重试时须重新取 */
-  reuse: boolean;
+  /** 这个时间以后取过的直接用，中断后不必重来 */
+  since: Date;
   /** 验收和测试用：这些专利当作取不到 */
   pretendMissing: ReadonlySet<string>;
 }
 
 type Reply = { html: string } | (FetchFailure & { status?: number; pause?: number });
 
-export function pageFetcher({ db, root, jobId, sources, rawDir, reuse, pretendMissing, fetch: request = fetch, sleep = delay }: Options): GetPage {
+export function pageFetcher({ db, root, jobId, sources, rawDir, since, pretendMissing, fetch: request = fetch, sleep = delay }: Options): GetPage {
   const ask = async (url: string, publication: string): Promise<Reply> => {
     let response: Response;
     let html: string;
@@ -82,10 +82,8 @@ export function pageFetcher({ db, root, jobId, sources, rawDir, reuse, pretendMi
     const source = sources[index];
     if (!source) return null;
     if (pretendMissing.has(publication)) return { reason: '按 --fail 的要求当作取不到', transient: true };
-    if (reuse) {
-      const kept = (await findRaw(db, publication, language, source.id)).find((r) => r.recent && existsSync(join(root, r.path)));
-      if (kept) return { html: readFileSync(join(root, kept.path), 'utf8'), url: kept.url, rawFile: kept.path };
-    }
+    const kept = (await findRaw(db, publication, language, source.id)).find((r) => r.checkedAt >= since && existsSync(join(root, r.path)));
+    if (kept) return { html: readFileSync(join(root, kept.path), 'utf8'), url: kept.url, rawFile: kept.path };
     const url = `${source.url.replace(/\/+$/, '')}/patent/${encodeURIComponent(publication)}/${language}`;
     for (let attempt = 0; ; attempt++) {
       // 抓取中途停用或改了设置，立即生效

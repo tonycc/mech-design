@@ -1,0 +1,39 @@
+import { z } from 'zod';
+
+/** fetch 手动抓取；retry 自动重试没取全的；status 复查法律状态；members 查找家族新成员 */
+export const JOB_KINDS = ['fetch', 'retry', 'status', 'members'] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+/** needs_slots 没有写入：没有指明品类，或整个家族标不出部位；closed 不再处理 */
+export const JOB_STATES = ['queued', 'running', 'done', 'needs_slots', 'failed', 'closed'] as const;
+export type JobState = (typeof JOB_STATES)[number];
+export const JOB_STEPS = ['check', 'fetch', 'place', 'publish', 'split', 'publish_split'] as const;
+export type JobStep = (typeof JOB_STEPS)[number];
+export const LOG_LEVELS = ['ok', 'warn', 'bad'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+export const JOB_STEP_NAME: Record<JobStep, string> = {
+  check: '复查法律状态', fetch: '抓取与解析', place: '标注部位', publish: '发布', split: '拆解与复核', publish_split: '发布拆解结果',
+};
+/** 各类任务依次经过的步骤；新家族没有指明部位的才有“标注部位” */
+export const STEPS_OF: Record<JobKind, JobStep[]> = {
+  fetch: ['fetch', 'place', 'publish', 'split', 'publish_split'],
+  retry: ['fetch', 'publish', 'split', 'publish_split'],
+  members: ['fetch', 'publish', 'split', 'publish_split'],
+  status: ['check'],
+};
+
+export const SCHEDULE_KINDS = ['status', 'members'] as const;
+export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
+export const SCHEDULE_NAME: Record<ScheduleKind, string> = { status: '复查法律状态', members: '查找家族新成员' };
+
+export const ScheduleUpdate = z.strictObject({
+  revision: z.int('版本不正确').min(1, '版本不正确').max(2_147_483_647, '版本不正确'),
+  settings: z.strictObject({
+    days: z.int('间隔须为整数').min(1, '间隔至少 1 天').max(365, '间隔最多 365 天'),
+    enabled: z.boolean('没有选择状态'),
+  }),
+});
+export type ScheduleUpdate = z.infer<typeof ScheduleUpdate>;
+
+/** 采集记录到期前多少天提醒重新检索 */
+export const COVERAGE_NOTICE_DAYS = 14;

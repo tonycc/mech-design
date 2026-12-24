@@ -1,0 +1,152 @@
+// 任务的排队、进度和结果；定期任务和待办
+
+import { COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
+import { and, asc, desc, eq, inArray, isNotNull, lte, notInArray, sql } from 'drizzle-orm';
+import { type Db, UserError } from './client.ts';
+import { dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
+import { patentCoverage, patentDocuments, patentRights } from './schema.ts';
+import { snapshot, type Tx } from './snapshot.ts';
+
+type Row = typeof ingestJobs.$inferSelect;
+export type Job = Row & { /** 这个时间以后取到的原件直接用 */ since: Date };
+const OPEN = sql`state in ('queued', 'running', 'failed')`;
+const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : 'fetch');
+/** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
+const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
+
+const fresh = (kind: JobKind, request: string, place: Row['place']) => ({ kind, request, place, familyId: kind === 'fetch' ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
+/** 排队。同一件事已在排队或运行的不重复；以前失败的从头再来，保留运行次数，好让上次没有拆完的接着拆 */
+export async function enqueueJobs(db: Db | Tx, kind: JobKind, requests: string[], place: Row['place'] = {}): Promise<void> {
+  for (const request of requests) {
+    const values = { ...fresh(kind, request, place), state: 'queued' as const };
+    await db.insert(ingestJobs).values(values).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: eq(ingestJobs.state, 'failed') });
+  }
+}
+
+/** 立即开始一个任务。须占着抓取锁，这时不会有别的任务在运行 */
+export async function beginJob(db: Db, kind: JobKind, request: string, place: Row['place'] = {}): Promise<Job> {
+  const values = { ...fresh(kind, request, place), state: 'running' as const };
+  const [{ id } = { id: 0 }] = await db.insert(ingestJobs).values({ ...values, runs: 1 }).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: { ...values, runs: sql`${ingestJobs.runs} + 1` } }).returning({ id: ingestJobs.id });
+  return readJob(db, id);
+}
+async function readJob(db: Db, id: number): Promise<Job> {
+  const [row] = await db.select({ job: ingestJobs, since }).from(ingestJobs).where(eq(ingestJobs.id, id));
+  return { ...row!.job, since: row!.since };
+}
+
+/** 有没有要做的：排队的，或看起来在运行、可能已经中断的 */
+export const hasOpenJobs = async (db: Db) => (await db.$count(ingestJobs, inArray(ingestJobs.state, ['queued', 'running']))) > 0;
+/** 有没有现在可以请求的数据源 */
+export const sourcesReady = async (db: Db) => (await db.$count(dataSources, and(eq(dataSources.state, 'enabled'), sql`(${dataSources.pausedUntil} is null or ${dataSources.pausedUntil} <= now())`))) > 0;
+
+/** 取下一个排队的，手动的在前。须占着抓取锁。数据源停用或暂停期间，自动任务的抓取先不开始 */
+export async function claimJob(db: Db): Promise<Job | undefined> {
+  const ready = await sourcesReady(db);
+  const [next] = await db.select({ id: ingestJobs.id }).from(ingestJobs)
+    .where(and(eq(ingestJobs.state, 'queued'), ready ? undefined : sql`(${ingestJobs.kind} = 'fetch' or ${ingestJobs.step} not in ('fetch', 'check'))`))
+    .orderBy(sql`array_position(array['fetch', 'retry', 'status', 'members'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
+  if (!next) return undefined;
+  await db.update(ingestJobs).set({ state: 'running', runs: sql`${ingestJobs.runs} + 1`, problem: null, finishedAt: null }).where(eq(ingestJobs.id, next.id));
+  return readJob(db, next.id);
+}
+
+export const updateJob = (db: Db, id: number, change: Partial<Pick<Row, 'step' | 'familyId' | 'targets' | 'interruptions'>>) => db.update(ingestJobs).set(change).where(eq(ingestJobs.id, id));
+export const endJob = (db: Db, id: number, result: { state: 'done' | 'needs_slots' | 'failed'; problem?: string }) =>
+  db.update(ingestJobs).set({ state: result.state, problem: result.problem ?? null, finishedAt: sql`now()` }).where(eq(ingestJobs.id, id));
+export const logJob = (db: Db, jobId: number, step: JobStep, level: LogLevel, message: string) => db.insert(jobLogs).values({ jobId, step, level, message });
+
+/** 接连这么多次没有进展就中断的，不再自动继续，免得反复花钱 */
+const MAX_INTERRUPTIONS = 3;
+/** 能拿到锁，说明看起来在运行的都已中断：放回队列，从中断的那一步继续 */
+export const requeueInterrupted = (db: Db) =>
+  db.update(ingestJobs).set({
+    interruptions: sql`${ingestJobs.interruptions} + 1`,
+    state: sql`case when ${ingestJobs.interruptions} + 1 >= ${MAX_INTERRUPTIONS} then 'failed' else 'queued' end`,
+    problem: sql`case when ${ingestJobs.interruptions} + 1 >= ${MAX_INTERRUPTIONS} then ${`接连中断 ${MAX_INTERRUPTIONS} 次，已停下`} end`,
+    finishedAt: sql`case when ${ingestJobs.interruptions} + 1 >= ${MAX_INTERRUPTIONS} then now() end`,
+  }).where(eq(ingestJobs.state, 'running'));
+
+const summary = {
+  id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, state: ingestJobs.state, step: ingestJobs.step, familyId: ingestJobs.familyId, problem: ingestJobs.problem,
+  startedAt: ingestJobs.startedAt, finishedAt: ingestJobs.finishedAt,
+  /** 还没有入库的没有名称 */
+  title: sql<string | null>`(select d.title from patent_documents d where d.family_id = ingest_jobs.family_id limit 1)`,
+};
+const LIST_LIMIT = 200;
+/** 没做完的在前，其余按时间，最多 200 个 */
+export const listJobs = (db: Db, kinds: JobKind[] = []) =>
+  db.select(summary).from(ingestJobs).where(kinds.length ? inArray(ingestJobs.kind, kinds) : undefined)
+    .orderBy(sql`array_position(array['running', 'queued'], ${ingestJobs.state}) nulls last`, sql`coalesce(${ingestJobs.finishedAt}, ${ingestJobs.startedAt}) desc`, desc(ingestJobs.id)).limit(LIST_LIMIT);
+
+/** 没有这个任务时返回 null */
+export async function getJob(db: Db, id: number) {
+  const [job] = await db.select(summary).from(ingestJobs).where(eq(ingestJobs.id, id));
+  if (!job) return null;
+  const logs = await db.select({ id: jobLogs.id, step: jobLogs.step, level: jobLogs.level, message: jobLogs.message, loggedAt: jobLogs.loggedAt }).from(jobLogs).where(eq(jobLogs.jobId, id)).orderBy(asc(jobLogs.id));
+  return { ...job, logs };
+}
+
+async function changeFailed(db: Db, id: number, set: Partial<Row>): Promise<Record<string, never> | null> {
+  const { rowCount } = await db.update(ingestJobs).set(set).where(and(eq(ingestJobs.id, id), eq(ingestJobs.state, 'failed')));
+  if (rowCount) return {};
+  if (!(await db.$count(ingestJobs, eq(ingestJobs.id, id)))) return null;
+  throw new UserError('这个任务的状态已经变了，请刷新页面');
+}
+/** 从出错的那一步再来 */
+export const retryJob = (db: Db, id: number) => changeFailed(db, id, { state: 'queued', problem: null, interruptions: 0, finishedAt: null });
+export const closeJob = (db: Db, id: number) => changeFailed(db, id, { state: 'closed' });
+
+const scheduleView = { kind: schedules.kind, days: schedules.days, enabled: schedules.enabled, nextRunAt: schedules.nextRunAt, revision: schedules.revision };
+export const listSchedules = (db: Db) => db.select(scheduleView).from(schedules).orderBy(desc(schedules.kind));
+
+/** 改了间隔或重新启用后，从现在起算 */
+export async function updateSchedule(db: Db, kind: ScheduleKind, { revision, settings: { days, enabled } }: ScheduleUpdate) {
+  const [row] = await db.update(schedules).set({
+    days, enabled, revision: sql`${schedules.revision} + 1`,
+    nextRunAt: sql`case when ${schedules.days} = ${days} and ${schedules.enabled} then ${schedules.nextRunAt} else now() + ${days} * interval '1 day' end`,
+  }).where(and(eq(schedules.kind, kind), eq(schedules.revision, revision))).returning(scheduleView);
+  if (!row) throw new UserError('已在别处改过，没有保存。请关闭后重新打开再改');
+  return row;
+}
+export async function runScheduleNow(db: Db, kind: ScheduleKind) {
+  const { rowCount } = await db.update(schedules).set({ nextRunAt: sql`now()` }).where(and(eq(schedules.kind, kind), eq(schedules.enabled, true)));
+  if (!rowCount) throw new UserError('这项定期任务已停用，请先启用');
+  return {};
+}
+
+/** 到时间的定期任务，给每个家族排一个任务。停机期间错过的只补一次；数据源停用或暂停时先不排，等恢复 */
+export async function fireSchedules(db: Db, familiesOf: () => string[]): Promise<void> {
+  const due = and(eq(schedules.enabled, true), lte(schedules.nextRunAt, sql`now()`));
+  if (!(await db.$count(schedules, due)) || !(await sourcesReady(db))) return;
+  const families = familiesOf();
+  await db.transaction(async (tx) => {
+    const fired = await tx.update(schedules).set({ nextRunAt: sql`now() + ${schedules.days} * interval '1 day'` }).where(due).returning({ kind: schedules.kind });
+    for (const { kind } of fired) await enqueueJobs(tx, kind, families);
+  });
+}
+
+/** change 为空表示与记录一致；first 只在第一次写入，或人工查册后改为当时的状态 */
+export async function saveStatusCheck(db: Db, docId: string, { first, latest, changedFrom, on }: { first: string; latest: string; changedFrom: string | null; on: string }): Promise<void> {
+  const values = { first, latest, changedFrom, checkedAt: sql`now()` };
+  await db.insert(legalStatusChecks).values({ docId, ...values, changedOn: changedFrom === null ? null : on }).onConflictDoUpdate({
+    target: legalStatusChecks.docId,
+    set: { ...values, changedOn: changedFrom === null ? null : sql`case when ${legalStatusChecks.latest} = ${latest} then coalesce(${legalStatusChecks.changedOn}, ${on}::date) else ${on}::date end` },
+  });
+}
+export const readStatusCheck = async (db: Db, docId: string) => (await db.select().from(legalStatusChecks).where(eq(legalStatusChecks.docId, docId)))[0];
+
+/** 需要平台负责人处理的。采集记录每次现算，过期的也列出 */
+export const getTodo = (db: Db, on: string) =>
+  snapshot(db, async (tx) => {
+    const jobs = await tx.select(summary).from(ingestJobs).where(eq(ingestJobs.state, 'failed')).orderBy(desc(ingestJobs.finishedAt));
+    const checkedSince = tx.select({ docId: patentRights.docId }).from(patentRights).innerJoin(legalStatusChecks, eq(legalStatusChecks.docId, patentRights.docId))
+      .groupBy(patentRights.docId).having(sql`bool_and(${patentRights.officialRegisterVerified} and ${patentRights.checkedOn} >= ${legalStatusChecks.changedOn})`);
+    const statuses = await tx.select({
+      docId: legalStatusChecks.docId, publication: patentDocuments.effectivePublication, country: patentDocuments.country, title: patentDocuments.title,
+      from: sql<string>`${legalStatusChecks.changedFrom}`, to: legalStatusChecks.latest, changedOn: sql<string>`${legalStatusChecks.changedOn}`,
+    }).from(legalStatusChecks).innerJoin(patentDocuments, eq(patentDocuments.docId, legalStatusChecks.docId))
+      .where(and(isNotNull(legalStatusChecks.changedFrom), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
+    const coverage = await tx.select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot, validUntil: patentCoverage.validUntil }).from(patentCoverage)
+      .where(sql`${patentCoverage.validUntil} <= ${on}::date + ${COVERAGE_NOTICE_DAYS}::int`).orderBy(asc(patentCoverage.validUntil), asc(patentCoverage.domainId), asc(patentCoverage.country), asc(patentCoverage.componentSlot));
+    return { jobs, statuses, coverage };
+  });

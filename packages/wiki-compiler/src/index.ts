@@ -7,6 +7,8 @@ export * from './sync-index.ts';
 export * from './crawler.ts';
 export * from './patent-number.ts';
 export * from './fetch-family.ts';
+export * from './jobs.ts';
+export * from './legal-status.ts';
 export * from './resolve-term.ts';
 export * from './verbatim-claim-auditor.ts';
 export * from './split-claims.ts';

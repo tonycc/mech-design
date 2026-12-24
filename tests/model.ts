@@ -1,0 +1,27 @@
+/** 虚构的大模型：整条权利要求作一个要件，用语是新的 */
+export class Model {
+  slots: string[] = ['pin_joint'];
+  /** 这些文字出现在提问里时答错 */
+  wrong: string | undefined;
+  /** 从第几次调用起连不上 */
+  downFrom = Infinity;
+  /** 按步骤和原文决定这一次怎么答，优先于正常回答 */
+  special: ((step: string, prompt: string) => Response | undefined) | undefined;
+  asked: { step: string; model: string; prompt: string }[] = [];
+  readonly fetch = (async (_: unknown, init: RequestInit) => {
+    const { model, messages } = JSON.parse(String(init.body)) as { model: string; messages: { content: string }[] };
+    const [system, prompt] = [messages[0]!.content, messages[1]!.content];
+    const step = /"claims"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
+    this.asked.push({ step, model, prompt });
+    if (this.asked.length >= this.downFrom) return new Response('', { status: 500 });
+    const special = this.special?.(step, prompt);
+    if (special) return special;
+    const answer = step === 'slots' ? { slots: this.slots }
+      : step === 'review' ? { elements: [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], ok: true })) }
+      : {
+          claims: this.wrong && prompt.includes(this.wrong) ? [] : [...prompt.matchAll(/【权利要求 (\d+)】\n(.+)/g)].map((m) => ({ claim_no: Number(m[1]), elements: [{ quote: m[2], feature: '铰链有两片页板和油杯', terms: ['two_leaves', 'cup'] }] })),
+          new_terms: [{ id: 'cup', kind: '零件', name: '油杯' }],
+        };
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }] });
+  }) as typeof fetch;
+}
