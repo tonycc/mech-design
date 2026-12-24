@@ -1,8 +1,9 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { describeError, DomainSchema, MetricsFile, RedlinesFile, SolverManifest, type Solve } from '@mech-design/shared';
+import { describeError, DomainSchema, MetricsFile, RedlinesFile, SolverManifest } from '@mech-design/shared';
 import { parse } from 'yaml';
+import { EMPTY, inspectFile, listFiles, rulesProblem } from './content.ts';
+import { selfTest, SOLVER_TIMEOUT_MS, toleranceProblems } from './self-test.ts';
 
 export const DOMAIN_ASSETS = [
   'domain_schema.yaml',
@@ -32,11 +33,8 @@ interface Contract<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false; error: Parameters<typeof describeError>[0] };
 }
 
-const hasFiles = (path: string): boolean =>
-  existsSync(path) && statSync(path).isDirectory() && readdirSync(path).some((f) => !f.startsWith('.'));
-
 /** 启动时检查领域包的 9 项资产。raw/ 只在产品方编译时检查，这里不查 */
-export async function inspectDomain(dir: string): Promise<DomainReport> {
+export async function inspectDomain(dir: string, { solverTimeoutMs = SOLVER_TIMEOUT_MS } = {}): Promise<DomainReport> {
   const problems: DomainProblem[] = [];
   const report = (asset: DomainAsset, message: string) => problems.push({ asset, message });
 
@@ -46,8 +44,15 @@ export async function inspectDomain(dir: string): Promise<DomainReport> {
       report(asset, '文件缺失');
       return undefined;
     }
+    let text: string;
     try {
-      const value: unknown = parse(readFileSync(path, 'utf8'));
+      text = readFileSync(path, 'utf8');
+    } catch (e) {
+      report(asset, `文件无法读取：${(e as Error).message}`);
+      return undefined;
+    }
+    try {
+      const value: unknown = parse(text);
       if (value !== null && value !== undefined) return value;
       report(asset, '文件是空的');
     } catch (e) {
@@ -75,16 +80,45 @@ export async function inspectDomain(dir: string): Promise<DomainReport> {
     return seen;
   };
 
+  /** 读不了的逐个报出；没有内容的文件交给 onEmpty */
+  const checkFolder = (asset: DomainAsset, folder: string, prefix: string, onEmpty: (empty: string[], total: number) => void, form = false) => {
+    const { files, problems: unread } = listFiles(join(dir, folder));
+    for (const { path, reason } of unread) report(asset, `${folder}/${path} ${reason}`);
+    if (!files.length && !unread.length) report(asset, `${prefix}缺失或为空`);
+    const empty: string[] = [];
+    for (const file of files) {
+      const result = inspectFile(join(dir, folder, file), { form });
+      if (result.state === 'empty') empty.push(file);
+      if (result.state === 'unreadable') report(asset, `${folder}/${file} 读取失败：${result.reason}；请修正文件`);
+    }
+    onEmpty(empty, files.length + unread.length);
+  };
+  /** 只要求有一个文件有内容，各文件是否合格由各自的检查负责 */
+  const checkAnyContent = (asset: DomainAsset, folder: string, prefix: string) =>
+    checkFolder(asset, folder, prefix, (empty, total) => {
+      if (total && empty.length === total) report(asset, `${prefix}里的文件都没有实质内容：${empty.join('、')}；请至少写入一个文件的内容`);
+    });
+
   const schema = load('domain_schema.yaml', DomainSchema);
   const metrics = load('metrics_and_test_methods.yaml', MetricsFile);
   const manifest = load('solver_manifest.yaml', SolverManifest);
-  if (!hasFiles(join(dir, 'solvers'))) report('solvers', '目录缺失或为空');
-  readYaml('goal_to_brief_rules.yaml');
+  checkAnyContent('solvers', 'solvers', '目录');
+  const rules = readYaml('goal_to_brief_rules.yaml');
+  const ruleProblem = rules === undefined ? undefined : rulesProblem(rules);
+  if (ruleProblem) report('goal_to_brief_rules.yaml', ruleProblem);
   const overlay = join(dir, 'overlay.md');
-  if (!existsSync(overlay) || readFileSync(overlay, 'utf8').trim() === '') report('overlay.md', '文件缺失或为空');
+  if (!existsSync(overlay)) {
+    report('overlay.md', '文件缺失或为空');
+  } else {
+    const result = inspectFile(overlay);
+    if (result.state === 'empty') report('overlay.md', `${EMPTY}；请写入设计规范`);
+    if (result.state === 'unreadable') report('overlay.md', `文件无法读取：${result.reason}`);
+  }
   const redlines = load('domain_redlines.yaml', RedlinesFile);
-  if (!hasFiles(join(dir, 'brief_templates'))) report('brief_templates', '目录缺失或为空');
-  for (const part of ['records', 'wiki']) if (!hasFiles(join(dir, part))) report('records 与 wiki', `${part}/ 缺失或为空`);
+  checkFolder('brief_templates', 'brief_templates', '目录', (empty) => {
+    for (const file of empty) report('brief_templates', `${file} ${EMPTY}；请写入模板内容，或删除这个文件`);
+  }, true);
+  for (const part of ['records', 'wiki']) checkAnyContent('records 与 wiki', part, `${part}/ `);
 
   const metricIds = metrics && ids('metrics_and_test_methods.yaml', '指标', metrics.metrics);
   const redlineIds = redlines && ids('domain_redlines.yaml', '红线', redlines.redlines);
@@ -121,27 +155,10 @@ export async function inspectDomain(dir: string): Promise<DomainReport> {
       if (archIds) checkRefs(asset, `求解器 ${s.id}`, s.sub_architectures, archIds, '子构型');
       if (metricIds) checkRefs(asset, `求解器 ${s.id}`, s.metrics, metricIds, '指标');
       for (const m of s.metrics) if (!(m in s.self_test.expected)) report(asset, `求解器 ${s.id} 的自检用例没有核对指标 ${m}`);
-      const failure = await selfTest(join(dir, s.entry), s.self_test);
+      for (const problem of toleranceProblems(s.self_test)) report(asset, `求解器 ${s.id} 的${problem}`);
+      const failure = await selfTest(join(dir, s.entry), s.self_test, solverTimeoutMs);
       if (failure) report('solvers', `${s.entry} ${failure}`);
     }
   }
   return { domainId: basename(dir), mountable: problems.length === 0, problems };
-}
-
-async function selfTest(entry: string, test: SolverManifest['solvers'][number]['self_test']): Promise<string | undefined> {
-  if (!existsSync(entry)) return '文件缺失';
-  try {
-    const { solve } = (await import(pathToFileURL(entry).href)) as { solve?: Solve };
-    if (typeof solve !== 'function') return '没有导出 solve 函数';
-    const output = await solve(test.input);
-    for (const [metric, expected] of Object.entries(test.expected)) {
-      const actual = output[metric];
-      if (typeof actual !== 'number' || !(Math.abs(actual - expected) <= test.tolerance)) {
-        return `自检不通过：${metric} 应为 ${expected}，算出 ${actual}`;
-      }
-    }
-    return undefined;
-  } catch (e) {
-    return `自检出错：${(e as Error).message}`;
-  }
 }
