@@ -1,4 +1,4 @@
-import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, searchWords, type TermPresence } from '@mech-design/shared';
+import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, searchWords, termLabel, type TermPresence } from '@mech-design/shared';
 import { and, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
@@ -20,7 +20,7 @@ const { searchText: _k, contentHash: _h, ...knowledgeFields } = getTableColumns(
 const { searchText: _p, description: _d, ...patentFields } = getTableColumns(patentDocuments);
 
 /** 品类排在前面，通用部分最后 */
-async function vocabulariesOf(tx: Tx) {
+export async function vocabulariesOf(tx: Tx) {
   const rows = await tx.select().from(domainVocabularies).orderBy(sql`${domainVocabularies.domainId} = 'common'`, domainVocabularies.domainId);
   if (!rows.length) throw new UserError('知识库还没有导入，请先运行 pnpm records:import');
   if (rows.some((v) => !v.name)) throw new UserError('数据库已升级，请先运行 pnpm records:import 重新导入');
@@ -40,7 +40,7 @@ export async function getCatalog(db: Db) {
         id: v.domainId,
         name: v.name,
         slots: v.componentSlots.map((id) => ({ id, name: v.slotNames[id] ?? id })),
-        terms: v.structureTerms.map((t) => ({ id: t.id, name: t.name, shortName: t.short_name ?? t.name })),
+        terms: v.structureTerms.map((t) => ({ id: t.id, name: t.name, shortName: termLabel(t, true) })),
         symptoms: v.symptomTags,
         // 一个家族可以属于多个品类，各处都列
         families: [...new Map(documents.filter((d) => d.domainSlots[v.domainId]?.length).map(({ familyId, title, assigneeOrAuthor }) => [familyId, { familyId, title, assigneeOrAuthor }])).values()],
@@ -117,7 +117,7 @@ export async function getPatent(db: Db, docId: string) {
     const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, members.map((m) => m.docId))).orderBy(patentRights.country);
     const { searchText: _s, contentHash: _c, ...claimFields } = getTableColumns(patentClaims);
     const claims = await tx.select(claimFields).from(patentClaims).where(eq(patentClaims.docId, docId)).orderBy(patentClaims.claimNo);
-    const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, t.name]));
+    const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
     const element = (e: ClaimElement) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, species: e.covered_mechanical_species ?? [], terms: e.structure_terms.map((t) => names.get(t) ?? t) });
     return {
       patent,
@@ -147,7 +147,7 @@ type FamilyRow = Pick<Awaited<ReturnType<typeof patentsInSlots>>[number], 'right
 
 /** 按家族归拢；外观设计不列，只计件数 */
 async function groupByFamily(tx: Tx, rows: FamilyRow[]) {
-  const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, t.name]));
+  const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
   const familyIds = [...new Set(rows.map((r) => r.patent.familyId))];
   const claims = familyIds.length
     ? await tx

@@ -14,7 +14,7 @@ import { chooseEffective, grantStateOf, rightTypeOf } from './patent-number.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 
 export interface Target { packageId: string; family?: Family | undefined; familyId: string; slots: Record<string, string[]> }
-type Changes = Map<string, string | null>;
+export type Changes = Map<string, string | null>;
 
 /** 把记录写回原文件，没变的内容和注释都保留 */
 function rewrite(path: string, before: object | undefined, record: Record<string, unknown>): string {
@@ -271,14 +271,14 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
   return { changes, notes, files, settled };
 }
 
-const write = (to: string, changes: Changes) => {
+export const write = (to: string, changes: Changes) => {
   for (const [path, content] of changes) if (content !== null) writeWhole(join(to, path), content);
   for (const [path, content] of changes) if (content === null) rmSync(join(to, path), { force: true });
 };
 
 /** 在副本里改好再检查，返回不合格的地方 */
-function tryChanges(root: string, changes: Changes): Issue[] {
-  const copy = mkdtempSync(join(tmpdir(), 'mech-fetch-'));
+export function tryChanges(root: string, changes: Changes): Issue[] {
+  const copy = mkdtempSync(join(tmpdir(), 'mech-records-'));
   try {
     for (const dir of ['common', 'domains']) {
       if (existsSync(join(root, dir))) cpSync(join(root, dir), join(copy, dir), { recursive: true, filter: (from) => !(basename(from) === 'raw' || from.includes(`${sep}raw${sep}`)) });

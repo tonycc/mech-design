@@ -56,6 +56,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 /* Element Plus 的下拉框高度写死为 32，不跟随 --el-component-size */
 .el-select__wrapper { min-height: var(--el-component-size); }
+/* 可筛选的下拉框，焦点由外框表示，里面的输入框不再加一圈 */
+.ops-page .el-select__input:focus-visible, .el-dialog .el-select__input:focus-visible { outline: none; }
 
 body {
   margin: 0;

@@ -83,6 +83,10 @@ describe('对照规则', () => {
     expect(verdict({ part: 'no' })).toBe('depends');
     expect(compare({ a: 'yes' }, [claim(1, element('P', 'part'))], null, 'elements_done', [term('a', 'part'), term('part')]).verdict).toBe('depends');
   });
+  it('要件用了候选用语时看具体结构，不会算成缺少要件或要件齐全', () => {
+    const waiting: StructureTerm = { id: 'new', kind: '零件', name: 'new', synonyms: [], includes: [], key: true, candidate: true };
+    expect(compare({ a: 'yes' }, [claim(1, element('A', 'a', 'new'))], null, 'elements_done', [waiting])).toMatchObject({ verdict: 'depends', claims: [{ terms: ['new'] }] });
+  });
   it('没有参与判断的权利要求单独列出', () => {
     expect(compare({ a: 'no' }, [...three, { claimNo: 4, kind: 'cross_reference', elements: null }, { claimNo: 5, kind: 'to_confirm', elements: null }, { claimNo: 6, kind: 'dependent', elements: null }]).notCompared).toEqual([4, 5]);
   });
