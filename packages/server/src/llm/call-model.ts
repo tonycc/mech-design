@@ -1,6 +1,6 @@
 // 用同一种写法调用三种接口。密钥只放在请求头里，出错时的说明不带出密钥
 
-import type { ModelApi } from '@mech-design/shared';
+import { isModelId, type ModelApi } from '@mech-design/shared';
 import { UserError } from '../db/client.ts';
 
 export interface ModelTarget { api: ModelApi; url: string; model: string; key: string | null }
@@ -35,7 +35,12 @@ interface Protocol {
   body: (t: ModelTarget, r: ModelRequest) => Json;
   /** 不是这种接口的内容时返回 null */
   read: (reply: Json) => Answer | null;
+  listPath: (url: string) => string;
+  /** 列出的模型；不是这种接口的内容时返回 null */
+  list: (reply: Json) => string[] | null;
 }
+
+const ids = (reply: Json) => (Array.isArray(reply.data) ? list(reply.data).map((m) => string(m.id)) : null);
 
 const PROTOCOLS: Record<ModelApi, Protocol> = {
   openai: {
@@ -50,6 +55,8 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
       const reason = string(choice.finish_reason);
       return { text: string(message.content), reason, done: reason === 'stop', cut: reason === 'length', refused: reason === 'content_filter' || Boolean(message.refusal) };
     },
+    listPath: () => '/models',
+    list: ids,
   },
   anthropic: {
     path: ({ url }) => `${/\/v1$/.test(url) ? '' : '/v1'}/messages`,
@@ -64,6 +71,9 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
         reason, done: reason === 'end_turn' || reason === 'stop_sequence', cut: reason === 'max_tokens' || reason === 'model_context_window_exceeded', refused: reason === 'refusal',
       };
     },
+    // 每页最多 1000 个，不写只给 20 个
+    listPath: (url) => `${/\/v1$/.test(url) ? '' : '/v1'}/models?limit=1000`,
+    list: ids,
   },
   gemini: {
     path: ({ url, model }) => `${/\/v1(?:beta)?$/.test(url) ? '' : '/v1beta'}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`,
@@ -80,6 +90,11 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
         cut: reason === 'MAX_TOKENS' || reason === 'CONTINUATION', refused: ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'].includes(reason),
       };
     },
+    listPath: (url) => `${/\/v1(?:beta)?$/.test(url) ? '' : '/v1beta'}/models?pageSize=1000`,
+    // 只能算向量等不能对话的不列
+    list: (reply) => (Array.isArray(reply.models)
+      ? list(reply.models).filter((m) => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent')).map((m) => string(m.name).replace(/^models\//, ''))
+      : null),
   },
 };
 
@@ -106,30 +121,55 @@ function refusal(status: number, body: string, key: string | null): string {
   return said && !reveals(said, key) ? `${reason}。对方说明：${said.slice(0, 300)}` : reason;
 }
 
-/** 返回答案正文。没有完整答案一律报错，不把半截内容当作结果 */
-export async function callModel(target: ModelTarget, request: ModelRequest, { fetch: send = fetch, timeout = TIMEOUT }: CallOptions = {}): Promise<string> {
-  const { api, url, key } = target;
-  const protocol = PROTOCOLS[api];
-  const fail = (why: string, rejected = false) => new ModelCallError(`调用没有成功：${why}`, rejected);
-  const unusable = (why: string) => new ModelAnswerError(`调用没有成功：${why}`);
+type Fail = (why: string, rejected?: boolean) => ModelCallError;
+type Place = Pick<ModelTarget, 'api' | 'url' | 'key'>;
+
+/** 发出一次请求，返回成功时的原文；body 为空的是读取 */
+async function request({ api, url, key }: Place, path: string, body: Json | undefined, fail: Fail, { fetch: send = fetch, timeout = TIMEOUT }: CallOptions): Promise<string> {
   let status: number;
-  let body: string;
+  let text: string;
   try {
-    const response = await send(`${url}${protocol.path(target)}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...(api === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}), ...(key ? protocol.headers(key) : {}) },
-      body: JSON.stringify(protocol.body(target, request)),
+    const response = await send(`${url}${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(api === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}), ...(key ? PROTOCOLS[api].headers(key) : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       // 跟随转向会把密钥带到别的地址
       redirect: 'manual',
       signal: AbortSignal.timeout(timeout),
     });
     status = response.status;
-    body = await response.text();
+    text = await response.text();
   } catch (e) {
     // 原来的错误可能带有请求内容，不往外传
     throw fail((e as Error).name === 'TimeoutError' ? `等待超过 ${Math.round(timeout / 1000)} 秒没有回应` : '连不上，请核对地址和网络');
   }
-  if (status < 200 || status >= 300) throw fail(refusal(status, body, key), [400, 413, 422].includes(status));
+  if (!body && status === 404) throw fail('这个地址没有提供模型列表，请核对接口和地址');
+  if (status < 200 || status >= 300) throw fail(refusal(status, text, key), [400, 413, 422].includes(status));
+  return text;
+}
+
+/** 列出这个地址能用的模型 */
+export async function fetchModelIds(place: Place, options: CallOptions = {}): Promise<string[]> {
+  const fail: Fail = (why) => new ModelCallError(`没有取到模型列表：${why}`);
+  const protocol = PROTOCOLS[place.api];
+  const body = await request(place, protocol.listPath(place.url), undefined, fail, options);
+  let found: string[] | null = null;
+  try {
+    found = protocol.list(object(JSON.parse(body)));
+  } catch { /* 下面一并说明 */ }
+  if (!found) throw fail('返回的内容不是这种接口的格式，请核对接口和地址');
+  const usable = [...new Set(found.filter(isModelId))].sort();
+  if (!usable.length) throw fail('对方没有列出任何模型，请核对密钥的权限');
+  return usable;
+}
+
+/** 返回答案正文。没有完整答案一律报错，不把半截内容当作结果 */
+export async function callModel(target: ModelTarget, question: ModelRequest, options: CallOptions = {}): Promise<string> {
+  const { api, key } = target;
+  const protocol = PROTOCOLS[api];
+  const fail: Fail = (why, rejected = false) => new ModelCallError(`调用没有成功：${why}`, rejected);
+  const unusable = (why: string) => new ModelAnswerError(`调用没有成功：${why}`);
+  const body = await request(target, protocol.path(target), protocol.body(target, question), fail, options);
   let answer: Answer | null = null;
   try {
     answer = protocol.read(object(JSON.parse(body)));
