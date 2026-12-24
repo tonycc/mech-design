@@ -26,7 +26,7 @@ const describe = (value: unknown): string => {
 
 async function run({ entry, input }: SolverTask): Promise<SolverMessage> {
   // 看门狗就绪后才导入：求解器一旦死循环，就来不及再启动
-  await once(watchdog, 'message');
+  await watching;
   await send({ stage: 'loading' });
   const { solve } = (await import(pathToFileURL(entry).href)) as { solve?: Solve };
   if (typeof solve !== 'function') return { failure: '没有导出 solve 函数' };
@@ -40,6 +40,8 @@ async function run({ entry, input }: SolverTask): Promise<SolverMessage> {
 }
 
 const watchdog = new Worker(new URL('./solver-watchdog.ts', import.meta.url), { workerData: Number(process.argv[2]) });
+// 立即开始等：就绪的消息可能比任务先到，到时再等就错过了
+const watching = once(watchdog, 'message');
 
 const fail = (e: unknown) => send({ failure: `自检出错：${reason(e)}` });
 process.on('uncaughtException', fail);

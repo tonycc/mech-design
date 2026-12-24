@@ -72,6 +72,8 @@ function runSolver(task: SolverTask, timeoutMs: number): Promise<Result> {
       resolve(result ?? { failure: fallback });
     };
     process.once('exit', kill);
+    // 开始导入前也要计时，免得子进程没有启动好就一直等
+    timer = setTimeout(() => settle({ failure: `自检出错：子进程 ${SOLVER_TIMEOUT_MS / 1000} 秒没有启动好，已终止；请重试` }), SOLVER_TIMEOUT_MS);
     child.on('message', (message: SolverMessage) => {
       if (!('stage' in message)) return settle(message);
       clearTimeout(timer);
