@@ -40,7 +40,7 @@ export async function getCatalog(db: Db) {
         id: v.domainId,
         name: v.name,
         slots: v.componentSlots.map((id) => ({ id, name: v.slotNames[id] ?? id })),
-        terms: v.structureTerms.map((t) => ({ id: t.id, name: t.name, shortName: termLabel(t, true) })),
+        terms: v.structureTerms.map((t) => ({ id: t.id, name: t.name, shortName: termLabel(t, true), candidate: Boolean(t.candidate) })),
         symptoms: v.symptomTags,
         // 一个家族可以属于多个品类，各处都列
         families: [...new Map(documents.filter((d) => d.domainSlots[v.domainId]?.length).map(({ familyId, title, assigneeOrAuthor }) => [familyId, { familyId, title, assigneeOrAuthor }])).values()],

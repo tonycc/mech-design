@@ -5,6 +5,8 @@ import { type Api, saveApi } from '../lib/api.ts';
 const props = defineProps<{ term: Api['terms']['candidates'][number] }>();
 defineEmits<{ close: [] }>();
 
+const doubts = props.term.sources.flatMap((s) => s.doubts.map((x) => `${s.publication} 权利要求 ${s.claimNo}：${x}`));
+
 /** 作为新用语；用语编号里不会有 #，不会混淆 */
 const NEW = '#new';
 const choice = ref('');
@@ -39,6 +41,7 @@ async function save() {
   <ElDialog v-model="visible" :title="term.name" width="min(480px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="$emit('close')">
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
+      <ElAlert v-if="doubts.length" type="warning" :closable="false" title="复核有疑问" class="failure"><div class="doubts" tabindex="0"><div v-for="x in doubts" :key="x">{{ x }}</div></div></ElAlert>
       <ElFormItem label="处理方式" :error="errors.choice">
         <ElSelect v-model="choice" filterable @change="sameScope = false; errors = {}">
           <ElOption :value="NEW" label="作为新用语" />
@@ -56,5 +59,6 @@ async function save() {
 
 <style scoped>
 .failure { margin-bottom: var(--spacing-card); white-space: pre-line; }
+.doubts { max-height: 160px; overflow-y: auto; }
 .actions { display: flex; justify-content: flex-end; }
 </style>

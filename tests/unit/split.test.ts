@@ -74,16 +74,68 @@ it('连不上模型时直接停下，不记为拆解失败', async () => {
   await expect(run(model({ split: [() => { throw new ModelCallError('连不上'); }] }).ask)).rejects.toThrow('连不上');
 });
 
-it('复核不通过时重拆；漏了结论的不算通过', async () => {
-  const reject = (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { id: e.id, ok: false, problem: '多写了油槽' })) });
-  const m = model({ review: [reject, pass] });
-  expect((await run(m.ask)).claims).toHaveLength(2);
-  expect(m.asked[2]).toMatchObject({ step: 'split', prompt: expect.stringContaining('US-C1-F1：多写了油槽') });
-  expect((await run(model({ review: [reject] }).ask)).problem).toContain('多写了油槽');
+/** 复核时只改第一个要件的结论 */
+const judge = (change: object) => (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, ...change })) });
+const first = good().claims[0]!.elements[0]!;
+const fix = (elements: object[], id = 'US-C1-F1', new_terms: object[] = []) => ({ fixes: [{ id, elements }], new_terms });
+
+it('复核不通过时只改没有通过的要件，其余保留，也不再复核；漏了结论的不算通过', async () => {
+  const reject = judge({ ok: false, problem: '多写了油槽' });
+  const m = model({ split: [good(), fix([{ ...first, feature: '改过的译述' }])], review: [reject, pass] });
+  const out = await run(m.ask);
+  const [head, ...rest] = done.independent_claims[0]!.elements;
+  expect(out.claims).toEqual([{ claim_no: 1, elements: [{ ...head, feature: '改过的译述' }, ...rest] }, ...done.independent_claims.slice(1)]);
+  expect(m.asked[2]).toMatchObject({ step: 'split', prompt: expect.stringContaining('"problem": "多写了油槽"') });
+  expect([...m.asked[3]!.prompt.matchAll(/"id": "([^"]+)"/g)].map((x) => x[1])).toEqual(['US-C1-F1']);
+  const never = model({ split: [good(), fix([first])], review: [reject] });
+  expect((await run(never.ask)).problem).toContain('要件 US-C1-F1：多写了油槽');
+  expect(never.count('split')).toBe(3);
   const silent = model({ review: [{ elements: [] }] });
   expect((await run(silent.ask)).problem).toContain('没有给出 US-C1-F1');
   // 复核自己答不好，重拆没有用
   expect([silent.count('split'), silent.count('review')]).toEqual([1, 2]);
+});
+
+it('修改时可以把一个要件拆成几个，后面的编号顺延', async () => {
+  const cut = first.quote.indexOf(' ', 10);
+  const parts = [first.quote.slice(0, cut), first.quote.slice(cut)].map((quote) => ({ ...first, quote }));
+  const out = await run(model({ split: [good(), fix(parts)], review: [judge({ ok: false }), pass] }).ask);
+  const ids = out.claims![0]!.elements.map((e) => e.id);
+  expect(ids).toEqual(ids.map((_, i) => `US-C1-F${i + 1}`));
+  expect(ids).toHaveLength(done.independent_claims[0]!.elements.length + 1);
+});
+
+it.each([
+  ['改了别的要件', fix([first], 'US-C1-F2'), '不用修改'],
+  ['没有给出修改', { fixes: [] }, '没有给出要件 US-C1-F1 的修改'],
+  ['引文与原来的不同', fix([{ ...first, quote: claim(2) }]), 'DEPENDENT_CLAIM_POLLUTION'],
+  ['漏了一段引文', fix([{ ...first, quote: first.quote.slice(0, 10) }]), '不等于全文'],
+  ['用语不在清单里', fix([{ ...first, terms: ['nope'] }]), '用语 nope 不在清单里'],
+])('修改时%s的不接受，带着原因再改', async (_, bad, reason) => {
+  const m = model({ split: [good(), bad, fix([first])], review: [judge({ ok: false }), pass] });
+  expect((await run(m.ask)).claims).toHaveLength(2);
+  expect(m.asked[3]).toMatchObject({ step: 'split', prompt: expect.stringContaining(reason) });
+});
+
+it('正式用语不符的退回；候选用语不够准确的照常通过，记下疑问', async () => {
+  const [formal] = first.terms;
+  const wrong = { wrong_terms: [formal], term_problem: '范围更宽' };
+  const m = model({ split: [good(), fix([{ ...first, terms: ['pair'] }], undefined, [{ id: 'pair', kind: '功能', name: '成对转动' }])], review: [judge(wrong), judge({ wrong_terms: ['pair'], term_problem: '名称不够准确' })] });
+  const out = await run(m.ask);
+  expect(m.count('split')).toBe(2);
+  expect(m.asked[2]!.prompt).toContain('范围更宽');
+  expect(out.claims![0]!.elements[0]).toMatchObject({ structure_terms: ['pair'], term_doubt: '名称不够准确' });
+  expect(out.terms.map((t) => [t.id, t.kind])).toEqual([['pair', '功能']]);
+  // 正式和候选都有时，错的是正式用语仍要退回；要件只有正式用语、又漏了主要结构的也退回
+  const mixed = changed((a) => { a.claims[0]!.elements[0]!.terms.push('pair'); a.new_terms = [{ id: 'pair', kind: '功能', name: '成对转动' }]; });
+  expect((await run(model({ split: [mixed, fix([first])], review: [judge(wrong)] }).ask)).problem).toContain('范围更宽');
+  expect((await run(model({ split: [good(), fix([first])], review: [judge({ term_problem: '没有对应转动的用语' })] }).ask)).problem).toContain('没有对应转动');
+});
+
+it('复核写了该要件没有列出的用语编号，再问一次', async () => {
+  const m = model({ review: [judge({ wrong_terms: ['nope'] }), pass] });
+  expect((await run(m.ask)).claims).toHaveLength(2);
+  expect(m.asked[2]).toMatchObject({ step: 'review', prompt: expect.stringContaining('没有列出的编号') });
 });
 
 it('没有现成用语的列为候选；叫法相同的用现有的，编号不与别处重复', async () => {
@@ -144,6 +196,8 @@ it('写入的引文是原文的一段，空白以原文为准', () => {
   const own = { ...text, claims: [{ claim_no: 1, kind: 'independent' as const, refers_to: [], text: original, hash: textHash(original) }] };
   expect(auditQuotes(1, slices.map((q, i) => ({ id: `F${i}`, source_clause_quote: q })), own)).toEqual([]);
   expect(claimContentHash(original, [])).toBe(claimContentHash(original.trim(), []));
+  const [e] = done.independent_claims[0]!.elements;
+  expect(claimContentHash(original, [{ ...e!, term_doubt: '疑问' }])).toBe(claimContentHash(original, [e!]));
 });
 
 it('处理方法页把这几步标为已开放', () => {

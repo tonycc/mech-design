@@ -7,7 +7,7 @@ import PageState from '../components/PageState.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, LIGHT_NAME, VERDICT_NAME } from '../lib/labels.ts';
-import { decisiveTerms } from '../lib/verdict.ts';
+import { decisiveSummary } from '../lib/verdict.ts';
 import { pageTitle, places, scope, slotName } from '../lib/state.ts';
 
 const route = useRoute();
@@ -51,7 +51,7 @@ const failures = (row: Row) => row.related.filter((k) => k.kind === 'failure_mod
                   <template v-for="x in cells(row, c)" :key="x.docId">
                     <RouterLink v-if="!x.comparison" class="result" :to="`/patent/${encodeURIComponent(x.docId)}`"><span class="dot dot--WHITE" />{{ x.reason }}</RouterLink>
                     <RouterLink v-else class="result" :class="x.comparison.verdict" :to="`/structure/${row.structure.recordId}/${c}`">
-                      <b><span class="dot" :class="`dot--${x.light}`" role="img" :title="`${LIGHT_NAME[x.light]} ${x.reason}`" :aria-label="`${LIGHT_NAME[x.light]} ${x.reason}`" />{{ VERDICT_NAME[x.comparison.verdict] }}</b>{{ decisiveTerms(x.comparison) }}
+                      <b><span class="dot" :class="`dot--${x.light}`" role="img" :title="`${LIGHT_NAME[x.light]} ${x.reason}`" :aria-label="`${LIGHT_NAME[x.light]} ${x.reason}`" />{{ VERDICT_NAME[x.comparison.verdict] }}</b>{{ decisiveSummary(x.comparison) }}
                     </RouterLink>
                   </template>
                 </template>

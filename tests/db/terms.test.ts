@@ -78,7 +78,7 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
   const { candidates, domains } = await get('terms', 'terms');
   expect(candidates).toEqual([{
     id: 'conical_pin_tip', name: '圆锥销尖', domain: '合页（虚构示例）',
-    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2' }],
+    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', doubts: [] }],
     targets: ['two_leaves', 'pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end'].map((id) => ({ id, name: expect.any(String) })),
   }]);
   expect(domains.flatMap((d) => d.terms).map((t) => t.id)).not.toContain('conical_pin_tip');
@@ -88,6 +88,12 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
   const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
   expect(pressed.comparison!.claims.flatMap((c) => c.terms)).toEqual(['conical_pin_tip']);
   expect(pressed.comparison!.verdict).toBe('depends');
+});
+
+it('复核对候选用语的疑问写入记录后，处理时能看到', async () => {
+  swap(US, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释', '[pin_joins_leaves, conical_pin_tip]\n        term_doubt: "引文没有限定圆锥"');
+  await importLibrary(db, readLibrary(copy.root));
+  expect((await get('terms', 'terms')).candidates[0]!.sources).toEqual([{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', doubts: ['引文没有限定圆锥'] }]);
 });
 
 it('并入后门户显示正式用语，要件改用它，其余文字和注释不变', async () => {

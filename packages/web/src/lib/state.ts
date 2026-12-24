@@ -47,7 +47,9 @@ export async function loadCatalog() {
 export const domains = computed(() => catalog.value?.domains.filter((d) => d.slots.length) ?? []);
 export const domainName = (id: string) => catalog.value?.domains.find((d) => d.id === id)?.name ?? id;
 export const slotName = (domain: string, slot: string) => catalog.value?.domains.find((d) => d.id === domain)?.slots.find((s) => s.id === slot)?.name ?? slot;
-export const shortTerm = (id: string) => catalog.value?.domains.flatMap((d) => d.terms).find((t) => t.id === id)?.shortName ?? id;
+const termOf = (id: string) => catalog.value?.domains.flatMap((d) => d.terms).find((t) => t.id === id);
+export const shortTerm = (id: string) => termOf(id)?.shortName ?? id;
+export const isCandidate = (id: string) => termOf(id)?.candidate ?? false;
 
 /** 内容决定的顶栏标题；换页时清空 */
 export const pageTitle = ref('');

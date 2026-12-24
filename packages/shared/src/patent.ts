@@ -67,6 +67,8 @@ export const ClaimElement = z.strictObject({
   source_clause_quote: nonEmpty,
   feature: nonEmpty,
   structure_terms: z.array(nonEmpty).min(1),
+  /** 复核认为候选用语不够准确的地方，处理候选用语时参考 */
+  term_doubt: nonEmpty.optional(),
   genus_term: nonEmpty.optional(),
   covered_mechanical_species: z.array(nonEmpty).optional(),
   is_prior_art_baseline: z.boolean().optional(),

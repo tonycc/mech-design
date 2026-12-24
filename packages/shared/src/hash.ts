@@ -16,7 +16,7 @@ export const claimContentHash = (text: string, elements: readonly ClaimElement[]
   sha(
     JSON.stringify([
       stripBlank(text),
-      (elements ?? []).map(({ structure_terms: _, source_clause_quote, ...rest }) => ({ ...rest, quote: stripBlank(source_clause_quote) })),
+      (elements ?? []).map(({ structure_terms: _, term_doubt: __, source_clause_quote, ...rest }) => ({ ...rest, quote: stripBlank(source_clause_quote) })),
     ]),
   );
 
