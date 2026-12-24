@@ -21,7 +21,7 @@ const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('
 const clock = (d: Date) => d.toLocaleString('zh-CN', { hour12: false });
 
 /** 先写到旁边再改名，中途退出不会留下半个文件 */
-export function writeWhole(path: string, content: string): void {
+export function writeWhole(path: string, content: string | Buffer): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(`${path}.part`, content);
   renameSync(`${path}.part`, path);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChatDotSquare, Collection, Connection, Cpu, Coin, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Timer } from '@element-plus/icons-vue';
+import { ChatDotSquare, Collection, Connection, Cpu, Coin, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Timer, Upload } from '@element-plus/icons-vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { catalog, pageTitle } from '../lib/state.ts';
@@ -20,7 +20,7 @@ const back = () => (window.history.state?.back ? router.back() : router.push(par
 const groups = computed(() => [
   ...(catalog.value?.collection ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),
   { name: '知识库', items: [{ key: 'kb', name: '目录', icon: Collection }, { key: 'knowledge', name: '设计知识', icon: Opportunity }] },
-  ...(catalog.value?.collection ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
+  ...(catalog.value?.collection ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'upload', name: '上传与导入', icon: Upload }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
   { name: '系统', items: [...(catalog.value?.collection ? [{ key: 'models', name: '大模型', icon: ChatDotSquare }] : []), { key: '', name: 'MCP 接入', icon: Connection }] },
   { name: '设计项目', items: [{ key: '', name: '智能体设计', icon: Cpu }, { key: '', name: '独立审查', icon: Finished }, { key: '', name: '样机实测', icon: Lock }] },
 ]);

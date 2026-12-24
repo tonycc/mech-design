@@ -36,7 +36,7 @@ export const METHODS: Record<'patent' | 'document', { name: string; steps: Metho
   document: {
     name: '论文、标准与手册',
     steps: [
-      step('保存原件', '程序', '按校验值去重', '提示已有同一文件'),
+      step('保存原件', '程序', '按校验值去重', '提示已有同一文件', true),
       byModel('scan', '只处理扫描件', '识别不清的页列出来'),
       step('提取文字', '程序', '每页都有文字', '没有文字的页列出来'),
       byModel('conclusions', '每条只说一件事', '自动重拆'),

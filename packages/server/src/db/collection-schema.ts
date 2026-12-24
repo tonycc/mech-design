@@ -1,4 +1,6 @@
-import { BACKGROUND_KINDS, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, SCHEDULE_KINDS, SOURCE_STATES } from '@mech-design/shared';
+import {
+  BACKGROUND_KINDS, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, SCHEDULE_KINDS, SOURCE_STATES, UPLOAD_FORMATS, UPLOAD_KINDS,
+} from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
@@ -35,8 +37,8 @@ export const ingestJobs = pgTable(
     kind: text('kind', { enum: JOB_KINDS }).notNull(),
     /** 手动抓取的为输入的专利号，其余为家族编号 */
     request: text('request').notNull(),
-    /** 抓取时指明的品类和部位，重试时照用 */
-    place: jsonb('place').$type<{ domain?: string; slots?: string[] }>().notNull().default({}),
+    /** 抓取或上传时指明的品类、部位、上传记录与检索式，重试时照用 */
+    place: jsonb('place').$type<{ domain?: string; slots?: string[]; uploadId?: number; query?: string }>().notNull().default({}),
     state: text('state', { enum: JOB_STATES }).notNull(),
     /** 正在做或停在哪一步 */
     step: text('step', { enum: JOB_STEPS }).notNull(),
@@ -195,4 +197,38 @@ export const modelSteps = pgTable(
     modelId: integer('model_id').notNull().references(() => modelSettings.id, { onDelete: 'cascade' }),
   },
   (t) => [oneOf('model_step_valid', t.step, MODEL_STEPS)],
+);
+
+/** 通过页面上传的文件或登记的外部出处。原件存在 raw/，不进 Git */
+export const uploadedFiles = pgTable(
+  'uploaded_files',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    /** 非专利来源的引用编号，如 REF-001；专利原件为空 */
+    refId: text('ref_id').unique('uploaded_files_ref_id_unique'),
+    domainId: text('domain_id').notNull(),
+    kind: text('kind', { enum: UPLOAD_KINDS }).notNull(),
+    /** 原始文件名；只登记链接时为空 */
+    fileName: text('file_name'),
+    /** 文件格式；只登记链接时为空 */
+    format: text('format', { enum: UPLOAD_FORMATS }),
+    /** 存入 raw/ 后的相对路径；只登记链接时为空 */
+    path: text('path'),
+    /** 文件内容 SHA-256，用于去重；只登记链接时为空 */
+    sha256: text('sha256').unique('uploaded_files_sha256_unique'),
+    /** 专利原件对应的公开号 */
+    publication: text('publication'),
+    title: text('title').notNull(),
+    authorOrPublisher: text('author_or_publisher'),
+    edition: text('edition'),
+    url: text('url'),
+    jobId: integer('job_id').references(() => ingestJobs.id),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf('uploaded_file_kind_valid', t.kind, UPLOAD_KINDS),
+    oneOf('uploaded_file_format_valid', t.format, UPLOAD_FORMATS),
+    index('uploaded_files_domain').on(t.domainId),
+    index('uploaded_files_publication').on(t.publication),
+  ],
 );
