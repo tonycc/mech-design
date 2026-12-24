@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { claimContentHash, textHash } from '@mech-design/shared';
 import { checkLibrary, languageProblem, mentionedClaims, readLibrary } from '@mech-design/wiki-compiler';
+import { stringify } from 'yaml';
 import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
 
 const errors = (root: string) => checkLibrary(readLibrary(root)).filter((i) => i.level === 'error').map((i) => `${i.where}  ${i.message}`);
@@ -103,6 +104,8 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['记录编号重复', KNOWLEDGE, (d) => { d.knowledge[1].record_id = 'DK-DEMO-001'; }, '记录编号 DK-DEMO-001 重复'],
   ['知识的部位不存在', KNOWLEDGE, (d) => { d.knowledge[1].applies_to.component_slots = ['x_slot']; }, '功能部位 x_slot 不存在'],
   ['知识的子构型不存在', KNOWLEDGE, (d) => { d.knowledge[1].applies_to.architectures = ['x_arch']; }, '子构型 x_arch 不存在'],
+  ['知识写错子构型', KNOWLEDGE, (d) => { d.knowledge[0].sub_architecture = 'x_arch'; }, 'DK-DEMO-001 的子构型 x_arch 不存在'],
+  ['同一指标混用单位', KNOWLEDGE, (d) => { d.knowledge.push({ ...d.knowledge[0], record_id: 'DK-DEMO-003', value: 50, unit: 'um' }); }, `指标 pin_clearance 混用单位：DK-DEMO-003（${KNOWLEDGE}）用 um，DK-DEMO-001（${KNOWLEDGE}）用 mm`],
   ['结构用了不存在的标准用语', STRUCTURES, (d) => { d.knowledge[0].structure_terms.no_such_term = 'yes'; }, 'ST-DEMO-001 的标准用语 no_such_term 不存在'],
   ['结构的部位不存在', STRUCTURES, (d) => { d.knowledge[0].applies_to.component_slots = ['x_slot']; }, 'ST-DEMO-001 的功能部位 x_slot 不存在'],
   ['结构的相关记录不存在', STRUCTURES, (d) => { d.knowledge[0].related_records = ['DK-NONE']; }, '相关记录 DK-NONE 不存在'],
@@ -172,6 +175,59 @@ describe('不合格的记录会被拦下', () => {
     copy.edit(KNOWLEDGE, (d) => { d.knowledge[1].symptom_tags = []; });
     expect(errors(copy.root)).toEqual([]);
     expect(checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'warning').map((i) => i.message)).toContain('故障现象 leaf_sagging 没有对应的失效模式，按现象只能查到专利');
+  });
+  describe('通用知识的部位和子构型须是某个品类登记过的', () => {
+    const COMMON_KNOWLEDGE = 'common/records/knowledge/basics.yaml';
+    beforeEach(() => {
+      mkdirSync(copy.path('common/records/knowledge'), { recursive: true });
+      renameSync(copy.path(KNOWLEDGE), copy.path(COMMON_KNOWLEDGE));
+      // 另一品类没有定出子构型，不影响按已定出的查
+      mkdirSync(copy.path('domains/demo-two'));
+      copy.write('domains/demo-two/domain_schema.yaml', 'name: 另一品类\ncomponent_slots: [{id: slot_two, name: 部位二}]\nstructure_terms: []\n');
+    });
+    it('用任一品类的部位都可以', () => {
+      copy.edit(COMMON_KNOWLEDGE, (d) => { d.knowledge[1].applies_to.component_slots = ['pin_joint', 'slot_two']; });
+      expect(errors(copy.root)).toEqual([]);
+    });
+    it.each([
+      ['部位', (d: any) => { d.knowledge[1].applies_to.component_slots = ['x_slot']; }, 'DK-DEMO-002 的功能部位 x_slot 不存在'],
+      ['适用的子构型', (d: any) => { d.knowledge[1].applies_to.architectures = ['x_arch']; }, 'DK-DEMO-002 的子构型 x_arch 不存在'],
+      ['所属的子构型', (d: any) => { d.knowledge[0].sub_architecture = 'x_arch'; }, 'DK-DEMO-001 的子构型 x_arch 不存在'],
+    ])('写错%s', (_name, change, message) => {
+      expect(errors(copy.edit(COMMON_KNOWLEDGE, change).root).join('\n')).toContain(message);
+    });
+    it('同一指标在通用和品类里用了不同单位', () => {
+      copy.write(KNOWLEDGE, stringify({ knowledge: [{ record_id: 'DK-DEMO-003', kind: 'baseline', statement: '另一处间隙', metric: 'pin_clearance', value: 50, unit: 'um', sources: ['US90000001#description'], conditions: '虚构示例', credibility: '虚构示例', reviewed_by: null }] }));
+      expect(errors(copy.root).join('\n')).toContain(`指标 pin_clearance 混用单位：DK-DEMO-001（${COMMON_KNOWLEDGE}）用 mm，DK-DEMO-003（${KNOWLEDGE}）用 um`);
+    });
+  });
+  it('品类没有定出子构型时，品类的知识不查子构型；通用知识也没有可查的就不查', () => {
+    copy.edit(SCHEMA, (d) => {
+      delete d.sub_architectures;
+      for (const s of d.structure_options) delete s.sub_architectures;
+    });
+    copy.edit(KNOWLEDGE, (d) => { d.knowledge[0].sub_architecture = 'any_arch'; });
+    copy.edit(FAM, (d) => { d.applicable_architectures = ['any_arch']; });
+    expect(errors(copy.root).filter((e) => e.includes('子构型'))).toEqual([]);
+  });
+  describe('两个品类共用的家族', () => {
+    const shared = (schema: string) => {
+      mkdirSync(copy.path('domains/demo-two'));
+      copy.write('domains/demo-two/domain_schema.yaml', `name: 另一品类\ncomponent_slots: [{id: slot_two, name: 部位二}]\nstructure_terms: []\n${schema}`);
+      copy.edit(US, (d) => { d.domain_slots['demo-two'] = ['slot_two']; });
+    };
+    it('都定出了子构型时，写错的报错', () => {
+      shared('sub_architectures: [{id: arch_two}]\n');
+      copy.edit(FAM, (d) => { d.applicable_architectures = ['butt_hinge', 'x_arch']; });
+      const found = errors(copy.root);
+      expect(found.join('\n')).toContain('相关品类都没有子构型 x_arch');
+      expect(found.join('\n')).not.toContain('butt_hinge');
+    });
+    it('有一个品类没有定出子构型时不查', () => {
+      shared('');
+      copy.edit(FAM, (d) => { d.applicable_architectures = ['x_arch']; });
+      expect(errors(copy.root)).toEqual([]);
+    });
   });
   it('结构方案放进通用部分', () => {
     mkdirSync(copy.path('common/records/knowledge'), { recursive: true });

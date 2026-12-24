@@ -126,10 +126,16 @@ function checkFamily(library: Library, { where, packageId, record, patents }: Fa
   const symptoms = new Set([...domains].flatMap((d) => library.vocabularies.get(d)?.symptoms ?? []).map((s) => s.id));
   for (const s of record.symptom_tags) if (!symptoms.has(s)) error(where, `相关品类都没有登记故障现象 ${s}`);
   // 家族可由多个品类共用，子构型只要其中一个品类有即可；有品类尚未定出子构型时不查
-  const known = [...domains].map((d) => library.vocabularies.get(d)?.architectures);
-  if (known.every((k) => k !== undefined)) {
+  const known = [...domains].map((d) => architecturesOf(library, d));
+  if (known.length && known.every((k) => k !== undefined)) {
     for (const a of record.applicable_architectures) if (!known.some((k) => k.has(a))) error(where, `相关品类都没有子构型 ${a}`);
   }
+}
+
+/** 品类定出的子构型；没有定出（含写成空表）时为 undefined */
+function architecturesOf(library: Library, packageId: string): Set<string> | undefined {
+  const known = library.vocabularies.get(packageId)?.architectures;
+  return known?.size ? known : undefined;
 }
 
 function checkPatent(library: Library, family: Family, { where, record, text }: PatentFile, error: Report, warn: Report) {
@@ -270,8 +276,20 @@ function checkKnowledge(library: Library, error: Report) {
     if (docs.has(record.ref_id)) error(where, `来源编号 ${record.ref_id} 与专利编号相同`);
     references.set(record.ref_id, where);
   }
+  // 通用知识不属于某个品类，部位和子构型须是某个品类登记过的
+  const allSlots = new Set([...library.vocabularies.values()].flatMap((v) => [...v.slots]));
+  const allArchitectures = new Set([...library.vocabularies.keys()].flatMap((d) => [...(architecturesOf(library, d) ?? [])]));
+  // 同一指标全库只用一种单位，不做换算，否则数值无法直接比较
+  const units = new Map<string, { unit: string; recordId: string; where: string }>();
   const seen = new Map<string, string>();
   for (const { where, packageId, record } of library.knowledge) {
+    if (record.metric !== undefined && record.unit !== undefined) {
+      const first = units.get(record.metric);
+      if (!first) units.set(record.metric, { unit: record.unit, recordId: record.record_id, where });
+      else if (first.unit !== record.unit) {
+        error(where, `指标 ${record.metric} 混用单位：${record.record_id}（${where}）用 ${record.unit}，${first.recordId}（${first.where}）用 ${first.unit}`);
+      }
+    }
     const first = seen.get(record.record_id);
     if (first !== undefined) error(where, `记录编号 ${record.record_id} 重复，另一处在 ${first}`);
     seen.set(record.record_id, where);
@@ -314,10 +332,16 @@ function checkKnowledge(library: Library, error: Report) {
     }
     // 结构按品类和部位查，放在通用部分就查不到
     if (packageId === COMMON && record.kind === 'structure') error(where, `${record.record_id} 是结构方案，须放在所属品类里`);
-    if (packageId !== COMMON && record.applies_to) {
-      for (const s of record.applies_to.component_slots) if (!vocabulary?.slots.has(s)) error(where, `${record.record_id} 的功能部位 ${s} 不存在`);
+    // 品类没有定出子构型时不查，通用知识按所有品类的子构型查
+    const architectures = packageId === COMMON ? (allArchitectures.size ? allArchitectures : undefined) : architecturesOf(library, packageId);
+    const slots = packageId === COMMON ? allSlots : vocabulary?.slots;
+    if (record.sub_architecture !== undefined && architectures && !architectures.has(record.sub_architecture)) {
+      error(where, `${record.record_id} 的子构型 ${record.sub_architecture} 不存在`);
+    }
+    if (record.applies_to) {
+      for (const s of record.applies_to.component_slots) if (!slots?.has(s)) error(where, `${record.record_id} 的功能部位 ${s} 不存在`);
       for (const a of record.applies_to.architectures) {
-        if (vocabulary?.architectures && !vocabulary.architectures.has(a)) error(where, `${record.record_id} 的子构型 ${a} 不存在`);
+        if (architectures && !architectures.has(a)) error(where, `${record.record_id} 的子构型 ${a} 不存在`);
       }
     }
   }
