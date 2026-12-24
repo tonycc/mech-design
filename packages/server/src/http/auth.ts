@@ -1,6 +1,6 @@
 import { can, type Permission } from '@mech-design/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { findSession, SESSION_DAYS, type SessionUser } from '../db/accounts.ts';
+import { findSession, type Session, SESSION_DAYS } from '../db/accounts.ts';
 import { type Db, UserError } from '../db/client.ts';
 
 /** 路由需要的权限；public 不用登录，只给登录接口和页面文件 */
@@ -10,7 +10,7 @@ declare module 'fastify' {
     allow?: Access;
   }
   interface FastifyRequest {
-    session: { user: SessionUser; token: string } | null;
+    session: Session | null;
   }
   interface FastifyInstance {
     /** 已注册的全部路由，供测试逐条核对 */
@@ -37,17 +37,21 @@ export function guard(app: FastifyInstance, db: Db, cookie: string) {
     const missing = declared.filter((r) => !r.config?.allow);
     if (missing.length) throw new Error(`路由没有声明权限：${missing.map((r) => `${r.method} ${r.url}`).join('、')}`);
   });
-  app.addHook('onRequest', async (request) => {
-    if (!['GET', 'HEAD'].includes(request.method) && !sameOrigin(request)) throw refuse(403, '请在门户页面里操作');
+  const authorize = async (request: FastifyRequest, token: string | undefined) => {
     const { allow } = request.routeOptions.config;
-    if (allow === 'public') return;
-    const token = readCookie(request.headers.cookie, cookie);
     const user = token && (await findSession(db, token));
     if (!token || !user) throw refuse(401, '请先登录');
     request.session = { user, token };
     // 没有这个地址时，登录后才说没有找到
-    if (request.is404) return;
-    if (!allow || !can(user.role, allow)) throw refuse(403, '你的账号没有这个权限');
+    if (!request.is404 && (!allow || allow === 'public' || !can(user.role, allow))) throw refuse(403, '你的账号没有这个权限');
+  };
+  app.addHook('onRequest', async (request) => {
+    if (!['GET', 'HEAD'].includes(request.method) && !sameOrigin(request)) throw refuse(403, '请在门户页面里操作');
+    if (request.routeOptions.config.allow !== 'public') await authorize(request, readCookie(request.headers.cookie, cookie));
+  });
+  // 请求内容可能传得很慢，读完时登录或许已经失效，写入前再查一次
+  app.addHook('preHandler', async (request) => {
+    if (request.session && !['GET', 'HEAD'].includes(request.method)) await authorize(request, request.session.token);
   });
   const write = (reply: FastifyReply, value: string, maxAge: number) =>
     reply.header('set-cookie', `${cookie}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`);
@@ -70,21 +74,21 @@ const WAIT_MS = 60_000;
 /** 记的账号太多时先忘掉最早的，免得占满内存 */
 const REMEMBERED = 10_000;
 
-/** 同一账号连续错 5 次，等 1 分钟。不存在的账号也一样，免得能试出哪些账号存在。请求都从本机转来，按来源地址限制没有用 */
+/** 同一个 key 连续错 5 次，等 1 分钟。不存在的账号也一样，免得能试出哪些账号存在。请求都从本机转来，按来源地址限制没有用 */
 export function limitTries(now: () => number = Date.now) {
   const tries = new Map<string, { count: number; until: number }>();
-  return async <T>(username: string, work: () => Promise<T>): Promise<T> => {
-    let mine = tries.get(username);
+  return async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+    let mine = tries.get(key);
     if (!mine || mine.until <= now()) mine = { count: 0, until: 0 };
     if (mine.count >= TRIES) throw refuse(429, '密码错误次数过多，请 1 分钟后再试');
     // 先记一次再核对，同时发来的多个请求也不能多试
     mine.count += 1;
     mine.until = now() + WAIT_MS;
-    tries.delete(username);
-    tries.set(username, mine);
+    tries.delete(key);
+    tries.set(key, mine);
     if (tries.size > REMEMBERED) tries.delete(tries.keys().next().value!);
     const result = await work();
-    tries.delete(username);
+    tries.delete(key);
     return result;
   };
 }

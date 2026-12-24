@@ -37,8 +37,7 @@ async function leave() {
   try {
     await logOut();
   } catch (e) {
-    // 会话已经失效的，也算退出了
-    if (user.value) return void ElMessage.error((e as Error).message);
+    return void ElMessage.error((e as Error).message);
   }
   await router.replace('/');
 }

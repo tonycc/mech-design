@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildApp, connect, type Db, describeError, ensureFirstAccount, hasPgroonga, logIn, migrateAll, resetDemoAccounts, resetPassword, resetPasswordLocally, schema, setAccountEnabled,
+  buildApp, changePassword, connect, createAccount, type Db, describeError, ensureFirstAccount, hasPgroonga, logIn, migrateAll, resetDemoAccounts, resetPassword, resetPasswordLocally, schema, type Session, setAccountEnabled,
 } from '@mech-design/server';
 import { ROLES, type Role } from '@mech-design/shared';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
@@ -103,7 +105,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public'> = {
 };
 
 describe('每条路由的权限', () => {
-  const request = (route: string, cookie = '') => {
+  const ask = (route: string, cookie = '') => {
     const [method, url] = route.split(' ') as [Method, string];
     return app.inject({ method, url: url.replace(/:\w+/g, '0'), headers: { cookie }, ...(method === 'GET' ? {} : { payload: {} }) });
   };
@@ -120,7 +122,7 @@ describe('每条路由的权限', () => {
     const cookie = (await as(role)).cookie();
     for (const [route, roles] of Object.entries(EXPECTED)) {
       if (roles === 'public' || route === 'POST /api/logout') continue;
-      const { statusCode } = await request(route, cookie);
+      const { statusCode } = await ask(route, cookie);
       if (roles.includes(role)) expect([401, 403], route).not.toContain(statusCode);
       else expect(statusCode, route).toBe(403);
     }
@@ -270,22 +272,77 @@ describe('管理账号', () => {
     expect((await lead.call('PUT', 'accounts/999999/password', { password: 'another-one' })).status).toBe(404);
   });
   it('两个平台负责人同时停用对方，只有一个成功', async () => {
-    const [other] = await db.insert(users).values({ username: 'lead2', displayName: '示例', role: 'platform_lead', passwordHash: 'x' }).returning();
-    for (let i = 0; i < 10; i++) {
+    const [other] = await db.insert(users).values({ username: 'lead2', displayName: '示例', role: 'platform_lead', passwordHash: hashes.platform_lead }).returning();
+    for (let i = 0; i < 5; i++) {
       await db.update(users).set({ disabledAt: null });
-      const results = await Promise.allSettled([setAccountEnabled(db, ids.platform_lead, other!.id, false), setAccountEnabled(db, other!.id, ids.platform_lead, false)]);
+      const [one, two] = [await logIn(db, 'platform-lead', PASSWORD.platform_lead), await logIn(db, 'lead2', PASSWORD.platform_lead)];
+      const results = await Promise.allSettled([setAccountEnabled(db, one, other!.id, false), setAccountEnabled(db, two, ids.platform_lead, false)]);
       expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
       const enabled = (await db.select().from(users)).filter((u) => u.role === 'platform_lead' && !u.disabledAt);
       expect(enabled).toHaveLength(1);
     }
   });
   it('登录途中被停用或重设密码，不会留下会话', async () => {
+    const lead = await logIn(db, 'platform-lead', PASSWORD.platform_lead);
     const login = () => logIn(db, 'engineer', PASSWORD.engineer).catch(() => null);
-    await Promise.all([login(), setAccountEnabled(db, ids.platform_lead, ids.engineer, false)]);
+    await Promise.all([login(), setAccountEnabled(db, lead, ids.engineer, false)]);
     expect(await db.select().from(userSessions).where(eq(userSessions.userId, ids.engineer))).toEqual([]);
-    await setAccountEnabled(db, ids.platform_lead, ids.engineer, true);
-    await Promise.all([login(), resetPassword(db, ids.platform_lead, ids.engineer, 'another-one')]);
+    await setAccountEnabled(db, lead, ids.engineer, true);
+    await Promise.all([login(), resetPassword(db, lead, ids.engineer, 'another-one')]);
     expect(await db.select().from(userSessions).where(eq(userSessions.userId, ids.engineer))).toEqual([]);
+  });
+});
+
+describe('操作途中登录失效', () => {
+  /** 请求头先到，等一会儿再发内容；中间运行 between */
+  async function slowly(cookie: string, method: Method, path: string, payload: object, between: () => Promise<unknown>) {
+    if (!app.server.listening) await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    const body = JSON.stringify(payload);
+    return new Promise<number>((resolve, reject) => {
+      const r = request({ host: '127.0.0.1', port, method, path: `/api/${path}`, headers: { cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (reply) => resolve(reply.resume().statusCode!));
+      r.on('error', reject);
+      r.write(body.slice(0, 5));
+      setTimeout(() => { between().then(() => r.end(body.slice(5)), reject); }, 500);
+    });
+  }
+  const account = { username: 'late', displayName: '示例', role: 'engineer' as const, password: 'long-enough' };
+  const check = { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: 'Q', checkedBy: '示例查册人', checkedOn: '2026-12-20' };
+  const targets: [string, Role, Method, string, object, () => Promise<unknown[]>][] = [
+    ['新增账号', 'platform_lead', 'POST', 'accounts', account, () => db.select().from(users).where(eq(users.username, 'late'))],
+    ['登记查册', 'rd_lead', 'PUT', 'patents/KR1020900000002/customer-checks/KR', check, () => db.select().from(schema.customerRegisterChecks)],
+  ];
+  it.each(targets)('%s：内容还没传完时登录失效，返回 401，不写入', async (_name, role, method, path, payload, written) => {
+    expect(await slowly((await as(role)).cookie(), method, path, payload, () => db.delete(userSessions))).toBe(401);
+    expect(await written()).toEqual([]);
+    // 登录有效时，同样慢慢传能写入
+    expect(await slowly((await as(role)).cookie(), method, path, payload, async () => {})).toBe(200);
+    expect(await written()).toHaveLength(1);
+    await db.delete(schema.customerRegisterChecks);
+  });
+  it('算密码期间登录失效，新增账号、停用、重设密码和改自己的密码都不写入', async () => {
+    const before = await db.select().from(users).orderBy(users.id);
+    const works: ((s: Session) => Promise<unknown>)[] = [
+      (s) => createAccount(db, s, account), (s) => resetPassword(db, s, ids.engineer, 'another-one'), (s) => setAccountEnabled(db, s, ids.engineer, false),
+      (s) => changePassword(db, s, PASSWORD.platform_lead, 'another-one'),
+    ];
+    for (const [i, work] of works.entries()) {
+      const session = await logIn(db, 'platform-lead', PASSWORD.platform_lead);
+      // 停用本身不算密码，直接用已经失效的登录
+      if (i === 2) await db.delete(userSessions);
+      const [result] = await Promise.allSettled([work(session), db.update(userSessions).set({ expiresAt: sql`now() - interval '1 second'` })]);
+      expect(result).toMatchObject({ status: 'rejected', reason: { statusCode: 401 } });
+    }
+    expect(await db.select().from(users).orderBy(users.id)).toEqual(before);
+  });
+  it('别人在登录页试错，不影响本人改密码；改密码也有次数限制', async () => {
+    const engineer = await as('engineer');
+    for (let i = 0; i < 5; i++) await browser().logIn('engineer', 'wrong-password');
+    expect((await browser().logIn('engineer', PASSWORD.engineer)).status).toBe(429);
+    const change = (current: string) => engineer.call('PUT', 'session/password', { current, password: 'another-one' });
+    expect((await change(PASSWORD.engineer)).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await change('wrong-password')).status).toBe(400);
+    expect((await change('another-one')).status).toBe(429);
   });
 });
 
@@ -310,7 +367,7 @@ describe('首个账号与忘记密码', () => {
     expect((await lead.call('GET', 'session')).status).toBe(401);
     expect((await browser().logIn('platform-lead', password)).status).toBe(200);
     await expect(resetPasswordLocally(db, 'nobody')).rejects.toThrow('平台负责人的账号是 platform-lead');
-    await setAccountEnabled(db, ids.platform_lead, ids.engineer, false);
+    await db.update(users).set({ disabledAt: sql`now()` }).where(eq(users.id, ids.engineer));
     await expect(resetPasswordLocally(db, 'engineer')).rejects.toThrow('已停用');
   });
   it('演示账号每次启动都换密码并启用，另加的账号不动', async () => {

@@ -14,6 +14,11 @@ export interface SessionUser {
   displayName: string;
   role: Role;
 }
+/** 一次登录：账号和令牌 */
+export interface Session {
+  user: SessionUser;
+  token: string;
+}
 const PUBLIC = { id: users.id, username: users.username, displayName: users.displayName, role: users.role };
 
 /** 会话从登录起 7 天后过期 */
@@ -21,7 +26,7 @@ export const SESSION_DAYS = 7;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** 账号不存在与密码错误，提示和耗时都一样；密码正确才说明已停用 */
-export async function logIn(db: Db, username: string, password: string): Promise<{ user: SessionUser; token: string }> {
+export async function logIn(db: Db, username: string, password: string): Promise<Session> {
   const [saved] = await db.select().from(users).where(eq(users.username, username));
   const matched = await verifyPassword(password, saved?.passwordHash);
   const wrong = () => Object.assign(new UserError('账号或密码不正确'), { statusCode: 401 });
@@ -39,7 +44,7 @@ export async function logIn(db: Db, username: string, password: string): Promise
 }
 
 /** 每次请求都查一次：会话过期、账号停用后立即返回 null */
-export async function findSession(db: Db, token: string): Promise<SessionUser | null> {
+export async function findSession(db: Db | Tx, token: string): Promise<SessionUser | null> {
   const [user] = await db.select(PUBLIC).from(userSessions).innerJoin(users, eq(users.id, userSessions.userId))
     .where(and(eq(userSessions.tokenHash, tokenHash(token)), gt(userSessions.expiresAt, sql`now()`), isNull(users.disabledAt)));
   return user ?? null;
@@ -49,43 +54,50 @@ export async function logOut(db: Db, token: string): Promise<void> {
   await db.delete(userSessions).where(eq(userSessions.tokenHash, tokenHash(token)));
 }
 
+/** 算密码要花时间，这期间可能已停用、重设密码或退出。在写入的事务里锁住账号后再确认一次 */
+async function requireSession(tx: Tx, { user, token }: Session): Promise<void> {
+  if ((await findSession(tx, token))?.id !== user.id) throw Object.assign(new UserError('请重新登录'), { statusCode: 401 });
+}
+
 /** 改自己的密码；当前这次登录保留，其他地方的登录失效 */
-export async function changePassword(db: Db, userId: number, token: string, current: string, password: string): Promise<void> {
+export async function changePassword(db: Db, session: Session, current: string, password: string): Promise<void> {
+  const userId = session.user.id;
   const [saved] = await db.select().from(users).where(eq(users.id, userId));
   if (!(await verifyPassword(current, saved?.passwordHash)) || !saved) throw new UserError('当前密码不正确');
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
-    const [changed] = await tx.update(users).set({ passwordHash, updatedAt: sql`now()` })
-      .where(and(eq(users.id, userId), eq(users.passwordHash, saved.passwordHash))).returning({ id: users.id });
-    if (!changed) throw new UserError('密码刚刚被改过，请重新登录');
-    await tx.delete(userSessions).where(and(eq(userSessions.userId, userId), ne(userSessions.tokenHash, tokenHash(token))));
+    const [now] = await tx.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId)).for('update');
+    await requireSession(tx, session);
+    if (now?.passwordHash !== saved.passwordHash) throw new UserError('密码刚刚被改过，请重试');
+    await tx.update(users).set({ passwordHash, updatedAt: sql`now()` }).where(eq(users.id, userId));
+    await tx.delete(userSessions).where(and(eq(userSessions.userId, userId), ne(userSessions.tokenHash, tokenHash(session.token))));
   });
 }
 
 export const listAccounts = (db: Db) =>
   db.select({ ...PUBLIC, enabled: sql<boolean>`${users.disabledAt} is null` }).from(users).orderBy(asc(users.id));
 
-/** 锁住全部启用的平台负责人，再确认操作人仍在其中。两个平台负责人同时停用对方时，后一个会被拒绝；加上不能停用自己，总会留下一个 */
-async function asLead<T>(db: Db, actorId: number, work: (tx: Tx) => Promise<T>): Promise<T> {
+/** 锁住全部启用的平台负责人，再确认操作人的登录仍有效。两个平台负责人同时停用对方时，后一个会被拒绝；加上不能停用自己，总会留下一个 */
+async function asLead<T>(db: Db, actor: Session, work: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
-    const leads = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, 'platform_lead'), isNull(users.disabledAt))).orderBy(asc(users.id)).for('update');
-    if (!leads.some((l) => l.id === actorId)) throw Object.assign(new UserError('请重新登录'), { statusCode: 401 });
+    await tx.select({ id: users.id }).from(users).where(and(eq(users.role, 'platform_lead'), isNull(users.disabledAt))).orderBy(asc(users.id)).for('update');
+    await requireSession(tx, actor);
     return work(tx);
   });
 }
 
-export async function createAccount(db: Db, actorId: number, { password, ...account }: AccountCreate): Promise<void> {
+export async function createAccount(db: Db, actor: Session, { password, ...account }: AccountCreate): Promise<void> {
   const passwordHash = await hashPassword(password);
-  await asLead(db, actorId, async (tx) => {
+  await asLead(db, actor, async (tx) => {
     const [created] = await tx.insert(users).values({ ...account, passwordHash }).onConflictDoNothing().returning({ id: users.id });
     if (!created) throw new UserError(`账号 ${account.username} 已经有了，请换一个`);
   });
 }
 
 /** 停用后原来的登录立即失效，重新启用也不恢复。没有这个账号时返回 null */
-export async function setAccountEnabled(db: Db, actorId: number, id: number, enabled: boolean) {
-  if (id === actorId) throw new UserError('不能停用或启用自己的账号');
-  return asLead(db, actorId, async (tx) => {
+export async function setAccountEnabled(db: Db, actor: Session, id: number, enabled: boolean) {
+  if (id === actor.user.id) throw new UserError('不能停用或启用自己的账号');
+  return asLead(db, actor, async (tx) => {
     const [changed] = await tx.update(users).set({ disabledAt: enabled ? null : sql`coalesce(${users.disabledAt}, now())`, updatedAt: sql`now()` })
       .where(eq(users.id, id)).returning({ id: users.id });
     if (!changed) return null;
@@ -102,10 +114,10 @@ async function setPassword(tx: Tx, id: number, passwordHash: string) {
 }
 
 /** 平台负责人重设他人的密码。没有这个账号时返回 null */
-export async function resetPassword(db: Db, actorId: number, id: number, password: string) {
-  if (id === actorId) throw new UserError('自己的密码请用“修改密码”');
+export async function resetPassword(db: Db, actor: Session, id: number, password: string) {
+  if (id === actor.user.id) throw new UserError('自己的密码请用“修改密码”');
   const passwordHash = await hashPassword(password);
-  return asLead(db, actorId, (tx) => setPassword(tx, id, passwordHash));
+  return asLead(db, actor, (tx) => setPassword(tx, id, passwordHash));
 }
 
 /** 本机命令用：换成随机密码并返回。不改变停用状态 */

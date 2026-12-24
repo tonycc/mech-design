@@ -74,6 +74,8 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
 
   const id = (params: unknown) => (params as { id: string }).id;
   const attempt = limitTries();
+  /** 与登录分开计数，免得没登录的人试错几次，就让本人改不了密码 */
+  const attemptChange = limitTries();
   app.post('/api/login', { config: { allow: 'public' } }, async (r, reply) => {
     const { username, password } = parse(LoginInput, r.body);
     const { user, token } = await attempt(username, () => logIn(db, username, password));
@@ -87,18 +89,18 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     return {};
   });
   app.put('/api/session/password', view, async (r) => {
-    const { user, token } = r.session!;
+    const session = r.session!;
     const { current, password } = parse(PasswordChange, r.body);
-    await attempt(user.username, () => changePassword(db, user.id, token, current, password));
+    await attemptChange(String(session.user.id), () => changePassword(db, session, current, password));
     return {};
   });
   app.get('/api/accounts', manage, () => listAccounts(db));
   app.post('/api/accounts', manage, async (r) => {
-    await createAccount(db, r.session!.user.id, parse(AccountCreate, r.body));
+    await createAccount(db, r.session!, parse(AccountCreate, r.body));
     return {};
   });
-  app.put('/api/accounts/:id/state', manage, async (r) => found(await setAccountEnabled(db, r.session!.user.id, parse(RowId, id(r.params)), parse(AccountState, r.body).enabled)));
-  app.put('/api/accounts/:id/password', manage, async (r) => found(await resetPassword(db, r.session!.user.id, parse(RowId, id(r.params)), parse(PasswordReset, r.body).password)));
+  app.put('/api/accounts/:id/state', manage, async (r) => found(await setAccountEnabled(db, r.session!, parse(RowId, id(r.params)), parse(AccountState, r.body).enabled)));
+  app.put('/api/accounts/:id/password', manage, async (r) => found(await resetPassword(db, r.session!, parse(RowId, id(r.params)), parse(PasswordReset, r.body).password)));
   app.get('/api/catalog', view, async () => ({ ...(await getCatalog(db)), collection }));
   app.get('/api/knowledge', view, () => listKnowledge(db));
   /** 还没有标注部位的家族数。按部位查不到它们，须另行注明 */

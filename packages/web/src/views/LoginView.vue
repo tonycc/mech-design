@@ -3,7 +3,6 @@ import type { InputInstance } from 'element-plus';
 import { onMounted, reactive, ref, useTemplateRef } from 'vue';
 import { logIn } from '../lib/state.ts';
 
-document.title = '登录 · 机械设计管理平台';
 const form = reactive({ username: '', password: '' });
 const errors = ref<Record<string, string>>({});
 const failure = ref('');
