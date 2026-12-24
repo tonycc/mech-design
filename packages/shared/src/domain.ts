@@ -5,7 +5,7 @@ import { Unit } from './units.ts';
 const id = z.string().regex(/^[a-z][a-z0-9_]*$/, '编号只能用小写字母、数字和下划线');
 const redlineId = z.string().regex(/^RL-[A-Z0-9]+-\d+$/, '红线编号格式应为 RL-类别-序号');
 
-export const TERM_KINDS = ['零件', '连接', '位置', '尺寸关系'] as const;
+export const TERM_KINDS = ['零件', '连接', '位置', '尺寸关系', '形状', '功能'] as const;
 export const StructureTerm = z.strictObject({
   id,
   kind: z.enum(TERM_KINDS),

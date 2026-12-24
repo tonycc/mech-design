@@ -78,7 +78,7 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
   const { candidates, domains } = await get('terms', 'terms');
   expect(candidates).toEqual([{
     id: 'conical_pin_tip', name: '圆锥销尖', domain: '合页（虚构示例）',
-    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2' }],
+    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', doubts: [] }],
     targets: ['two_leaves', 'pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end'].map((id) => ({ id, name: expect.any(String) })),
   }]);
   expect(domains.flatMap((d) => d.terms).map((t) => t.id)).not.toContain('conical_pin_tip');
@@ -88,6 +88,43 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
   const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
   expect(pressed.comparison!.claims.flatMap((c) => c.terms)).toEqual(['conical_pin_tip']);
   expect(pressed.comparison!.verdict).toBe('depends');
+});
+
+const PIN_CAP = '  - {id: pin_cap, kind: "零件", name: "销帽", key: true, candidate: true}\n';
+const DOUBT = (term: string, problem: string) => `          - term: ${term}\n            problem: ${problem}\n`;
+/** 同一要件用了两条候选用语 */
+async function doubted(...doubts: string[]) {
+  swap(SCHEMA, CANDIDATE, CANDIDATE + PIN_CAP);
+  swap(US, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释\n', `[pin_joins_leaves, conical_pin_tip, pin_cap]   # 对齐的注释\n        term_doubts:\n${doubts.join('')}`);
+  await importLibrary(db, readLibrary(copy.root));
+}
+const doubtsOf = async (id: string) => (await get('terms', 'terms')).candidates.find((c) => c.id === id)?.sources.flatMap((s) => s.doubts);
+
+it.each([['转为正式用语', null], ['并入', 'tapered_pin_end']] as const)('疑问只在所指的用语下显示，%s后删去，别的用语的疑问保留', async (_, into) => {
+  await doubted(DOUBT('conical_pin_tip', '引文没有限定圆锥'), DOUBT('pin_cap', '名称不够准确'));
+  expect([await doubtsOf('conical_pin_tip'), await doubtsOf('pin_cap')]).toEqual([['引文没有限定圆锥'], ['名称不够准确']]);
+  const before = text(US);
+  expect((await decide('conical_pin_tip', into)).status).toBe(200);
+  expect(await doubtsOf('pin_cap')).toEqual(['名称不够准确']);
+  expect(text(US)).toBe(before.replace(DOUBT('conical_pin_tip', '引文没有限定圆锥'), '').replace('conical_pin_tip', into ?? 'conical_pin_tip'));
+});
+
+it('只有这一条疑问的，处理后整项删去', async () => {
+  await doubted(DOUBT('conical_pin_tip', '引文没有限定圆锥'));
+  expect(await doubtsOf('pin_cap')).toEqual([]);
+  const before = text(US);
+  expect((await decide('conical_pin_tip', null)).status).toBe(200);
+  expect(text(US)).toBe(before.replace(`        term_doubts:\n${DOUBT('conical_pin_tip', '引文没有限定圆锥')}`, ''));
+});
+
+it('疑问写在一行里的也能删去', async () => {
+  swap(SCHEMA, CANDIDATE, CANDIDATE + PIN_CAP);
+  swap(US, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释\n', '[pin_joins_leaves, conical_pin_tip, pin_cap]\n        term_doubts: [{term: conical_pin_tip, problem: 甲}, {term: pin_cap, problem: 乙}]\n');
+  await importLibrary(db, readLibrary(copy.root));
+  expect((await decide('conical_pin_tip', null)).status).toBe(200);
+  expect([text(US).includes('甲'), await doubtsOf('pin_cap')]).toEqual([false, ['乙']]);
+  expect((await decide('pin_cap', null)).status).toBe(200);
+  expect(text(US)).not.toContain('term_doubts');
 });
 
 it('并入后门户显示正式用语，要件改用它，其余文字和注释不变', async () => {
