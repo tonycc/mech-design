@@ -1,0 +1,19 @@
+name: "故意写错的合页（虚构示例）"
+sub_architectures: [{id: butt_hinge, name: "平合页"}]
+component_slots:
+  - {id: pin_joint, name: "销轴连接"}
+parameters:
+  - {id: pin_diameter, name: "销轴直径", type: number, unit: "mm", min: 1}
+  - {id: hole_diameter, name: "孔径", type: number, unit: "mm", min: 1}
+dimension_chains:
+  - {id: pin_clearance_chain, name: "销轴间隙", parameters: [pin_diameter, hole_diameter]}
+structure_options:
+  - {id: plain_pin, name: "光轴销", sub_architectures: [butt_hinge], component_slots: [pin_joint], dimension_chains: [pin_clearance_chain]}
+load_spectrum:
+  - {id: door_weight, name: "门重", type: number, unit: "N"}
+structure_terms:
+  - {id: two_leaves, kind: "零件", name: "两片页板", synonyms: ["两片合页板"], key: true}
+  - {id: pin_joins_leaves, kind: "连接", name: "销轴连接页板", includes: ["光轴销", "弹簧销"], key: true}
+  - {id: pin_pressed_into_leaf, kind: "连接", name: "销轴压入一片页板", short_name: "压入", key: true}
+symptom_tags:
+  - {id: leaf_sagging, name: "页板下垂"}

@@ -116,8 +116,8 @@ export const SolverManifest = z.strictObject({
         metrics: z.array(id).min(1),
         self_test: z.strictObject({
           input: z.record(z.string(), z.unknown()),
-          expected: z.record(id, z.number()),
-          tolerance: z.number().positive(),
+          expected: z.record(id, z.number('期望值应为有限数值')),
+          tolerance: z.number('容差应为大于 0 的有限数值').positive('容差应为大于 0 的有限数值'),
         }),
       }),
     )
