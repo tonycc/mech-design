@@ -95,6 +95,7 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['来源没有登记', KNOWLEDGE, (d) => { d.knowledge[0].sources = ['STD-DEMO#5.3']; }, '来源 STD-DEMO#5.3 不存在'],
   ['来源没有写章节或页码', KNOWLEDGE, (d) => { d.references = [STANDARD]; d.knowledge[0].sources = ['STD-DEMO']; }, '来源 STD-DEMO 不存在'],
   ['来源编号重复', KNOWLEDGE, (d) => { d.references = [STANDARD, STANDARD]; }, '来源编号 STD-DEMO 重复'],
+  ['记录编号与专利相同', KNOWLEDGE, (d) => { d.knowledge[0].record_id = 'US90000001'; }, '记录编号 US90000001 与专利编号相同'],
   ['来源编号与专利相同', KNOWLEDGE, (d) => { d.references = [{ ...STANDARD, ref_id: 'US90000001' }]; }, '与专利编号相同'],
   ['来源没有写出版方', KNOWLEDGE, (d) => { d.references = [{ ...STANDARD, author_or_publisher: '' }]; }, 'references.0.author_or_publisher'],
   ['没有来源', KNOWLEDGE, (d) => { d.knowledge[0].sources = []; }, 'sources'],

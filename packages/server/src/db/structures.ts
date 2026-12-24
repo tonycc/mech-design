@@ -2,6 +2,7 @@ import { compareStructure } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
+import { inUse, isDisabled } from './overrides.ts';
 import { claimsOf, patentsInSlots } from './patents.ts';
 import { designKnowledge, domainVocabularies, patentDocuments } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
@@ -15,7 +16,8 @@ export interface StructureQuery {
 }
 
 const { searchText: _, ...fields } = getTableColumns(designKnowledge);
-const knowledgeWhere = (tx: Tx, where: SQL | undefined) => tx.select(fields).from(designKnowledge).where(where).orderBy(designKnowledge.recordId);
+/** 不含已停用的 */
+const knowledgeWhere = (tx: Tx, where: SQL | undefined) => tx.select(fields).from(designKnowledge).where(and(inUse, where)).orderBy(designKnowledge.recordId);
 
 /**
  * 一个部位的各种结构，对照所选国家的专利逐件给出结果。结果由程序现算，不存库。
@@ -39,6 +41,7 @@ export async function findStructuresIn(tx: Tx, { domain, slots, countries, on }:
   );
   const relatedIds = [...new Set(structures.flatMap((s) => s.relatedRecords))];
   const related = relatedIds.length ? await knowledgeWhere(tx, inArray(designKnowledge.recordId, relatedIds)) : [];
+  const disabled = relatedIds.length ? await tx.select({ recordId: designKnowledge.recordId, kind: designKnowledge.kind }).from(designKnowledge).where(and(isDisabled, inArray(designKnowledge.recordId, relatedIds))) : [];
   const rows = await patentsInSlots(tx, { domain, slots, countries });
   const compared = rows.filter((r) => r.patent.patentRightType !== 'design');
   const claims = await claimsOf(tx, compared.map((r) => r.patent.docId));
@@ -58,6 +61,8 @@ export async function findStructuresIn(tx: Tx, { domain, slots, countries, on }:
     structures: structures.map((structure) => ({
       structure,
       related: related.filter((k) => structure.relatedRecords.includes(k.recordId)),
+      /** 相关知识中已停用的是哪几类，免得页面写成“未录入” */
+      disabledKinds: [...new Set(disabled.filter((k) => structure.relatedRecords.includes(k.recordId)).map((k) => k.kind))],
       results: compared.map((row) => ({
         ...summary(row),
         comparison:

@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { conflictingValue, editKnowledge } from '@mech-design/wiki-compiler';
+
+describe('带数值的知识，结论不能与数值矛盾', () => {
+  const clearance = { statement: '销轴与孔的间隙为 0.05 mm，销径 8 mm', value: 0.05, unit: 'mm' as const };
+  it.each([
+    ['改成别的数', '销轴与孔的间隙为 0.08 mm，销径 8 mm', '0.08 mm'],
+    ['换了单位', '销轴与孔的间隙为 0.05 um，销径 8 mm', '0.05 um'],
+    ['换成同单位的中文写法', '间隙为 0.08毫米', '0.08毫米'],
+    ['全角数字', '间隙为 ０．０８ｍｍ', '0.08mm'],
+    ['数后紧跟文字', '间隙不超过0.08mm时可用', '0.08mm'],
+    ['负数', '间隙为 -0.05 mm', '-0.05 mm'],
+    ['区间的一端没写单位', '间隙为 0.05–0.1 mm', '0.05'],
+    ['区间的另一端不同', '间隙为 0.05 mm–0.1 mm', '0.1 mm'],
+    ['漏写单位', '间隙为 0.05', '0.05'],
+    ['换成别的单位', '间隙为 80 um', '80 um'],
+    ['写了不认识的单位', '间隙为 0.05 mil', '0.05 mil'],
+    ['写成单位长度上的数', '间隙为 0.05 mm/m', '0.05 mm/m'],
+    ['省略小数点前的 0', '间隙为 .08 mm', '.08 mm'],
+    ['紧跟在字母后', '间隙 D0.08 mm', '0.08 mm'],
+    ['增加其他单位的数', '20 N 载荷下，间隙为 0.05 mm', '20 N'],
+    ['带千位分隔', '间隙为 1,200 mm', '1,200 mm'],
+  ])('%s时拒绝', (_name, corrected, conflict) => {
+    expect(conflictingValue(clearance, corrected)).toBe(conflict);
+  });
+  it.each([
+    ['不动数字', '销轴与销孔的单边间隙为 0.05 mm，销径 8 mm'],
+    ['换一种写法', '间隙为 0.050mm'],
+    ['结论里不再写数', '销轴与孔的间隙'],
+    ['增加序号', '第1轴承、第 12 级处的间隙为 0.05 mm'],
+    ['删掉其中一个数', '销径 8 mm'],
+  ])('%s时可以保存', (_name, corrected) => {
+    expect(conflictingValue(clearance, corrected)).toBeUndefined();
+  });
+  it('原来没有写数的，也不能写进别的数', () => {
+    for (const [corrected, conflict] of [['间隙为 80 um', '80 um'], ['间隙为 0.05–0.1 mm', '0.05'], ['间隙为 0.05', '0.05'], ['间隙为 0.05 mm', undefined]] as const) {
+      expect(conflictingValue({ ...clearance, statement: '销轴与孔的间隙' }, corrected)).toBe(conflict);
+    }
+  });
+  it('原来写错、改成与数值一致的可以保存；没有数值的不查', () => {
+    expect(conflictingValue({ ...clearance, statement: '间隙为 0.08 mm' }, '间隙为 0.05 mm')).toBeUndefined();
+    expect(conflictingValue({ statement: '间隙为 0.08 mm' }, '间隙为 0.1 mm')).toBeUndefined();
+  });
+  it('没有单位的数值', () => {
+    const ratio = { statement: '摩擦系数为 0.1', value: 0.1, unit: '1' as const };
+    expect(conflictingValue(ratio, '摩擦系数为 0.2')).toBe('0.2');
+    expect(conflictingValue(ratio, '摩擦系数为 0.1 mm')).toBe('0.1 mm');
+    expect(conflictingValue(ratio, '干摩擦系数为 0.1')).toBeUndefined();
+  });
+});
+
+describe('更正只改那几处文字', () => {
+  const FILE = `# 开头的注释
+knowledge:
+  - record_id: "A"
+    statement: "旧结论"   # 结论的注释
+    conditions: 旧条件
+    sources: ["X#1", "Y#2"]
+    reviewed_by: "甲"     # 核对人
+  - {record_id: B, statement: '旧结论', conditions: "旧条件", reviewed_by: null}
+  - record_id: C
+    statement: |
+      第一行
+      第二行
+    conditions: >-
+      折行
+      书写
+    reviewed_by: null
+`;
+  it('注释、引号外的空白和其他记录都不变', () => {
+    expect(editKnowledge(FILE, 'A', { statement: '新"结论"', conditions: '新条件: #1', reviewed_by: null })).toBe(
+      FILE.replace('"旧结论"   #', '"新\\"结论\\""   #').replace('conditions: 旧条件', 'conditions: "新条件: #1"').replace('"甲"  ', 'null  '),
+    );
+  });
+  it('写在一行里的、分行书写的都能改', () => {
+    expect(editKnowledge(FILE, 'B', { statement: '新' })).toBe(FILE.replace("'旧结论'", '"新"'));
+    expect(editKnowledge(FILE, 'C', { statement: '新\n结论', conditions: '新条件' })).toBe(
+      FILE.replace('|\n      第一行\n      第二行\n', '"新\\n结论"\n').replace('>-\n      折行\n      书写\n', '"新条件"\n'),
+    );
+  });
+  it('会连带改到别的记录，或找不到时，拒绝', () => {
+    const shared = 'knowledge:\n  - {record_id: A, statement: &s "旧", conditions: c, reviewed_by: null}\n  - {record_id: B, statement: *s, conditions: c, reviewed_by: null}\n';
+    expect(() => editKnowledge(shared, 'A', { statement: '新' })).toThrow('不能自动更正');
+    expect(() => editKnowledge(shared, 'B', { statement: '新' })).toThrow('不能自动更正');
+    expect(() => editKnowledge(shared, 'Z', { statement: '新' })).toThrow('不能自动更正');
+  });
+});

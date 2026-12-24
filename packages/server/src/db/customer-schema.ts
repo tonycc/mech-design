@@ -1,9 +1,11 @@
-import { ROLES, STATUS_LIGHTS } from '@mech-design/shared';
+import { REPORT_STATUSES, REPORT_TARGETS, ROLES, STATUS_LIGHTS } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { type AnyPgColumn, check, date, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 客户自己的数据：导入知识包不读也不写这些表，也不加指向知识表的外键，知识包删掉某件专利后这里照样保留
+
+const OVERRIDE_KINDS = ['knowledge_disabled'] as const;
 
 const filled = (name: string, column: AnyPgColumn) => check(name, sql`btrim(${column}) <> ''`);
 
@@ -35,12 +37,12 @@ export const userSessions = pgTable(
   (t) => [index('user_sessions_user').on(t.userId)],
 );
 
-/** 门户上报告的错误；target_type 不锁死，可以是专利、权利要求、设计知识等；处理流程见 P1-30 */
+/** 门户上报告的错误，见 reports.ts。报告人、处理人和日期都由服务端填写 */
 export const errorReports = pgTable(
   'error_reports',
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-    targetType: text('target_type').notNull(),
+    targetType: text('target_type', { enum: REPORT_TARGETS }).notNull(),
     targetId: text('target_id').notNull(),
     /** 报告时那条内容的校验值，用来判断后来是否已经改过 */
     targetHash: text('target_hash'),
@@ -48,7 +50,7 @@ export const errorReports = pgTable(
     description: text('description').notNull(),
     reportedBy: text('reported_by').notNull(),
     reportedOn: date('reported_on').notNull(),
-    status: text('status').notNull(),
+    status: text('status', { enum: REPORT_STATUSES }).notNull(),
     resolutionNote: text('resolution_note'),
     resolvedBy: text('resolved_by'),
     resolvedOn: date('resolved_on'),
@@ -60,6 +62,9 @@ export const errorReports = pgTable(
     filled('error_report_description_filled', t.description),
     filled('error_report_reported_by_filled', t.reportedBy),
     filled('error_report_status_filled', t.status),
+    oneOf('error_report_status_valid', t.status, REPORT_STATUSES),
+    // 待处理的没有处理结果，处理过的三项都有
+    check('error_report_resolution_complete', sql`num_nonnulls(${t.resolutionNote}, ${t.resolvedBy}, ${t.resolvedOn}) = case when ${t.status} = 'open' then 0 else 3 end`),
   ],
 );
 
@@ -83,5 +88,23 @@ export const customerRegisterChecks = pgTable(
     filled('customer_check_register_filled', t.registerName),
     filled('customer_check_query_filled', t.queryRef),
     filled('customer_check_checker_filled', t.checkedBy),
+  ],
+);
+
+/** 客户对领域包默认规则的调整。目前只有停用设计知识一种，恢复即删除；目标权重等以后再加 */
+export const domainOverrides = pgTable(
+  'domain_overrides',
+  {
+    kind: text('kind', { enum: OVERRIDE_KINDS }).notNull(),
+    targetId: text('target_id').notNull(),
+    domainId: text('domain_id').notNull(),
+    setBy: text('set_by').notNull(),
+    setOn: date('set_on').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.kind, t.targetId] }),
+    oneOf('override_kind_valid', t.kind, OVERRIDE_KINDS),
+    filled('override_target_filled', t.targetId),
+    filled('override_set_by_filled', t.setBy),
   ],
 );

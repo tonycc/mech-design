@@ -1,10 +1,10 @@
 // 门户的接口，由 portal.ts 启动；代码改动后整个进程重启
 import type { AddressInfo } from 'node:net';
 import { buildApp, connect, SECRET_VARIABLE } from '@mech-design/server';
-import { createManualKnowledge, importPatentList, resolveTerm, uploadFile } from '@mech-design/wiki-compiler';
+import { correctKnowledge, createManualKnowledge, importPatentList, resolveTerm, uploadFile } from '@mech-design/wiki-compiler';
 
 const { db } = connect();
-// 记录所在的目录由 portal.ts 指明；没有指明时不能改动用语，免得写错地方
+// 记录所在的目录由 portal.ts 指明；没有指明时不能改动用语和更正知识，免得写错地方
 const root = process.env.LIBRARY_ROOT;
 const runsJobs = process.env.RUNS_JOBS === '1';
 // 只允许本机访问
@@ -19,6 +19,7 @@ const app = buildApp({
         resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision),
         uploadFile: (input) => uploadFile({ db, root, runsJobs }, input),
         importPatentList: (input) => importPatentList({ db, root, runsJobs }, input),
+        correctKnowledge: (reportId, input, handler) => correctKnowledge({ db, root }, reportId, input, handler),
         createManualKnowledge: (input) => createManualKnowledge({ db, root }, input),
       }
     : {}),

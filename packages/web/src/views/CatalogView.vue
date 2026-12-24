@@ -35,7 +35,7 @@ const counts = computed(() => new Map(catalog.value!.knowledge.map((k) => [k.kin
       <div class="panel-item"><RouterLink to="/failures">查故障</RouterLink></div>
       <div v-for="(name, kind) in KNOWLEDGE_KIND" :key="kind" class="panel-item">
         <RouterLink v-if="counts.get(kind)" :to="`/knowledge/${kind}`">{{ name }}（{{ counts.get(kind) }}）</RouterLink>
-        <span v-else class="muted">{{ name }}　未录入</span>
+        <span v-else class="muted">{{ name }}　{{ counts.has(kind) ? '已停用' : '未录入' }}</span>
       </div>
     </section>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>

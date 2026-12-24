@@ -4,7 +4,7 @@ import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, 
 import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
-import { patentCoverage, patentDocuments, patentRights } from './schema.ts';
+import { errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 type Row = typeof ingestJobs.$inferSelect;
@@ -201,5 +201,6 @@ export const getTodo = (db: Db, on: string) =>
       .where(and(isNotNull(legalStatusChecks.changedFrom), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
     const coverage = await tx.select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot, validUntil: patentCoverage.validUntil }).from(patentCoverage)
       .where(sql`${patentCoverage.validUntil} <= ${on}::date + ${COVERAGE_NOTICE_DAYS}::int`).orderBy(asc(patentCoverage.validUntil), asc(patentCoverage.domainId), asc(patentCoverage.country), asc(patentCoverage.componentSlot));
-    return { background, jobs, statuses, coverage };
+    const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
+    return { background, jobs, statuses, coverage, reports };
   });
