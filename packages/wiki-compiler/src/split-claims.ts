@@ -55,8 +55,8 @@ const Conclusion = z.strictObject({
   missing_term: flag, missing_problem: remark,
 });
 type Conclusion = z.output<typeof Conclusion>;
-/** 逐个要件的结论各自核对，一个不合格不影响其余的 */
-const ReviewAnswer = z.object({ elements: z.array(z.looseObject({ id: z.string().trim() })) });
+/** 逐条各自核对，一条不合格不影响其余的 */
+const ReviewAnswer = z.object({ elements: z.array(z.unknown()) });
 const SlotAnswer = z.object({ slots: z.array(z.string()) });
 
 const ELEMENT_RULES = [
@@ -84,6 +84,7 @@ const FIX = `专利的独立权利要求已经拆成要件，其中几个没有�
 规则：
 ${rules(
   '没有通过的每个要件都要给出，id 照抄，不多也不少；elements 是用来替换它的内容，通常一个，须分开判断的写成几个。',
+  'problem 写着“复核没有定论”的，对照引文和所附的意见检查，没有问题的照原样给出。',
   'quote 按顺序首尾相接，须正好等于原来那个要件的引文，逐字照抄，不翻译、不改写、不省略。',
   ...ELEMENT_RULES,
 )}
@@ -260,74 +261,109 @@ function unclear(x: Conclusion, e: ClaimElement): string | undefined {
   return undefined;
 }
 
-/** 回答里的说明文字，写在哪个字段都算；编号不算 */
-const remarksIn = (x: unknown): string[] => (typeof x === 'string' ? [tidy(x)].filter(Boolean) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (k === 'id' ? [] : remarksIn(v))) : []);
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+/** 不是意见的字段：编号、结论，以及从提问里抄回的内容 */
+const NOT_REMARKS = new Set(['id', 'ok', 'missing_term', 'quote', 'feature', 'terms']);
+/** 一条结论里的意见，格式不对的也尽量取出来；用语的意见写明是哪个用语 */
+function opinions(x: unknown, nameOf: (id: string) => string): string[] {
+  if (typeof x === 'string') return [tidy(x)].filter(Boolean);
+  if (Array.isArray(x)) return x.flatMap((v) => opinions(v, nameOf));
+  if (!isObject(x)) return [];
+  const { wrong_terms: wrong, missing_term: missing, missing_problem: lacks, ...rest } = x;
+  return [
+    ...Object.entries(rest).flatMap(([k, v]) => (NOT_REMARKS.has(k) ? [] : opinions(v, nameOf))),
+    ...(Array.isArray(wrong) ? wrong : wrong ? [wrong] : []).flatMap((w) => {
+      if (typeof w === 'string') return tidy(w) ? [`用语“${nameOf(w)}”：与引文不符`] : [];
+      const said = opinions(w, nameOf);
+      return isObject(w) && typeof w.id === 'string' ? [`用语“${nameOf(w.id)}”：${said.join('，') || '与引文不符'}`] : said;
+    }),
+    ...(opinions(lacks, nameOf).length ? opinions(lacks, nameOf) : missing === true ? ['主要结构没有对应的用语'] : []),
+  ];
+}
 
-/** 逐个要件取复核结论。说不清的只就这几个再问一次，仍说不清的放进 vague，不当作通过 */
-async function conclude(fresh: ClaimElement[], ask: Ask, promptFor: (elements: ClaimElement[]) => string) {
+interface Concluded {
+  /** 说清楚了的结论；没有的就是没有定论 */
+  clear: Map<string, Conclusion[]>;
+  /** 对一个要件说过的全部意见 */
+  said: (id: string) => string[];
+  /** 始终对不上要件的意见，asked 是当时所问的要件 */
+  stray?: { asked: Set<string>; said: string[] };
+}
+
+/** 逐个要件取复核结论。说不清的只就这几个再问一次；有意见对不上要件的，不知道说的是哪个，全部再问 */
+async function conclude(fresh: ClaimElement[], { ask, onStep }: SplitTask, nameOf: (id: string) => string, promptFor: (elements: ClaimElement[]) => string): Promise<Concluded> {
   const clear = new Map<string, Conclusion[]>();
-  const vague = new Map<string, { why: string; said: string[] }>();
-  let answered = false;
+  const heard = new Map<string, unknown[]>(fresh.map((e) => [e.id, []]));
+  const said = (id: string) => [...new Set(heard.get(id)!.flatMap((x) => opinions(x, nameOf)))];
+  let strays: unknown[] = [];
+  let asked = fresh;
+  let left = fresh;
   let last = '';
-  for (let n = 0, left = fresh; n < 2 && left.length; n++, left = fresh.filter((e) => !clear.has(e.id))) {
-    let answer: z.output<typeof ReviewAnswer>;
+  for (let n = 0; n < 2 && left.length; n++) {
+    if (n) onStep?.(`复核译述：没有说清楚，再问一次。${last}`);
+    asked = left;
+    let answer: unknown[];
     try {
-      answer = read(ReviewAnswer, await ask('review', { system: REVIEW, prompt: last ? `${promptFor(left)}\n\n上一次的回答不能用：${last}。请重新回答。` : promptFor(left) }));
+      answer = read(ReviewAnswer, await ask('review', { system: REVIEW, prompt: last ? `${promptFor(left)}\n\n上一次的回答不能用：${last}。请重新回答。` : promptFor(left) })).elements;
     } catch (e) {
       if (!(e instanceof ModelAnswerError)) throw e;
       last = e.message;
       continue;
     }
-    const whys: string[] = [];
-    for (const e of left) {
-      const own = answer.elements.filter((x) => x.id === e.id);
-      answered ||= own.length > 0;
-      const parsed = own.map((x) => Conclusion.safeParse(x));
-      const why = own.length
-        ? parsed.map((p) => (p.success ? unclear(p.data, e) : `${e.id} 的结论格式不对：${formatIssues(p.error)}`)).find(Boolean)
-        : `没有给出 ${e.id} 的结论`;
-      if (why) {
-        whys.push(why);
-        vague.set(e.id, { why, said: [...new Set(remarksIn(own))] });
-      } else {
-        clear.set(e.id, parsed.flatMap((p) => (p.success ? [p.data] : [])));
-        vague.delete(e.id);
+    const idOf = (x: unknown) => (isObject(x) && typeof x.id === 'string' ? x.id.trim() : undefined);
+    // 编号对不上、但只是说通过的，不影响结论；漏了哪个要件，下面会发现
+    strays = answer.filter((x) => !heard.has(idOf(x) ?? '') && !(isObject(x) && x.ok === true && !opinions(x, nameOf).length));
+    const whys = strays.length ? [`有 ${strays.length} 条结论的 id 不是所问要件的编号`] : [];
+    for (const e of fresh) {
+      const own = answer.filter((x) => idOf(x) === e.id);
+      if (!own.length) {
+        if (left.includes(e)) whys.push(`没有给出 ${e.id} 的结论`);
+        continue;
       }
+      heard.get(e.id)!.push(...own);
+      const parsed = own.map((x) => Conclusion.safeParse(x));
+      const why = parsed.map((p) => (p.success ? unclear(p.data, e) : `${e.id} 的结论格式不对：${formatIssues(p.error)}`)).find(Boolean);
+      // 没有问到却又给了结论的，与先前的一并计入，有一条不通过就不通过
+      if (why) clear.delete(e.id);
+      else clear.set(e.id, [...(clear.get(e.id) ?? []), ...parsed.flatMap((p) => (p.success ? [p.data] : []))]);
+      if (why) whys.push(why);
     }
+    if (strays.length && !n) clear.clear();
+    left = fresh.filter((e) => !clear.has(e.id));
     last = whys.join('；');
   }
-  // 一个要件的结论都没有，问题出在复核本身，重拆没有用
-  if (!answered) throw new ModelAnswerError(last);
-  return { clear, vague };
+  const lost = [...new Set(strays.flatMap((x) => opinions(x, nameOf)))];
+  // 没有一条结论能用，也没有具体意见，问题出在复核本身，重拆没有用
+  if (!clear.size && !lost.length && !fresh.some((e) => said(e.id).length)) throw new ModelAnswerError(last);
+  return { clear, said, ...(strays.length ? { stray: { asked: new Set(asked.map((e) => e.id)), said: lost } } : {}) };
 }
 
 /**
- * 复核 fresh 里的要件，返回须修改的要件和原因。译述有错、缺少用语的，以及复核始终说不清的须修改；用语不符的，只有会影响比对结论的才须修改：
+ * 复核 fresh 里的要件，返回须修改的要件和原因。译述有错、缺少用语的，以及复核始终没有定论的须修改；用语不符的，只有会影响比对结论的才须修改：
  * 正式用语对错了，会把“有风险”显示成“缺少要件”；候选用语在人工处理前只会得出“看具体结构”，把疑问记下来供处理时参考
  */
-async function review(fresh: ClaimElement[], added: StructureTerm[], { text, words, ask }: SplitTask): Promise<Map<string, string>> {
+async function review(fresh: ClaimElement[], added: StructureTerm[], task: SplitTask): Promise<Map<string, string>> {
+  const { text, words } = task;
   const terms = new Map([...words.terms, ...added].map((t) => [t.id, t]));
   // 类型不参与比对，正式用语的类型不送去复核
   const shown = (e: ClaimElement) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, terms: e.structure_terms.map((t) => describeTerm(terms.get(t)!, Boolean(terms.get(t)!.candidate))) });
-  const { clear, vague } = await conclude(fresh, ask, (list) => `独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n从属权利要求原文（其中的特征不能写进要件）：\n${claimTexts(text, ['dependent']) || '没有'}\n\n待复核的要件：\n${JSON.stringify(list.map(shown), null, 1)}`);
+  const { clear, said, stray } = await conclude(fresh, task, (id) => terms.get(id)?.name ?? id, (list) => `独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n从属权利要求原文（其中的特征不能写进要件）：\n${claimTexts(text, ['dependent']) || '没有'}\n\n待复核的要件：\n${JSON.stringify(list.map(shown), null, 1)}`);
   const rejected = new Map<string, string>();
+  const undecided = (list: string[]) => `复核没有定论${list.length ? `，意见是：${list.join('；')}` : ''}`;
   for (const e of fresh) {
-    const doubtful = vague.get(e.id);
-    if (doubtful) {
-      rejected.set(e.id, `复核没有给出明确的结论（${doubtful.why}）${doubtful.said.length ? `，它的意见是：${doubtful.said.join('；')}` : ''}`);
-      continue;
-    }
-    const found = clear.get(e.id)!;
-    const wrong = found.flatMap((x) => x.wrong_terms).map(({ id, problem }) => ({ term: terms.get(id)!, problem: problem || '与引文不符' }));
+    const found = clear.get(e.id);
+    const reasons = found ? [] : [undecided(said(e.id))];
+    if (stray?.asked.has(e.id)) reasons.push(`复核没有定论，有意见没有写明是哪个要件${stray.said.length ? `：${stray.said.join('；')}` : ''}`);
+    const wrong = (found ?? []).flatMap((x) => x.wrong_terms).map(({ id, problem }) => ({ term: terms.get(id)!, problem: problem || '与引文不符' }));
     const say = ({ term, problem }: typeof wrong[number]) => `用语“${term.name}”：${problem}`;
-    const doubts = wrong.filter((x) => x.term.candidate);
-    const reasons = [
-      ...found.filter((x) => !x.ok).map((x) => x.problem || '复核没有通过'),
-      ...found.filter((x) => x.missing_term).map((x) => x.missing_problem || '主要结构没有对应的用语'),
+    const doubts = [...new Map(wrong.filter((x) => x.term.candidate).map((x) => [say(x), x])).values()];
+    reasons.push(
+      ...(found ?? []).filter((x) => !x.ok).map((x) => x.problem || '复核没有通过'),
+      ...(found ?? []).filter((x) => x.missing_term).map((x) => x.missing_problem || '主要结构没有对应的用语'),
       ...wrong.filter((x) => !x.term.candidate).map(say),
-    ];
+    );
     if (doubts.length) e.term_doubts = doubts.map(({ term, problem }) => ({ term: term.id, problem }));
-    if (reasons.length) rejected.set(e.id, [...reasons, ...doubts.map(say)].join('；'));
+    if (reasons.length) rejected.set(e.id, [...new Set([...reasons, ...doubts.map(say)])].join('；'));
   }
   return rejected;
 }
