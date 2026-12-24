@@ -8,8 +8,9 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
-import { checkLibrary, importLibrary, readLibrary, retryAndPublish, showSplit, splitFetched } from '@mech-design/wiki-compiler';
+import { BusyError, connect, migrateAll, schema, SECRET_VARIABLE } from '@mech-design/server';
+import { checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { BACKGROUND_KINDS, type BackgroundKind } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
 import { ensureModelSecret } from './model-secret.ts';
@@ -167,7 +168,7 @@ function startApi() {
   const restarted = launched;
   launched = true;
   stopApi();
-  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: libraryRoot } }));
+  const child = (api = fork(join(ROOT, 'scripts/api.ts'), { env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: libraryRoot, ...(demo ? {} : { RUNS_JOBS: '1' }) } }));
   const slow = setTimeout(() => console.error('接口 10 秒还没有启动好，请检查刚改的代码；保存后会重新启动'), 10_000);
   child.once('message', (actual) => {
     clearTimeout(slow);
@@ -211,42 +212,39 @@ startApi();
 await ready;
 await web.listen();
 
-/** 没取全的专利到时间自动重试，取到后写入 records/ 并发布。虚构品类不联网 */
-async function retryInBackground() {
+/** 运行排队的任务，并把到时间的自动重试和定期任务排上队。虚构品类不联网 */
+async function runJobs() {
   let last = '';
-  const unpublished = { value: false };
-  /** 刚取到、等着拆解的 */
-  const fetched = new Set<string>();
+  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0 };
   for (;;) {
-    await new Promise((resolve) => setTimeout(resolve, 60_000));
-    const store = connect(url);
+    let ran = false;
+    const { db, close } = connect(url);
     try {
-      const { results, published } = await retryAndPublish({ db: store.db, root: ROOT }, unpublished);
-      for (const r of results) if (r.error) console.error(`自动重试 ${r.familyId} 没有完成：${r.error}`);
-      for (const n of results.flatMap((r) => r.notes)) console.log(`提示  ${n}`);
-      for (const m of results.flatMap((r) => r.members)) console.log(`重试 ${m.effective}：${m.outcome === 'complete' ? '已取到' : m.problems.join('；')}`);
-      if (published) web.ws.send({ type: 'full-reload' });
-      for (const id of results.flatMap((r) => r.fetched)) fetched.add(id);
-      const split = await splitFetched({ db: store.db, root: ROOT, secret: process.env[SECRET_VARIABLE], onWrite: () => { unpublished.value = true; } }, fetched);
-      if (split) {
-        showSplit(split);
-        if (unpublished.value) {
-          await importLibrary(store.db, readLibrary(ROOT));
-          unpublished.value = false;
-          web.ws.send({ type: 'full-reload' });
-        }
+      const options: JobOptions = {
+        db, root: ROOT, split: { secret: process.env[SECRET_VARIABLE] },
+        onLog: (level, message, job) => (level === 'bad' ? console.error : console.log)(`任务 ${job.request}  ${message}`),
+        onPublish: () => web.ws.send({ type: 'full-reload' }),
+      };
+      for (const kind of BACKGROUND_KINDS) {
+        if (Date.now() < nextAt[kind]) continue;
+        const ok = await runBackground(options, kind);
+        // 自动重试要读全部记录，出错的也不会马上恢复，都不必太频繁
+        if (!ok || kind === 'retry') nextAt[kind] = Date.now() + 60_000;
       }
+      const result = await runNext(options);
+      ran = Boolean(result);
       last = '';
     } catch (e) {
-      // 每分钟都会再试，同样的错误只说一次
+      // 过几秒就会再试，同样的错误只说一次；锁被占用时等着就行
       const message = (e as Error).message;
-      if (message !== last) console.error(`自动重试没有完成：${message}`);
+      if (!(e instanceof BusyError) && message !== last) console.error(`任务没有运行：${message}`);
       last = message;
     } finally {
-      await store.close();
+      await close();
     }
+    if (!ran) await new Promise((resolve) => setTimeout(resolve, 3000));
   }
 }
-if (!demo) void retryInBackground();
+if (!demo) void runJobs();
 
 console.log(`\n门户已启动：http://localhost:${port}\n改代码后自动刷新；按 Ctrl+C 停止`);

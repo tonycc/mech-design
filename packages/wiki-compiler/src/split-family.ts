@@ -22,6 +22,8 @@ export interface SplitOptions extends SplitTools {
   root: string;
   /** 即将改动 records/ 时调用，之后须发布 */
   onWrite?: () => void;
+  /** 一件处理完；stored 表示结果已写入，problem 是没有通过、没有标完或跳过的原因 */
+  onResult?: (docId: string, stored: boolean, problem?: string) => void;
 }
 interface Unfinished { docId: string; problem: string }
 export interface SplitResult {
@@ -114,70 +116,72 @@ export function callErrorCounter() {
  * 拆解还没拆的专利，并补标没有标完的部位。only 为空时处理全部，否则只处理这些家族编号、专利编号或公开号；
  * again 为真时，以前没有通过的也重新拆。每件拆完就写入，中途停下时前面的都已保留；调用方负责发布
  */
-export async function splitWaiting({ db, root, onWrite, ...tools }: SplitOptions, only: string[] = [], again = false): Promise<SplitResult> {
-  const named = new Set(only.flatMap((x) => [x, cleanNumber(x) ?? x]));
-  const matches = (f: Family, { record }: PatentFile) => !named.size || [f.record.family_id, record.doc_id, ...record.publications].some((x) => named.has(x));
-  const needSplit = (p: PatentFile) => isWaiting(p) && (again || !p.record.split_problem);
-  const choose = (library: Library) => library.families.flatMap((family) => family.patents.filter((p) => (needSplit(p) || p.record.slots_pending) && matches(family, p)).map((patent) => ({ family, patent })));
-  const result: SplitResult = { done: [], failed: [], unlabelled: [], skipped: [], left: [] };
+export async function splitWaiting(options: SplitOptions, only: string[] = [], again = false): Promise<SplitResult> {
+  const { root } = options;
   const stored = readLibrary(root);
   const known = new Set(stored.families.flatMap((f) => [f.record.family_id, ...f.patents.flatMap((p) => [p.record.doc_id, ...p.record.publications])]));
   const unknown = only.filter((x) => !known.has(x) && !known.has(cleanNumber(x) ?? x));
   if (unknown.length) throw new UserError(`库里没有 ${unknown.join('、')}`);
   // 没有要做的就不占用锁
-  if (!choose(stored).length) return result;
-  return withFetchLock(db, async (alive) => {
-    const todo = choose(readGood(root));
-    const ids = todo.map((t) => t.patent.record.doc_id);
-    const errors = callErrorCounter();
-    try {
-      const { ask, sameModel } = await modelAsk(db, tools, alive);
-      for (const { family, patent } of todo) {
-        const { doc_id: docId, slots_pending: pending, domain_slots: slots } = patent.record;
-        const splitting = needSplit(patent);
-        let callError: ModelCallError | undefined;
-        try {
-          const outcome = await splitPatent({
-            title: family.record.title, ...patent, ask, spoil: tools.spoil,
-            // 前面几件可能新增了候选用语
-            words: wordsFor(readLibrary(root), family.packageId, domainsOf(family)),
-            needSplit: splitting,
-            needSlots: Boolean(pending) || !slots[family.packageId]?.length,
-            onStep: (message) => tools.onStep?.(docId, message),
-          });
-          const problem = storeOutcome(root, docId, outcome, sameModel, () => { alive(); onWrite?.(); });
-          if (problem) result.failed.push({ docId, problem });
-          else if (splitting || outcome.slots) result.done.push(docId);
-          if (outcome.slotProblem) result.unlabelled.push({ docId, problem: outcome.slotProblem });
-          callError = outcome.callError;
-        } catch (e) {
-          if (!(e instanceof ModelCallError)) throw e;
-          result.skipped.push({ docId, problem: e.message });
-          callError = e;
-        }
-        ids.shift();
-        if (!callError) errors.reset();
-        else if (errors.stop(callError)) {
-          result.error = callError.message;
-          result.left = ids;
-          break;
-        }
-      }
-    } catch (e) {
-      if (!(e instanceof UserError)) throw e;
-      result.error = e.message;
-      result.left = ids;
-    }
-    return result;
-  });
+  if (!waitingIn(stored, only, again).length) return { done: [], failed: [], unlabelled: [], skipped: [], left: [] };
+  return withFetchLock(options.db, (alive) => splitHeld(options, alive, only, again));
 }
 
-/** 后台用：拆解 queue 里刚取到的。抢不到锁时抛错，queue 不变，下次再来；开始处理后就清空，中途停下的不自动重来，免得反复花钱 */
-export async function splitFetched(options: SplitOptions, queue: Set<string>): Promise<SplitResult | undefined> {
-  const stored = new Set(readLibrary(options.root).families.flatMap((f) => f.patents.map((p) => p.record.doc_id)));
-  for (const id of queue) if (!stored.has(id)) queue.delete(id);
-  if (!queue.size) return undefined;
-  const result = await splitWaiting(options, [...queue]);
-  queue.clear();
+const needsSplit = (p: PatentFile, again: boolean) => isWaiting(p) && (again || !p.record.split_problem);
+/** 等着拆解或补标部位的；only 里已经不在库里的不管 */
+export function waitingIn(library: Library, only: string[], again: boolean) {
+  const named = new Set(only.flatMap((x) => [x, cleanNumber(x) ?? x]));
+  const matches = (f: Family, { record }: PatentFile) => !named.size || [f.record.family_id, record.doc_id, ...record.publications].some((x) => named.has(x));
+  return library.families.flatMap((family) => family.patents.filter((p) => (needsSplit(p, again) || p.record.slots_pending) && matches(family, p)).map((patent) => ({ family, patent })));
+}
+
+/** 已经占着抓取锁时用 */
+export async function splitHeld({ db, root, onWrite, onResult, ...tools }: SplitOptions, alive: () => void, only: string[], again = false): Promise<SplitResult> {
+  const result: SplitResult = { done: [], failed: [], unlabelled: [], skipped: [], left: [] };
+  const todo = waitingIn(readGood(root), only, again);
+  if (!todo.length) return result;
+  const ids = todo.map((t) => t.patent.record.doc_id);
+  const errors = callErrorCounter();
+  try {
+    const { ask, sameModel } = await modelAsk(db, tools, alive);
+    for (const { family, patent } of todo) {
+      const { doc_id: docId, slots_pending: pending, domain_slots: slots } = patent.record;
+      const splitting = needsSplit(patent, again);
+      let callError: ModelCallError | undefined;
+      try {
+        const outcome = await splitPatent({
+          title: family.record.title, ...patent, ask, spoil: tools.spoil,
+          // 前面几件可能新增了候选用语
+          words: wordsFor(readLibrary(root), family.packageId, domainsOf(family)),
+          needSplit: splitting,
+          needSlots: Boolean(pending) || !slots[family.packageId]?.length,
+          onStep: (message) => tools.onStep?.(docId, message),
+        });
+        let stored = false;
+        const problem = storeOutcome(root, docId, outcome, sameModel, () => { alive(); onWrite?.(); stored = true; });
+        if (problem) result.failed.push({ docId, problem });
+        else if (splitting || outcome.slots) result.done.push(docId);
+        if (outcome.slotProblem) result.unlabelled.push({ docId, problem: outcome.slotProblem });
+        callError = outcome.callError;
+        onResult?.(docId, stored, problem ?? outcome.slotProblem);
+      } catch (e) {
+        if (!(e instanceof ModelCallError)) throw e;
+        result.skipped.push({ docId, problem: e.message });
+        onResult?.(docId, false, e.message);
+        callError = e;
+      }
+      ids.shift();
+      if (!callError) errors.reset();
+      else if (errors.stop(callError)) {
+        result.error = callError.message;
+        result.left = ids;
+        break;
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    result.error = e.message;
+    result.left = ids;
+  }
   return result;
 }

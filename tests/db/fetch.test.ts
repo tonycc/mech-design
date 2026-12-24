@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { asc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, reserveFetch, withFetchLock } from '@mech-design/server';
-import { fetchFamily, importLibrary, readLibrary, retryAndPublish, retryMissing } from '@mech-design/wiki-compiler';
+import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 
@@ -31,7 +32,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate data_sources, ingest_jobs, fetch_attempts, raw_files, pending_fetches restart identity cascade`);
+  await db.execute(sql`truncate data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches restart identity cascade`);
   const [source] = await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 2, state: 'enabled' }).returning();
   sourceId = source!.id;
   copy = new Copy();
@@ -197,8 +198,6 @@ it('停用的数据源不抓取；同时只能有一个抓取；坏记录不会�
   await db.update(c.dataSources).set({ state: 'disabled' });
   await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('没有启用的数据源');
   expect(site.asked).toEqual([]);
-  const jobs = await db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id));
-  expect(jobs.map((j) => j.state)).toEqual(['failed']);
 });
 
 it('内容没变时原件不重复保存', async () => {
@@ -315,42 +314,6 @@ it('不知道是否授权的写状态不明，不写审查中', async () => {
   site.apps.push({ application: 'MY2020000001', publications: ['MY1000001A'], status: 'Active' });
   await fetchFamily('US10000001B2', options(), place);
   expect(record('MY2020000001')).toMatchObject({ grant_state: 'unknown', rights: [{ public_source_status: 'UNKNOWN' }] });
-});
-
-it('一个家族重试出错时推迟再试，不影响其他家族；写了却没发布的下次补上', async () => {
-  const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US19000001B2'], status: 'Active' }]);
-  const both = { ...options(), tools: { sleep: async () => {}, fetch: ((url: string) => (/CN333|US19000/.test(url) ? other : site).fetch(url)) as typeof fetch } };
-  site.broken.set('JP7000001B2', down);
-  other.broken.set('CN333000001B', down);
-  await fetchFamily('US10000001B2', both, place);
-  await fetchFamily('US19000001B2', both, place);
-  await importLibrary(db, readLibrary(copy.root));
-  other.broken.clear();
-  site.broken.clear();
-  await makeDue();
-  const unpublished = { value: false };
-  // 排在前面的家族写入时出错
-  let writes = 0;
-  const first = await retryMissing({ ...both, onWrite: () => { if (!writes++) throw new Error('磁盘已满'); unpublished.value = true; } });
-  expect(first.map((r) => [r.familyId, Boolean(r.error)])).toEqual([['FAM-US16000001', true], ['FAM-US19000001', false]]);
-  expect(unpublished.value).toBe(true);
-  const [pending] = await db.select().from(c.pendingFetches);
-  expect([pending!.publication, pending!.failures, pending!.nextTryAt > new Date()]).toEqual(['JP7000001B2', 2, true]);
-  // 没到时间，不再请求
-  const asked = site.asked.length;
-  const state = async () => (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'CN209900000001.0'`)).rows[0]?.s;
-  expect(await state()).not.toBe('not_split');
-  expect(await retryAndPublish(both, unpublished)).toEqual({ results: [], published: true });
-  expect([site.asked.length, await state(), unpublished.value]).toEqual([asked, 'not_split', false]);
-});
-
-it('没有启用的数据源时，重试不留下失败的任务', async () => {
-  site.broken.set('JP7000001B2', down);
-  await fetchFamily('US10000001B2', options(), place);
-  await makeDue();
-  await db.update(c.dataSources).set({ state: 'disabled' });
-  await expect(retryMissing(options())).rejects.toThrow('没有启用的数据源');
-  expect(await db.select().from(c.ingestJobs)).toHaveLength(1);
 });
 
 it('抓取期间数据库连接断开时中止并说明，不写入，锁随即放开', async () => {

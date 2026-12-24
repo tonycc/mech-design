@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listUnplaced, migrateAll, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listUnplaced, migrateAll } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
-import { checkLibrary, fetchFamily, importLibrary, readLibrary, retryMissing, splitFetched, splitWaiting } from '@mech-design/wiki-compiler';
+import { checkLibrary, importLibrary, readLibrary, splitWaiting } from '@mech-design/wiki-compiler';
+import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
+import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 
 const admin = connect();
@@ -30,33 +32,6 @@ afterAll(async () => {
   await admin.close();
 });
 
-/** 虚构的大模型：整条权利要求作一个要件，用语是新的 */
-class Model {
-  slots: string[] = ['pin_joint'];
-  /** 这些文字出现在提问里时答错 */
-  wrong: string | undefined;
-  /** 从第几次调用起连不上 */
-  downFrom = Infinity;
-  /** 按步骤和原文决定这一次怎么答，优先于正常回答 */
-  special: ((step: string, prompt: string) => Response | undefined) | undefined;
-  asked: { step: string; model: string; prompt: string }[] = [];
-  readonly fetch = (async (_: unknown, init: RequestInit) => {
-    const { model, messages } = JSON.parse(String(init.body)) as { model: string; messages: { content: string }[] };
-    const [system, prompt] = [messages[0]!.content, messages[1]!.content];
-    const step = /"claims"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
-    this.asked.push({ step, model, prompt });
-    if (this.asked.length >= this.downFrom) return new Response('', { status: 500 });
-    const special = this.special?.(step, prompt);
-    if (special) return special;
-    const answer = step === 'slots' ? { slots: this.slots }
-      : step === 'review' ? { elements: [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], ok: true })) }
-      : {
-          claims: this.wrong && prompt.includes(this.wrong) ? [] : [...prompt.matchAll(/【权利要求 (\d+)】\n(.+)/g)].map((m) => ({ claim_no: Number(m[1]), elements: [{ quote: m[2], feature: '铰链有两片页板和油杯', terms: ['two_leaves', 'cup'] }] })),
-          new_terms: [{ id: 'cup', kind: '零件', name: '油杯' }],
-        };
-    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }] });
-  }) as typeof fetch;
-}
 async function useModels(review = 'model-b') {
   const rows = await db.insert(c.modelSettings).values([
     { name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }, { name: '乙', api: 'openai', url: 'https://llm.example.test/v1', model: review },
@@ -64,7 +39,7 @@ async function useModels(review = 'model-b') {
   await db.insert(c.modelSteps).values(MODEL_STEPS.map((step) => ({ step, modelId: rows[step === 'review' ? 1 : 0]!.id })));
 }
 beforeEach(async () => {
-  await db.execute(sql`truncate data_sources, ingest_jobs, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy();
   site = new Site(sampleApps());
@@ -258,7 +233,7 @@ it('没有可标注的权利要求时如实说明，不调用模型', async () =
   expect([(await listUnplaced(db))[0]!.reason, model.asked.length]).toEqual(['没有可供标注的权利要求', 0]);
 });
 
-it('后台只拆这次才取到原文的；抢不到锁时留到下一轮', async () => {
+it('重试后只有这次才取到原文的等着拆解', async () => {
   await useModels();
   site.broken.set('JP7000001B2', refuse(500));
   site.broken.set('DE102020000001B4', refuse(500));
@@ -268,13 +243,6 @@ it('后台只拆这次才取到原文的；抢不到锁时留到下一轮', asyn
   // 其余没拆的是以前留下的，不算
   expect(first!.fetched).toEqual(['JP2019000001']);
   expect((await retryMissing(options(), true))[0]!.fetched).toEqual([]);
-
-  const queue = new Set([...first!.fetched, '已删除的']);
-  const again = () => splitFetched({ db, root: copy.root, ...split() }, queue);
-  await withFetchLock(db, async () => { await expect(again()).rejects.toThrow('正在抓取或改动记录'); });
-  expect([...queue]).toEqual(['JP2019000001']);
-  expect((await again())!.done).toEqual(['JP2019000001']);
-  expect([queue.size, await again()]).toEqual([0, undefined]);
 });
 
 it('只补说明书时保留没有通过的原因；换了文本后去掉，可以重新拆', async () => {
@@ -294,5 +262,4 @@ it('只补说明书时保留没有通过的原因；换了文本后去掉，可�
   await fetchFamily('CN111000001B', options());
   expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001C' });
   expect(record('CN202010000001.5').split_problem).toBeUndefined();
-  expect(await db.select().from(c.ingestJobs).where(eq(c.ingestJobs.state, 'failed'))).toEqual([]);
 });

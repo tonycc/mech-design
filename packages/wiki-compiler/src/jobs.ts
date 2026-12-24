@@ -1,0 +1,220 @@
+// 运行一个任务：抓取、发布、拆解、再发布。每一步开始前记下进度，出错或中断后从那一步继续
+
+import {
+  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, type Job, logJob, duePublications, prunePending, saveProblem, sourcesReady, updateJob, UserError, withFetchLock,
+} from '@mech-design/server';
+import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
+import type { Member } from './crawler.ts';
+import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
+import { readGood } from './family-records.ts';
+import { type Library, readLibrary } from './library.ts';
+import { cleanNumber } from './patent-number.ts';
+import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
+import { importLibrary } from './sync-index.ts';
+
+export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' | 'pretendMissing'> {
+  split: Omit<SplitTools, 'onStep' | 'spoil'>;
+  onLog?: (level: LogLevel, message: string, job: Job) => void;
+  /** 重试时不管有没有到时间 */
+  retryAll?: boolean;
+  /** 发布了新内容 */
+  onPublish?: () => void;
+}
+export interface JobResult { job: Job; state: 'done' | 'needs_slots' | 'failed'; problem?: string }
+/** 已知原因的失败：写进任务，不当作程序出错 */
+class StepFailed extends Error {}
+
+const OUTCOME: Record<Member['outcome'], string> = { complete: '已取到', no_description: '说明书不全', failed: '解析失败', not_fetched: '未取到原文' };
+
+/** 须占着抓取锁。任务失败时返回原因，不抛错；只有锁断开时抛错，任务留给下一个拿到锁的继续 */
+async function runJob(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
+  const { db, root } = options;
+  // 不是第一次运行的，上次可能写了记录却没有发布
+  const resumed = job.runs > 1;
+  let step = job.step;
+  let written = resumed || job.kind === 'fetch';
+  // 按先后写入，等写完再进入下一步
+  let writes = Promise.resolve();
+  let writeError: unknown;
+  const save = (work: () => Promise<unknown>) => { writes = writes.then(work).then(() => undefined, (e: unknown) => { writeError ??= e; }); };
+  const flush = async () => {
+    await writes;
+    if (writeError) throw writeError;
+  };
+  const log = (level: LogLevel, message: string) => {
+    const at = step;
+    options.onLog?.(level, message, job);
+    save(() => logJob(db, job.id, at, level, message));
+  };
+  const enter = (next: JobStep, change: Parameters<typeof updateJob>[2] = {}) => {
+    step = next;
+    save(() => updateJob(db, job.id, { step: next, ...change }));
+  };
+  const publish = async () => {
+    await flush();
+    alive();
+    await importLibrary(db, readLibrary(root));
+    written = false;
+    log('ok', '已发布');
+    options.onPublish?.();
+  };
+  const onWrite = () => { written = true; };
+  const held = { job, alive };
+  const fetching: FetchOptions = {
+    ...options, onWrite,
+    onMember: (m) => log(m.outcome === 'complete' ? 'ok' : 'warn', `${m.effective}：${OUTCOME[m.outcome]}${m.outcome !== 'complete' && m.problems.length ? `。${m.problems.join('；')}` : ''}`),
+    onPlace: () => enter('place'),
+    split: { ...options.split, onStep: (docId, message) => log('ok', `${docId}：${message}`) },
+  };
+
+  const run = async (): Promise<Omit<JobResult, 'job'>> => {
+    if (step === 'check') {
+      const { checked, failed } = await checkFamilyStatus(job.request, fetching, held, (docId, outcome) => log('warn', `${docId}：${'changed' in outcome ? `${outcome.changed}，已列入待查册` : outcome.problem}`));
+      if (failed) throw new StepFailed(`${failed} 件没有查到，重试时只查这些`);
+      log('ok', `已复查 ${checked} 件`);
+      return { state: 'done' };
+    }
+    let { targets } = job;
+    if (step === 'fetch' || step === 'place') {
+      let familyId = job.request;
+      if (step === 'place') enter('fetch');
+      if (job.kind === 'retry') {
+        const result = await retryFamily(familyId, fetching, held, resumed || options.retryAll === true);
+        for (const n of result.notes) log('warn', n);
+        targets = result.fetched;
+      } else {
+        const input = job.kind === 'members' ? memberOf(readLibrary(root), familyId) : job.request;
+        if (!input) return { state: 'done' };
+        const known = new Set(readLibrary(root).families.flatMap((f) => f.record.members));
+        const result = await fetchFamily(input, fetching, job.place, held);
+        for (const n of result.notes) log('warn', n);
+        if (result.state !== 'done') {
+          log('warn', result.state === 'needs_slots' ? '新家族没有指明品类，没有写入' : '没有写入，等待选定部位');
+          return { state: 'needs_slots' };
+        }
+        familyId = result.familyId;
+        if (job.kind === 'members') {
+          const added = readLibrary(root).families.find((f) => f.record.family_id === familyId)?.record.members.filter((id) => !known.has(id)) ?? [];
+          log('ok', added.length ? `新成员：${added.join('、')}` : '没有新成员');
+        }
+        targets = job.kind === 'fetch' ? [familyId] : result.fetched;
+      }
+      // 上次可能已经写入，分不出哪些是这次才有的
+      if (resumed) targets = [familyId];
+      enter('publish', { targets, familyId, interruptions: 0 });
+    }
+    if (step === 'publish') {
+      if (written) await publish();
+      if (!targets.length || !waitingIn(readLibrary(root), targets, false).length) return { state: 'done' };
+      enter('split');
+    }
+    if (step === 'split') {
+      await flush();
+      const result = await splitHeld({
+        ...fetching.split!, db, root, onWrite,
+        onResult: (docId, stored, problem) => {
+          log(problem ? 'warn' : 'ok', `${docId}：${problem ?? '已处理'}`);
+          // 跳过的不算进展，否则一直中断也停不下来
+          if (stored) save(() => updateJob(db, job.id, { interruptions: 0 }));
+        },
+      }, alive, targets);
+      alive();
+      const unfinished = result.skipped.length + result.unlabelled.length + result.left.length;
+      if (result.error || unfinished) {
+        const problem = `${unfinished ? `${unfinished} 件没有处理完` : '拆解没有完成'}${result.error ? `：${result.error}` : ''}`;
+        // 拆好的先发布，重试时接着拆其余的
+        if (written) await publish().catch((e: Error) => { throw new StepFailed(`${problem}；拆好的也没有发布：${e.message}`); });
+        throw new StepFailed(problem);
+      }
+      enter('publish_split');
+    }
+    if (written) await publish();
+    return { state: 'done' };
+  };
+
+  let result: Omit<JobResult, 'job'>;
+  try {
+    result = await run();
+    await flush();
+  } catch (e) {
+    // 锁已断开的，别的进程可能已经接手，不再改动这个任务
+    alive();
+    if (!(e instanceof UserError || e instanceof StepFailed)) console.error(e);
+    result = { state: 'failed', problem: (e as Error).message };
+    log('bad', result.problem!);
+    await writes;
+  }
+  alive();
+  await endJob(db, job.id, result);
+  return { job, ...result };
+}
+
+/** 从取到过原文的一件开始查找 */
+function memberOf(library: Library, familyId: string): string | undefined {
+  const patents = library.families.find((f) => f.record.family_id === familyId)?.patents.map((p) => p.record) ?? [];
+  return (patents.find((r) => r.parse_state !== 'not_fetched') ?? patents[0])?.effective_publication;
+}
+
+/** 立即抓取。抢不到锁时抛出 BusyError，不留下任务 */
+export async function fetchNow(options: JobOptions, input: string, place: { domain?: string; slots?: string[] }): Promise<JobResult> {
+  const number = checkRequest(options.root, input, place);
+  if (options.pretendMissing?.some((p) => (cleanNumber(p) ?? p) === number)) throw new UserError('输入的这一件取不到就列不出家族，请让其他成员取不到');
+  return withFetchLock(options.db, async (alive) => runJob(options, await beginJob(options.db, 'fetch', number, place), alive));
+}
+
+/** 立即重试全库没取全的，不管有没有到时间；一个家族出错不影响其他家族 */
+export async function retryNow(options: JobOptions): Promise<JobResult[]> {
+  return withFetchLock(options.db, async (alive) => {
+    const results: JobResult[] = [];
+    for (const { family } of missingIn(readLibrary(options.root))) results.push(await runJob({ ...options, retryAll: true }, await beginJob(options.db, 'retry', family.record.family_id), alive));
+    return results;
+  });
+}
+
+/** 把到时间该重试的家族排上队。现有记录不合格时抛错，不排队，免得一再失败 */
+export async function enqueueRetries(db: Db, root: string): Promise<void> {
+  const missing = missingIn(readLibrary(root));
+  await prunePending(db, missing.flatMap((x) => x.wanted));
+  const due = new Set(await duePublications(db, missing.flatMap((x) => x.wanted)));
+  const families = missing.filter((x) => x.wanted.some((p) => due.has(p))).map((x) => x.family.record.family_id);
+  if (!families.length || !(await sourcesReady(db))) return;
+  readGood(root);
+  await enqueueJobs(db, 'retry', families);
+}
+
+/** 把到时间的定期任务排上队。现有记录不合格时抛错，改好后再排 */
+export const enqueueScheduled = (db: Db, root: string) => fireSchedules(db, () => readGood(root).families.map((f) => f.record.family_id));
+
+/** 关闭的任务写入了记录却没有发布的，补上 */
+async function publishClosed({ db, root, onPublish }: JobOptions): Promise<void> {
+  if (!(await hasUnpublished(db))) return;
+  await withFetchLock(db, () => importLibrary(db, readLibrary(root)));
+  onPublish?.();
+}
+const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknown>> = {
+  retry: ({ db, root }) => enqueueRetries(db, root),
+  schedule: ({ db, root }) => enqueueScheduled(db, root),
+  publish: publishClosed,
+};
+/** 做一项后台工作。出错时记下原因，列入待办，不影响其他任务；返回是否正常 */
+export async function runBackground(options: JobOptions, kind: BackgroundKind): Promise<boolean> {
+  try {
+    await BACKGROUND[kind](options);
+  } catch (e) {
+    // 锁被占用时过几秒再来
+    if (e instanceof BusyError) return true;
+    if (await saveProblem(options.db, kind, (e as Error).message)) console.error(e instanceof UserError ? e.message : e);
+    return false;
+  }
+  await clearProblem(options.db, kind);
+  return true;
+}
+
+/** 运行下一个排队的任务；没有时返回 undefined。锁被占用时抛出 BusyError，过一会儿再来 */
+export async function runNext(options: JobOptions): Promise<JobResult | undefined> {
+  if (!(await hasOpenJobs(options.db))) return undefined;
+  return withFetchLock(options.db, async (alive) => {
+    const job = await claimJob(options.db);
+    return job && runJob(options, job, alive);
+  });
+}
