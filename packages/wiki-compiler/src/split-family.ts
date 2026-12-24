@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callModel, type CallOptions, type Db, ModelCallError, requireStepModel, UserError, withFetchLock } from '@mech-design/server';
-import { isSameModel, type PatentRecord, type PatentText } from '@mech-design/shared';
+import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } from '@mech-design/shared';
 import { type Changes, joinSlots, readGood, rewrite, tryChanges, write } from './family-records.ts';
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
@@ -77,7 +77,10 @@ export function storeOutcome(root: string, docId: string, outcome: Outcome, same
   const owner = packageId === COMMON ? (domainsOf(family)[0] ?? COMMON) : packageId;
   const plan = ({ claims, problem, terms, slots, slotProblem }: Outcome): Changes => {
     const changes: Changes = new Map();
-    const { split_problem: oldProblem, slots_pending: pending, ...rest } = record;
+    const { split_problem: oldProblem, slots_pending: pending, ...stored } = record;
+    // 拆成的换掉上一次的结果，核对也随之作废；没有拆成的，上一次的结果照旧保留
+    const { elements_outdated: _old, same_model_review: _same, reviewed_by: _by, reviewed_on: _on, ...fresh } = stored;
+    const rest = claims ? fresh : stored;
     const kept = problem ?? (claims ? undefined : oldProblem);
     changes.set(where, rewrite(join(root, where), record, {
       ...rest,
@@ -150,7 +153,7 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
       let callError: ModelCallError | undefined;
       try {
         const outcome = await splitPatent({
-          title: family.record.title, ...patent, ask, spoil: tools.spoil,
+          title: family.record.title, record: patent.record, text: withConfirmedKinds(patent.record, patent.text), ask, spoil: tools.spoil,
           // 前面几件可能新增了候选用语
           words: wordsFor(readLibrary(root), family.packageId, domainsOf(family)),
           needSplit: splitting,

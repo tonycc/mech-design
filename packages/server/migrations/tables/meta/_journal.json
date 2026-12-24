@@ -57,6 +57,13 @@
       "when": 1798130360226,
       "tag": "0007_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798154548635,
+      "tag": "0008_review_queue",
+      "breakpoints": true
     }
   ]
 }

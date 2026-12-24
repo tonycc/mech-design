@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash } from '@mech-design/shared';
+import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
@@ -194,6 +194,8 @@ function checkRights(where: string, record: PatentRecord, error: Report) {
 }
 
 function checkClaims(where: string, record: PatentRecord, text: PatentText, error: Report) {
+  // 类型以人确认的为准；程序解析的类型与所引编号是否矛盾，仍按全文文件查
+  const decided = withConfirmedKinds(record, text).claims;
   const claims = new Map(text.claims.map((c) => [c.claim_no, c]));
   if (claims.size !== text.claims.length) error(where, '全文文件里权利要求编号重复');
   const last = Math.max(0, ...claims.keys());
@@ -202,7 +204,7 @@ function checkClaims(where: string, record: PatentRecord, text: PatentText, erro
   // 外观设计可以没有权利要求；解析失败的本来就不完整，查询时会照样列出
   if (record.patent_right_type !== 'design' && record.parse_state !== 'failed' && record.parse_state !== 'not_fetched') {
     const needed = record.parse_state === 'elements_done' ? ['independent'] : ['independent', 'to_confirm'];
-    if (!text.claims.some((c) => needed.includes(c.kind))) error(where, '全文文件里没有独立权利要求，可能没有提取全');
+    if (!decided.some((c) => needed.includes(c.kind))) error(where, '全文文件里没有独立权利要求，可能没有提取全');
   }
   for (const n of circular(text)) error(where, `权利要求 ${n} 的引用形成循环`);
   for (const c of text.claims) {
@@ -214,17 +216,27 @@ function checkClaims(where: string, record: PatentRecord, text: PatentText, erro
     }
   }
 
-  const numbers = (kind: string) => text.claims.filter((c) => c.kind === kind).map((c) => c.claim_no);
+  const confirmed = record.confirmed_claim_kinds ?? [];
+  for (const { claim_no, hash } of confirmed) {
+    if (!claims.has(claim_no)) error(where, `人工确认了类型的权利要求 ${claim_no} 不存在`);
+    else if (hash !== claimsHash(text.claims)) error(where, `权利要求 ${claim_no} 的类型是对照以前的原文确认的，原文已变，须重新确认`);
+    if (confirmed.filter((c) => c.claim_no === claim_no).length > 1) error(where, `权利要求 ${claim_no} 的类型确认重复`);
+  }
+
+  const numbers = (kind: string) => decided.filter((c) => c.kind === kind).map((c) => c.claim_no);
   const same = (a: readonly number[], b: readonly number[]) => JSON.stringify([...a].sort((x, y) => x - y)) === JSON.stringify([...b].sort((x, y) => x - y));
   const compare = (what: string, declared: readonly number[], parsed: readonly number[]) => {
     if (!same(declared, parsed)) error(where, `${what}应为 [${parsed.join(', ')}]，记录写的是 [${declared.join(', ')}]`);
   };
-  const live = text.claims.filter((c) => c.kind !== 'deleted').length;
+  const live = decided.filter((c) => c.kind !== 'deleted').length;
   if (record.total_claims_count !== live) error(where, `权利要求总数应为 ${live}，记录写的是 ${record.total_claims_count}`);
   compare('独立权利要求编号', record.independent_claim_numbers, numbers('independent'));
   compare('引用其他主题的编号', record.cross_reference_claim_numbers, numbers('cross_reference'));
   compare('待人工确认的编号', record.to_confirm_claim_numbers, numbers('to_confirm'));
-  compare('已拆解的权利要求', record.independent_claims.map((c) => c.claim_no), record.parse_state === 'elements_done' ? numbers('independent') : []);
+  const split = record.independent_claims.map((c) => c.claim_no);
+  if (!record.elements_outdated) compare('已拆解的权利要求', split, record.parse_state === 'elements_done' ? numbers('independent') : []);
+  // 上一次的结果可以少几条，不能混入别的
+  else if (new Set(split).size !== split.length || split.some((n) => !numbers('independent').includes(n))) error(where, `保留的上一次拆解只能是独立权利要求 [${numbers('independent').join(', ')}]，记录写的是 [${split.join(', ')}]`);
 
   const ids = new Set<string>();
   for (const { claim_no, elements } of record.independent_claims) {
@@ -268,7 +280,7 @@ function checkOriginalText(where: string, record: PatentRecord, text: PatentText
 }
 
 function checkKnowledge(library: Library, error: Report) {
-  const docs = new Map(library.families.flatMap((f) => f.patents).map((p) => [p.record.doc_id, p.text]));
+  const docs = new Map(library.families.flatMap((f) => f.patents).map((p) => [p.record.doc_id, withConfirmedKinds(p.record, p.text)]));
   const references = new Map<string, string>();
   for (const { where, record } of library.references) {
     const first = references.get(record.ref_id);

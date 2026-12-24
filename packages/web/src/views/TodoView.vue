@@ -6,16 +6,18 @@ import { type Api, useApi } from '../lib/api.ts';
 import { BACKGROUND, countryName, JOB_KIND } from '../lib/labels.ts';
 import { domainName, slotName } from '../lib/state.ts';
 
-interface Item { key: string; kind: string; what: string; why: string; to?: string }
+interface Item { key: string; kind: string; what: string; why: string; to?: string; action?: string }
 const { data, error, loading, reload } = useApi<Api['todo']>(() => ({ path: 'todo' }));
 const now = new Date();
 const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 const groups = computed(() => {
   if (!data.value) return [];
-  const { background, jobs, statuses, coverage } = data.value;
+  const { background, jobs, review, terms, statuses, coverage } = data.value;
   return [
     { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${j.request}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
+    { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: r.reason, to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },
+    { name: '候选用语', tone: 'warning' as const, count: terms.reduce((n, t) => n + t.names.length, 0), items: terms.map((t): Item => ({ key: `terms-${t.domain}`, kind: '候选用语', what: `${domainName(t.domain)} ${t.names.length} 个`, why: t.names.join('、'), to: '/terms', action: '处理' })) },
     { name: '待查册', tone: 'warning' as const, items: statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/patent/${encodeURIComponent(s.docId)}` })) },
     { name: '需重新检索', tone: 'warning' as const, items: coverage.map((c): Item => ({ key: `coverage-${c.domain}-${c.country}-${c.slot}`, kind: '需重新检索', what: `${domainName(c.domain)} ${slotName(c.domain, c.slot)} ${countryName(c.country)}`, why: c.validUntil < today ? `采集记录已于 ${c.validUntil} 过期` : `采集记录有效期至 ${c.validUntil}`, to: `/slot/${encodeURIComponent(c.domain)}/${encodeURIComponent(c.slot)}` })) },
   ];
@@ -27,12 +29,12 @@ const items = computed(() => groups.value.flatMap((g) => g.items.map((i) => ({ .
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
-      <section class="content-panel overview-strip"><span v-for="g in groups" :key="g.name">{{ g.name }} <b class="tabular" :class="g.items.length ? g.tone : ''">{{ g.items.length }}</b></span></section>
+      <section class="content-panel overview-strip"><span v-for="g in groups" :key="g.name">{{ g.name }} <b class="tabular" :class="g.items.length ? g.tone : ''">{{ 'count' in g ? g.count : g.items.length }}</b></span></section>
       <section class="content-panel content-panel--flush">
         <ElTable :data="items" row-key="key" class="data-table" empty-text="没有待办">
           <ElTableColumn label="类型" width="130"><template #default="{ row }: { row: (typeof items)[number] }"><StatusTag :tone="row.tone">{{ row.kind }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="内容" min-width="320"><template #default="{ row }: { row: (typeof items)[number] }"><div class="stack-cell"><span>{{ row.what }}</span><span class="muted why">{{ row.why }}</span></div></template></ElTableColumn>
-          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof items)[number] }"><RouterLink v-if="row.to" :to="row.to" :aria-label="`查看 ${row.what}`">查看</RouterLink></template></ElTableColumn>
+          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof items)[number] }"><RouterLink v-if="row.to" :to="row.to" :aria-label="`${row.action ?? '查看'} ${row.what}`">{{ row.action ?? '查看' }}</RouterLink></template></ElTableColumn>
         </ElTable>
       </section>
     </template>

@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router';
 import CustomerCheckDialog from '../components/CustomerCheckDialog.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
+import PatentReview from '../components/PatentReview.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { CHECK_RESULT, CLAIM_KIND, countryName, RIGHT_TYPE } from '../lib/labels.ts';
@@ -67,7 +68,7 @@ async function revoke(g: Group) {
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
-      <p class="muted">{{ data.patent.assigneeOrAuthor }}</p>
+      <div class="line"><span class="muted">{{ data.patent.assigneeOrAuthor }}</span><PatentReview :key="id" :data="data" @changed="reload" /></div>
       <div class="status-tabs">
         <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
           <span v-if="m.light" class="dot" :class="`dot--${m.light}`" />{{ countryName(m.country) }} <span class="mono">{{ m.effectivePublication }}</span>
@@ -101,6 +102,7 @@ async function revoke(g: Group) {
       </section>
 
       <template v-if="claim">
+        <ElAlert v-if="data.patent.parseState !== 'elements_done'" type="warning" :closable="false" :title="data.patent.splitProblem ? '重新拆解没有通过，以下是原来的结果，不参与比对' : '等待重新拆解，以下是原来的结果，不参与比对'" :description="data.patent.splitProblem ?? undefined" />
         <div v-if="split.length > 1" class="status-tabs">
           <RouterLink v-for="c in split" :key="c.claimNo" class="status-tab" :class="{ active: c === claim }" replace :to="`/patent/${encodeURIComponent(id)}/${c.claimNo}`">权利要求 {{ c.claimNo }}</RouterLink>
         </div>

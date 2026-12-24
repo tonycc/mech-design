@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, SCHEDULE_KINDS, SOURCE_STATES, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
@@ -168,9 +168,41 @@ export const unplacedFamilies = pgTable('unplaced_families', {
   request: text('request').notNull(),
   /** 为什么没有部位 */
   reason: text('reason').notNull(),
+  /** 选部位时看的一条权利要求；没有取到的为空 */
+  claim: jsonb('claim').$type<{ text: string; language: string }>(),
   publications: jsonb('publications').$type<string[]>().notNull(),
   heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * 待处理的单条结论，以及全部处理记录。未取到原文、未拆解等异常由记录现查现列，不存在这里，处理时才记一行；
+ * 单条结论没有通过检查时还没有写入 records/，先存在 draft 里等人处理
+ */
+export const reviewItems = pgTable(
+  'review_items',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    /** 处理的是哪一条：专利编号、家族编号或设计知识编号；单条结论处理前为空 */
+    target: text('target'),
+    title: text('title').notNull(),
+    /** 为什么要处理 */
+    reason: text('reason'),
+    draft: jsonb('draft').$type<ConclusionDraft>(),
+    /** 为空表示还没有处理 */
+    action: text('action', { enum: REVIEW_ACTIONS }),
+    /** 选定的类型、部位等 */
+    detail: text('detail'),
+    handledBy: text('handled_by'),
+    handledOn: date('handled_on'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf('review_action_valid', t.action, REVIEW_ACTIONS),
+    check('review_handled_complete', sql`(${t.action} is null) = (${t.handledBy} is null) and (${t.action} is null) = (${t.handledOn} is null)`),
+    // 只有单条结论可以存着等处理，也只有它能修改或不收录
+    check('review_open_needs_draft', sql`(${t.action} is not null or (${t.draft} is not null and ${t.reason} is not null)) and (${t.action} not in ('edited', 'dropped') or ${t.draft} is not null)`),
+  ],
+);
 
 /** 大模型。密钥加密后保存，主密钥只在服务端环境变量里 */
 export const modelSettings = pgTable(

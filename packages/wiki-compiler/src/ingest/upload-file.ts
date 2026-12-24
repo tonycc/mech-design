@@ -378,7 +378,7 @@ export async function ingestUploadedPatent(
       alive,
     );
     if ('reason' in found) {
-      await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: publication, publications, reason: found.reason });
+      await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: publication, publications, reason: found.reason, claim: found.claim });
       return { state: 'unplaced', familyId, notes: [...notes, found.reason], fetched: [] };
     }
     target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);

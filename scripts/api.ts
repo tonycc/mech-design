@@ -1,7 +1,7 @@
 // 门户的接口，由 portal.ts 启动；代码改动后整个进程重启
 import type { AddressInfo } from 'node:net';
 import { buildApp, connect, SECRET_VARIABLE } from '@mech-design/server';
-import { createManualKnowledge, importPatentList, resolveTerm, uploadFile } from '@mech-design/wiki-compiler';
+import { createManualKnowledge, importPatentList, resolveTerm, reviewer, uploadFile } from '@mech-design/wiki-compiler';
 
 const { db } = connect();
 // 记录所在的目录由 portal.ts 指明；没有指明时不能改动用语，免得写错地方
@@ -16,6 +16,7 @@ const app = buildApp({
   sessionCookie: `mech_session_${process.env.PORTAL_PORT ?? '0'}`,
   ...(root
     ? {
+        reviewer: reviewer({ db, root, runsJobs }),
         resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision),
         uploadFile: (input) => uploadFile({ db, root, runsJobs }, input),
         importPatentList: (input) => importPatentList({ db, root, runsJobs }, input),

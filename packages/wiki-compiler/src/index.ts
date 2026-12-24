@@ -10,6 +10,7 @@ export * from './fetch-family.ts';
 export * from './jobs.ts';
 export * from './legal-status.ts';
 export * from './resolve-term.ts';
+export * from './review.ts';
 export * from './verbatim-claim-auditor.ts';
 export * from './split-claims.ts';
 export * from './split-family.ts';

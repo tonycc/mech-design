@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { nonEmpty } from './patent.ts';
+import { isoDate, nonEmpty } from './patent.ts';
 import { TERM_PRESENCE } from './structure.ts';
 import { Unit } from './units.ts';
 
@@ -31,7 +31,9 @@ export const KnowledgeRecord = z
     sources: z.array(nonEmpty).min(1),
     conditions: nonEmpty,
     credibility: nonEmpty,
+    /** 与 reviewed_on 齐全才算经人核对，见 isReviewed；设计基线和失效模式的只由研发负责人审定时填写 */
     reviewed_by: nonEmpty.nullable(),
+    reviewed_on: isoDate.optional(),
   })
   .superRefine((k, ctx) => {
     if (k.value !== undefined && (!k.unit || !k.metric)) {

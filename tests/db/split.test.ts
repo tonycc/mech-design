@@ -40,7 +40,7 @@ async function useModels(review = 'model-b') {
   await db.insert(c.modelSteps).values(MODEL_STEPS.map((step) => ({ step, modelId: rows[step === 'review' ? 1 : 0]!.id })));
 }
 beforeEach(async () => {
-  await db.execute(sql`truncate data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate review_items, data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy();
   site = new Site(sampleApps());

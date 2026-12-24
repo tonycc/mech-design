@@ -1,8 +1,9 @@
-import { claimContentHash, compactNumber, recordHash, searchText } from '@mech-design/shared';
+import { claimContentHash, compactNumber, type KnowledgeRecord, recordHash, type ReferenceRecord, searchText, withConfirmedKinds } from '@mech-design/shared';
 import { type Db, schema } from '@mech-design/server';
 import { getTableColumns, type InferInsertModel, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { checkLibrary, expandRights } from './check.ts';
+import { awaited } from './family-records.ts';
 import type { Library } from './library.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -35,6 +36,13 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
   };
 }
 
+const citedReferences = (library: Library, { sources }: KnowledgeRecord) =>
+  [...new Set(sources.map((s) => s.split('#')[0]!))].flatMap((id) => library.references.find(({ record }) => record.ref_id === id)?.record ?? []);
+/** 设计知识的内容校验值。不含核对人和日期：核对没有改变内容 */
+export const knowledgeHash = ({ reviewed_by: _by, reviewed_on: _on, ...content }: KnowledgeRecord, cited: ReferenceRecord[]) => recordHash([content, cited]);
+/** 库里一条设计知识现在的校验值 */
+export const currentHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(record, citedReferences(library, record));
+
 /**
  * 把整套知识导入数据库，只写知识表。全部在一个事务里完成：任何一处不合格就整体不导入。
  * 导入后知识表与文件完全一致，文件里已删除的记录也会从库里删除。
@@ -63,6 +71,9 @@ export async function importLibrary(db: Db, library: Library) {
     parseState: record.parse_state,
     splitProblem: record.split_problem ?? null,
     sameModelReview: record.same_model_review ?? false,
+    reviewedBy: record.reviewed_by ?? null,
+    reviewedOn: record.reviewed_on ?? null,
+    awaiting: awaited(record, text) ?? null,
     grantState: record.grant_state,
     relations: record.relations,
     domainSlots: record.domain_slots,
@@ -94,7 +105,7 @@ export async function importLibrary(db: Db, library: Library) {
   );
   const claims = patents.flatMap(({ record, text }) => {
     const split = new Map(record.independent_claims.map((c) => [c.claim_no, c]));
-    return text.claims.map((c) => {
+    return withConfirmedKinds(record, text).claims.map((c) => {
       const elements = split.get(c.claim_no)?.elements ?? null;
       return {
         docId: record.doc_id,
@@ -124,9 +135,8 @@ export async function importLibrary(db: Db, library: Library) {
     checkedBy: r.checked_by,
     validUntil: r.valid_until,
   }));
-  const references = new Map(library.references.map(({ record }) => [record.ref_id, record]));
   const knowledge = library.knowledge.map(({ packageId, record: r }) => {
-    const cited = [...new Set(r.sources.map((s) => s.split('#')[0]!))].flatMap((id) => references.get(id) ?? []);
+    const cited = citedReferences(library, r);
     return {
       recordId: r.record_id,
       domainId: packageId,
@@ -149,7 +159,8 @@ export async function importLibrary(db: Db, library: Library) {
       conditions: r.conditions,
       credibility: r.credibility,
       reviewedBy: r.reviewed_by,
-      contentHash: recordHash([r, cited]),
+      reviewedOn: r.reviewed_on ?? null,
+      contentHash: knowledgeHash(r, cited),
       searchText: searchText([r.statement, r.literal_check, r.required_measure, r.equivalence_risk, r.conditions, ...namesOf(r.symptom_tags)]),
     };
   });
