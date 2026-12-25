@@ -241,8 +241,8 @@ describe('结构和故障现象', () => {
     expect(structures[2]!.results[0]!.comparison).toEqual({
       verdict: 'missing',
       claims: [
-        { claimNo: 1, terms: ['tapered_pin_end'], elements: [{ id: 'US-C1-F2', feature: '销轴连接两片页板，端部带锥度', quote: 'a pin joining the leaves, the pin having a tapered end.' }] },
-        { claimNo: 3, terms: ['pin_pressed_into_leaf'], elements: [{ id: 'US-C3-F1', feature: '两片页板，销轴压入其中一片', quote: 'A hinge comprising: two leaves; and a pin pressed into one of the leaves.' }] },
+        { claimNo: 1, terms: ['tapered_pin_end'], elements: [{ id: 'US-C1-F2', feature: '销轴连接两片页板，端部带锥度', quote: 'a pin joining the leaves, the pin having a tapered end.', choice: false }] },
+        { claimNo: 3, terms: ['pin_pressed_into_leaf'], elements: [{ id: 'US-C3-F1', feature: '两片页板，销轴压入其中一片', quote: 'A hinge comprising: two leaves; and a pin pressed into one of the leaves.', choice: false }] },
       ],
       notCompared: [4, 5],
     });

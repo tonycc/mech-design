@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type ClaimElement, compareStructure, type StructureTerm, type TermPresence } from '@mech-design/shared';
-import { type Library, readLibrary } from '@mech-design/wiki-compiler';
+import { choicesIn, type ClaimElement, compareStructure, isChoice, type StructureTerm, type TermPresence } from '@mech-design/shared';
+import { checkLibrary, type Library, readLibrary, writePages } from '@mech-design/wiki-compiler';
 import { DEMO, REPO } from '../library.ts';
 
 // 确认过的原型里写着每种结构对每件专利的结果，程序算出的须逐格相同
@@ -86,6 +87,63 @@ describe('对照规则', () => {
   it('要件用了候选用语时看具体结构，不会算成缺少要件或要件齐全', () => {
     const waiting: StructureTerm = { id: 'new', kind: '零件', name: 'new', synonyms: [], includes: [], key: true, candidate: true };
     expect(compare({ a: 'yes' }, [claim(1, element('A', 'a', 'new'))], null, 'elements_done', [waiting])).toMatchObject({ verdict: 'depends', claims: [{ terms: ['new'] }] });
+  });
+  describe('原文写“甲或乙”', () => {
+    const quoted = (id: string, quote: string, ...structure_terms: string[]): ClaimElement => ({ id, source_clause_quote: quote, feature: id, structure_terms });
+    const only = (...elements: ClaimElement[]) => [claim(1, ...elements)];
+    const rivet: Record<string, TermPresence> = { screw: 'no', rivet: 'yes' };
+
+    it('用了乙、没有甲的看具体结构，写明是择一写法；写“甲和乙”的仍缺少要件', () => {
+      const or = compare(rivet, only(quoted('A', '用螺钉或铆钉固定', 'screw', 'rivet')));
+      expect(or).toMatchObject({ verdict: 'depends', claims: [{ terms: ['screw'], elements: [{ id: 'A', choice: true }] }] });
+      expect(isChoice(or)).toBe(true);
+      const and = compare(rivet, only(quoted('A', '用螺钉和铆钉固定', 'screw', 'rivet')));
+      expect(and).toMatchObject({ verdict: 'missing', claims: [{ terms: ['screw'], elements: [{ id: 'A', choice: false }] }] });
+      expect(isChoice(and)).toBe(false);
+    });
+    it('另一种可能没有对应用语、两种都没有的，也不判缺少', () => {
+      expect(compare(rivet, only(quoted('A', 'a screw or a clip', 'screw'))).verdict).toBe('depends');
+      expect(compare({ screw: 'no', rivet: 'no' }, only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'))).verdict).toBe('depends');
+    });
+    it('别的要件另外明确要求甲，或缺少的是别的要件，仍判缺少，只列起决定作用的要件', () => {
+      const choice = quoted('A', 'a screw or a rivet', 'screw', 'rivet');
+      expect(compare(rivet, only(choice, quoted('B', 'the screw is hollow', 'screw')))).toMatchObject({ verdict: 'missing', claims: [{ elements: [{ id: 'B' }] }] });
+      expect(compare({ ...rivet, lid: 'no' }, only(choice, quoted('B', 'a lid', 'lid')))).toMatchObject({ verdict: 'missing', claims: [{ terms: ['lid'], elements: [{ id: 'B' }] }] });
+    });
+    it('须判断的仍由代理人判断，两种都有的仍是要件齐全', () => {
+      const choice = only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'));
+      expect(compare({ screw: 'no', rivet: 'unclear' }, choice).verdict).toBe('counsel');
+      expect(compare({ screw: 'yes', rivet: 'yes' }, choice).verdict).toBe('complete');
+    });
+    it.each<[string, string[], number[]]>([
+      ['三种拆成三个要件', ['a leaf;', 'a screw,', 'a rivet,', 'or a clip;', 'a lid'], [1, 2, 3]],
+      ['中文顿号', ['页板；', '螺钉、', '铆钉、', '或卡扣；', '盖'], [1, 2, 3]],
+      ['或字留在前一个的末尾', ['a leaf;', 'a screw or', 'a rivet;', 'a lid'], [1, 2]],
+      ['日文', ['ねじ、または', 'リベットと、', '蓋と'], [0, 1]],
+      ['至少一个后面列出几种', ['a leaf;', 'at least one of:', 'a screw;', 'a rivet;', 'and a clip;', 'a lid'], [1, 2, 3, 4]],
+      ['几种的最后一个前面写着 and', ['at least one of:', 'a screw;', 'a rivet; and', 'a clip;', 'a lid'], [0, 1, 2, 3]],
+      ['总起里的或字不带上后面的要件', ['A method or device comprising:', 'a screw;', 'a rivet'], [0]],
+      ['并列的不算', ['a leaf,', 'a screw,', 'and a rivet for the door orifice'], []],
+    ])('%s', (_, quotes, expected) => {
+      const elements = quotes.map((q, i) => quoted(String(i), q));
+      expect([...choicesIn(elements)].map((e) => Number(e.id)).sort()).toEqual(expected);
+    });
+    it('演示用的两件虚构专利：只差“或”与“和”，结果不同', () => {
+      const root = mkdtempSync(join(tmpdir(), 'mech-choice-'));
+      try {
+        for (const from of [DEMO, join(REPO, 'tests/fixtures/choice')]) cpSync(from, root, { recursive: true });
+        const library = readLibrary(root);
+        expect(checkLibrary(library).filter((i) => i.level === 'error')).toEqual([]);
+        expect(computed(library, '光轴销压入一片页板', 'US90000011')).toMatchObject({ verdict: 'depends', why: '锥度端部', quoted: true });
+        expect(computed(library, '光轴销压入一片页板', 'GB9000012.3')).toMatchObject({ verdict: 'missing', why: '锥度端部', quoted: true });
+        writePages(root);
+        const page = readFileSync(join(root, 'domains/demo-hinge/wiki/components/销轴连接.md'), 'utf8');
+        expect(page.split('\n').filter((l) => l.includes('US9000011B2') && l.includes('看具体结构')).join()).toContain('原文是择一写法');
+        expect(page.split('\n').filter((l) => l.includes('GB9000012B')).join()).not.toContain('原文是择一写法');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
   });
   it('没有参与判断的权利要求单独列出', () => {
     expect(compare({ a: 'no' }, [...three, { claimNo: 4, kind: 'cross_reference', elements: null }, { claimNo: 5, kind: 'to_confirm', elements: null }, { claimNo: 6, kind: 'dependent', elements: null }]).notCompared).toEqual([4, 5]);

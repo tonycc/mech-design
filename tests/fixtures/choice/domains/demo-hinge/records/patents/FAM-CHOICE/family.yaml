@@ -1,0 +1,7 @@
+family_id: "FAM-CHOICE"
+title: "销轴固定方式（虚构示例）"
+assignee_or_author: "Example Co."
+members: ["US90000011", "GB9000012.3"]
+members_checked_on: "2026-12-01"
+applicable_architectures: ["butt_hinge"]
+symptom_tags: []

@@ -1,3 +1,4 @@
+import { choicesIn } from './claim-choice.ts';
 import type { StructureTerm } from './domain.ts';
 import type { CLAIM_KINDS, ClaimElement, PARSE_STATES } from './patent.ts';
 import { normalizeSearch } from './search.ts';
@@ -13,8 +14,8 @@ export interface Comparison {
   verdict: Verdict;
   /** 填了等同侵权风险时的原因 */
   equivalenceRisk?: string;
-  /** 得出该结论的权利要求；terms 只列起决定作用的标准用语，elements 是用到它们的要件，附原文引文 */
-  claims: { claimNo: number; terms: string[]; elements: { id: string; feature: string; quote: string }[] }[];
+  /** 得出该结论的权利要求；terms 只列起决定作用的标准用语，elements 是用到它们的要件，附原文引文；choice 为原文是择一写法（甲或乙） */
+  claims: { claimNo: number; terms: string[]; elements: { id: string; feature: string; quote: string; choice: boolean }[] }[];
   /** 引用其他主题和待人工确认的权利要求没有参与判断 */
   notCompared: number[];
 }
@@ -72,17 +73,22 @@ export function compareStructure(
 
   const results = independent.map(({ claimNo, elements }) => {
     const all = elements!;
+    const choices = choicesIn(all);
     const required = [...new Set(all.flatMap((e) => e.structure_terms))];
-    const having = (presence: TermPresence | undefined) => required.filter((t) => presences[t] === presence);
-    const decided = ([['missing', 'no'], ['counsel', 'unclear'], ['depends', undefined]] as const)
-      .map(([verdict, presence]) => ({ verdict: verdict as Verdict, terms: having(presence) }))
+    // 原文写“甲或乙”的，没有甲仍可能符合；别的要件另外要求甲的才算缺少
+    const must = new Set(all.filter((e) => !choices.has(e)).flatMap((e) => e.structure_terms));
+    const lacks = (t: string) => presences[t] === 'no';
+    const decided = ([
+      ['missing', (t) => lacks(t) && must.has(t)], ['counsel', (t) => presences[t] === 'unclear'], ['depends', (t) => lacks(t) || presences[t] === undefined],
+    ] as [Verdict, (term: string) => boolean][])
+      .map(([verdict, test]) => ({ verdict, terms: required.filter(test) }))
       .find((r) => r.terms.length) ?? { verdict: 'complete' as const, terms: [] };
     return {
       ...decided,
       claimNo,
       elements: all
-        .filter((e) => e.structure_terms.some((t) => decided.terms.includes(t)))
-        .map((e) => ({ id: e.id, feature: e.feature, quote: e.source_clause_quote })),
+        .filter((e) => e.structure_terms.some((t) => decided.terms.includes(t)) && !(decided.verdict === 'missing' && choices.has(e)))
+        .map((e) => ({ id: e.id, feature: e.feature, quote: e.source_clause_quote, choice: choices.has(e) })),
     };
   });
   const verdict = VERDICTS.find((v) => results.some((r) => r.verdict === v))!;

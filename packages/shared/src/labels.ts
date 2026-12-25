@@ -1,7 +1,12 @@
 // 门户和生成的页面共用的叫法
 
+import type { Comparison } from './structure.ts';
+
 export const LIGHT_NAME = { RED: '红灯', YELLOW: '黄灯', WHITE: '白灯' };
 export const VERDICT_NAME = { complete: '要件齐全', counsel: '代理人判断', depends: '看具体结构', missing: '缺少要件', see_text: '看原文' };
+/** 因为原文写“甲或乙”而没有判缺少的，写明原因 */
+export const CHOICE_NOTE = '原文是择一写法';
+export const isChoice = (c: Pick<Comparison, 'verdict' | 'claims'>) => c.verdict === 'depends' && c.claims.some((x) => x.elements.some((e) => e.choice));
 export const RIGHT_TYPE = { invention: '发明', utility_model: '实用新型', design: '外观设计' };
 export const CLAIM_KIND = { independent: '独立', dependent: '从属', cross_reference: '引用其他主题', to_confirm: '待人工确认', deleted: '已删除' };
 export const KNOWLEDGE_KIND: Record<string, string> = {
