@@ -2,15 +2,18 @@ import { can, type Permission } from '@mech-design/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { findSession, type Session, SESSION_DAYS } from '../db/accounts.ts';
 import { type Db, UserError } from '../db/client.ts';
+import { findMcpToken } from '../db/mcp-tokens.ts';
 
-/** 路由需要的权限；public 不用登录，只给登录接口和页面文件 */
-export type Access = Permission | 'public';
+/** 路由需要的权限；public 不用登录，只给登录接口和页面文件；token 只认第三方工具的令牌，不认登录 */
+export type Access = Permission | 'public' | 'token';
 declare module 'fastify' {
   interface FastifyContextConfig {
     allow?: Access;
   }
   interface FastifyRequest {
     session: Session | null;
+    /** 第三方工具所用令牌的编号 */
+    mcpToken: number | null;
   }
   interface FastifyInstance {
     /** 已注册的全部路由，供测试逐条核对 */
@@ -32,6 +35,7 @@ export function guard(app: FastifyInstance, db: Db, cookie: string) {
   const declared: { method: string; url: string; config?: { allow?: Access } }[] = [];
   app.decorate('routes', declared);
   app.decorateRequest('session', null);
+  app.decorateRequest('mcpToken', null);
   app.addHook('onRoute', (route) => { declared.push(route as (typeof declared)[number]); });
   app.addHook('onReady', async () => {
     const missing = declared.filter((r) => !r.config?.allow);
@@ -43,14 +47,24 @@ export function guard(app: FastifyInstance, db: Db, cookie: string) {
     if (!token || !user) throw refuse(401, '请先登录');
     request.session = { user, token };
     // 没有这个地址时，登录后才说没有找到
-    if (!request.is404 && (!allow || allow === 'public' || !can(user.role, allow))) throw refuse(403, '你的账号没有这个权限');
+    if (!request.is404 && (!allow || allow === 'public' || allow === 'token' || !can(user.role, allow))) throw refuse(403, '你的账号没有这个权限');
   };
-  app.addHook('onRequest', async (request) => {
+  const authorizeToken = async (request: FastifyRequest, reply: FastifyReply) => {
+    const token = /^Bearer +(\S+)$/i.exec(request.headers.authorization ?? '')?.[1];
+    request.mcpToken = token ? await findMcpToken(db, token) : null;
+    if (request.mcpToken === null) {
+      reply.header('www-authenticate', 'Bearer');
+      throw refuse(401, '令牌无效或已停用，请在门户的“MCP 接入”页新建');
+    }
+  };
+  app.addHook('onRequest', async (request, reply) => {
     if (!['GET', 'HEAD'].includes(request.method) && !sameOrigin(request)) throw refuse(403, '请在门户页面里操作');
+    if (request.routeOptions.config.allow === 'token') return authorizeToken(request, reply);
     if (request.routeOptions.config.allow !== 'public') await authorize(request, readCookie(request.headers.cookie, cookie));
   });
   // 请求内容可能传得很慢，读完时登录或许已经失效，写入前再查一次
-  app.addHook('preHandler', async (request) => {
+  app.addHook('preHandler', async (request, reply) => {
+    if (request.mcpToken !== null) return authorizeToken(request, reply);
     if (request.session && !['GET', 'HEAD'].includes(request.method)) await authorize(request, request.session.token);
   });
   const write = (reply: FastifyReply, value: string, maxAge: number) =>

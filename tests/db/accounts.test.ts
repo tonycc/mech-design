@@ -88,7 +88,7 @@ beforeEach(async () => {
 const ALL = [...ROLES];
 const LEAD: Role[] = ['platform_lead'];
 /** 每条接口归谁用，与程序里的声明分开写，两边要对得上 */
-const EXPECTED: Record<string, readonly Role[] | 'public'> = {
+const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'POST /api/login': 'public',
   'GET /api/session': ALL, 'POST /api/logout': ALL, 'PUT /api/session/password': ALL,
   'GET /api/catalog': ALL, 'GET /api/knowledge': ALL, 'GET /api/slot': ALL, 'GET /api/structures/:id': ALL, 'GET /api/patents': ALL, 'GET /api/patents/expired': ALL,
@@ -99,6 +99,8 @@ const EXPECTED: Record<string, readonly Role[] | 'public'> = {
   'PUT /api/knowledge/:id/state': ['rd_lead'], 'GET /api/approvals': ['rd_lead'], 'GET /api/approvals/:id': ['rd_lead'], 'PUT /api/knowledge/:id/approval': ['rd_lead'],
   'GET /api/changes': LEAD, 'POST /api/changes/publish': LEAD, 'DELETE /api/changes/:id': LEAD, 'POST /api/wiki/rebuild': LEAD,
   'GET /api/accounts': LEAD, 'POST /api/accounts': LEAD, 'PUT /api/accounts/:id/state': LEAD, 'PUT /api/accounts/:id/password': LEAD,
+  'GET /api/mcp/tokens': ALL, 'POST /api/mcp/tokens': ALL, 'DELETE /api/mcp/tokens/:id': ALL, 'POST /api/mcp/tools/:id': ALL, 'GET /api/mcp/calls': LEAD,
+  'GET /mcp': 'token', 'POST /mcp': 'token', 'DELETE /mcp': 'token',
   'GET /api/data-sources': LEAD, 'PUT /api/data-sources/:id': LEAD,
   'GET /api/models': LEAD, 'POST /api/models': LEAD, 'PUT /api/models/:id': LEAD, 'DELETE /api/models/:id': LEAD, 'POST /api/models/:id/test': LEAD,
   'POST /api/model-ids': LEAD, 'POST /api/model-trials': LEAD, 'PUT /api/model-steps/:id': LEAD,
@@ -119,7 +121,7 @@ describe('每条路由的权限', () => {
     await app.ready();
     const routes = [...new Set(app.routes.map((r) => `${r.method} ${r.url}`))].filter((r) => !r.startsWith('HEAD '));
     expect(routes.filter((r) => !r.endsWith(' /*')).sort()).toEqual(Object.keys(EXPECTED).sort());
-    for (const { method, url } of app.routes.filter((r) => r.url.startsWith('/api/'))) {
+    for (const { method, url } of app.routes.filter((r) => r.url.startsWith('/api/') || r.url === '/mcp')) {
       const { statusCode } = await app.inject({ method: method as Method, url: url.replace(/:\w+/g, '0'), ...(method === 'GET' || method === 'HEAD' ? {} : { payload: {} }) });
       expect([method, url, statusCode]).toEqual([method, url, url === '/api/login' ? 400 : 401]);
     }
@@ -129,7 +131,8 @@ describe('每条路由的权限', () => {
     for (const [route, roles] of Object.entries(EXPECTED)) {
       if (roles === 'public' || route === 'POST /api/logout') continue;
       const { statusCode } = await ask(route, cookie);
-      if (roles.includes(role)) expect([401, 403], route).not.toContain(statusCode);
+      if (roles === 'token') expect(statusCode, route).toBe(401);
+      else if (roles.includes(role)) expect([401, 403], route).not.toContain(statusCode);
       else expect(statusCode, route).toBe(403);
     }
   });

@@ -9,6 +9,7 @@
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "@mech-design/shared": "workspace:*",
+    "@modelcontextprotocol/server": "^2.6.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "pg": "^8.23.1",
