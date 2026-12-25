@@ -1,7 +1,7 @@
 // 改 records/ 都从这里进：先还原上次没有生效的改动，再往下做。人工处理时，写文件、发布和处理结果一起生效，不成功就还原
 
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { BusyError, collectionSchema, type Db, describeError, UserError, withFetchLock } from '@mech-design/server';
 import { eq, sql } from 'drizzle-orm';
 import { checkLibrary } from './check.ts';
@@ -29,6 +29,17 @@ class NotRestored extends UserError {}
 
 const contentOf = (root: string, file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null);
 
+/** 删去空目录，连同因此变空的上级 */
+function removeEmpty(root: string, dir: string): void {
+  if (dir === '.') return;
+  const path = join(root, dir);
+  if (existsSync(path)) {
+    if (readdirSync(path).length) return;
+    rmdirSync(path);
+  }
+  removeEmpty(root, dirname(dir));
+}
+
 /** 把文件还原成原内容。现在的内容既不是原来的也不是写入的，就是有人改过，一个文件也不动 */
 function restore(root: string, files: collectionSchema.FileChange[]): void {
   const now = files.map((f) => ({ ...f, now: contentOf(root, f.file) }));
@@ -41,6 +52,8 @@ function restore(root: string, files: collectionSchema.FileChange[]): void {
     write(root, new Map(now.filter((f) => f.now !== f.before).map((f) => [f.file, f.before])));
     // 写到一半时中断留下的
     for (const { file } of files) rmSync(join(root, `${file}.part`), { force: true });
+    // 新家族的目录空着，读取时会当成缺了记录
+    for (const { file, before } of files) if (before === null) removeEmpty(root, dirname(file));
     rmSync(join(root, KEPT), { recursive: true, force: true });
   } catch (e) {
     console.error(e);

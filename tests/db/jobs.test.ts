@@ -1,12 +1,13 @@
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
-import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runBackground, runNext } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN } from '../library.ts';
+import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runBackground, runNext, stalePages } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN, REPO } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { signedIn } from '../login.ts';
@@ -453,3 +454,38 @@ it('修改定期任务：从现在起算；旧版本、不合格的和停用后�
   expect((await call('POST', 'schedules/status/run')).body.message).toContain('已停用');
   expect((await call('POST', 'schedules/nope/run')).body.message).toBe('没有这项定期任务');
 });
+
+it.each([['写入抓取结果', 'family.yaml'], ['写入拆解结果', 'elements_done']])('%s时进程被强行结束：记录和页面还原，任务继续后结果不丢', async (_, mark) => {
+  await useModels();
+  await enqueueFetch(db, 'US10000001B2', placed);
+  // 只让子进程在写好文件、还没确认时停住
+  await db.execute(sql.raw(`create function hold_write() returns trigger language plpgsql as $$ begin
+    if current_setting('application_name') = 'doomed' and old.files::text like '%${mark}%' then perform pg_sleep(5); end if; return old; end $$;
+    create trigger hold_write before delete on records_commits for each row execute function hold_write()`));
+  const child = `
+    import { connect } from '@mech-design/server';
+    import { runNext } from '@mech-design/wiki-compiler';
+    import { Model } from '${REPO}tests/model.ts';
+    import { sampleApps, Site } from '${REPO}tests/patent-site.ts';
+    await runNext({ db: connect().db, root: process.argv[1], tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: new Model().fetch } } });`;
+  try {
+    const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
+    const ended = new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); });
+    try {
+      await vi.waitFor(async () => {
+        const [open] = await db.select().from(c.recordsCommits);
+        expect(open!.files.some((f) => f.after?.includes(mark) || f.file.endsWith(mark))).toBe(true);
+        for (const f of open!.files) expect(readFileSync(copy.path(f.file), 'utf8')).toBe(f.after);
+      }, { timeout: 20_000, interval: 20 });
+    } finally {
+      doomed.kill('SIGKILL');
+    }
+    expect(await ended).toBe('SIGKILL');
+    await vi.waitFor(async () => expect(await runNext(options())).toMatchObject({ state: 'done' }), { timeout: 20_000 });
+  } finally {
+    await db.execute(sql.raw('drop trigger hold_write on records_commits; drop function hold_write()'));
+  }
+  const { patents } = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!;
+  for (const { record: r } of patents) expect([r.doc_id, r.parse_state, await published(r.doc_id)]).toEqual([r.doc_id, 'elements_done', 'elements_done']);
+  expect([stalePages(readLibrary(copy.root)), await db.$count(c.recordsCommits), (await only()).state]).toEqual([[], 0, 'done']);
+}, 60_000);
