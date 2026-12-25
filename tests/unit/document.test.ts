@@ -186,6 +186,7 @@ it.each<[string, string[], object?]>([
   ['1.234 mm', ['1.234 mm']], ['1.234 mm', ['?'], { style: 'comma' }], ['M8 to ISO 286-2, H7', []], ['5\nmm wide', ['5 mm']], ['3 ksi', ['3 ksi']],
   ['40 percent and 60\npercent of', ['40 %', '60 %']], ['60\n% of', ['60 %']], ['72\nhours', ['72 h']], ['30\nseconds', ['30 s']], ['连续 72\n小时', ['72 h']],
   ['5\nm is', ['5 1']], ['5\nsecond gear', ['5 1']], ['共 5\n米字形', ['5 1']],
+  ['45\n° for', ['45 deg']], ['转过 45\n度', ['45 deg']], ['5\n元', ['5 CNY']], ['950\n% Elongation 12', ['950 1', '12 1']], ['5\nsec. 4.2 gives', ['5 1', '4.2 1']],
 ])('读出数量：%s', (text, expected, options) => {
   expect(read(text, options)).toEqual(expected);
 });
@@ -208,6 +209,9 @@ it('引文在数字和 percent 之间换行，结论照常通过；换了数的�
   const quote = 'For 40 percent of the time one pair is in contact and 60\npercent of the time two pairs are.';
   expect(plainCheck(quote, '40% 的时间一对齿接触，60% 的时间两对齿接触')).toBe('');
   expect(plainCheck(quote, '40% 的时间一对齿接触，70% 的时间两对齿接触')).toContain('不在引文里');
+  // 下一行的开头不是上一行的单位
+  expect(plainCheck('Tensile strength 950\n% Elongation 12', '抗拉强度为 950%')).not.toBe('');
+  expect(plainCheck('The safety factor is 5\nsec. 4.2 gives the details.', '安全系数为 5 s')).not.toBe('');
 });
 
 it.each([
