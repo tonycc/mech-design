@@ -524,7 +524,8 @@ knowledge:
       architectures: []
     severity: null
     required_measure: 通过提高第一棘轮件的滑动阻力来降低该噪声。
-    symptom_tags: []
+    symptom_tags:
+      - coasting_noise
     related_records: []
     sources:
       - US15869783#description
@@ -538,28 +539,6 @@ knowledge:
       texts:
         US15869783#description: 926e778aea2a
     conditions: 自行车自由轮转动或滑行时
-    credibility: 专利披露，无实测数据；由大模型提炼
-    reviewed_by: null
-  - record_id: DK-MAN-191
-    kind: mechanism
-    statement: 第二棘轮件具有与轮毂壳啮合的轮毂壳接合部；轮毂壳接合部和轮毂壳中的一者包括沿径向延伸的至少一个突起，轮毂壳包括与该至少一个突起啮合的至少一个凹部。
-    symptom_tags: []
-    related_records: []
-    sources:
-      - US15869783#description
-    source_quotes:
-      - source: US15869783#description
-        text: the second ratchet has a hub shell engagement portion that engages the hub shell.
-      - source: US15869783#description
-        text: One of the hub shell engagement portion and the hub shell includes at least one protrusion extending radially and the other of the hub shell engagement portion.
-      - source: US15869783#description
-        text: The hub shell includes at least one recess that is engaged with the at least one protrusion.
-      - source: US15869783#description
-        text: With the bicycle hub according to the fourteenth aspect, it is possible to provide good engagement between the second ratchet member and the hub shell.
-    source_basis:
-      texts:
-        US15869783#description: 926e778aea2a
-    conditions: UNKNOWN（原文没有写明适用条件）
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-192
@@ -593,7 +572,8 @@ knowledge:
       architectures: []
     severity: null
     required_measure: 由摩擦件与第一棘轮件之间的摩擦力矩使第一、第二棘轮件分离。
-    symptom_tags: []
+    symptom_tags:
+      - coasting_noise
     related_records: []
     sources:
       - US15869783#description

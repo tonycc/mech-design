@@ -163,6 +163,10 @@ knowledge:
   - record_id: DK-MAN-043
     kind: mechanism
     statement: 小齿轮具有与驱动齿轮的齿部啮合的斜齿；驱动轴和驱动齿轮旋转时，小齿轮绕第二轴线旋转，并通过小齿轮轴使转子绕第二轴线旋转。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:
@@ -195,6 +199,10 @@ knowledge:
   - record_id: DK-MAN-045
     kind: mechanism
     statement: 轴轴承除支撑驱动轴绕第一轴之外，还作为调整件使驱动轴相对卷线器本体沿第一轴方向移动，从而调整驱动轴与驱动齿轮在第一轴方向上的位置。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:
@@ -373,6 +381,10 @@ knowledge:
   - record_id: DK-MAN-055
     kind: mechanism
     statement: 轴承外圈抵接后继续同向旋转套环，可在保持轴承相对主体位置的同时使驱动轴向右移动、让驱动齿轮靠近小齿轮；反向旋转则使驱动轴向左移动、让驱动齿轮远离小齿轮。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:
@@ -422,6 +434,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -439,6 +452,10 @@ knowledge:
   - record_id: DK-MAN-058
     kind: mechanism
     statement: 旋转筒部绕第一轴时，通过轴轴承侧的第一螺纹部与驱动轴侧的第二螺纹部的螺纹配合，可使驱动轴相对于卷线器主体沿第一轴方向移动，从而调节驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:
@@ -455,6 +472,10 @@ knowledge:
   - record_id: DK-MAN-059
     kind: mechanism
     statement: 第一螺纹部与第二螺纹部旋合连接，使驱动轴能随筒部的旋转而稳定地小量沿第一轴方向移动，从而便于精细且准确地调节驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:
@@ -471,6 +492,10 @@ knowledge:
   - record_id: DK-MAN-060
     kind: mechanism
     statement: 内圈由保持滚动体的内圈主体和形成有第一螺纹部的筒部构成，因此主要由内圈主体与外圈及滚动体一起可旋转地支撑驱动轴，并主要由筒部调节驱动齿轮与小齿轮的啮合，从而兼顾啮合调节和稳定支撑。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:
@@ -550,6 +575,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -572,6 +598,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -712,6 +739,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -738,6 +766,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -848,6 +877,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_bearing_support
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -888,6 +918,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -908,6 +939,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -932,6 +964,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_bearing_support
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -954,6 +987,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_bearing_support
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -974,6 +1008,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_bearing_support
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -998,6 +1033,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -1040,6 +1076,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_bearing_support
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -1064,6 +1101,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_axial_datum
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -1106,6 +1144,7 @@ knowledge:
     applies_to:
       component_slots:
         - main_shaft_bearing_support
+        - gear_mesh
       architectures: []
     symptom_tags: []
     related_records: []
@@ -1210,6 +1249,10 @@ knowledge:
   - record_id: DK-MAN-096
     kind: mechanism
     statement: 按上述方式调整驱动齿轮与小齿轮的啮合，可在不降低驱动轴旋转性能的情况下容易且可靠地完成调整。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
     symptom_tags: []
     related_records: []
     sources:

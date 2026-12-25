@@ -67,14 +67,10 @@ independent_claims:
         structure_terms:
           - driver_body_rotatable_on_axle_about_axis
       - id: TW-C1-F8
-        source_clause_quote: 該鏈輪支撐體具有
-        feature: 链轮支撑体具有某一对象，该对象未在本段引文中写明。
+        source_clause_quote: 該鏈輪支撐體具有有第一螺旋花鍵的外周邊表面；
+        feature: 链轮支撑体具有外周面，外周面上有第一螺旋花键。
         structure_terms:
-          - sprocket_support_body
-      - id: TW-C1-F9
-        source_clause_quote: 有第一螺旋花鍵的外周邊表面；
-        feature: 该外周面具有第一螺旋花键。
-        structure_terms:
+          - driver_body_outer_peripheral_surface
           - first_helical_spline_on_outer_surface
       - id: TW-C1-F10
         source_clause_quote: 第一棘輪構件，

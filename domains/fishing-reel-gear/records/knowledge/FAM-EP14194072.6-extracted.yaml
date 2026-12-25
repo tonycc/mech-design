@@ -145,7 +145,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-106
     kind: mechanism
-    statement: 驱动齿轮的轮齿采用形成于齿轮本体外周面的面齿轮齿时，可进一步提升纺车轮的手柄转动手感。
+    statement: 纺车轮驱动齿轮的轮齿采用形成于齿轮本体外周侧侧面的面齿轮齿时，可进一步提升传递到手柄的转动手感。
     applies_to:
       component_slots:
         - gear_mesh
@@ -153,14 +153,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - EP14194072.6#description
+      - JP2013259045#description
     source_quotes:
-      - source: EP14194072.6#description
-        text: The drive gear teeth may include face gear teeth formed on an outer peripheral surface of the gear body. According to the structure, it is possible to further enhance the rotational feeling to be transmitted to the handle in a spinning reel.
+      - source: JP2013259045#description
+        text: "駆動ギア歯は、ギア本体の外周側の側面に形成されるフェースギア歯を含んでもよい。この場合には、スピニングリールのハンドルに伝わる回転フィーリングをさらに向上させることができる。"
     source_basis:
       texts:
-        EP14194072.6#description: be92f77c1600
-    conditions: UNKNOWN（原文没有写明适用条件）
+        JP2013259045#description: 168631cdca09
+    conditions: 纺车轮；欧洲文本的概述把位置写成外周面，与它自己的实施例不一致，按日本文本录入
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-107
@@ -205,7 +205,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-109
     kind: material
-    statement: 驱动齿轮通过例如铝合金的锻造与驱动轴一体形成。
+    statement: 纺车轮的驱动齿轮通过例如铝合金的锻造与驱动轴一体形成。
     symptom_tags: []
     related_records: []
     sources:
@@ -216,7 +216,7 @@ knowledge:
     source_basis:
       texts:
         EP14194072.6#description: be92f77c1600
-    conditions: 与驱动轴一体形成时
+    conditions: 纺车轮实施例，与驱动轴一体形成时
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-110
@@ -257,7 +257,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-112
     kind: material
-    statement: 驱动齿轮由不锈钢合金制成，可采用压铸、轧制等方式成形。
+    statement: 双轴承卷线器的驱动齿轮由不锈钢合金制成，可采用压铸、轧制等方式成形。
     symptom_tags: []
     related_records: []
     sources:
@@ -268,7 +268,7 @@ knowledge:
     source_basis:
       texts:
         EP14194072.6#description: be92f77c1600
-    conditions: 例如
+    conditions: 双轴承卷线器实施例
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-113
@@ -499,26 +499,6 @@ knowledge:
       texts:
         EP14194072.6#description: be92f77c1600
     conditions: UNKNOWN（原文没有写明适用条件）
-    credibility: 专利披露，无实测数据；由大模型提炼
-    reviewed_by: null
-  - record_id: DK-MAN-125
-    kind: mechanism
-    statement: 在纺车式绕线轮中，驱动齿轮齿包含形成于齿轮主体外周面上的面齿轮齿时，可进一步提高传递到手柄的旋转手感。
-    applies_to:
-      component_slots:
-        - gear_mesh
-      architectures: []
-    symptom_tags: []
-    related_records: []
-    sources:
-      - EP14194072.6#description
-    source_quotes:
-      - source: EP14194072.6#description
-        text: (G) The drive gear teeth 11 b may include the face gear teeth 11c formed on the outer peripheral surface of the gear body 11a. According to the structure, it is possible to further enhance the rotational feeling transmitted to the handle 1 in the spinning reel 100.
-    source_basis:
-      texts:
-        EP14194072.6#description: be92f77c1600
-    conditions: 在纺车式绕线轮中
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-126

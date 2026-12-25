@@ -130,7 +130,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-150
     kind: tolerance
-    statement: 第一螺旋花键与附加螺旋花键之间设有周向间隙 P，使第一棘轮构件能相对轮毂壳和第二棘轮构件转动，并在啮合位置与分离位置之间轴向移动。
+    statement: 第一棘轮齿与第二棘轮齿之间设有周向间隙 P，使第一棘轮构件能相对轮毂壳和第二棘轮构件转动，并在啮合位置与分离位置之间轴向移动。
     applies_to:
       component_slots:
         - ratchet_engagement
@@ -138,16 +138,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US14159735#description
+      - CN201410166652.2#description
     source_quotes:
-      - source: US14159735#description
-        text: As seen in FIG. 9 , the first helical spline 44 and the helical spline 58 are dimensioned so that circumferential play P is provided therebetween.
-      - source: US14159735#description
-        text: In this way, the first ratchet member 31 can rotate relative to the hub shell 16 and die second ratchet member 32 so that the first ratchet member 31 can move axially between an engagement position and a disengagement position.
+      - source: CN201410166652.2#description
+        text: "如图9所示，第一棘轮齿52和第二棘轮齿62的尺寸被设计成：使两者之间形成周向间隙P。以这种方式，第一棘轮构件31能相对于轮毂外壳16和第二棘轮构件32旋转，使第一棘轮构件31能在接合位置和松开位置之间轴向移动。"
     source_basis:
       texts:
-        US14159735#description: 780da8cc05c7
-    conditions: UNKNOWN（原文没有写明适用条件）
+        CN201410166652.2#description: c6ec8df03614
+    conditions: 按中国文本录入，德国文本相同；美国文本此处把间隙写在两组螺旋花键之间
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-151

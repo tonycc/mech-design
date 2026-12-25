@@ -14,6 +14,7 @@ domain_slots:
   fishing-reel-gear:
     - main_shaft_axial_datum
     - main_shaft_bearing_support
+    - gear_mesh
 source_url: https://patents.google.com/patent/US10617101B2/en
 raw_file: common/raw/patents/US10617101B2.en.18f40a3c.html
 rights:

@@ -97,7 +97,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-203
     kind: tolerance
-    statement: 塔基滚子轴承及间隔管的内径比轴外径大约0.005-0.1 mm，使它们可沿轴自由移动且间隙不过大。
+    statement: 塔基滚子轴承及间隔管的内径比轴外径大约 0.005-0.01 mm，使它们可沿轴自由移动且间隙不过大。
     applies_to:
       component_slots:
         - driver_mounting
@@ -105,14 +105,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US08565004#description
+      - DE9419357#description
     source_quotes:
-      - source: US08565004#description
-        text: The inner diameter of roller bearings 22 and 23 as well as of spacer tubes 26 and 27 is about 0.005-0.1 mm larger than the outer diameter of axle 3, such that they are freely displaceable along the axle without having too much clearance.
+      - source: DE9419357#description
+        text: "Die Innendurchmesser der Kugellager 22 und 23 sowie der Distanzbüchsen 26 und 27 ist etwa 0.005 - 0.01 mm grosser als der Aussendurchmesser der Radachse 3"
     source_basis:
       texts:
-        US08565004#description: 87285de1eab3
-    conditions: UNKNOWN（原文没有写明适用条件）
+        DE9419357#description: 499d8ab020c4
+    conditions: 按德国优先权文本录入；美国文本说明书此处写 0.005-0.1 mm，与它自己的权利要求 10（0.005 至 0.01 mm）不一致
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-204
