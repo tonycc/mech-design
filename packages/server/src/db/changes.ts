@@ -9,6 +9,7 @@ import type { Handler } from './overrides.ts';
 import { designKnowledge, domainVocabularies, errorReports } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 import { describeSources } from './sources.ts';
+import { listStalePages } from './wiki.ts';
 
 const fields = {
   id: recordChanges.id, kind: recordChanges.kind, target: recordChanges.target, title: recordChanges.title, payload: recordChanges.payload, baseHash: recordChanges.baseHash,
@@ -28,11 +29,11 @@ export async function pendingKnowledge(tx: Pick<Tx, 'select'>, recordId: string)
 const checksumOf = (changes: RecordChange[]) => recordHash(changes);
 const currentVersion = async (tx: Pick<Tx, 'select'>) => (await tx.select({ version: max(releases.version) }).from(releases))[0]!.version ?? 0;
 
-/** “发布更新”页：当前版本和待发布的改动。checksum 在确认发布时带回来 */
+/** “发布更新”页：当前版本、待发布的改动和已过期的页面。checksum 在确认发布时带回来 */
 export const listChanges = (db: Db) =>
   snapshot(db, async (tx) => {
     const changes = await pendingChanges(tx);
-    return { version: await currentVersion(tx), changes, checksum: checksumOf(changes) };
+    return { version: await currentVersion(tx), changes, checksum: checksumOf(changes), stalePages: await listStalePages(tx) };
   });
 
 /** 各条设计知识有没有待发布的更正和审定，以编号为键 */

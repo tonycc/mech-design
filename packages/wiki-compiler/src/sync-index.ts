@@ -6,6 +6,7 @@ import { checkLibrary, expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { awaited } from './family-records.ts';
 import type { Library } from './library.ts';
+import { inspectPages, type PageState } from './weaver-linter.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const CHUNK = 200;
@@ -36,6 +37,10 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
     return result.rowCount ?? 0;
   };
 }
+
+const pageRows = (states: PageState[]) => states.map(({ slug, packageId, title, body, citations, stale }) => ({ slug, domainId: packageId, title, body, citations, stale: stale !== undefined }));
+/** 只更新页面和它是否过期，知识不变。library 须已通过检查 */
+export const importPages = (db: Db, library: Library) => db.transaction(async (tx) => { await (await put(tx, schema.wikiPages, [schema.wikiPages.slug], pageRows(inspectPages(library))))(); });
 
 /**
  * 把整套知识导入数据库，只写知识表。全部在一个事务里完成：任何一处不合格就整体不导入。
@@ -164,6 +169,8 @@ export async function importLibrary(db: Db | Tx, library: Library) {
     structureTerms: v.terms, symptomTags: v.symptoms,
   }));
 
+  const pages = pageRows(inspectPages(library));
+
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);
     const s = schema;
@@ -174,6 +181,7 @@ export async function importLibrary(db: Db | Tx, library: Library) {
       claims: await put(tx, s.patentClaims, [s.patentClaims.docId, s.patentClaims.claimNo], claims),
       coverage: await put(tx, s.patentCoverage, [s.patentCoverage.domainId, s.patentCoverage.country, s.patentCoverage.componentSlot], coverage),
       knowledge: await put(tx, s.designKnowledge, [s.designKnowledge.recordId], knowledge),
+      pages: await put(tx, s.wikiPages, [s.wikiPages.slug], pages),
     };
     // 法律状态和权利要求引用专利，须先删
     return {
@@ -183,8 +191,9 @@ export async function importLibrary(db: Db | Tx, library: Library) {
       coverage: await prune.coverage(),
       knowledge: await prune.knowledge(),
       vocabularies: await prune.vocabularies(),
+      pages: await prune.pages(),
     };
   });
-  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length, vocabularies: vocabularies.length };
+  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length, vocabularies: vocabularies.length, pages: pages.length };
   return { written, deleted };
 }

@@ -31,3 +31,5 @@ export * from './ingest/patent-plain.ts';
 export * from './ingest/upload-file.ts';
 export * from './ingest/patent-list.ts';
 export * from './ingest/manual-knowledge.ts';
+export * from './weaver-linter.ts';
+export * from './wiki-files.ts';

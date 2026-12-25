@@ -382,17 +382,16 @@ export const tryChanges = (root: string, changes: Changes): Issue[] =>
 
 /**
  * 全部合格才写入。取到的某一件不合格时，只把它改为解析失败，其余照常写入；crawl.members 随之更新。
- * onWrite 在动文件之前调用，它抛错就不写
+ * store 负责写入
  */
-export function writeFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean, onWrite: () => void): Plan {
+export async function writeFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean, store: (changes: Changes) => Promise<void>): Promise<Plan> {
   const cited = citationsIn(readLibrary(root));
   for (;;) {
     const plan = planFamily(root, crawl, target, on, partial, cited);
     if (!plan.changes.size) return plan;
     const errors = tryChanges(root, plan.changes);
     if (!errors.length) {
-      onWrite();
-      write(root, plan.changes);
+      await store(plan.changes);
       return plan;
     }
     const faults = new Map(crawl.members.filter((m) => isUsable(m.outcome)).flatMap((m) => {

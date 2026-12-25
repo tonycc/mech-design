@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, resolveTerm, reviewer, runNext, withdraw, withRecords } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, resolveTerm, reviewer, runNext, withdraw, withRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -44,10 +44,12 @@ afterAll(async () => {
 });
 
 const text = (file = BASICS) => readFileSync(copy.path(file), 'utf8');
-const files = () => [BASICS, STRUCTURES, SCHEMA, TERMS, US].map(text);
+const PAGES = [`${DOMAIN}/wiki/components/销轴连接.md`, `${DOMAIN}/wiki/sources/FAM-DEMO.md`];
+const files = () => [BASICS, STRUCTURES, SCHEMA, TERMS, US, ...PAGES].map(text);
+/** 改一处记录，并重新生成页面 */
 const swap = (file: string, from: string, to: string) => {
   expect(text(file).split(from).length).toBe(2);
-  copy.write(file, text(file).replace(from, to));
+  copy.write(file, text(file).replace(from, to)).pages();
 };
 const TIP = '  - {id: conical_pin_tip, kind: "零件", name: "圆锥销尖", key: true, candidate: true}\n';
 const CAP = '  - {id: pin_cap, kind: "零件", name: "销帽", key: true, candidate: true}\n';
@@ -57,7 +59,7 @@ const start = () => {
     db, collection: true, today: () => TODAY, reviewer: reviewer({ db, root, runsJobs: true }),
     resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
     correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler),
-    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id) },
+    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id), rebuild: () => rebuildPages({ db, root }) },
   });
 };
 beforeEach(async () => {
@@ -203,7 +205,7 @@ describe('有一项不行就全部不发布，并指明是哪一项；撤回后�
   });
   it('设计知识已经移除', async () => {
     await ok(correct(BASELINE, { conditions: '新条件' }));
-    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(STRUCTURES, (d) => { for (const s of d.knowledge) s.related_records = s.related_records.filter((r: string) => r !== BASELINE); });
+    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(STRUCTURES, (d) => { for (const s of d.knowledge) s.related_records = s.related_records.filter((r: string) => r !== BASELINE); }).pages();
     await refusedToPublish(`${BASELINE} 已经移除`);
   });
   it('候选用语随重新拆解删去、定义改过，或又有新的疑问', async () => {
@@ -216,7 +218,7 @@ describe('有一项不行就全部不发布，并指明是哪一项；撤回后�
     copy.write(SCHEMA, original[2]!).write(US, original[4]!);
     swap(SCHEMA, 'name: "圆锥销尖"', 'name: "圆锥形销尖"');
     await refusedToPublish('用语的定义又变了');
-    copy.write(SCHEMA, original[2]!);
+    copy.write(SCHEMA, original[2]!).pages();
     swap(US, '[pin_joins_leaves, conical_pin_tip, pin_cap]', '[pin_joins_leaves, conical_pin_tip, pin_cap]\n        term_doubts:\n          - {term: conical_pin_tip, problem: "引文没有限定圆锥"}');
     await refusedToPublish(/又有新的疑问.*引文没有限定圆锥/);
   });
@@ -238,7 +240,7 @@ describe('有一项不行就全部不发布，并指明是哪一项；撤回后�
 
 it('本公司查册“登记后有新的公开文本”与发布更新互不影响：客户表逐行不变，仍须重新核对', async () => {
   await ok(call(RD, 'POST', 'patents/US90000001/customer-checks/US', { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: (await get('patent', 'patents/US90000001')).patent.publications }));
-  copy.edit(US, (d) => { d.publications.push('US9000001A1'); });
+  copy.edit(US, (d) => { d.publications.push('US9000001A1'); }).pages();
   await importLibrary(db, readLibrary(copy.root));
   const customer = async () => [await db.select().from(schema.customerRegisterChecks), await get('unsettledChecks', 'customer-checks/unsettled', RD), (await get('patent', 'patents/US90000001', RD)).rights.map((r) => [r.country, r.light, r.reason])];
   const before = await customer();
@@ -505,7 +507,7 @@ describe('写好文件后进程被强行结束', () => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, copy.root, checksum], { cwd: REPO, env: { ...process.env, DATABASE_URL: url, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
     const ended = new Promise((resolve) => { child.once('exit', (_code, signal) => resolve(signal)); });
     try {
-      await vi.waitFor(() => expect(files().map((x, i) => x !== before[i])).toEqual([true, false, true, true, true]), { timeout: 15_000, interval: 20 });
+      await vi.waitFor(() => expect(files().map((x, i) => x !== before[i])).toEqual([true, false, true, true, true, true, true]), { timeout: 15_000, interval: 20 });
     } finally {
       child.kill('SIGKILL');
     }
@@ -608,7 +610,7 @@ describe('审定时看到的就是提交的', () => {
 });
 it('更正以后记录又变了的，再次更正不会悄悄覆盖，须先撤回', async () => {
   await ok(correct());
-  copy.edit(BASICS, (d) => { d.knowledge[1].conditions = '别人改的条件'; });
+  copy.edit(BASICS, (d) => { d.knowledge[1].conditions = '别人改的条件'; }).pages();
   await importLibrary(db, readLibrary(copy.root));
   const waiting = (await list()).changes;
   expect((await correct(FAILURE, { statement: '再改' })).body.message).toContain('撤回原来的更正，再重新更正');
@@ -620,7 +622,7 @@ it('更正以后记录又变了的，再次更正不会悄悄覆盖，须先撤�
 });
 
 it('标为已核对仍立即生效，不影响待发布的更正', async () => {
-  copy.edit(BASICS, (d) => { Object.assign(d.knowledge[0], { kind: 'tolerance' }); });
+  copy.edit(BASICS, (d) => { Object.assign(d.knowledge[0], { kind: 'tolerance' }); }).pages();
   await importLibrary(db, readLibrary(copy.root));
   await ok(correct(BASELINE, { conditions: '新条件' }));
   await ok(call(LEAD, 'PUT', `knowledge/${BASELINE}/review`, { version: (await known(BASELINE)).contentHash }));
@@ -632,7 +634,7 @@ it('标为已核对仍立即生效，不影响待发布的更正', async () => {
 it('客户的库没有采集环境的表，查看、报告、回复和停用照常；没有审定和发布', async () => {
   const customer = await newDatabase(false);
   const { root } = copy;
-  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')) } });
+  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } });
   try {
     const { status, stdout } = spawnSync(process.execPath, [join(REPO, 'packages/wiki-compiler/src/cli.ts'), 'import'], { cwd: root, env: { ...process.env, DATABASE_URL: Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names.at(-1)!}` }).href }, encoding: 'utf8' });
     expect([status, stdout]).toEqual([0, expect.stringContaining('已导入')]);

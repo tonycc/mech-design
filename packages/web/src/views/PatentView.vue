@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ClaimKind from '../components/ClaimKind.vue';
 import CustomerCheckDialog, { type Target } from '../components/CustomerCheckDialog.vue';
+import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
 import PatentReview from '../components/PatentReview.vue';
@@ -138,6 +139,10 @@ async function revoke(g: Group, i: number) {
         <div class="original description" :lang="data.patent.textLanguage">{{ data.patent.description }}</div>
       </details>
       <ElAlert v-else-if="!data.patent.descriptionComplete" type="warning" :closable="false" title="说明书没有取到原文，请看来源。" />
+      <section v-if="data.knowledge.length" class="content-panel content-panel--flush">
+        <div class="panel-header"><h2 class="panel-title">相关设计知识</h2></div>
+        <KnowledgeItem v-for="k in data.knowledge" :key="k.recordId" :item="k" />
+      </section>
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>
     <CustomerCheckDialog v-if="editing && data" :doc-id="data.patent.docId" :publications="data.patent.publications" :targets="editing" @close="closed" />

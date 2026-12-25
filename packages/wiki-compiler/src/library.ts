@@ -6,6 +6,7 @@ import {
 } from '@mech-design/shared';
 import { parse } from 'yaml';
 import type { z } from 'zod';
+import { expectedPages, readHeader } from './wiki-files.ts';
 
 /** 跨品类通用知识所在的目录，也是它在数据库里的 domain_id */
 export const COMMON = 'common';
@@ -44,6 +45,8 @@ export interface Library {
   knowledge: { where: string; packageId: string; record: KnowledgeRecord }[];
   references: { where: string; record: ReferenceRecord }[];
   coverage: { where: string; packageId: string; record: CoverageRecord }[];
+  /** wiki/ 里现在的页面。由记录生成，任何判定都不读它，见 weaver-linter.ts */
+  pages: { where: string; packageId: string; content: string }[];
 }
 
 const TEXT = '.text.json';
@@ -57,7 +60,7 @@ export function readLibrary(root: string): Library {
   const issues: Issue[] = [];
   const rel = (path: string) => relative(root, path);
   const error = (path: string, message: string) => issues.push({ level: 'error', where: rel(path), message });
-  const library: Library = { root, issues, vocabularies: new Map(), families: [], knowledge: [], references: [], coverage: [] };
+  const library: Library = { root, issues, vocabularies: new Map(), families: [], knowledge: [], references: [], coverage: [], pages: [] };
 
   const read = <S extends z.ZodType>(path: string, schema: S): z.output<S> | undefined => {
     try {
@@ -134,6 +137,26 @@ export function readLibrary(root: string): Library {
     }
   };
 
+  const readWiki = (packageId: string, dir: string) => {
+    const wiki = join(dir, 'wiki');
+    const isPage = (name: string) => name.endsWith('.md');
+    for (const e of existsSync(wiki) ? readdirSync(wiki, { withFileTypes: true }) : []) {
+      // assets/ 放裁剪的附图，由专利记录的 cropped_views 引用
+      const known = e.isDirectory() ? ['components', 'sources', 'assets'].includes(e.name) : e.isFile() && isPage(e.name);
+      if (!known && !e.name.startsWith('.')) error(join(wiki, e.name), '名称不符合约定，内容不会被读取');
+    }
+    for (const folder of [wiki, join(wiki, 'components'), join(wiki, 'sources')]) {
+      if (folder !== wiki) expectOnly(folder, 'file', isPage);
+      for (const path of list(folder, 'file').filter(isPage)) {
+        try {
+          library.pages.push({ where: rel(path).normalize('NFC'), packageId, content: readFileSync(path, 'utf8') });
+        } catch (e) {
+          error(path, `无法读取：${(e as Error).message}`);
+        }
+      }
+    }
+  };
+
   const entries = (dir: string, known: readonly string[]) => {
     if (!existsSync(dir)) return;
     for (const name of readdirSync(dir)) if (!name.startsWith('.') && !known.includes(name)) error(join(dir, name), '名称不符合约定，内容不会被读取');
@@ -164,5 +187,9 @@ export function readLibrary(root: string): Library {
     readRecords(basename(dir), dir);
   }
   readRecords(COMMON, common);
+  for (const packageId of library.vocabularies.keys()) readWiki(packageId, packageId === COMMON ? common : join(root, 'domains', packageId));
+  // 多余的页面重新生成时会删去，所以只收程序生成的，不碰人自己写的
+  const expected = new Set(expectedPages(library).map((p) => p.where));
+  for (const { where, content } of library.pages) if (!expected.has(where) && !readHeader(content)) error(join(root, where), 'wiki/ 只放由记录生成的页面，这个文件不会被读取，请移到别处');
   return library;
 }

@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { BusyError, collectionSchema, type Db, describeError, UserError, withFetchLock } from '@mech-design/server';
 import { eq, sql } from 'drizzle-orm';
 import { checkLibrary } from './check.ts';
-import { type Changes, tryChanges, write } from './family-records.ts';
+import { type Changes, readGood, tryChanges, write } from './family-records.ts';
 import { readLibrary } from './library.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 import { importLibrary } from './sync-index.ts';
+import { pageChanges, withPages } from './weaver-linter.ts';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Place = { db: Db; root: string };
@@ -93,23 +94,49 @@ export function mustPass(root: string, changes: Changes): void {
   if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
 }
 
-/** 须在 withRecords 里调用，changes 须已通过检查。还原不了，或不知道有没有生效的，如实说明 */
+/** 单独存下各文件改动前的内容，写到一半中断的由下一次 withRecords 还原 */
+async function journal(db: Db, root: string, changes: Changes): Promise<string> {
+  const files = [...changes].map(([file, after]) => ({ file, before: contentOf(root, file), after }));
+  const [open] = await db.insert(recordsCommits).values({ files }).returning();
+  return open!.token;
+}
+
+/** 写入记录和因此变化的页面，以后再发布。写到一半中断的，下次读取或改动记录前还原。须在 withRecords 里调用，changes 须已通过检查 */
+export async function writeRecords({ db, root, alive }: Place & { alive: () => void }, changes: Changes): Promise<void> {
+  const all = withPages(root, changes);
+  const token = await journal(db, root, all);
+  alive();
+  write(root, all);
+  await db.delete(recordsCommits).where(eq(recordsCommits.token, token));
+}
+
+/** 重新生成过期的页面并发布，返回有几页 */
+export const rebuildPages = (place: Place): Promise<{ pages: number }> =>
+  withRecords(place, async (alive) => {
+    const library = readGood(place.root);
+    const changes = pageChanges(library);
+    if (changes.size) await commitRecords({ ...place, alive }, changes, { settle: async () => ({}), words: { action: '重新生成', untouched: '页面没有改动' } });
+    else await importLibrary(place.db, library);
+    return { pages: changes.size };
+  });
+
+/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起重新生成。还原不了，或不知道有没有生效的，如实说明 */
 export async function commitRecords<T>({ db, root, alive }: Place & { alive: () => void }, changes: Changes, { settle, words }: Commit<T>): Promise<T | null> {
   const { action, untouched, still = '' } = words;
   let written: { result: T } | undefined;
   try {
+    const all = withPages(root, changes);
     return await db.transaction(async (tx) => {
       await tx.execute(LOCK);
       const result = await settle(tx);
       if (result === null) return null;
       alive();
-      const files = [...changes].map(([file, after]) => ({ file, before: contentOf(root, file), after }));
       // 另用一个连接，立即存下
-      const [open] = await db.insert(recordsCommits).values({ files }).returning();
-      const { rowCount } = await tx.delete(recordsCommits).where(eq(recordsCommits.token, open!.token));
+      const token = await journal(db, root, all);
+      const { rowCount } = await tx.delete(recordsCommits).where(eq(recordsCommits.token, token));
       if (!rowCount) throw new Error('没有记下正在写入的改动');
       alive();
-      write(root, changes);
+      write(root, all);
       written = { result };
       await importLibrary(tx, readLibrary(root));
       return result;

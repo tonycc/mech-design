@@ -5,7 +5,8 @@ import {
 } from '@mech-design/server';
 import { type Crawl, crawlFamily, type FetchedPage, type GetPage, type Member } from './crawler.ts';
 import { checkStatus } from './legal-status.ts';
-import { awaited, byTitle, type Plan, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
+import { writeRecords } from './commit-records.ts';
+import { awaited, byTitle, type Changes, type Plan, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
 import { COMMON, type Family, type Library, readLibrary } from './library.ts';
 import { readPageFacts } from './patent-page.ts';
 import { cleanNumber, notMember, pageLanguages } from './patent-number.ts';
@@ -56,6 +57,9 @@ function hints(crawl: Crawl): string[] {
 
 /** 任务本身已经出错时，后续记录失败不再盖掉原来的错误 */
 const quietly = (work: Promise<unknown>) => work.catch(() => undefined);
+
+/** 写入记录和因此变化的页面；动文件以前先告诉调用方，之后须发布 */
+export const storer = (db: Db, root: string, alive: () => void, onWrite?: () => void) => (changes: Changes) => writeRecords({ db, root, alive: () => { alive(); onWrite?.(); } }, changes);
 
 export const rawDirOf = (packageId: string) => `${packageId === COMMON ? COMMON : `domains/${packageId}`}/raw/patents`;
 /** 写入后才有原文的；原来就等着拆解的不算 */
@@ -149,7 +153,6 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
   }
   const target: Target = { packageId: family?.packageId ?? packageId, family, familyId, slots: domain !== undefined && slots.length ? { [domain]: slots } : {} };
   const publications = crawl.members.flatMap((m) => m.publications);
-  const writing = () => { alive(); onWrite?.(); };
   if (!family && !slots.length) {
     if (!split) throw new UserError('新家族没有指明部位');
     const found = await placeNewFamily({ db, split, onPlace }, library, packageId, planFamily(root, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId, alive);
@@ -159,7 +162,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
     }
     target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);
   }
-  const plan = writeFamily(root, crawl, target, localToday(), false, writing);
+  const plan = await writeFamily(root, crawl, target, localToday(), false, storer(db, root, alive, onWrite));
   await clearUnplaced(db, publications);
   await settlePending(db, plan.settled);
   notes.push(...plan.notes);
@@ -194,7 +197,7 @@ export async function retryFamily(familyId: string, { db, root, tools, pretendMi
       for (const [id, r] of crawl.relations) merged.relations.set(id, r);
       merged.excluded.push(...crawl.excluded.filter((e) => notMember(e.publication)?.kind === 'pct'));
     }
-    const plan = writeFamily(root, merged, { packageId: family.packageId, family, familyId, slots: {} }, localToday(), true, () => { alive(); onWrite?.(); });
+    const plan = await writeFamily(root, merged, { packageId: family.packageId, family, familyId, slots: {} }, localToday(), true, storer(db, root, alive, onWrite));
     await settlePending(db, plan.settled);
     await checkStatuses(db, merged, plan);
     return { members: merged.members, notes: plan.notes, fetched: newlyFetched(plan, family) };

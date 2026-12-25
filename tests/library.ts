@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
+import { writePages } from '../packages/wiki-compiler/src/weaver-linter.ts';
 
 export const REPO = fileURLToPath(new URL('..', import.meta.url));
 export const DEMO = fileURLToPath(new URL('./fixtures/library', import.meta.url));
@@ -31,6 +32,11 @@ export class Copy {
   }
   remove(file: string): this {
     rmSync(this.path(file), { recursive: true });
+    return this;
+  }
+  /** 改完记录后，重新生成页面 */
+  pages(): this {
+    writePages(this.root);
     return this;
   }
   dispose(): void {
