@@ -184,6 +184,8 @@ it.each<[string, string[], object?]>([
   ['10 5 h', ['?']], ['2.5×10-3 mm', ['?']], ['5½ mm', ['?']], ['10 000 h', ['10000 h']],
   ['0,2 mm', ['0.2 mm']], ['0,250 mm', ['0.25 mm']], ['1,234 mm', ['1234 mm']], ['1,234 mm', ['?'], { style: 'comma' }], ['12,5 mm', ['12.5 mm'], { style: 'comma' }], ['12,5 mm', ['?']], ['1.234,5 N', ['1234.5 N'], { style: 'comma' }],
   ['1.234 mm', ['1.234 mm']], ['1.234 mm', ['?'], { style: 'comma' }], ['M8 to ISO 286-2, H7', []], ['5\nmm wide', ['5 mm']], ['3 ksi', ['3 ksi']],
+  ['40 percent and 60\npercent of', ['40 %', '60 %']], ['60\n% of', ['60 %']], ['72\nhours', ['72 h']], ['30\nseconds', ['30 s']], ['连续 72\n小时', ['72 h']],
+  ['5\nm is', ['5 1']], ['5\nsecond gear', ['5 1']], ['共 5\n米字形', ['5 1']],
 ])('读出数量：%s', (text, expected, options) => {
   expect(read(text, options)).toEqual(expected);
 });
@@ -200,6 +202,12 @@ it('合格的结论：引文换成原文，来源写页码，可信程度按资�
   expect(audit({ conditions: '' }).record.conditions).toMatch(/^UNKNOWN/);
   // 只换写法，不换算
   expect(why({ statement: '摩擦系数为 0.12', metric: '摩擦系数', value: 0.12, unit: '1', conditions: '', quotes: [{ page: 1, text: 'The friction coefficient is 0.12 in air' }] })).toEqual({ problems: '', final: '' });
+});
+
+it('引文在数字和 percent 之间换行，结论照常通过；换了数的仍查出来', () => {
+  const quote = 'For 40 percent of the time one pair is in contact and 60\npercent of the time two pairs are.';
+  expect(plainCheck(quote, '40% 的时间一对齿接触，60% 的时间两对齿接触')).toBe('');
+  expect(plainCheck(quote, '40% 的时间一对齿接触，70% 的时间两对齿接触')).toContain('不在引文里');
 });
 
 it.each([

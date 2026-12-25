@@ -227,7 +227,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       at--;
     }
 
-    // 单位。换行以后的只认常用的，免得把下一行的开头当成单位
+    // 单位。换行以后的只认常用的，不认单个字母、单个汉字和也表示“第二”的 second，免得把下一行的开头当成单位
     let unit = '1';
     const gap = /^(?:[ \t]*\n[ \t]*|[ \t\u202f]{0,2})/.exec(text.slice(end))![0];
     const start = end + gap.length;
@@ -246,7 +246,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       if (!sure && glued && upper) { i = done = start + /^\w*(?:[-./]\w+)*/.exec(text.slice(start))![0].length; continue; }
       // 后面还有字的 in 是介词
       const preposition = token === 'in' && /^\s+[A-Za-z]/.test(text.slice(start + 2));
-      const isUnit = wrapped ? listed.has(name) && name.length > 1
+      const isUnit = wrapped ? listed.has(name) && (token === '%' || token.length > 1 && token !== 'second')
         : sure || (token === 'in' && !preposition) || /^[′″'"]/.test(token) && glued || (!/^[′″'"]/.test(token) && (glued || (own && !/^[A-Z][A-Z\d-]+$/.test(token))));
       if (isUnit) {
         unit = name;
