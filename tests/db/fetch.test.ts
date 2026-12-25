@@ -40,7 +40,7 @@ beforeEach(async () => {
   site = new Site(sampleApps());
   waits = [];
 });
-afterEach(() => copy.dispose());
+afterEach(() => copy.disposeFresh());
 
 const options = () => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async (ms: number) => void waits.push(ms) } });
 const place = { domain: 'demo-hinge', slots: ['pin_joint'] };

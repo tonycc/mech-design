@@ -4,9 +4,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, resolveTerm, reviewer, runNext, withdraw, withRecords } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, resolveTerm, reviewer, runNext, stalePages, withdraw, withRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -631,6 +631,91 @@ it('标为已核对仍立即生效，不影响待发布的更正', async () => {
   expect(await known(BASELINE)).toMatchObject({ conditions: '新条件', reviewedBy: null });
 });
 
+describe('过期的页面', () => {
+  const [SLOT, SOURCE] = PAGES as [string, string];
+  const staleSlugs = async (role: Role = LEAD) => (await get('catalog', 'catalog', role)).stale;
+  const rebuild = (role: Role = LEAD) => call(role, 'POST', 'wiki/rebuild');
+  /** 人直接改记录，不重新生成 */
+  const byHand = (from: string, to: string) => copy.write(BASICS, text().replace(from, to));
+
+  it('人改了记录：页面标为过期，不能发布；重新生成后可以发布，待发布的改动和版本不受影响', async () => {
+    await ok(merge());
+    byHand(OLD, '别人改的');
+    // 还没有导入，门户不知道；发布时按文件查出，并让页面列出来
+    expect(await staleSlugs()).toEqual([]);
+    const seen = await known(FAILURE);
+    expect((await publish()).body.message).toContain('有 2 个页面已过期，没有发布。请先重新生成：');
+    expect([await staleSlugs(), await known(FAILURE)]).toEqual([['slot/demo-hinge/pin_joint', 'source/FAM-DEMO'], seen]);
+    expect(await list()).toMatchObject({ version: 0, changes: [{ kind: 'term' }], stalePages: [{ title: '销轴连接' }, { title: '合页（虚构示例）' }] });
+    expect(await ok(rebuild())).toEqual({ pages: 2 });
+    expect([await staleSlugs(), text(SLOT).includes('别人改的'), (await known(FAILURE)).statement]).toEqual([[], true, '别人改的']);
+    expect(await list()).toMatchObject({ version: 0, changes: [{ kind: 'term' }], stalePages: [] });
+    expect((await publish()).body).toEqual({ version: 1 });
+    // 发布本身引起的变化一并生成
+    expect([await staleSlugs(), stalePages(readLibrary(copy.root))]).toEqual([[], []]);
+    expect(text(SLOT)).not.toContain('圆锥销尖');
+  });
+  it('导入时查出过期；其他角色看不到，也不能重新生成', async () => {
+    byHand(OLD, '别人改的');
+    await importRecords({ db, root: copy.root });
+    expect(await staleSlugs()).toHaveLength(2);
+    for (const role of ['engineer', RD] as const) expect([await staleSlugs(role), (await rebuild(role)).status]).toEqual([[], 403]);
+    expect(text(SLOT)).toContain(OLD);
+  });
+  it('按品类、类型和编号读取页面，注明是否过期', async () => {
+    byHand(OLD, '别人改的');
+    copy.remove(SOURCE);
+    await importRecords({ db, root: copy.root });
+    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'slot', id: 'pin_joint' })).toMatchObject({ title: '销轴连接', stale: true, body: text(SLOT), citations: expect.arrayContaining([{ record: FAILURE, hash: expect.any(String) }]) });
+    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'status', id: 'demo-hinge' })).toMatchObject({ stale: false });
+    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'source', id: 'FAM-DEMO' })).toMatchObject({ stale: true, body: '', citations: [] });
+    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'source', id: 'NONE' })).toBeNull();
+  });
+  it('记录不合格时不能重新生成，文件不动', async () => {
+    copy.write(US, text(US).replace('total_claims_count: 5', 'total_claims_count: 4'));
+    const before = files();
+    expect((await rebuild()).body.message).toContain('不合格');
+    expect(files()).toEqual(before);
+  });
+  it('本公司查册和本地停用不影响页面文件和是否过期', async () => {
+    const before = files();
+    await ok(call(RD, 'POST', 'patents/US90000001/customer-checks/US', { statusLight: 'WHITE', registerName: '客户登记簿', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: (await get('patent', 'patents/US90000001')).patent.publications }));
+    await setKnowledgeEnabled(db, FAILURE, false, { by: '示例', on: TODAY });
+    await importRecords({ db, root: copy.root });
+    expect([await staleSlugs(), await ok(rebuild()), files()]).toEqual([[], { pages: 0 }, before]);
+    expect((await db.select().from(schema.wikiPages)).map((p) => p.body).join()).not.toContain('客户登记簿');
+  });
+  it('任务写入记录时被强行结束：记录和页面一起还原', async () => {
+    const before = files();
+    const CHILD = `
+      import { connect } from '@mech-design/server';
+      import { withRecords, writeRecords } from '@mech-design/wiki-compiler';
+      import { readFileSync } from 'node:fs';
+      const [root] = process.argv.slice(1);
+      const place = { db: connect().db, root };
+      const text = readFileSync(root + '/${BASICS}', 'utf8').replace('${OLD}', '${NEW}');
+      await withRecords(place, (alive) => writeRecords({ ...place, alive }, new Map([['${BASICS}', text]])));`;
+    await db.execute(sql.raw(`create function hold_write() returns trigger language plpgsql as $$ begin
+      if current_setting('application_name') = 'doomed' then perform pg_sleep(5); end if; return old; end $$;
+      create trigger hold_write before delete on records_commits for each row execute function hold_write()`));
+    try {
+      const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names[0]!}` }).href;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
+      const ended = new Promise((resolve) => { child.once('exit', (_code, signal) => resolve(signal)); });
+      try {
+        await vi.waitFor(() => expect(files().map((x, i) => x !== before[i])).toEqual([true, false, false, false, false, true, true]), { timeout: 15_000, interval: 20 });
+      } finally {
+        child.kill('SIGKILL');
+      }
+      expect(await ended).toBe('SIGKILL');
+      await vi.waitFor(() => importRecords({ db, root: copy.root }), { timeout: 15_000 });
+      expect([files(), await staleSlugs(), await db.$count(c.recordsCommits)]).toEqual([before, [], 0]);
+    } finally {
+      await db.execute(sql.raw('drop trigger hold_write on records_commits; drop function hold_write()'));
+    }
+  }, 40_000);
+});
+
 it('客户的库没有采集环境的表，查看、报告、回复和停用照常；没有审定和发布', async () => {
   const customer = await newDatabase(false);
   const { root } = copy;
@@ -647,6 +732,7 @@ it('客户的库没有采集环境的表，查看、报告、回复和停用照�
     expect(await ask(LEAD, 'GET', 'reports/handling')).toBe(200);
     expect(await ask(LEAD, 'PUT', 'reports/1', { result: 'transferred', note: '示例' })).toBe(200);
     expect(await ask(RD, 'PUT', `knowledge/${FAILURE}/state`, { enabled: false })).toBe(200);
+    expect(await getWikiPage(customer.db, { domain: 'demo-hinge', kind: 'slot', id: 'pin_joint' })).toMatchObject({ stale: false, body: text(PAGES[0]) });
     for (const path of ['changes', 'approvals']) expect(await ask(LEAD, 'GET', path)).toBe(404);
   } finally {
     await portal.close();

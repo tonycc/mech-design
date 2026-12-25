@@ -40,7 +40,7 @@ beforeEach(async () => {
   model = new Model();
   await importLibrary(db, readLibrary(copy.root));
 });
-afterEach(() => copy.dispose());
+afterEach(() => copy.disposeFresh());
 
 async function useModels() {
   const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
