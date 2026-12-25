@@ -4,6 +4,7 @@ import { type ChangeKind, type ChangeOf, type RecordChange, recordHash, requires
 import { and, asc, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { recordChanges, releases } from './collection-schema.ts';
+import { replaceDocumentTerm } from './documents.ts';
 import type { Handler } from './overrides.ts';
 import { designKnowledge, domainVocabularies, errorReports } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
@@ -129,6 +130,12 @@ export async function releaseChanges(tx: Tx, checksum: string, { by }: Handler):
   const ids = changes.map((c) => c.id);
   await tx.insert(releases).values({ version, publishedBy: by });
   await tx.update(recordChanges).set({ version }).where(inArray(recordChanges.id, ids));
+  // 设计知识的记录里没有用语，文档的对应关系在采集库里，一起换
+  const terms = (await tx.select({ terms: domainVocabularies.structureTerms }).from(domainVocabularies)).flatMap((v) => v.terms);
+  for (const c of changes) {
+    const into = c.kind === 'term' && c.payload.into ? terms.find((t) => t.id === c.payload.into!.id) : undefined;
+    if (into) await replaceDocumentTerm(tx, c.target, { id: into.id, kind: into.kind, name: into.name });
+  }
   const reports = changes.flatMap((c) => (c.kind === 'correction' ? c.payload.reports : []));
   if (reports.length) await tx.update(errorReports).set({ status: 'corrected' }).where(and(inArray(errorReports.id, reports), eq(errorReports.status, 'corrected_pending')));
   return { version };

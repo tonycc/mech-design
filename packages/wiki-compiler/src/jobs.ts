@@ -7,6 +7,7 @@ import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import { withRecords } from './commit-records.ts';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
+import type { PdfLimits } from './ingest/pdf-reader.ts';
 import { processDocument } from './ingest/process-document.ts';
 import { ingestUploadedPatent } from './ingest/upload-file.ts';
 import { readGood } from './family-records.ts';
@@ -24,6 +25,8 @@ export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' |
   onPublish?: () => void;
   /** 写入文档的结论时，抓取锁被占用最多等多少毫秒 */
   waitMs?: number;
+  /** 读 PDF 的上限，测试时改小 */
+  pdf?: PdfLimits;
 }
 export interface JobResult { job: Job; state: 'done' | 'needs_slots' | 'failed'; problem?: string }
 /** 已知原因的失败：写进任务，不当作程序出错 */
@@ -181,7 +184,7 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
   let result: Omit<JobResult, 'job'>;
   try {
     const note = await processDocument({
-      db, root, split: options.split, alive, log,
+      db, root, split: options.split, alive, log, pdf: options.pdf,
       enter: (next) => {
         step = next;
         save(() => updateJob(db, job.id, { step: next }));

@@ -17,8 +17,8 @@ export const UPLOAD_KIND_NAME: Record<UploadKind, string> = {
 export const DOCUMENT_KINDS = ['paper', 'standard', 'handbook'] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export const isDocumentKind = (kind: UploadKind): kind is DocumentKind => (DOCUMENT_KINDS as readonly string[]).includes(kind);
-/** 上传文件里的一页（HTML、TXT 为一段）：ready 有可用的文字；to_scan 等待识别；unclear 识别不清，不从中提炼；blank 空白页 */
-export const PAGE_STATES = ['ready', 'to_scan', 'unclear', 'blank'] as const;
+/** 上传文件里的一页（HTML、TXT 为一段）：to_extract 还没有读；ready 有可用的文字；to_scan 等待识别；unclear 识别不清，不从中提炼；blank 空白页；failed 始终处理不了，跳过，可以再试 */
+export const PAGE_STATES = ['to_extract', 'ready', 'to_scan', 'unclear', 'blank', 'failed'] as const;
 export type PageState = (typeof PAGE_STATES)[number];
 
 export const UPLOAD_FORMATS = ['pdf', 'html', 'txt'] as const;

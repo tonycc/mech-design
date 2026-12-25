@@ -1,7 +1,9 @@
 // 把论文、标准、手册切成能核对出处的几页或几段，并在其中找引文
 
 import { stripBlank, type PageState, type UploadFormat } from '@mech-design/shared';
-import { extractHtmlText, HEADING_MARK, readPdfPages, verifyFileBytes } from './extract-text.ts';
+import { countHtmlImages, extractHtmlText, HEADING_MARK } from './extract-text.ts';
+import { type Measure, measures } from './measures.ts';
+import type { PageFacts } from './pdf-pages.ts';
 
 /** PDF 的一页；HTML、TXT 没有页码，是同一章节里连续的几行 */
 export interface Passage {
@@ -12,10 +14,24 @@ export interface Passage {
   firstLine: number | null;
   text: string;
 }
-export type NewPage = Passage & { state: PageState; scanned: boolean; problem: string | null };
+export type NewPage = Passage & { state: PageState; scanned: boolean; problem: string | null; pictures: boolean };
 
 /** HTML、TXT 每段最多这么多字 */
 const PASSAGE_SIZE = 3000;
+
+/** 一行太长时在哪里切开：先找句末，再找空白和逗号，都不能落在一个数量中间 */
+function cutAt(line: string): number {
+  const window = line.slice(0, PASSAGE_SIZE + 200);
+  // 分不清的写法也不切开
+  const spots: Measure[] = measures(window);
+  const whole = (at: number) => !spots.some((s) => s.at < at && at < s.needs);
+  const last = (pattern: RegExp) => [...line.slice(0, PASSAGE_SIZE).matchAll(pattern)].map((m) => m.index + m[0].length).filter((at) => at > PASSAGE_SIZE / 4 && whole(at)).at(-1);
+  const found = last(/[。；！？]|[.;!?]\s/g) ?? last(/[\s，、]|,(?!\d)/g);
+  if (found) return found;
+  // 整段没有空白的，退到两边不都是字母、数字和符号的地方
+  for (let at = PASSAGE_SIZE; at > PASSAGE_SIZE / 4; at--) if (whole(at) && !(/[\p{Script=Latin}\p{N}.,+\-−]/u.test(line[at - 1]!) && /[\p{Script=Latin}\p{N}.,+\-−%°]/u.test(line[at]!)) && !/[\uDC00-\uDFFF]/.test(line[at]!)) return at;
+  return PASSAGE_SIZE;
+}
 
 /** 连续的几行切成几段；一行太长的再切开，行号不变 */
 function chop(lines: { no: number; text: string }[], heading: string | null, add: (p: Omit<Passage, 'no'>) => void) {
@@ -32,8 +48,7 @@ function chop(lines: { no: number; text: string }[], heading: string | null, add
     if (line.text.length > PASSAGE_SIZE) {
       flush(i);
       for (let rest = line.text; rest; ) {
-        // 尽量在句子后面切开
-        const end = rest.length <= PASSAGE_SIZE ? rest.length : Math.max(...['。', '. ', '；', '; '].map((s) => rest.lastIndexOf(s, PASSAGE_SIZE - 2) + s.length), PASSAGE_SIZE / 2);
+        const end = rest.length <= PASSAGE_SIZE ? rest.length : cutAt(rest);
         add({ heading, firstLine: line.no, text: rest.slice(0, end) });
         rest = rest.slice(end);
       }
@@ -74,25 +89,67 @@ function textPassages(format: 'html' | 'txt', bytes: Buffer): Passage[] {
   return found;
 }
 
-/** 按格式切开并判断每页的情况 */
-export async function readDocument(format: UploadFormat, bytes: Buffer): Promise<NewPage[]> {
-  verifyFileBytes(format, bytes);
-  if (format !== 'pdf') return textPassages(format, bytes).map((p) => ({ ...p, state: 'ready', scanned: false, problem: null }));
-  return (await readPdfPages(bytes)).map((page, i) => ({
-    no: i + 1, heading: null, firstLine: null, text: page.kind === 'text' ? page.text : '', scanned: page.kind === 'scan',
-    state: ({ text: 'ready', scan: 'to_scan', blank: 'blank', broken: 'unclear' } as const)[page.kind], problem: page.kind === 'broken' ? page.problem : null,
-  }));
+/** 按章节或行切开；images 是其中有几张图片 */
+export function readPassages(format: 'html' | 'txt', bytes: Buffer): { pages: NewPage[]; images: number } {
+  return {
+    pages: textPassages(format, bytes).map((p) => ({ ...p, state: 'ready', scanned: false, problem: null, pictures: false })),
+    images: format === 'html' ? countHtmlImages(new TextDecoder('utf-8').decode(bytes)) : 0,
+  };
 }
 
-/** 引文在这一页的什么地方，忽略空白差异；text 是原文里对应的一段 */
-export function locate(page: string, quote: string): { at: number; text: string } | undefined {
+type Judged = Pick<NewPage, 'state' | 'scanned' | 'problem' | 'pictures' | 'text'>;
+/** 只看这一页，判断它是文字页、扫描页还是空白页。pictures 表示有图片或轮廓，里面的文字没有识别 */
+export function judgePage({ text, unusable, pictures, plain, oversized }: PageFacts): Judged {
+  const scan: Judged = { state: 'to_scan', scanned: true, problem: null, pictures: false, text: '' };
+  const few = stripBlank(text).length < FEW;
+  if (oversized && (unusable || few)) return { ...scan, state: 'failed', scanned: false, problem: '页面上的图片超过 1 亿像素，没有识别。请降低分辨率后重新上传' };
+  if (unusable) {
+    if (!plain) return scan;
+    return pictures === 'none' ? { ...scan, state: 'blank', scanned: false } : { ...scan, state: 'failed', scanned: false, problem: '页面上有内容，但画不出来' };
+  }
+  if (!oversized && (pictures === 'most' || (few && pictures !== 'none'))) return scan;
+  return { state: 'ready', scanned: false, problem: null, pictures: pictures !== 'none', text };
+}
+/** 文字层少于这么多字的，要看图片 */
+const FEW = 200;
+
+/** 每页重复的文字（授权声明、水印、页眉页脚）不算正文：去掉以后所剩无几、页面上又有图片的，正文多半在图片里。返回这些页 */
+export function onlyRepeated(pages: Pick<NewPage, 'no' | 'text' | 'pictures' | 'state'>[]): number[] {
+  const ready = pages.filter((p) => p.state === 'ready');
+  // 页码、下载日期各页不同，不看数字
+  const linesOf = (text: string) => text.split('\n').map((l) => stripBlank(l).replace(/\d+/g, '')).filter(Boolean);
+  const seen = new Map<string, number>();
+  for (const p of ready) for (const line of new Set(linesOf(p.text))) seen.set(line, (seen.get(line) ?? 0) + 1);
+  const many = Math.max(3, ready.length * 0.3);
+  return ready.filter((p) => p.pictures && linesOf(p.text).filter((l) => seen.get(l)! < many).join('').length < FEW).map((p) => p.no);
+}
+
+/** 引文在这一页的什么地方，忽略空白差异；text 是原文里对应的一段。出现几次的，先取没有把数量切断的那一处 */
+export function locate(page: string, quote: string, spots: Measure[] = []): { at: number; text: string; cut?: string } | undefined {
   const wanted = stripBlank(quote);
   const kept: number[] = [];
   for (let i = 0; i < page.length; i++) if (stripBlank(page[i]!)) kept.push(i);
-  const start = wanted ? kept.map((i) => page[i]).join('').indexOf(wanted) : -1;
-  if (start < 0) return undefined;
-  const at = kept[start]!;
-  return { at, text: page.slice(at, kept[start + wanted.length - 1]! + 1) };
+  const solid = wanted ? kept.map((i) => page[i]).join('') : '';
+  let first: { at: number; text: string; cut?: string } | undefined;
+  for (let start = wanted ? solid.indexOf(wanted) : -1; start >= 0; start = solid.indexOf(wanted, start + 1)) {
+    const at = kept[start]!;
+    const end = kept[start + wanted.length - 1]! + 1;
+    const cut = cutThrough(page, at, spots) ?? cutThrough(page, end, spots);
+    const found = { at, text: page.slice(at, end), ...(cut ? { cut } : {}) };
+    if (!cut) return found;
+    first ??= found;
+  }
+  return first;
+}
+const WORD = /[\p{Script=Latin}\p{Script=Greek}\p{N}]/u;
+/** 在这里切开会切断哪个数量或外文词 */
+function cutThrough(page: string, at: number, spots: Measure[]): string | undefined {
+  const spot = spots.find((s) => s.at < at && at < s.end);
+  if (spot) return page.slice(spot.at, spot.end);
+  if (at > 0 && at < page.length && WORD.test(page[at - 1]!) && WORD.test(page[at]!)) return (/[\p{Script=Latin}\p{Script=Greek}\p{N}]*$/u.exec(page.slice(Math.max(0, at - 40), at))![0]) + /^[\p{Script=Latin}\p{Script=Greek}\p{N}]*/u.exec(page.slice(at, at + 40))![0];
+  // 正负号、± 留在外面的
+  if (/\d/.test(page[at] ?? '') && /[±]\s*$/.test(page.slice(Math.max(0, at - 3), at))) return page.slice(page.lastIndexOf('±', at), at + 5);
+  return undefined;
 }
 
 /** 出处的写法。PDF 写文件的第几页；HTML 写章节，没有章节的写第几段；TXT 写第几行 */
@@ -105,4 +162,13 @@ export function whereOf(format: UploadFormat, page: Passage, spot: { at: number;
 }
 /** 对模型和使用者怎么称呼一页 */
 export const pageName = (format: UploadFormat, no: number | string) => (format === 'pdf' ? `第 ${no} 页` : `片段 ${no}`);
-export const pageNames = (format: UploadFormat, list: number[]) => pageName(format, list.join('、'));
+/** 连着三个以上的写成“2–5” */
+export function pageNames(format: UploadFormat, list: number[]): string {
+  const runs: number[][] = [];
+  for (const no of [...list].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run && run.at(-1) === no - 1) run.push(no);
+    else runs.push([no]);
+  }
+  return pageName(format, runs.map((r) => (r.length > 2 ? `${r[0]}–${r.at(-1)}` : r.join('、'))).join('、'));
+}

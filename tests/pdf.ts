@@ -1,7 +1,7 @@
-import { eachPdfImage } from '@mech-design/wiki-compiler';
+import { PdfReader } from '@mech-design/wiki-compiler';
 
 /** 一页的图片，按原样装进 PDF；filter 是 PDF 里的压缩方式 */
-export interface ImagePage { image: Buffer; width: number; height: number; filter?: string; /** 盖在图片上的少量文字，如页码、水印 */ stamp?: string }
+export interface ImagePage { image: Buffer; width: number; height: number; filter?: string; /** 盖在图片上的少量文字，如页码、水印 */ stamp?: string; /** 怎么画，默认铺满整页 */ ops?: string }
 
 /** 生成一个最小可用的 PDF：字符串是文字页，空字符串是空白页，图片页没有文字层 */
 export function buildTestPdf(pages: (string | ImagePage)[]): Buffer {
@@ -24,7 +24,7 @@ export function buildTestPdf(pages: (string | ImagePage)[]): Buffer {
       picture = `/XObject << /Im1 ${imageId} 0 R >> `;
     }
     const lines = text ? text.split('\n') : [];
-    const ops = [...(picture ? ['q 612 0 0 792 0 0 cm /Im1 Do Q'] : []), 'BT', '/F1 11 Tf', '50 750 Td', '14 TL'];
+    const ops = [...(typeof page === 'string' ? [] : [page.ops ?? 'q 612 0 0 792 0 0 cm /Im1 Do Q']), 'BT', '/F1 11 Tf', '50 750 Td', '14 TL'];
     for (const line of lines) ops.push(`(${esc(line)}) Tj T*`);
     ops.push('ET');
     const stream = ops.join('\n');
@@ -57,8 +57,9 @@ export function buildTestPdf(pages: (string | ImagePage)[]): Buffer {
 
 /** 把文字印成图片，相当于扫描出来的一页 */
 export async function scanned(text: string, stamp?: string): Promise<ImagePage> {
-  let image = Buffer.alloc(0);
-  await eachPdfImage(buildTestPdf([text]), [1], async (_, jpeg) => { image = Buffer.from(jpeg); });
+  const pdf = new PdfReader(buildTestPdf([text]));
+  const image = Buffer.from((await pdf.draw(1)).jpeg);
+  pdf.close();
   // 与 LONG_EDGE 和页面 612 × 792 对应
   return { image, width: 1700, height: 2200, ...(stamp ? { stamp } : {}) };
 }

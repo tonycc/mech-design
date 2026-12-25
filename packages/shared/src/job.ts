@@ -6,20 +6,20 @@ export type JobKind = (typeof JOB_KINDS)[number];
 /** needs_slots 没有写入：没有指明品类，或整个家族标不出部位；closed 不再处理 */
 export const JOB_STATES = ['queued', 'running', 'done', 'needs_slots', 'failed', 'closed'] as const;
 export type JobState = (typeof JOB_STATES)[number];
-export const JOB_STEPS = ['check', 'fetch', 'place', 'publish', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'terms'] as const;
+export const JOB_STEPS = ['check', 'fetch', 'place', 'publish', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'review', 'terms'] as const;
 export type JobStep = (typeof JOB_STEPS)[number];
 export const LOG_LEVELS = ['ok', 'warn', 'bad'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 export const JOB_STEP_NAME: Record<JobStep, string> = {
   check: '复查法律状态', fetch: '抓取与解析', place: '标注部位', publish: '发布', split: '拆解与复核', publish_split: '发布拆解结果',
-  extract: '提取文字', scan: '识别扫描件', conclusions: '拆成单条结论', terms: '对应标准用语',
+  extract: '提取文字', scan: '识别扫描件', conclusions: '拆成单条结论', review: '复核设计知识', terms: '对应标准用语',
 };
 /** 各类任务依次经过的步骤；新家族没有指明部位的才有“标注部位” */
 export const STEPS_OF: Record<JobKind, JobStep[]> = {
   fetch: ['fetch', 'place', 'publish', 'split', 'publish_split'],
   upload: ['fetch', 'place', 'publish', 'split', 'publish_split'],
-  document: ['extract', 'scan', 'conclusions', 'terms', 'publish'],
+  document: ['extract', 'scan', 'conclusions', 'review', 'terms', 'publish'],
   retry: ['fetch', 'publish', 'split', 'publish_split'],
   members: ['fetch', 'publish', 'split', 'publish_split'],
   status: ['check'],

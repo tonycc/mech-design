@@ -22,6 +22,8 @@ export * from './split-family.ts';
 export * from './split-report.ts';
 export * from './ingest/extract-text.ts';
 export * from './ingest/document-pages.ts';
+export * from './ingest/measures.ts';
+export * from './ingest/pdf-reader.ts';
 export * from './ingest/document-audit.ts';
 export * from './ingest/split-document.ts';
 export * from './ingest/process-document.ts';

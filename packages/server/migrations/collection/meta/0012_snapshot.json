@@ -1,5 +1,5 @@
 {
-  "id": "5a4d2032-7d41-4372-9aa6-6aa996a68a60",
+  "id": "5f0e8312-0201-4f32-aec0-1725ec58eaa2",
   "prevId": "d988c54f-e6fe-402b-887b-048eb54afea1",
   "version": "7",
   "dialect": "postgresql",
@@ -163,6 +163,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "batch": {
+          "name": "batch",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
         "record": {
           "name": "record",
           "type": "jsonb",
@@ -187,6 +193,39 @@
           "primaryKey": false,
           "notNull": false
         },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "objection": {
+          "name": "objection",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed": {
+          "name": "reviewed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "same_model": {
+          "name": "same_model",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "tries": {
+          "name": "tries",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "terms": {
           "name": "terms",
           "type": "jsonb",
@@ -204,6 +243,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "settled": {
+          "name": "settled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -310,12 +356,26 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pictures": {
+          "name": "pictures",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "split": {
           "name": "split",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "tries": {
+          "name": "tries",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},
@@ -348,7 +408,7 @@
       "checkConstraints": {
         "document_page_state_valid": {
           "name": "document_page_state_valid",
-          "value": "\"document_pages\".\"state\" in ('ready', 'to_scan', 'unclear', 'blank')"
+          "value": "\"document_pages\".\"state\" in ('to_extract', 'ready', 'to_scan', 'unclear', 'blank', 'failed')"
         }
       },
       "isRLSEnabled": false
@@ -613,7 +673,7 @@
         },
         "ingest_job_step_valid": {
           "name": "ingest_job_step_valid",
-          "value": "\"ingest_jobs\".\"step\" in ('check', 'fetch', 'place', 'publish', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'terms')"
+          "value": "\"ingest_jobs\".\"step\" in ('check', 'fetch', 'place', 'publish', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'review', 'terms')"
         }
       },
       "isRLSEnabled": false
@@ -709,7 +769,7 @@
       "checkConstraints": {
         "job_log_step_valid": {
           "name": "job_log_step_valid",
-          "value": "\"job_logs\".\"step\" in ('check', 'fetch', 'place', 'publish', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'terms')"
+          "value": "\"job_logs\".\"step\" in ('check', 'fetch', 'place', 'publish', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'review', 'terms')"
         },
         "job_log_level_valid": {
           "name": "job_log_level_valid",

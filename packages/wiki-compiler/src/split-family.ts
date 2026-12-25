@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { callModel, type CallOptions, type Db, ModelCallError, requireStepModel, UserError } from '@mech-design/server';
+import { callModel, type CallOptions, type Db, documentTermIds, ModelCallError, requireStepModel, UserError } from '@mech-design/server';
 import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } from '@mech-design/shared';
 import { withRecords } from './commit-records.ts';
 import { type Changes, joinSlots, readGood, rewrite, tryChanges, write } from './family-records.ts';
@@ -67,7 +67,7 @@ export function wordsFor(library: Library, packageId: string, domains: string[])
 const domainsOf = (family: Family) => family.patents.flatMap((p) => Object.keys(p.record.domain_slots));
 
 /** 写入一件的结果。写进去通不过检查的，改为没有通过；返回没有通过的原因 */
-export function storeOutcome(root: string, docId: string, outcome: Outcome, sameModel: boolean, onWrite: () => void): string | undefined {
+export function storeOutcome(root: string, docId: string, outcome: Outcome, sameModel: boolean, onWrite: () => void, cited: string[] = []): string | undefined {
   const library = readLibrary(root);
   const family = library.families.find((f) => f.patents.some((p) => p.record.doc_id === docId));
   const patent = family?.patents.find((p) => p.record.doc_id === docId);
@@ -91,7 +91,7 @@ export function storeOutcome(root: string, docId: string, outcome: Outcome, same
       domain_slots: slots?.length ? joinSlots(record.domain_slots, { [packageId]: slots }) : record.domain_slots,
     }));
     if (terms.length) addTerms(root, changes, owner, terms);
-    if (claims) dropUnusedTerms(root, library, changes, record, claims);
+    if (claims) dropUnusedTerms(root, library, changes, record, claims, cited);
     return changes;
   };
   let changes = plan(outcome);
@@ -163,7 +163,7 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
           onStep: (message) => tools.onStep?.(docId, message),
         });
         let stored = false;
-        const problem = storeOutcome(root, docId, outcome, sameModel, () => { alive(); onWrite?.(); stored = true; });
+        const problem = storeOutcome(root, docId, outcome, sameModel, () => { alive(); onWrite?.(); stored = true; }, await documentTermIds(db));
         if (problem) result.failed.push({ docId, problem });
         else if (splitting || outcome.slots) result.done.push(docId);
         if (outcome.slotProblem) result.unlabelled.push({ docId, problem: outcome.slotProblem });

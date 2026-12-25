@@ -17,12 +17,14 @@ export class ModelAnswerError extends UserError {
     this.cut = cut;
   }
 }
-/** 没有调用成功。rejected 表示对方不接受这一次的内容，换一件可能就好；其余多半每件都会这样 */
+/** 没有调用成功。rejected 表示对方不接受这一次的内容，换一件可能就好；broken 表示超时、对方出错或中途断开，分不清是这一件还是整个服务的问题；其余多半每件都会这样 */
 export class ModelCallError extends UserError {
   readonly rejected: boolean;
-  constructor(message: string, rejected = false) {
+  readonly broken: boolean;
+  constructor(message: string, rejected = false, broken = false) {
     super(message);
     this.rejected = rejected;
+    this.broken = broken;
   }
 }
 
@@ -155,7 +157,7 @@ function refusal(status: number, body: string, key: string | null, listing: bool
   return said && !reveals(said, key) ? `${reason}。对方说明：${said.slice(0, 300)}` : reason;
 }
 
-type Fail = (why: string, rejected?: boolean) => ModelCallError;
+type Fail = (why: string, rejected?: boolean, broken?: boolean) => ModelCallError;
 type Place = Pick<ModelTarget, 'api' | 'url' | 'key'>;
 
 /** 发出一次请求，返回成功时的原文；body 为空的是读取 */
@@ -175,9 +177,9 @@ async function request({ api, url, key }: Place, path: string, body: Json | unde
     text = await response.text();
   } catch (e) {
     // 原来的错误可能带有请求内容，不往外传
-    throw fail((e as Error).name === 'TimeoutError' ? `等待超过 ${Math.round(timeout / 1000)} 秒没有回应` : '连不上，请核对地址和网络');
+    throw fail((e as Error).name === 'TimeoutError' ? `等待超过 ${Math.round(timeout / 1000)} 秒没有回应` : '连不上，请核对地址和网络', false, (e as Error).name === 'TimeoutError');
   }
-  if (status < 200 || status >= 300) throw fail(refusal(status, text, key, !body), [400, 413, 422].includes(status));
+  if (status < 200 || status >= 300) throw fail(refusal(status, text, key, !body), [400, 413, 422].includes(status), status >= 500);
   return text;
 }
 
@@ -211,7 +213,7 @@ export async function fetchModelIds(place: Place, options: CallOptions = {}): Pr
 export async function callModel(target: ModelTarget, question: ModelRequest, options: CallOptions = {}): Promise<string> {
   const { api, key } = target;
   const protocol = PROTOCOLS[api];
-  const fail: Fail = (why, rejected = false) => new ModelCallError(`调用没有成功：${why}`, rejected);
+  const fail: Fail = (why, rejected = false, broken = false) => new ModelCallError(`调用没有成功：${why}`, rejected, broken);
   const unusable = (why: string, cut = false) => new ModelAnswerError(`调用没有成功：${why}`, cut);
   const body = await request(target, protocol.path(target), protocol.body(target, question), fail, options);
   let answer: Answer | null = null;
@@ -224,7 +226,7 @@ export async function callModel(target: ModelTarget, question: ModelRequest, opt
   if (!answer.done) {
     const reason = answer.reason.replace(/\s+/g, ' ').slice(0, 100);
     // 多半是对方中途断了，不能算这件专利拆不了
-    throw fail(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`);
+    throw fail(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`, false, true);
   }
   if (!answer.text.trim()) throw unusable('模型没有给出内容');
   return answer.text;

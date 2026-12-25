@@ -28,7 +28,7 @@ export async function listTerms(db: Db) {
     const cited = waiting.length
       ? await tx.select({ refId: uploadedFiles.refId, recordId: documentConclusions.recordId, quotes: documentConclusions.quotes, terms: documentConclusions.terms })
           .from(documentConclusions).innerJoin(uploadedFiles, eq(uploadedFiles.id, documentConclusions.uploadId))
-          .where(and(isNotNull(documentConclusions.recordId), isNotNull(uploadedFiles.processedAt))).orderBy(documentConclusions.id)
+          .where(and(isNotNull(documentConclusions.recordId), eq(documentConclusions.settled, true))).orderBy(documentConclusions.id)
       : [];
     const option = ({ id, name }: StructureTerm) => ({ id, name });
     return {

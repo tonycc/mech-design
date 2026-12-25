@@ -326,10 +326,14 @@ export const documentPages = pgTable(
     text: text('text').notNull(),
     /** 文字由模型从图片识别 */
     scanned: boolean('scanned').notNull().default(false),
-    /** 为什么识别不清 */
+    /** 为什么识别不清，或为什么没有处理 */
     problem: text('problem'),
+    /** 文字页上有图片，其中的文字没有识别 */
+    pictures: boolean('pictures').notNull().default(false),
     /** 已经拆成单条结论，重试时不再拆 */
     split: boolean('split').notNull().default(false),
+    /** 现在这一步没有做成几次 */
+    tries: integer('tries').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.uploadId, t.no] }), oneOf('document_page_state_valid', t.state, PAGE_STATES)],
 );
@@ -342,16 +346,30 @@ export const documentConclusions = pgTable(
     uploadId: integer('upload_id').notNull().references(() => uploadedFiles.id),
     /** 引文开头所在的页；模型没有写明的为空 */
     pageNo: integer('page_no'),
+    /** 由从第几页开始的那一批拆出 */
+    batch: integer('batch').notNull(),
     record: jsonb('record').$type<ConclusionDraft['record']>().notNull(),
-    quotes: jsonb('quotes').$type<{ page: number; where: string; text: string }[]>().notNull(),
+    /** measure 表示是对应措施的依据 */
+    quotes: jsonb('quotes').$type<{ page: number; where: string; text: string; measure?: true }[]>().notNull(),
     language: text('language'),
     /** 没有通过检查的原因 */
     reason: text('reason'),
+    /** 拆了几次，修改也算；最多 3 次 */
+    attempts: integer('attempts').notNull(),
+    /** 复核或核对的意见，等着据此修改 */
+    objection: text('objection'),
+    reviewed: boolean('reviewed').notNull().default(false),
+    /** 复核用的是拆结论的同一个模型。记录的格式没有这一栏，只存在这里 */
+    sameModel: boolean('same_model').notNull().default(false),
+    /** 复核没有做成几次 */
+    tries: integer('tries').notNull().default(0),
     /** 对应的标准用语；为空表示还没有对应 */
     terms: jsonb('terms').$type<Pick<StructureTerm, 'id' | 'kind' | 'name'>[]>(),
     /** 写文件以前预定，发布后就是它的编号 */
     recordId: text('record_id'),
     reviewItemId: integer('review_item_id').references(() => reviewItems.id),
+    /** 已经发布或进入待处理；以后再处理剩下的页时不动它 */
+    settled: boolean('settled').notNull().default(false),
   },
   (t) => [index('document_conclusions_upload').on(t.uploadId)],
 );

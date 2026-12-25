@@ -101,7 +101,7 @@ export const reserveRecordId = (db: Pick<Db, 'update'>, id: number, recordId: st
 /** 预定了还没有用上的编号，别的记录不能占用：修改单条结论时预定的，和还没有处理完的文档预定的 */
 export const reservedRecordIds = async (db: Pick<Db, 'select'>) => [
   ...(await db.select({ id: reviewItems.target }).from(reviewItems).where(and(isNull(reviewItems.action), isNotNull(reviewItems.target)))),
-  ...(await db.select({ id: documentConclusions.recordId }).from(documentConclusions).innerJoin(uploadedFiles, eq(uploadedFiles.id, documentConclusions.uploadId)).where(and(isNull(uploadedFiles.processedAt), isNotNull(documentConclusions.recordId)))),
+  ...(await db.select({ id: documentConclusions.recordId }).from(documentConclusions).where(and(eq(documentConclusions.settled, false), isNotNull(documentConclusions.recordId)))),
 ].map((r) => r.id!);
 /** 同时处理的，只有先到的一个算数 */
 export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited'; target: string; title: string } | { action: 'dropped'; target: null }, { by, on }: Handler): Promise<number> {

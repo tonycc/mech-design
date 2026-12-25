@@ -1,0 +1,271 @@
+// 从资料原文和结论里读出数量。原文写法各异：小数逗号、科学计数法、范围里只写一次的单位；分不清的如实标明，不猜
+
+import { UNITS } from '@mech-design/shared';
+import { UNIT_ALIASES } from '../correct-knowledge.ts';
+
+export interface Measure {
+  value: number;
+  /** 允许表里的写法；没有写单位的为 1；不在表内的照原文 */
+  unit: string;
+  text: string;
+  /** 从正负号到单位，在原文里的位置 */
+  at: number;
+  end: number;
+  /** 单位写在后面别的数上的，到那个单位为止；引文要包括到这里才算写明了单位 */
+  needs: number;
+  /** 后面跟着“次”“个”等，是个数或编号 */
+  counted: boolean;
+  /** 分不清是多少的原因 */
+  unclear?: string;
+}
+/** 小数怎么写。unsure 表示同一页里两种写法都有，或语种与写法对不上 */
+export type DecimalStyle = 'point' | 'comma' | 'unsure';
+interface Options {
+  style?: DecimalStyle;
+  /** 我们自己写的中文：数后面的外文词一律当作单位 */
+  own?: boolean;
+}
+
+const listed = new Set<string>(UNITS.filter((u) => u !== '1'));
+export const isListed = (unit: string) => listed.has(unit);
+
+/** 只是写法不同、不用换算的 */
+const SPELLINGS: Record<string, string> = {
+  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%',
+};
+/** 常见、但不在允许表内的单位；认得出来才能说明原因，也才知道引文有没有把它截断 */
+const OTHERS = new Set((
+  'ksi psi bar mbar Pa kPa hPa Mpa MPA KN lbf lb lbs oz inch inches ft cm dm km nm pm mil mils thou t ton tons K F °F C J kJ mJ kW MW mW hp A mA µA V kV mV Ω kΩ MΩ ohm ohms L l ml mL cc cP cSt St rad mrad kgf gf dyn daN mN MN T mT G Gs H F Wb lx lm cd mol ppm ppb '
+  + 'HRC HRA HRB HB HBW HV HK day days d week weeks month months year years yr ms us μs ns cycles rev kHz MHz GHz km/h mph rps min-1 s-1 degrees degree Grad μ Kg KG GPA kHZ'
+).split(' ').map((u) => u.normalize('NFKC')));
+/** 长的在前 */
+const CHINESE = ['转每分钟', '转每分', '转/分钟', '转/分', '平方毫米', '立方毫米', '平方米', '立方米', '牛顿', '千牛', '牛·米', '牛米', '兆帕', '千帕', '吉帕', '帕', '厘米', '分米', '千米', '公里', '纳米', '丝', '公斤', '毫克', '吨', '赫兹', '千赫', '英寸', '英尺', '磅', '毫秒', '弧度', '毫升', '升', '分贝', '牛', '转', '天', '周', '年', '月', '日'];
+
+const parts = (unit: string) => unit.split(/[·*/.]/).map((p) => p.replace(/\^?-?\d$/, ''));
+const known = (unit: string) => SPELLINGS[unit] ?? UNIT_ALIASES[unit] ?? (listed.has(unit) ? unit : undefined);
+/** 上标写法 mm^2 与 mm2 相同 */
+const plain = (unit: string) => unit.replace(/\^(?=\d)/g, '');
+function unitOf(token: string): { unit: string; sure: boolean } {
+  const own = known(token) ?? known(plain(token)) ?? known(token.replaceAll('*', '·')) ?? known(plain(token).replaceAll('*', '·'));
+  if (own) return { unit: own, sure: true };
+  const compound = /[·*/^]/.test(token) && parts(token).every((p) => p && (known(p) || OTHERS.has(p)));
+  return { unit: token, sure: compound || OTHERS.has(token) || OTHERS.has(plain(token)) || /^[A-Za-zμ]+[23]$/.test(token) && Boolean(known(token.slice(0, -1)) || OTHERS.has(token.slice(0, -1))) };
+}
+
+const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿ';
+const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉₊₋₍₎';
+/** 归一写法并记下每个字在原文的位置。上标写成 ^，下标写成 _，免得 10⁵ 变成 105；分数用 ⁄ 标出 */
+function normalize(source: string): { text: string; from: number[]; to: number[] } {
+  let text = '';
+  const from: number[] = [];
+  const to: number[] = [];
+  let last = '';
+  let i = 0;
+  for (const c of source) {
+    const kind = SUPERSCRIPT.includes(c) ? '^' : SUBSCRIPT.includes(c) ? '_' : '';
+    let out = c.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-');
+    if (kind) out = kind === last ? out : `${kind}${out}`;
+    else if (c !== '⁄' && out.includes('⁄')) out = `⁄${out}`;
+    // 细空格只用来分隔千分位；中文逗号隔开的是两个数
+    else if ('\u00a0\u2009\u202f'.includes(c)) out = '\u202f';
+    else if (c === '，') out = ', ';
+    else if ('⋅∙•'.includes(c)) out = '·';
+    last = kind;
+    for (const x of out) {
+      for (let k = 0; k < x.length; k++) {
+        from.push(i);
+        to.push(i + c.length);
+      }
+      text += x;
+    }
+    i += c.length;
+  }
+  return { text, from, to };
+}
+
+const grouped = (list: string[]) => /^\d{1,3}$/.test(list[0]!) && list[0] !== '0' && list.slice(1).every((g) => /^\d{3}$/.test(g));
+const SEPARATORS = '分不清是千分位还是小数';
+/** 一个数的整数、小数部分是多少；code 表示是章节号、日期之类，不是数量 */
+function read(token: string, style: DecimalStyle): { digits: string } | { unclear: string } | 'code' {
+  const spaced = token.split(/[ \u202f'’]/);
+  if (spaced.length > 1) {
+    const [tail, ...decimals] = spaced.at(-1)!.split(/[.,]/);
+    const groups = [...spaced.slice(0, -1), tail!];
+    // 普通空格也可能隔开两个数
+    if (!grouped(groups) || decimals.length > 1 || (token.includes(' ') && !groups[1]!.startsWith('0'))) return { unclear: '分不清是一个数还是几个数' };
+    return { digits: `${groups.join('')}${decimals.length ? `.${decimals[0]}` : ''}` };
+  }
+  const marks = token.replace(/\d/g, '');
+  if (!marks) return { digits: token };
+  const groups = token.split(/[.,]/);
+  if (marks.length === 1) {
+    const [whole, rest] = groups as [string, string];
+    // 0 开头的只能是小数
+    const decimal = { digits: `${whole || '0'}.${rest}` };
+    if (/^0?$/.test(whole)) return decimal;
+    const either = rest.length === 3 && whole.length <= 3;
+    if (marks === '.') return either && style !== 'point' ? { unclear: SEPARATORS } : decimal;
+    if (either) return style === 'point' ? { digits: whole + rest } : { unclear: SEPARATORS };
+    return style === 'comma' ? decimal : { unclear: '分不清逗号是小数点还是隔开两个数' };
+  }
+  const mark = marks.at(-1)!;
+  if (new Set(marks).size === 1) {
+    if (grouped(groups) && !(mark === '.' && style === 'point')) return { digits: groups.join('') };
+    return mark === '.' ? 'code' : { unclear: '分不清逗号是不是隔开几个数' };
+  }
+  if (marks.indexOf(mark) !== marks.length - 1 || !grouped(groups.slice(0, -1))) return { unclear: SEPARATORS };
+  return { digits: `${groups.slice(0, -1).join('')}.${groups.at(-1)}` };
+}
+
+/** 标准号、图表号、章节号和日期，不是数量 */
+const CODES = [
+  /(?<![A-Za-z])(?:ISO|DIN|EN|GB|JB|HB\/T|JIS|KS|ANSI|ASME|ASTM|SAE|AISI|IEC|BS|NF|UNI|GOST|VDI|AGMA|API)(?:[\s/-]*[A-Z]{1,5})*[\s-]*\d[\d.:/-]*/g,
+  /(?:[图表式]|步骤?|第|(?<![A-Za-z])(?:Fig\.?|Figure|Table|Eq\.?|Section|Step|Page|Chapter|No\.))\s*\d+(?:[.-]\d+)*/gi,
+  /\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日/g,
+];
+/** 数后面跟着这些字的，是个数或编号，不是缺单位的量 */
+const COUNTED = /^\s*[个個只件次倍级級層层齿齒歯圈颗顆根片条條道种種类類项項步处處章节節頁页图圖点點对對組组套代位号號]/u;
+const NUMBER = /(?:\d{1,3}(?:[ \u202f'’]\d{3}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d+)*|[.,]\d+)/y;
+const LATIN = '[A-Za-zμΩ°%‰]';
+const TOKEN = new RegExp(`1/K(?![A-Za-z])|[°%‰′″'"]?[A-Za-zμΩ]+(?:\\^-?\\d|-1(?![\\d.,])|\\d)?(?:[·*/.]${LATIN}+(?:\\^-?\\d|\\d)?)*|[°%‰′″'"]`, 'y');
+
+/** 连接两个数的写法：范围、公差和并列；后一个数写了单位，前一个是同样的单位 */
+const JOINED = /^\s*(?:[-~〜±、]|\+\/-|(?:,\s*)?(?:to|and|or|through|bis|und|oder|à|et|ou)(?![A-Za-z])|[至到和与或及])\s*$/iu;
+/** 并列时前面几个之间的逗号；单独的逗号隔开的可能是两件事 */
+const LISTED = /^\s*,\s*$/;
+
+/** 文字里的数量，按先后排列 */
+export function measures(source: string, { style = 'point', own = false }: Options = {}): Measure[] {
+  const { text, from, to } = normalize(source);
+  const codes = CODES.flatMap((r) => [...text.matchAll(r)].map((m) => ({ at: m.index, end: m.index + m[0].length })));
+  const stickAt = (r: RegExp, i: number) => { r.lastIndex = i; return r.exec(text); };
+  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; counted: boolean; unclear?: string }
+  const found: Raw[] = [];
+  /** 上一个数量到这里为止 */
+  let done = 0;
+  for (let i = 0; i < text.length;) {
+    const m = stickAt(NUMBER, i);
+    if (!m) { i++; continue; }
+    const code = codes.find((c) => i >= c.at && i < c.end);
+    if (code) { i = done = code.end; continue; }
+    const before = text[i - 1] ?? '';
+    let end = i + m[0].length;
+    // M8、H7、x_1 和不属于数的上标
+    if (i > done && /[A-Za-zμΩ_^]/.test(before) && !(/[xX]/.test(before) && i - 1 === done)) {
+      i = /^[\w.-]*/.exec(text.slice(i))!.index + i + /^\w*(?:[-./]\w+)*/.exec(text.slice(i))![0].length;
+      done = i;
+      continue;
+    }
+    const got = read(m[0], style);
+    if (got === 'code') { i = done = end; continue; }
+    let unclear = 'unclear' in got ? got.unclear : undefined;
+    let digits = 'digits' in got ? got.digits : '0';
+    const rest = () => text.slice(end, end + 40);
+    const power = /^\s*[×xX·*]\s*10\s*(?:\^|\*\*)\s*\(?([+-]?\d+)\)?/.exec(rest());
+    const e = /^[eE]([+-]?\d+)(?![A-Za-z\d])/.exec(rest());
+    const raised = /^(?:\^|\*\*)\s*\(?([+-]?\d+)\)?/.exec(rest());
+    const lost = /^\s*[×xX·*]\s*10\s?[+-]?\d+/.exec(rest());
+    if (power ?? e) {
+      digits += `e${(power ?? e)![1]}`;
+      end += (power ?? e)![0].length;
+    } else if (raised) {
+      if (m[0] === '10') digits = `1e${raised[1]}`;
+      else unclear ??= '分不清右上角的数字是乘方还是注释';
+      end += raised[0].length;
+    } else if (lost) {
+      unclear ??= '10 后面的上标没有识别出来';
+      end += lost[0].length;
+    } else if (m[0] === '10' && /^ [+-]?\d{1,2}(?![\d.,]| \d)/.test(rest()) && !/\d\s*$/.test(text.slice(0, i))) {
+      unclear ??= '分不清是 10 的几次方还是两个数';
+      end += /^ [+-]?\d+/.exec(rest())![0].length;
+    } else if (m[0] === '10' && /^-\d(?![\d.,])/.test(rest())) {
+      unclear ??= '分不清是 10 的负几次方还是一个范围';
+      end += 2;
+    }
+    const fraction = /^\s?⁄\s?\d+|^\/\d+(?![\d.]*\s*\/)/.exec(rest());
+    if (fraction || before === '⁄') {
+      unclear ??= '是分数';
+      end += fraction?.[0].length ?? 0;
+      for (let more; (more = /^⁄\d+/.exec(rest())); end += more[0].length);
+    }
+    const digitsEnd = end;
+
+    let at = i;
+    let negative = false;
+    if (/[+-]/.test(before) && i - 1 >= done && !(i - 1 === done && found.length) && !/[\w%)\]]/.test(text[i - 2] ?? '')) {
+      negative = before === '-';
+      at--;
+    }
+
+    // 单位。换行以后的只认常用的，免得把下一行的开头当成单位
+    let unit = '1';
+    const gap = /^(?:[ \t]*\n[ \t]*|[ \t\u202f]{0,2})/.exec(text.slice(end))![0];
+    const start = end + gap.length;
+    const chinese = [...Object.keys(UNIT_ALIASES).filter((u) => /\p{Script=Han}/u.test(u)), ...CHINESE].sort((a, b) => b.length - a.length).find((u) => text.startsWith(u, start));
+    let token = chinese ?? stickAt(TOKEN, start)?.[0];
+    if (token && !chinese && !unitOf(token).sure) {
+      // “5 mm.The next” 这样少了空格的，取前面认得的一段
+      const cut = token.split('.')[0]!;
+      if (cut && cut !== token && unitOf(cut).sure) token = cut;
+    }
+    if (token) {
+      const { unit: name, sure } = chinese ? { unit: UNIT_ALIASES[chinese] ?? chinese, sure: true } : unitOf(token);
+      const glued = !gap;
+      const upper = /^[A-Z]/.test(token);
+      const wrapped = gap.includes('\n');
+      if (!sure && glued && upper) { i = done = start + /^\w*(?:[-./]\w+)*/.exec(text.slice(start))![0].length; continue; }
+      // 后面还有字的 in 是介词
+      const preposition = token === 'in' && /^\s+[A-Za-z]/.test(text.slice(start + 2));
+      const isUnit = wrapped ? listed.has(name) && name.length > 1
+        : sure || (token === 'in' && !preposition) || /^[′″'"]/.test(token) && glued || (!/^[′″'"]/.test(token) && (glued || (own && !/^[A-Z][A-Z\d-]+$/.test(token))));
+      if (isUnit) {
+        unit = name;
+        end = start + token.length;
+      }
+    }
+    // “温度 - 20 degC” 里的横线可能是负号
+    if (!negative && unit === 'degC' && /(?:^|[^\d\s)%])\s*-\s+$/.test(text.slice(Math.max(done, i - 6), i))) unclear ??= '分不清前面的横线是不是负号';
+    found.push({ value: Number(`${negative ? '-' : ''}${digits}`), unit, at, digits: digitsEnd, end, needs: end, counted: unit === '1' && COUNTED.test(text.slice(end)), ...(unclear ? { unclear } : {}) });
+    i = done = Math.max(end, i + 1);
+  }
+  let joined = false;
+  for (let i = found.length - 2; i >= 0; i--) {
+    const [mine, next] = [found[i]!, found[i + 1]!];
+    if (mine.unit !== '1') { joined = false; continue; }
+    const between = text.slice(mine.digits, next.at);
+    const linked: boolean = JOINED.test(between) || (joined && LISTED.test(between)) || (between === '/' && next.value < 0);
+    joined = linked && (next.unit !== '1' || next.counted);
+    if (joined) Object.assign(mine, { unit: next.unit, counted: next.counted, needs: next.needs });
+  }
+  return found.map(({ digits, ...f }) => ({ ...f, text: text.slice(f.at, f.end), at: from[f.at]!, end: to[f.end - 1]!, needs: to[f.needs - 1]! }));
+}
+
+const COMMA_LANGUAGES = new Set(['de', 'fr', 'es', 'it', 'nl', 'pt', 'ru', 'pl', 'cs', 'sk', 'sl', 'hr', 'sv', 'da', 'nb', 'nn', 'no', 'fi', 'hu', 'tr', 'ro', 'bg', 'uk', 'el']);
+const UNITS_PATTERN = [...listed].map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const COMMA_USED = new RegExp(`(?<![\\d.,])(?:0,\\d+|\\d+,\\d{1,2}\\s?(?:${UNITS_PATTERN})(?![A-Za-z]))`);
+const POINT_USED = new RegExp(`(?<![\\d.,])(?:0\\.\\d+|\\d+\\.\\d{1,2})\\s?(?:${UNITS_PATTERN})(?![A-Za-z])`);
+/** 有没有用逗号写的小数 */
+export const usesComma = (text: string) => COMMA_USED.test(normalize(text).text);
+/** 这一页的小数怎么写：看语种，再看带单位的数实际是怎么写的；对不上或没有依据的算分不清。elsewhere 表示这份资料里有用逗号写的小数 */
+export function decimalStyle(page: string, language?: string | null, elsewhere = false): DecimalStyle {
+  const { text } = normalize(page);
+  const [comma, point] = [COMMA_USED.test(text), POINT_USED.test(text)];
+  if (comma && point) return 'unsure';
+  const usual = language ? (COMMA_LANGUAGES.has(language) ? 'comma' : 'point') : undefined;
+  if (comma || point) return !usual || usual === (comma ? 'comma' : 'point') ? (comma ? 'comma' : 'point') : 'unsure';
+  return usual === 'point' && elsewhere ? 'unsure' : (usual ?? 'unsure');
+}
+
+/** 原文里没有单位、本来就没有量纲的说法 */
+const DIMENSIONLESS = /比(?!较|如|起)|系数|係数|因数|因子|倍|齿数|歯数|个数|件数|次数|圈数|级数|效率|\b(?:ratio|coefficient|factor|efficiency|number of|times|teeth)\b/iu;
+/** 在这个数旁边写明了它是比值、系数或个数；只看同一个分句 */
+export function isDimensionless(value: number, source: string, options: Options): boolean {
+  return measures(source, options).some((q) => {
+    if (q.value !== value || q.unit !== '1' || q.unclear) return false;
+    if (q.counted) return true;
+    const before = source.slice(Math.max(0, q.at - 60), q.at).split(/[;。；,，\n]|\.\s/).at(-1)!;
+    const after = source.slice(q.end, q.end + 20).split(/[;。；,，\n]|\.\s/)[0]!;
+    return DIMENSIONLESS.test(before) || DIMENSIONLESS.test(after);
+  });
+}
+

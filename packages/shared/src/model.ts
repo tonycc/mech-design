@@ -20,7 +20,7 @@ export const MODEL_STEPS = Object.keys(MODEL_STEP_NAME) as [ModelStep, ...ModelS
 export const ModelStep = z.enum(MODEL_STEPS, '没有这个步骤');
 
 /** 复核的步骤 → 它复核的步骤；用同一个模型时须标注“同模型复核” */
-export const REVIEW_OF: Partial<Record<ModelStep, ModelStep>> = { review: 'split', knowledge_review: 'knowledge' };
+export const REVIEW_OF: Partial<Record<ModelStep, ModelStep[]>> = { review: ['split'], knowledge_review: ['knowledge', 'conclusions'] };
 /** 同一个模型配了两次也算同一个 */
 export const isSameModel = (a: { model: string }, b: { model: string }) => a.model.toLowerCase() === b.model.toLowerCase();
 
