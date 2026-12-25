@@ -5,8 +5,7 @@ export { CLAIM_KIND, KNOWLEDGE_KIND, LIGHT_NAME, RIGHT_TYPE, VERDICT_NAME } from
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
-const regions = new Intl.DisplayNames('zh-CN', { type: 'region' });
-export const countryName = (code: string) => (code === 'EP' ? '欧洲' : code === 'TW' ? '台湾' : (regions.of(code) ?? code));
+export { countryName } from '@mech-design/shared/country-codes';
 
 export const LIGHT_TONE: Record<Light, Tone> = { RED: 'danger', YELLOW: 'warning', WHITE: 'neutral' };
 /** 查册结论：有效即红灯，失效即白灯 */
@@ -19,8 +18,8 @@ export { ISO_COUNTRIES as ALL_COUNTRIES } from '@mech-design/shared/country-code
 export const SOURCE_STATE: Record<DataSourceSettings['state'], string> = { enabled: '启用', disabled: '停用' };
 export const SOURCE_TONE: Record<DataSourceSettings['state'], Tone> = { enabled: 'success', disabled: 'neutral' };
 
-export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', document: '处理文档', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员', split: '重新拆解' };
-export const BACKGROUND: Record<BackgroundKind, string> = { retry: '自动重试', schedule: '定期任务', publish: '发布已关闭任务的内容' };
+export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', document: '处理文档', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员', split: '重新拆解', knowledge: '提炼设计知识' };
+export const BACKGROUND: Record<BackgroundKind, string> = { retry: '自动重试', schedule: '定期任务', publish: '发布已关闭任务的内容', knowledge: '重新提炼设计知识' };
 export const JOB_STATE: Record<JobState, string> = { queued: '排队中', running: '运行中', done: '完成', needs_slots: '没有写入', failed: '失败', closed: '已关闭' };
 export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'info', done: 'success', needs_slots: 'warning', failed: 'danger', closed: 'neutral' };
 export const REVIEW_ACTION: Record<ReviewAction, string> = {

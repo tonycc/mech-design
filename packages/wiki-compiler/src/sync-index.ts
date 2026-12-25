@@ -6,6 +6,7 @@ import { checkLibrary, expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { awaited } from './family-records.ts';
 import type { Library } from './library.ts';
+import { sourceState } from './source-basis.ts';
 import { inspectPages, type PageState } from './weaver-linter.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -165,6 +166,8 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
       equivalenceRisk: r.equivalence_risk ?? null,
       relatedRecords: r.related_records,
       sources: r.sources,
+      sourceQuotes: r.source_quotes ?? null,
+      sourceChanged: sourceState(library, r)?.changed ?? false,
       citedReferences: citedBy(library, r),
       conditions: r.conditions,
       credibility: r.credibility,

@@ -176,8 +176,9 @@ export const joinSlots = (...all: PatentRecord['domain_slots'][]): PatentRecord[
 type Citations = Map<string, Map<string, string[]>>;
 function citationsIn(library: Library): Citations {
   const cited: Citations = new Map();
+  // 程序提炼的会随来源重新提炼，不用为它留着旧文本
   for (const { record } of library.knowledge) {
-    for (const source of record.sources) {
+    for (const source of record.sources.filter((s) => !record.source_basis?.comparison && !record.source_basis?.texts?.[s])) {
       const [id = '', anchor = ''] = source.split('#');
       const places = cited.get(id) ?? new Map<string, string[]>();
       cited.set(id, places.set(anchor, [...(places.get(anchor) ?? []), record.record_id]));

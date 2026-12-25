@@ -14,7 +14,7 @@ const tell = (message: FromJobs, sent = () => {}) => void process.send?.(message
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队 */
 async function runJobs(root: string) {
   let last = '';
-  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0 };
+  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0, knowledge: 0 };
   while (!signal.aborted) {
     let ran = false;
     const { db, close } = connect();
@@ -28,8 +28,8 @@ async function runJobs(root: string) {
         if (signal.aborted) break;
         if (Date.now() < nextAt[kind]) continue;
         const ok = await runBackground(options, kind);
-        // 自动重试要读全部记录，出错的也不会马上恢复，都不必太频繁
-        if (!ok || kind === 'retry') nextAt[kind] = Date.now() + 60_000;
+        // 自动重试和重新提炼要读全部记录，出错的也不会马上恢复，都不必太频繁
+        if (!ok || kind === 'retry' || kind === 'knowledge') nextAt[kind] = Date.now() + 60_000;
       }
       if (!signal.aborted) ran = Boolean(await runNext(options));
       last = '';

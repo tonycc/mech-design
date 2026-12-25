@@ -4,8 +4,8 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
-import { BusyError, collectionSchema as c, connect, createReport, type Db, documentTermIds, getJob, hasPgroonga, listChanges, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
-import { correctKnowledge, dropUnusedTerms, importLibrary, type JobOptions, publishChanges, readLibrary, resolveTerm, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { BusyError, collectionSchema as c, connect, createReport, type Db, documentTermIds, getJob, hasPgroonga, listChanges, listReview, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
+import { correctKnowledge, dropUnusedTerms, importLibrary, type JobOptions, publishChanges, readLibrary, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
 import { Copy, REPO } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -132,6 +132,13 @@ it('去掉单位、去掉来源、页码写错、数值不在引文里：重拆 
   });
   expect(await held()).toHaveLength(5);
   expect((await result(jobId!)).conclusions.filter((x) => x.reviewItemId && !x.recordId)).toHaveLength(5);
+  // 处理时带上看到的那一版，换过草稿的拒绝
+  const act = reviewer({ db, root: copy.root, runsJobs: true });
+  const handler = { by: '测试账号', on: '2026-12-20' };
+  const [first] = (await listReview(db)).conclusions;
+  await db.update(c.reviewItems).set({ reason: '换成了新的草稿' }).where(eq(c.reviewItems.id, first!.id));
+  await expect(act.dropConclusion(first!.id, first!.version, handler)).rejects.toThrow('请刷新页面');
+  expect(await act.dropConclusion(first!.id, (await listReview(db)).conclusions[0]!.version, handler)).toEqual({});
 });
 
 it('范围只在最后写一次单位的照常发布', async () => {

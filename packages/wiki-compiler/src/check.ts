@@ -5,6 +5,8 @@ import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { foldName } from './wiki-files.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
+import { compareAgain } from './claim-differences.ts';
+import { sourceState } from './source-basis.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
 
 /** 展开法律状态：每个国家一条，EP 的 OTHERS 换成其余生效国 */
@@ -318,9 +320,22 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
     seen.set(record.record_id, where);
     const unreviewed = reviewProblem(record, knowledgeHash(library, record), requiresApproval(record.kind) ? '须由研发负责人审定' : undefined);
     if (unreviewed) warn(where, `${record.record_id} ${unreviewed}`);
+    const state = sourceState(library, record);
+    if (state?.changed) warn(where, `${record.record_id} 的来源已变，等待重新提炼`);
+    if (state?.same) {
+      for (const text of state.lost) error(where, `${record.record_id} 的引文在所标的原文里找不到，须逐字摘抄：${text.slice(0, 60)}`);
+      const { comparison } = record.source_basis!;
+      if (comparison && record.literal_check !== compareAgain(library, comparison)!.text) error(where, `${record.record_id} 写的各国结果与要件记录不符`);
+    }
+    for (const { source } of record.source_quotes ?? []) {
+      const id = source.split('#')[0]!;
+      if (references.has(id)) error(where, `${record.record_id} 的引文出自 ${id}，论文、标准和手册的原文不写进记录`);
+      else if (!record.source_basis!.texts?.[source] && !record.source_basis!.comparison) error(where, `${record.record_id} 的 source_basis 没有写 ${source} 的校验值`);
+    }
     for (const source of record.sources) {
       const [, id = '', anchor = ''] = /^([^#]+)#([^#]+)$/.exec(source) ?? [];
-      if (references.has(id)) continue;
+      // 提炼以后来源换了文本的，标为来源已变，不拦住专利更新
+      if (references.has(id) || (state?.changed && (record.source_basis!.texts?.[source] || record.source_basis!.comparison))) continue;
       const doc = docs.get(id);
       const found = anchor === 'description' ? doc?.description : doc?.claims.some((c) => String(c.claim_no) === anchor && c.kind !== 'deleted');
       if (!found) error(where, `${record.record_id} 的来源 ${source} 不存在；专利写“编号#权利要求号”或“编号#description”，其他来源先在 references 登记，再写“编号#章节或页码”`);

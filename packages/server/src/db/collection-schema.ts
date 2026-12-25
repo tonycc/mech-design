@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -372,4 +372,58 @@ export const documentConclusions = pgTable(
     settled: boolean('settled').notNull().default(false),
   },
   (t) => [index('document_conclusions_upload').on(t.uploadId)],
+);
+
+/** 从哪些家族提炼设计知识，做到了哪里。没有这一行的家族（升级以前入库的）不自动提炼 */
+export const knowledgeExtractions = pgTable('knowledge_extractions', {
+  familyId: text('family_id').primaryKey(),
+  /** 用哪一件的说明书；选定后只要还能用就不换，免得重做 */
+  docId: text('doc_id'),
+  /** 已经提炼过的各句的校验值。说明书更新后只做没有做过的句子 */
+  done: jsonb('done').$type<string[]>().notNull().default([]),
+  /** 始终没有做成而跳过的段落，再次要求提炼时重试 */
+  gaps: jsonb('gaps').$type<{ sentences: string[]; text: string; problem: string }[]>().notNull().default([]),
+  /** 各段没有做成过几次，以第一句的校验值为键 */
+  tries: jsonb('tries').$type<Record<string, number>>().notNull().default({}),
+  /** 已经写过或看过的规避参考：标准用语 → 当时各国比对结果的校验值 */
+  compared: jsonb('compared').$type<Record<string, string>>().notNull().default({}),
+  /** 上次提炼所依据内容的校验值。与现在的不同才自动再提炼，失败的不会一直重来 */
+  tried: text('tried'),
+});
+
+/** 从专利提炼的单条结论，连同所依据的原文。各栏的含义与 document_conclusions 相同，另记以下几项 */
+export const extractedConclusions = pgTable(
+  'extracted_conclusions',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    familyId: text('family_id').notNull().references(() => knowledgeExtractions.familyId),
+    /** 规避参考去掉的是哪条标准用语；取自说明书的为空 */
+    term: text('term'),
+    /** 由从说明书第几个字开始的那一段提炼 */
+    batch: integer('batch').notNull(),
+    record: jsonb('record').$type<ConclusionDraft['record']>().notNull(),
+    quotes: jsonb('quotes').$type<{ page: number; where: string; text: string; measure?: true }[]>().notNull(),
+    language: text('language'),
+    reason: text('reason'),
+    attempts: integer('attempts').notNull(),
+    objection: text('objection'),
+    reviewed: boolean('reviewed').notNull().default(false),
+    sameModel: boolean('same_model').notNull().default(false),
+    tries: integer('tries').notNull().default(0),
+    /** 所依据的说明书或比对结果的校验值 */
+    basis: text('basis').notNull(),
+    /** 发布后的编号；来源变了重新提炼时仍用它 */
+    recordId: text('record_id'),
+    /** 程序写入时的内容校验值。记录现在的内容与它不同，就是有人改过，不能覆盖 */
+    writtenHash: text('written_hash'),
+    /** 与已有的这一条相同，没有另建 */
+    sameAs: text('same_as'),
+    /** 为 same_as 那一条补充了哪些来源和引文。撤回时只删这些，原来就有的不动；没有补充的为空 */
+    added: jsonb('added').$type<{ sources: string[]; quotes: SourceQuote[] }>(),
+    /** 来源里现在没有它的依据，先收起；来源恢复后接着用，不重新提炼 */
+    absent: boolean('absent').notNull().default(false),
+    reviewItemId: integer('review_item_id').references(() => reviewItems.id, { onDelete: 'set null' }),
+    settled: boolean('settled').notNull().default(false),
+  },
+  (t) => [index('extracted_conclusions_family').on(t.familyId)],
 );

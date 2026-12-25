@@ -1,6 +1,6 @@
 import {
   CLAIM_KINDS, type ClaimElement, GRANT_STATES, KNOWLEDGE_KINDS, type KnowledgeRecord, PARSE_STATES, PATENT_RIGHT_TYPES, type PatentRecord,
-  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, STATUS_LIGHTS, type StructureTerm, type SymptomTag, type TermPresence,
+  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, type SourceQuote, STATUS_LIGHTS, type StructureTerm, type SymptomTag, type TermPresence,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -153,6 +153,10 @@ export const designKnowledge = pgTable(
     equivalenceRisk: text('equivalence_risk'),
     relatedRecords: jsonb('related_records').$type<string[]>().notNull().default([]),
     sources: jsonb('sources').$type<string[]>().notNull(),
+    /** 从专利提炼的附逐字原文 */
+    sourceQuotes: jsonb('source_quotes').$type<SourceQuote[]>(),
+    /** 提炼以后所引的原文或各国比对结果变了，等待重新提炼 */
+    sourceChanged: boolean('source_changed').notNull().default(false),
     /** sources 中非专利来源的出处 */
     citedReferences: jsonb('cited_references').$type<ReferenceRecord[]>().notNull(),
     conditions: text('conditions').notNull(),

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkLibrary, expandRights, inspectPages, readHeader, readLibrary, renderPages, stalePages, withPages, writePages } from '@mech-design/wiki-compiler';
 import { write } from '../../packages/wiki-compiler/src/family-records.ts';
+import { textHash } from '@mech-design/shared';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 
 let copy: Copy;
@@ -161,6 +162,29 @@ describe('内容', () => {
     const { independent_claims } = readLibrary(copy.root).families[0]!.patents.find((p) => p.record.doc_id === 'US90000001')!.record;
     for (const e of independent_claims.flatMap((c) => c.elements)) expect(bodyOf(SOURCE)).toContain(`> ${e.source_clause_quote}`);
     expect(Object.keys(readHeader(bodyOf(SOURCE))!.records)).toEqual(expect.arrayContaining(['FAM-DEMO', 'US90000001', 'DK-DEMO-002']));
+  });
+  it('从专利提炼的：逐字引文按出处列出，同一句只写一次；来源变了只加提示；校验值本身的变动不影响页面', () => {
+    const QUOTE = 'The pin is lubricated by an oil groove.';
+    const add = (hash: string) => copy.edit(BASICS, (d) => {
+      d.knowledge = d.knowledge.filter((k: any) => k.record_id !== 'DK-DEMO-009');
+      d.knowledge.push({
+        record_id: 'DK-DEMO-009', kind: 'failure_mode', statement: '销轴磨损', severity: null, required_measure: '开油槽', symptom_tags: ['leaf_sagging'], applies_to: { component_slots: ['pin_joint'] }, conditions: '虚构示例', credibility: '专利披露，无实测数据', reviewed_by: null,
+        sources: ['US90000001#description'], source_quotes: [{ source: 'US90000001#description', text: QUOTE }, { source: 'US90000001#description', text: QUOTE, measure: true }], source_basis: { texts: { 'US90000001#description': hash } },
+      });
+    });
+    add(textHash(QUOTE));
+    expect(errors()).toEqual([]);
+    const fresh = bodyOf(SOURCE);
+    for (const body of [fresh, bodyOf(SLOT)]) {
+      expect(body.split(`  - 引文 [US90000001#description]：\n\n    > ${QUOTE}\n`)).toHaveLength(2);
+      expect(body).toMatch(/\*\* 销轴磨损 \[DK-DEMO-009\]\n  - 未经人工核对，研发负责人未审定\n/);
+      expect(body).not.toContain(textHash(QUOTE));
+    }
+    add('000000000000');
+    expect(bodyOf(SOURCE)).toBe(fresh);
+    copy.edit(`${FAMILY}/US90000001.text.json`, (d) => { d.description = 'Other words.'; });
+    expect(bodyOf(SOURCE)).toMatch(/\*\* 销轴磨损 \[DK-DEMO-009\]\n  - 来源已变；未经人工核对，研发负责人未审定\n/);
+    expect(bodyOf(SOURCE)).toContain(`> ${QUOTE}`);
   });
   it('不写今天的日期，也不判断采集记录今天有没有过期', () => {
     expect(bodyOf(SLOT)).toContain('有效期至 2027-03-01');

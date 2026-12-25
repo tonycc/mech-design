@@ -40,7 +40,7 @@ async function save() {
   saving.value = true;
   try {
     const { statement, conditions, metric, unit, requiredMeasure } = form;
-    await saveApi('PUT', `conclusions/${props.item.id}`, { statement, conditions, metric, value, unit: unit ?? '', sources, requiredMeasure });
+    await saveApi('PUT', `conclusions/${props.item.id}`, { version: props.item.version, statement, conditions, metric, value, unit: unit ?? '', sources, requiredMeasure });
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;

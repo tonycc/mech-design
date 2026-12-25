@@ -322,7 +322,7 @@ it('写入的引文是原文的一段，空白以原文为准', () => {
   expect(claimContentHash(original, [{ ...e!, term_doubts: [{ term: e!.structure_terms[0]!, problem: '疑问' }] }])).toBe(claimContentHash(original, [e!]));
 });
 
-it('处理方法页把这几步标为已开放', () => {
-  const open = METHODS.patent.steps.filter((s) => s.open).map((s) => s.name);
-  expect(open).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解要件', '核对引文', '复核译述', '标注部位', '发布']);
+it('处理方法页的专利流程与实际运行的先后一致', () => {
+  const steps = METHODS.patent.steps.map((s) => s.name);
+  expect(steps).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解要件', '核对引文', '复核译述', '标注部位', '发布', '提炼设计知识', '核对出处', '复核设计知识', '发布设计知识', '审定']);
 });

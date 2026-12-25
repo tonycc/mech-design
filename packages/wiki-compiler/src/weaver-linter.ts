@@ -11,6 +11,7 @@ import { checkLibrary, expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { type Changes, inCopy, write } from './family-records.ts';
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
+import { sourceState } from './source-basis.ts';
 import { expectedPages, type Header, PAGE_NAME, type PageRef, readHeader, slugOf, withHeader } from './wiki-files.ts';
 
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -68,15 +69,17 @@ function patentView(patent: PatentFile) {
   return { id: r.doc_id, ...content, hash: hashOf(content), explicit: new Set(r.rights.flatMap((x) => x.countries).filter((c) => c !== OTHER_STATES)), elements: r.independent_claims };
 }
 type PatentView = ReturnType<typeof patentView>;
-type Knowledge = { id: string; hash: string; packageId: string; record: KnowledgeRecord; review: ReturnType<typeof validReview>; references: ReturnType<typeof citedBy> };
+type Knowledge = { id: string; hash: string; packageId: string; record: KnowledgeRecord; review: ReturnType<typeof validReview>; /** 所引的原文或各国比对结果变了，等着重新提炼 */ changed?: true; references: ReturnType<typeof citedBy> };
 
 /** 全部记录整理成页面用的样子，各页共用 */
 function viewOf(library: Library) {
   const families = library.families.map((family) => ({ family, patents: sortBy(family.patents.map(patentView), (p) => p.country, (p) => p.id) }));
   const knowledge = sortBy(library.knowledge.map(({ packageId, record }): Knowledge => {
-    const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...content } = record;
+    // source_basis 只用来看来源变没变，不算内容
+    const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, source_basis: _basis, ...content } = record;
+    const changed = sourceState(library, record)?.changed ? { changed: true as const } : {};
     const review = validReview(record, knowledgeHash(library, record));
-    return { id: record.record_id, hash: hashOf({ content, review }), packageId, record, review, references: citedBy(library, record) };
+    return { id: record.record_id, hash: hashOf({ content, review, ...changed }), packageId, record, review, ...changed, references: citedBy(library, record) };
   }), (k) => k.id);
   return {
     library, families, knowledge,
@@ -181,9 +184,10 @@ function coverage(page: Page, domain: string, slots: string[], countries: string
   }
 }
 
-function reviewText({ record, review }: Knowledge): string {
+function reviewText({ record, review, changed }: Knowledge): string {
   const approval = requiresApproval(record.kind);
-  return review.reviewedBy ? `${inline(review.reviewedBy)} ${approval ? '已审定' : '已核对'} ${review.reviewedOn}` : approval ? '未经人工核对，研发负责人未审定' : '未经人工核对';
+  const reviewed = review.reviewedBy ? `${inline(review.reviewedBy)} ${approval ? '已审定' : '已核对'} ${review.reviewedOn}` : approval ? '未经人工核对，研发负责人未审定' : '未经人工核对';
+  return changed ? `来源已变；${reviewed}` : reviewed;
 }
 /** 一条设计知识，连同适用条件、可信程度和来源 */
 function knowledgeItem(page: Page, k: Knowledge): string {
@@ -208,7 +212,14 @@ function knowledgeItem(page: Page, k: Knowledge): string {
       `可信程度：${inline(r.credibility)}`,
       `来源：${sources.join('；')}`,
     ).split('\n').map((l) => `  ${l}`),
+    ...quotesOf(r),
   ].join('\n');
+}
+/** 逐字引文，按出处列出；同一句既支持结论又支持措施的只写一次 */
+function quotesOf({ source_quotes: quotes = [] }: KnowledgeRecord): string[] {
+  return [...new Set(quotes.map((q) => q.source))].map((source) => [
+    `  - 引文 [${source}]：`, ...[...new Set(quotes.filter((q) => q.source === source).map((q) => q.text))].flatMap((text) => ['', quote(text, '    ')]), '',
+  ].join('\n'));
 }
 
 const inSlot = ({ family }: FamilyView, domain: string, slot?: string) => family.patents.some(({ record }) => (slot ? record.domain_slots[domain]?.includes(slot) : record.domain_slots[domain]?.length));

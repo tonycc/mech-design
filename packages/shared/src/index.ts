@@ -1,6 +1,7 @@
 export * from './account.ts';
 export * from './change.ts';
 export * from './countries.ts';
+export { countryName } from './country-codes.ts';
 export * from './customer.ts';
 export * from './data-source.ts';
 export * from './domain.ts';
