@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
@@ -42,8 +42,8 @@ async function useModels(steps: ('scan' | 'conclusions' | 'terms')[] = ['scan', 
   await db.insert(c.modelSteps).values(steps.map((step) => ({ step, modelId: row!.id }))).onConflictDoNothing();
 }
 const options = (more: Partial<JobOptions> = {}): JobOptions => ({ db, root: copy.root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } }, ...more });
-const upload = (bytes: Buffer, fileName = 'guide.pdf', title = '示例铰链手册', runsJobs = true) =>
-  uploadFile({ db, root: copy.root, runsJobs }, { domain: 'demo-hinge', kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1]);
+const upload = (bytes: Buffer, fileName = 'guide.pdf', title = '示例铰链手册', runsJobs = true, domain = 'demo-hinge') =>
+  uploadFile({ db, root: copy.root, runsJobs }, { domain, kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1]);
 const job = async (id: number) => (await getJob(db, id))!;
 const result = async (id: number) => (await job(id)).document!;
 const file = (refId: string) => copy.path(`domains/demo-hinge/records/knowledge/${refId}.yaml`);
@@ -129,6 +129,32 @@ it('去掉单位、去掉来源、页码写错、数值不在引文里：重拆 
   });
   expect(await held()).toHaveLength(5);
   expect((await result(jobId!)).conclusions.filter((x) => x.reviewItemId && !x.recordId)).toHaveLength(5);
+});
+
+it('范围只在最后写一次单位的照常发布', async () => {
+  await useModels();
+  model.spoil = (said) => ({ ...said, statement: '间隙为 0.1 至 0.3 mm', metric: null, value: null, unit: null, quotes: [{ page: 1, text: 'Gap from 0.1 to 0.3 mm.' }] });
+  const { upload: { refId } } = await upload(buildTestPdf([page('Gap limit is 0.3 mm', 'Gap from 0.1 to 0.3 mm.')]));
+  await runNext(options());
+  expect(published(refId!).map((r) => r.statement)).toEqual(['间隙为 0.1 至 0.3 mm']);
+  expect(await held()).toEqual([]);
+});
+
+it('通用资料：还没有通用用语表时新建，再有新的接着加', async () => {
+  await useModels();
+  // 示例里唯一的通用用语改放到品类里
+  const terms = copy.path('common/structure_terms.yaml');
+  const schema = copy.path('domains/demo-hinge/domain_schema.yaml');
+  const own = parse(readFileSync(schema, 'utf8'));
+  writeFileSync(schema, stringify({ ...own, structure_terms: [...own.structure_terms, ...parse(readFileSync(terms, 'utf8')).structure_terms] }));
+  rmSync(terms);
+  await upload(Buffer.from('Wear limit is 0.2 mm'), 'a.txt', '甲册', true, 'common');
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  expect(parse(readFileSync(terms, 'utf8')).structure_terms).toEqual([{ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }]);
+  model.special = (step) => (step === 'terms' ? reply({ items: [{ id: 'K1', terms: ['seal'] }], new_terms: [{ id: 'seal', kind: '零件', name: '油封' }] }) : undefined);
+  await upload(Buffer.from('Load limit is 35 N'), 'b.txt', '乙册', true, 'common');
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  expect(parse(readFileSync(terms, 'utf8')).structure_terms.map((t: { id: string }) => t.id)).toEqual(['cup', 'seal']);
 });
 
 it('重拆改对了的照常发布', async () => {

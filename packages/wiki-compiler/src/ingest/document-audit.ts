@@ -82,19 +82,54 @@ function copied(field: string, quote: string): boolean {
   return false;
 }
 
+interface Spot extends Quantity { at: number; end: number }
+/** 连接两个数的写法：范围、公差和并列；后一个数写了单位，前一个是同样的单位 */
+const JOINED = /^\s*(?:[-~〜±、]|\+\/-|(?:,\s*)?(?:to|and|or|through)\b|[至到和与或及])\s*$/iu;
+/** 并列时前面几个之间的逗号；单独的逗号隔开的可能是两件事 */
+const LISTED = /^\s*,\s*$/;
+/** 文字里的数量，连同位置。“0.1 至 0.3 mm”“5 ± 0.1 mm”“5、10 和 20 N” 只在最后写一次单位的，前面的数也算有单位 */
+export function measures(source: string): Spot[] {
+  const text = plainText(source);
+  let from = 0;
+  const spots = quantities(text).map((q): Spot => {
+    let at = text.indexOf(q.text, from);
+    // 只是别的数里的一段，或“第 2 级”这样的序号
+    while (at > 0 && /(?:[\d.]|第\s*)$/.test(text.slice(0, at)) && text.indexOf(q.text, at + 1) >= 0) at = text.indexOf(q.text, at + 1);
+    from = at + q.text.length;
+    return { ...q, at, end: from };
+  });
+  const digitsEnd = (s: Spot) => s.at + /^-?[\d.,]*\d/.exec(s.text)![0].length;
+  let joined = false;
+  for (let i = spots.length - 2; i >= 0; i--) {
+    const [own, next] = [spots[i]!, spots[i + 1]!];
+    const gap = text.slice(digitsEnd(own), next.at);
+    const linked: boolean = JOINED.test(gap) || (joined && LISTED.test(gap));
+    joined = linked && listed.has(next.unit);
+    if (joined) Object.assign(own, { unit: next.unit, end: digitsEnd(own), text: text.slice(own.at, digitsEnd(own)) });
+  }
+  return spots;
+}
+const plainText = (s: string) => s.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-');
+
+/** 引文在这个数旁边写明了它是比值、系数或个数；只看同一个分句 */
+function dimensionless(value: number, quote: string): boolean {
+  const text = plainText(quote);
+  return measures(text).some((q) => {
+    if (q.value !== value || listed.has(q.unit)) return false;
+    const before = text.slice(Math.max(0, q.at - 60), q.at).split(/[;。；,，]|\.\s/).at(-1)!;
+    const after = text.slice(q.at + /^-?[\d.,]*\d/.exec(q.text)![0].length).slice(0, 20).split(/[;。；,，]|\.\s/)[0]!;
+    return DIMENSIONLESS.test(before) || DIMENSIONLESS.test(after);
+  });
+}
+
 /** 结论里不带单位、又看不出是个数或编号的数 */
-function bareNumbers(statement: string): string[] {
-  const text = statement.normalize('NFKC');
-  return quantities(text).filter((q) => q.unit === '1').filter((q) => {
-    for (let at = text.indexOf(q.text); at >= 0; at = text.indexOf(q.text, at + 1)) {
-      // 只是别的数里的一段
-      if (/[\d.]$/.test(text.slice(0, at)) || /^(?:\d|\.\d)/.test(text.slice(at + q.text.length))) continue;
-      // “ISO 286-2”“M8”“H7/g6” 这类代号里的数
-      const code = /[A-Za-z][A-Za-z/ .\-]*[\d.\-/:]*$/.test(text.slice(0, at)) || /^[-/:]\d/.test(text.slice(at + q.text.length));
-      if (!code && !COUNTED.test(text.slice(at + q.text.length))) return true;
-    }
-    return false;
-  }).map((q) => q.text);
+function bareNumbers(statement: string): Spot[] {
+  const text = plainText(statement);
+  return measures(text).filter((q) => {
+    if (q.unit !== '1' || COUNTED.test(text.slice(q.end))) return false;
+    // “ISO 286-2”“M8”“H7/g6” 这类代号里的数
+    return !/[A-Za-z][A-Za-z/ .\-]*[\d.\-/:]*$/.test(text.slice(0, q.at)) && !/^[-/:]\d/.test(text.slice(q.end));
+  });
 }
 
 const show = (value: number, unit: string) => `${value}${unit === '1' ? '' : ` ${unit}`}`;
@@ -134,7 +169,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   if (quotes.some((q) => [statement, claimed.conditions, measure ?? '', metric ?? ''].some((f) => copied(f, q.text)))) problems.push('照抄了原文，须用自己的话概括');
 
   // 数值和单位。引文分开核对，免得把两处的数和单位拼到一起
-  const have = quotes.flatMap((q) => quantities(q.text));
+  const have = quotes.flatMap((q) => measures(q.text));
   const same = (q: Quantity) => q.value === value;
   let unit = claimed.unit;
   // 只换写法（如 μm 写成 um），不换算
@@ -156,28 +191,31 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       else problems.push('有数值没有单位');
     } else if (unit === '1') {
       if (written) problems.push(`引文里写的是 ${written.text}，不是没有单位`);
-      else if (found.length && !quotes.some((q) => DIMENSIONLESS.test(q.text))) final.push(`有数值没有单位：原文没有写明 ${value} 的单位，也看不出是比值或系数`);
+      else if (found.length && !quotes.some((q) => dimensionless(value, q.text))) final.push(`有数值没有单位：原文没有写明 ${value} 的单位，也看不出是比值或系数`);
     } else if (!listed.has(unit)) {
       final.push(`单位 ${unit} 不在允许的单位表内`);
     } else {
       if (found.length && !found.some((q) => q.unit === unit)) problems.push(`引文里没有 ${show(value, unit)}，写的是 ${found.map((q) => q.text).join('、')}`);
       const wrong = mismatchedValues(statement, value, unit);
-      if (wrong.length) problems.push(`结论里写的是 ${wrong.join('、')}，与数值 ${show(value, unit)} 不一致`);
+      if (wrong.length && !measures(statement).some((q) => q.value === value && q.unit === unit)) problems.push(`结论里写的是 ${wrong.join('、')}，与数值 ${show(value, unit)} 不一致`);
     }
   }
   if (usable) {
     const wrong: string[] = [];
-    for (const q of quantities(statement)) {
+    const handled = new Set([value]);
+    for (const q of measures(statement)) {
       const matches = have.filter((h) => h.value === q.value);
-      if (!matches.length || (q.unit !== '1' && !matches.some((h) => h.unit === q.unit))) wrong.push(q.text);
+      if (!matches.length || (q.unit !== '1' && !matches.some((h) => h.unit === q.unit))) wrong.push(q.unit === '1' || q.text.endsWith(q.unit) ? q.text : show(q.value, q.unit));
       else if (q.unit === '1' && matches.every((h) => listed.has(h.unit))) problems.push(`结论里的 ${q.text} 漏了单位`);
+      else continue;
+      handled.add(q.value);
     }
     if (wrong.length) problems.push(`结论里的 ${wrong.join('、')} 不在引文里`);
-    const onPages = quotes.flatMap((q) => quantities(ctx.pages.get(q.page)!.text));
-    const loose = quantities(`${claimed.conditions}\n${measure ?? ''}`).filter((q) => !onPages.some((h) => h.value === q.value && (h.unit === q.unit || q.unit === '1')));
+    const onPages = quotes.flatMap((q) => measures(ctx.pages.get(q.page)!.text));
+    const loose = measures(`${claimed.conditions}\n${measure ?? ''}`).filter((q) => !onPages.some((h) => h.value === q.value && (h.unit === q.unit || q.unit === '1')));
     if (loose.length) problems.push(`适用条件或对应措施里的 ${loose.map((q) => q.text).join('、')} 不在这一页`);
-    const bare = value === undefined && !quotes.some((q) => DIMENSIONLESS.test(q.text)) ? bareNumbers(statement).filter((t) => !problems.some((p) => p.includes(t))) : [];
-    if (bare.length) final.push(`有数值没有单位：结论里的 ${bare.join('、')}`);
+    const bare = bareNumbers(statement).filter((b) => !handled.has(b.value) && !quotes.some((q) => dimensionless(b.value, q.text)));
+    if (bare.length) final.push(`有数值没有单位：结论里的 ${bare.map((b) => b.text).join('、')}`);
   }
 
   // 适用范围

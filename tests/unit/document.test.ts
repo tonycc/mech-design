@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { callModel } from '@mech-design/server';
 import { METHODS } from '@mech-design/shared';
-import { type AuditContext, auditConclusion, type Claimed, eachPdfImage, locate, readClaimed, readDocument, readPdfPages, toDraft, toRecord, whereOf } from '@mech-design/wiki-compiler';
+import { type AuditContext, auditConclusion, type Checked, eachPdfImage, isRepeat, locate, readClaimed, readDocument, readPdfPages, reasonsOf, splitBatch, toDraft, toRecord, whereOf } from '@mech-design/wiki-compiler';
 import { buildTestPdf, scanned } from '../pdf.ts';
 
 const LONG = 'The pin wear limit is 0.2 mm under dry running.\n'.repeat(8);
@@ -123,6 +123,62 @@ it('失效模式不写严重度；没有部位的不编，按机理存进待处�
   expect(lost.problems.join()).toContain('没有写明部位');
   expect(toDraft('demo-hinge', lost).record).toMatchObject({ kind: 'mechanism' });
   expect(JSON.stringify(toDraft('demo-hinge', lost))).not.toContain('severity');
+});
+
+const plainCheck = (quote: string, statement: string, more: object = {}) => {
+  const page = { no: 1, heading: null, firstLine: null, text: quote, scanned: false };
+  const { problems, final } = auditConclusion(readClaimed({ kind: 'baseline', statement, conditions: '', quotes: [{ page: 1, text: quote }], ...more }), { ...ctx, pages: new Map([[1, page]]) });
+  return [...problems, ...final].join('；');
+};
+it.each([
+  ['Gap from 0.1 to 0.3 mm.', ['间隙为 0.1 至 0.3 mm', '间隙为 0.1 mm 至 0.3 mm', '间隙为 0.1–0.3 mm']],
+  ['Gap 0.1–0.3 mm here.', ['间隙为 0.1～0.3 mm', '间隙为 0.1 mm 到 0.3 mm']],
+  ['Gap 0.1~0.3 mm here.', ['间隙为 0.1~0.3 mm']],
+  ['Gap 0.1-0.3 mm here.', ['间隙为 0.1-0.3 mm', '间隙为 0.1 mm 到 0.3 mm']],
+  ['Length 5 ± 0.1 mm here.', ['长度为 5±0.1 mm', '长度为 5 mm，偏差 0.1 mm']],
+  ['Loads of 5, 10 and 20 N were used.', ['载荷取 5、10 和 20 N', '载荷取 5 N、10 N 和 20 N']],
+])('范围、公差和并列只写一次单位的，前面的数也算有单位：%s', (quote, statements) => {
+  for (const s of statements) expect([s, plainCheck(quote, s)]).toEqual([s, '']);
+  expect(plainCheck('Length 5 ± 0.1 mm here.', '长度为 5±0.1 mm', { metric: '长度', value: 5, unit: 'mm' })).toBe('');
+});
+it.each([
+  ['整个范围都没有单位', 'Gap from 1 to 3 here.', '间隙为 1 至 3', '有数值没有单位'],
+  ['引文没有单位，结论自己加上', 'Gap from 1 to 3 here.', '间隙为 1 至 3 mm', '不在引文里'],
+  ['范围的上限写错', 'Gap from 0.1 to 0.3 mm.', '间隙为 0.1 至 0.4 mm', '不在引文里'],
+  ['逗号隔开的是两件事', 'Load is 5, 0.2 mm gap.', '载荷为 5，间隙 0.2 mm', '有数值没有单位'],
+  ['逗号隔开，结论替它补上单位', 'Load is 5, 0.2 mm gap.', '载荷为 5 mm，间隙 0.2 mm', '不在引文里'],
+])('范围里的反例：%s', (_, quote, statement, expected) => {
+  expect(plainCheck(quote, statement)).toContain(expected);
+});
+it('填了数值以后，结论里别的数没有单位的仍不发布；比值只认写在它旁边的', () => {
+  const quote = 'Gap 0.2 mm, load must not exceed 5 here.';
+  expect(plainCheck(quote, '间隙 0.2 mm，载荷不超过 5', { metric: '间隙', value: 0.2, unit: 'mm' })).toContain('有数值没有单位：结论里的 5');
+  const ratio = 'The ratio is 4; load must not exceed 5 here.';
+  expect(plainCheck(ratio, '比值为 4')).toBe('');
+  expect(plainCheck(ratio, '载荷不超过 5')).toContain('有数值没有单位');
+  expect(plainCheck(ratio, '载荷不超过 5', { metric: '载荷', value: 5, unit: '1' })).toContain('有数值没有单位');
+});
+
+it('结论相同而条件或指标不同的都留下；真正重复的只留一条并计数', async () => {
+  const text = 'Wear limit is 0.2 mm when dry. Wear limit is 0.2 mm when oiled.';
+  const one = (conditions: string, quote: string) => ({ kind: 'baseline', statement: '磨损不超过 0.2 mm', conditions, metric: '磨损限值', value: 0.2, unit: 'mm', quotes: [{ page: 1, text: quote }] });
+  const list = [one('干摩擦', 'Wear limit is 0.2 mm when dry.'), one('有润滑', 'Wear limit is 0.2 mm when oiled.'), one('干摩擦', 'Wear limit is 0.2 mm when dry.')];
+  const got = await splitBatch(async () => JSON.stringify({ language: 'en', conclusions: list }), { pages: [{ no: 1, heading: null, firstLine: null, text }] }, { ...ctx, title: '示例', metrics: new Map(), scanned: new Set() }, () => {});
+  expect(got.conclusions.map((c) => c.record.conditions)).toEqual(['干摩擦', '有润滑']);
+  expect(got.repeated).toBe(1);
+});
+
+it('跨页的一条前一批没有通过、后一批通过了的，不当作重复丢掉', () => {
+  const quotes = [{ page: 1, where: '第 1 页', text: 'Pin wear limit is' }, { page: 2, where: '第 2 页', text: '0.2 mm when dry.' }];
+  const c: Checked = { ...audit(), quotes: [quotes[1]!] };
+  const old = { record: { ...c.record, statement: '另一种说法' }, quotes };
+  expect(isRepeat(c, [{ ...old, reason: '没有来源' }])).toBe(false);
+  expect(isRepeat(c, [{ ...old, reason: null }])).toBe(true);
+});
+
+it('写入前的检查只退下出错的那几条，编号写在哪里都认得出', () => {
+  const errors = [{ where: 'a.yaml', message: 'DK-MAN-001 的来源不存在' }, { where: 'a.yaml DK-MAN-012', message: '格式不对' }, { where: 'schema.yaml', message: '别的问题' }];
+  expect([...reasonsOf(errors, ['DK-MAN-001', 'DK-MAN-002', 'DK-MAN-01', 'DK-MAN-012'])]).toEqual([['DK-MAN-001', 'DK-MAN-001 的来源不存在'], ['DK-MAN-012', '格式不对']]);
 });
 
 it('字段再乱，草稿也存得进待处理', () => {

@@ -79,8 +79,8 @@ export interface Batch {
 }
 export interface BatchResult {
   conclusions: Checked[];
-  /** 属于前后批次、由那一批给出的条数 */
-  elsewhere: number;
+  /** 没有计入的条数：属于前后批次、由那一批给出的，和这一批里重复的 */
+  repeated: number;
 }
 export type SplitContext = Omit<AuditContext, 'pages'> & { title: string; /** 库里已有的指标和单位 */ metrics: Map<string, string>; scanned: Set<number> };
 
@@ -145,12 +145,13 @@ export async function splitBatch(ask: Ask, { pages, before, after }: Batch, ctx:
     }
   }
   if (!found) throw new ModelAnswerError(`拆了 ${ATTEMPTS} 次都没有可用的回答：${last.message}`);
-  return { conclusions: dropRepeats(found), elsewhere };
+  const conclusions = dropRepeats(found);
+  return { conclusions, repeated: elsewhere + found.length - conclusions.length };
 }
 
 const plain = (s: string) => s.replace(/[\s，。；、,.;]/g, '');
-const keyOf = ({ record }: Pick<Checked, 'record'>) => JSON.stringify([record.kind, plain(record.statement), record.value ?? null, record.unit ?? null]);
-/** 说法和数值都一样的只留一条，通过核对的优先 */
+const keyOf = ({ record }: Pick<Checked, 'record'>) => JSON.stringify([record.kind, plain(record.statement), plain(record.conditions ?? ''), record.metric ?? null, record.value ?? null, record.unit ?? null]);
+/** 说法、条件和数值都一样的只留一条，通过核对的优先 */
 function dropRepeats<T extends Checked>(list: T[]): Checked[] {
   const good = new Set<string>();
   const seen = new Set<string>();
@@ -164,10 +165,12 @@ function dropRepeats<T extends Checked>(list: T[]): Checked[] {
 }
 
 type Stored = Pick<Checked, 'record' | 'quotes'> & { reason: string | null };
-/** 前面几批已经有了的：说法和数值都一样；或依据的是上一批那个跨页句子的后半段 */
+/** 前面几批已经有了的：说法、条件和数值都一样；或依据的是上一批那个跨页句子的后半段 */
 export function isRepeat(c: Checked, earlier: Stored[]): boolean {
   return earlier.some((old) => {
     if (accepted(c) && !old.reason && keyOf(c) === keyOf(old)) return true;
+    // 那一条没有通过、这一条通过了的，留下这一条
+    if (old.reason && accepted(c)) return false;
     const [head, ...rest] = old.quotes;
     return c.quotes.length > 0 && c.quotes.every((q) => rest.some((r) => r.page === q.page && r.page !== head!.page && locate(r.text, q.text)));
   });

@@ -43,6 +43,7 @@ const TERMS_AT_ONCE = 20;
 /** 连续这么多次给不出能用的回答就停下，免得一直花钱 */
 const MAX_UNUSABLE = 2;
 
+const COMMON_TERMS = `${COMMON}/structure_terms.yaml`;
 const knowledgeFile = ({ domainId, refId }: Pick<File, 'domainId' | 'refId'>) => `${domainId === COMMON ? COMMON : `domains/${domainId}`}/records/knowledge/${refId}.yaml`;
 
 /** 返回需要在任务上注明的事，没有时为 undefined */
@@ -179,15 +180,15 @@ async function split({ db, root, log, progress }: DocumentOptions, file: File, p
     const name = pageNames(file.format, numbers);
     const batch: Batch = { pages: own, before: ready.get(numbers[0]! - 1), after: ready.get(numbers.at(-1)! + 1) };
     try {
-      const { conclusions, elsewhere } = await splitBatch(ask, batch, ctx, (message) => log('ok', message));
+      const { conclusions, repeated: dropped } = await splitBatch(ask, batch, ctx, (message) => log('ok', message));
       const earlier = await listConclusions(db, file.id);
       const fresh = conclusions.filter((c) => !isRepeat(c, earlier));
       const reasonOf = (c: Checked) => [...c.final, ...c.problems].join('；') || null;
       await saveConclusions(db, file.id, numbers, fresh.map((c) => ({ pageNo: c.quotes.find((q) => q.page)?.page ?? numbers[0]!, record: c.record, quotes: c.quotes, language: c.language, reason: reasonOf(c) })));
       await progress();
       const held = fresh.filter(reasonOf);
-      const repeated = conclusions.length - fresh.length + elsewhere;
-      log(held.length ? 'warn' : 'ok', `${name}：${fresh.length} 条结论${held.length ? `，其中 ${held.length} 条没有通过检查，发布时进入待处理` : ''}${repeated ? `；另有 ${repeated} 条与前后几页重复，没有计入` : ''}`);
+      const repeated = conclusions.length - fresh.length + dropped;
+      log(held.length ? 'warn' : 'ok', `${name}：${fresh.length} 条结论${held.length ? `，其中 ${held.length} 条没有通过检查，发布时进入待处理` : ''}${repeated ? `；另有 ${repeated} 条重复，没有计入` : ''}`);
       errors.reset();
       unusable = 0;
     } catch (e) {
@@ -239,6 +240,13 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
   }
 }
 
+/** 哪几条没有通过记录检查，各是什么原因；与它们无关的错误不在里面 */
+export function reasonsOf(errors: { where: string; message: string }[], recordIds: string[]): Map<string, string> {
+  return new Map(recordIds.flatMap((id): [string, string][] => {
+    const own = errors.filter((e) => new RegExp(`${id}(?!\\d)`).test(`${e.where} ${e.message}`));
+    return own.length ? [[id, own.map((e) => e.message).join('；')]] : [];
+  }));
+}
 const listErrors = (errors: { where: string; message: string }[]) => errors.map((e) => `${e.where}  ${e.message}`).join('\n');
 
 /** 占着抓取锁重新读取记录、再核对一遍，然后一起写入、发布，把不合格的放进待处理，并标明已处理 */
@@ -293,10 +301,10 @@ async function publish({ db, root, log, alive, lockTries = 60 }: DocumentOptions
       ({ changes, terms } = plan(root, library, file, where, chosen, withTerms));
       const errors = changes.size ? tryChanges(root, changes) : [];
       if (!errors.length) break;
-      const own = chosen.filter((c) => c.record && errors.some((e) => new RegExp(`${c.recordId}(?!\\d)`).test(e.message)));
-      if (own.length) {
-        for (const c of own) {
-          held.set(c.row.id, { row: c.row, reason: errors.filter((e) => new RegExp(`${c.recordId}(?!\\d)`).test(e.message)).map((e) => e.message).join('；') });
+      const reasons = reasonsOf(errors, chosen.filter((c) => c.record).map((c) => c.recordId));
+      if (reasons.size) {
+        for (const c of chosen.filter((x) => reasons.has(x.recordId))) {
+          held.set(c.row.id, { row: c.row, reason: reasons.get(c.recordId)! });
           chosen.splice(chosen.indexOf(c), 1);
         }
       } else if (withTerms && terms.length) {
@@ -334,7 +342,10 @@ function plan(root: string, library: Library, file: File, where: string, chosen:
   const present = new Map(words.terms.map((t) => [t.id, t]));
   const wanted = [...new Map(chosen.flatMap((c) => c.row.terms ?? []).map((t) => [t.id, t])).values()];
   const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(t.id)?.name !== t.name) }, words);
-  if (added.length) addTerms(root, changes, file.domainId, added);
+  // 通用用语表要到有了第一条通用用语才有
+  if (added.length && file.domainId === COMMON && !existsSync(join(root, COMMON_TERMS))) {
+    changes.set(COMMON_TERMS, stringify({ structure_terms: added.map(({ id, kind, name, key }) => ({ id, kind, name, key, candidate: true })) }, { lineWidth: 0 }));
+  } else if (added.length) addTerms(root, changes, file.domainId, added);
   const all = new Map([...words.terms, ...added].map((t) => [t.id, t]));
   return {
     changes,
