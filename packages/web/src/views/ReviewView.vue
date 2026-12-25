@@ -66,6 +66,7 @@ const drop = (c: Review['conclusions'][number]) => run(() => saveApi('POST', `co
 const editing = ref<Review['conclusions'][number] | null>(null);
 const closed = () => {
   editing.value = null;
+  failure.value = '';
   void reload();
 };
 </script>
