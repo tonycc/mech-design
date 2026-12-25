@@ -117,10 +117,10 @@ export async function getStructure(db: Db, { recordId, countries, on }: Place & 
 }
 
 type Right = typeof patentRights.$inferSelect;
-/** product 是不计客户查册时的结果，与客户结论不一致时一并列出 */
+/** product 是不计客户查册时的结果，与客户结论不一致时一并列出；outdated 表示登记“失效”后有新的公开文本 */
 const lit = (patent: { parseState: typeof patentDocuments.$inferSelect['parseState'] }, right: Right, checks: Awaited<ReturnType<typeof loadCustomerChecks>>) => {
   const { light, reason } = explainLight(patent, right);
-  return { ...right, product: { light, reason }, ...checks.of(right.docId, right.country), conflict: false, ...checks.light(patent, right) };
+  return { ...right, product: { light, reason }, ...checks.of(right.docId, right.country), outdated: checks.needsRecheck(right.docId, right.country), conflict: false, ...checks.light(patent, right) };
 };
 const byLight = <T extends { light: keyof typeof LIGHT_ORDER }>(a: T, b: T) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light];
 

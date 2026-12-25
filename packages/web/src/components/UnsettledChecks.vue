@@ -6,7 +6,7 @@ import { CHECK_RESULT, countryName } from '../lib/labels.ts';
 import PageState from './PageState.vue';
 
 type Check = Api['unsettledChecks'][number];
-const PROBLEM: Record<Check['problem'], string> = { several: '对应到多件专利', disagree: '查册结论不一致', no_right: '专利在该国没有法律状态', removed: '专利已不在库里' };
+const PROBLEM: Record<Check['problem'], string> = { several: '对应到多件专利', disagree: '查册结论不一致', outdated: '登记后有新的公开文本，须重新核对', no_right: '专利在该国没有法律状态', removed: '专利已不在库里' };
 const { data, error, reload } = useApi<Api['unsettledChecks']>(() => ({ path: 'customer-checks/unsettled' }));
 const busy = ref(false);
 const failure = ref('');
@@ -21,7 +21,7 @@ async function revoke(c: Check) {
   failure.value = '';
   busy.value = true;
   try {
-    await saveApi('DELETE', `customer-checks/unsettled/${encodeURIComponent(c.docId)}/${encodeURIComponent(c.country)}`, {});
+    await saveApi('DELETE', `customer-checks/unsettled/${encodeURIComponent(c.docId)}/${encodeURIComponent(c.country)}`, { updatedAt: c.updatedAt });
   } catch (e) {
     failure.value = (e as Error).message;
   } finally {
