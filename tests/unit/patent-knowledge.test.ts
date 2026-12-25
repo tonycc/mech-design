@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
-import { checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
+import { checkAround, checkLibrary, compareWithout, differencesOf, hasChoice, knowledgeHash, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 
 let copy: Copy;
@@ -47,6 +47,34 @@ describe('去掉一个要件后各国的结果', () => {
     expect(results('tapered_pin_end').join()).toContain('KR1 unknown');
   });
 
+  it('原文写“甲或乙”的不能判断；没有择一写法的多条用语是并列；别处另有明确要求的仍算要求', () => {
+    // 比对只看记录，这里只换引文，不管它与原文是否一致
+    const us = (quote: string, more: string[] = []) => copy.edit(`${FAMILY}/US90000001.yaml`, (d) => {
+      d.independent_claims = [{ claim_no: 1, elements: [quote, ...more].map((q, i) => ({ id: `US-C1-F${i + 1}`, source_clause_quote: q, feature: '示例', structure_terms: i ? ['tapered_pin_end'] : ['tapered_pin_end', 'pin_pressed_into_leaf'] })) }];
+    });
+    const first = () => results('tapered_pin_end')[0];
+    for (const quote of [
+      'the pin is tapered or pressed', 'at least one\nof a tapered pin and a pressed pin', 'an end selected from the group consisting of a taper and a press fit', '带锥度或者压入的销轴', '锥度、压入中的任一种', '锥度和压入中的至少一个', 'テーパまたは圧入', 'テーパ又は圧入', 'テーパ若しくは圧入',
+      'テーパと圧入の少なくとも１つ', '테이퍼 또는 압입', '테이퍼 및 압입 중 적어도 하나', 'verjüngt oder eingepresst', 'conique ou emmanché',
+    ]) {
+      us(quote);
+      expect([quote, first()]).toEqual([quote, 'US1 unknown']);
+    }
+    expect(compared('tapered_pin_end').text).toContain('美国权利要求 1 原文是择一写法，不能判断');
+    // 只对应一条用语的也一样
+    us('the pin is tapered or pressed');
+    copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms = ['tapered_pin_end']; });
+    expect(first()).toBe('US1 unknown');
+    for (const quote of ['the pin is tapered and pressed for the door orifice', '带锥度并压入的销轴', '至少一部分带锥度', 'テーパの少なくとも一部', 'der Türrahmen, où']) {
+      us(quote);
+      expect([quote, first()]).toEqual([quote, 'US1 has']);
+    }
+    us('the pin is tapered or pressed', ['the tapered pin']);
+    expect(first()).toBe('US1 has');
+    expect(compared('tapered_pin_end').quotes.map((q) => q.text)).toContain('the tapered pin');
+    expect(compared('tapered_pin_end').quotes.map((q) => q.text)).not.toContain('the pin is tapered or pressed');
+  });
+
   it('候选用语不写成规避参考；没有一条权利要求要求的也不写', () => {
     copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => {
       d.structure_terms.find((t: any) => t.id === 'pin_pressed_into_leaf').candidate = true;
@@ -64,16 +92,16 @@ describe('去掉一个要件后各国的结果', () => {
     expect(compared('tapered_pin_end').hash).not.toBe(before);
   });
 
-  it('与结构比对得出的缺少要件一致', () => {
+  it('与结构比对得出的缺少要件一致；写有择一写法的除外', () => {
     const library = readLibrary(copy.root);
     const family = library.families[0]!;
     const terms = [...library.vocabularies.values()].flatMap((v) => v.terms);
     for (const { term, patents } of differencesOf(library, family)) {
       const presence = Object.fromEntries(terms.map((t) => [t.id, t.id === term.id ? 'no' as const : 'yes' as const]));
       for (const p of patents.filter((x) => !x.problem)) {
-        const claims = family.patents.find((x) => x.record.doc_id === p.docId)!.record.independent_claims.map((x) => ({ claimNo: x.claim_no, kind: 'independent' as const, elements: x.elements }));
+        const claims = family.patents.find((x) => x.record.doc_id === p.docId)!.record.independent_claims.filter((x) => !x.elements.some((e) => hasChoice(e.source_clause_quote))).map((x) => ({ claimNo: x.claim_no, kind: 'independent' as const, elements: x.elements }));
         const missing = claims.filter((x) => compareStructure({ structureTerms: presence, equivalenceRisk: null }, { parseState: 'elements_done', claims: [x] }, terms).verdict === 'missing').map((x) => x.claimNo);
-        expect([p.docId, term.id, missing]).toEqual([p.docId, term.id, p.claims.filter((c) => c.result === 'has').map((c) => c.claimNo)]);
+        expect([p.docId, term.id, missing]).toEqual([p.docId, term.id, p.claims.filter((c) => c.result === 'has' && claims.some((x) => x.claimNo === c.claimNo)).map((c) => c.claimNo)]);
       }
     }
   });
