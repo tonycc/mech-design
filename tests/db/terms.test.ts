@@ -36,7 +36,7 @@ const text = (file: string) => readFileSync(copy.path(file), 'utf8');
 const swap = (file: string, from: string, to: string) => {
   const before = text(file);
   expect(before.split(from).length).toBe(2);
-  copy.write(file, before.replace(from, to));
+  copy.write(file, before.replace(from, to)).pages();
 };
 const CANDIDATE = '  - {id: conical_pin_tip, kind: "零件", name: "圆锥销尖", key: true, candidate: true}\n';
 const US_TERMS = '[pin_joins_leaves, tapered_pin_end]';
@@ -49,7 +49,7 @@ beforeEach(async () => {
   swap(US, US_TERMS, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释');
   await importLibrary(db, readLibrary(copy.root));
   const { root } = copy;
-  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')) } }), db);
+  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } }), db);
 });
 afterEach(async () => {
   await app.close();

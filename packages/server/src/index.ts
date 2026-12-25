@@ -19,6 +19,7 @@ export * from './db/structures.ts';
 export * from './db/portal.ts';
 export * from './db/terms.ts';
 export * from './db/uploads.ts';
+export * from './db/wiki.ts';
 export * from './http/app.ts';
 export * from './llm/call-model.ts';
 export * from './llm/secret.ts';

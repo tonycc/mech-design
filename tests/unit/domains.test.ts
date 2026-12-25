@@ -14,8 +14,7 @@ it('9 项资产齐全的领域包可以挂载', async () => {
 it('首个领域包品类未定，逐项列出缺什么，不能挂载', async () => {
   const report = await inspectDomain(join(REPO, 'domains/fishing-reel-gear'));
   expect(report.mountable).toBe(false);
-  expect(new Set(report.problems.map((p) => p.asset))).toEqual(new Set(DOMAIN_ASSETS));
-  expect(report.problems.filter((p) => p.asset === 'records 与 wiki').map((p) => p.message)).toEqual(['wiki/ 缺失或为空']);
+  expect(new Set(report.problems.map((p) => p.asset))).toEqual(new Set(DOMAIN_ASSETS.filter((a) => a !== 'records 与 wiki')));
 });
 
 describe('有问题的领域包不能挂载', () => {

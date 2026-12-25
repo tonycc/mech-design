@@ -36,7 +36,7 @@ beforeEach(async () => {
   model = new DocumentModel();
   await importLibrary(db, readLibrary(copy.root));
 });
-afterEach(() => copy.dispose());
+afterEach(() => copy.disposeFresh());
 
 type Step = 'scan' | 'conclusions' | 'knowledge_review' | 'terms';
 const SPLITTING: Step[] = ['conclusions', 'knowledge_review', 'terms'];

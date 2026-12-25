@@ -64,7 +64,7 @@ describe('导入', () => {
       (c) => c.remove(`${DOMAIN}/records/knowledge/structures.yaml`).edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.pop()).edit(`${FAMILY}/family.yaml`, (d) => d.members.pop()).remove(`${FAMILY}/CN209000000005.yaml`).remove(`${FAMILY}/CN209000000005.text.json`),
       async (root) => {
         const { deleted } = await importLibrary(db, readLibrary(root));
-        expect(deleted).toEqual({ patents: 1, rights: 1, claims: 1, coverage: 0, knowledge: 4, vocabularies: 0 });
+        expect(deleted).toEqual({ patents: 1, rights: 1, claims: 1, coverage: 0, knowledge: 4, vocabularies: 0, pages: 0 });
         expect([await count('patent_documents'), await count('patent_rights'), await count('design_knowledge')]).toEqual([4, 42, 1]);
       },
     );
@@ -125,7 +125,7 @@ describe('导入', () => {
     const { written, deleted } = await importLibrary(db, readLibrary(REPO));
     expect(written.patents).toBe(await count('patent_documents'));
     expect(written.patents).toBeGreaterThanOrEqual(6);
-    expect(deleted).toEqual({ patents: 5, rights: 43, claims: 11, coverage: 2, knowledge: 5, vocabularies: 1 });
+    expect(deleted).toEqual({ patents: 5, rights: 43, claims: 11, coverage: 2, knowledge: 5, vocabularies: 1, pages: 3 });
   });
 });
 

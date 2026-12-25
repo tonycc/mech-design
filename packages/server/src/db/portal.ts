@@ -139,6 +139,11 @@ export async function getPatent(db: Db, docId: string) {
     const { searchText: _s, ...claimFields } = getTableColumns(patentClaims);
     const claims = await tx.select(claimFields).from(patentClaims).where(eq(patentClaims.docId, docId)).orderBy(patentClaims.claimNo);
     const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
+    const cited = await tx
+      .select(knowledgeFields)
+      .from(designKnowledge)
+      .where(and(inUse, ne(designKnowledge.kind, 'structure'), sql`exists (select 1 from jsonb_array_elements_text(${designKnowledge.sources}) s where ${inArray(sql`split_part(s, '#', 1)`, members.map((m) => m.docId))})`))
+      .orderBy(designKnowledge.recordId);
     const element = (e: ClaimElement) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, species: e.covered_mechanical_species ?? [], terms: e.structure_terms.map((t) => names.get(t) ?? t) });
     return {
       patent,
@@ -152,6 +157,8 @@ export async function getPatent(db: Db, docId: string) {
       })),
       rights: rights.filter((r) => r.docId === docId).map((r) => lit(patent, r, checks)).sort(byLight),
       claims: claims.map(({ contentHash: _c, ...c }) => ({ ...c, elements: c.elements?.map(element) ?? null })),
+      /** 出自本家族的设计知识 */
+      knowledge: await describeSources(tx, cited),
     };
   });
 }

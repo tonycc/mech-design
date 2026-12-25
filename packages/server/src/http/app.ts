@@ -17,6 +17,7 @@ import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
+import { listStalePages } from '../db/wiki.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
 import { listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { searchLibrary } from '../db/search.ts';
@@ -53,6 +54,8 @@ export interface Publisher {
   approve: (recordId: string, input: KnowledgeApproval, handler: Handler) => Promise<object | null>;
   publish: (checksum: string, handler: Handler) => Promise<{ version: number }>;
   withdraw: (id: number) => Promise<object | null>;
+  /** 重新生成已过期的页面 */
+  rebuild: () => Promise<{ pages: number }>;
 }
 
 /** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
@@ -128,7 +131,8 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   });
   app.put('/api/accounts/:id/state', manage, async (r) => found(await setAccountEnabled(db, r.session!, parse(RowId, id(r.params)), parse(AccountState, r.body).enabled)));
   app.put('/api/accounts/:id/password', manage, async (r) => found(await resetPassword(db, r.session!, parse(RowId, id(r.params)), parse(PasswordReset, r.body).password)));
-  app.get('/api/catalog', view, async () => ({ ...(await getCatalog(db)), collection }));
+  // 页面过期只告诉能重新生成的人
+  app.get('/api/catalog', view, async (r) => ({ ...(await getCatalog(db)), collection, stale: can(r.session!.user.role, 'manage') ? (await listStalePages(db)).map((p) => p.slug) : [] }));
   const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
   // 已停用的只给能恢复它的人看
   app.get('/api/knowledge', view, (r) => listKnowledge(db, { withDisabled: can(r.session!.user.role, 'approve') }));
@@ -248,6 +252,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.put('/api/knowledge/:id/approval', approve, async (r) => found(await publisher.approve(id(r.params), parse(KnowledgeApproval, r.body), handler(r))));
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
+      app.post('/api/wiki/rebuild', manage, () => publisher.rebuild());
       app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
@@ -280,7 +285,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
 export interface Api {
   session: SessionUser;
   accounts: Awaited<ReturnType<typeof listAccounts>>;
-  catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean };
+  catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean; stale: string[] };
   knowledge: Awaited<ReturnType<typeof listKnowledge>>;
   reports: Awaited<ReturnType<typeof listReports>>;
   reportsToHandle: { canCorrect: boolean; reports: Awaited<ReturnType<typeof listReportsToHandle>> };

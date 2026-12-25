@@ -2,6 +2,6 @@
   "name": "@mech-design/shared",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./account": "./src/account.ts", "./country-codes": "./src/country-codes.ts", "./data-source": "./src/data-source.ts", "./highlight": "./src/highlight.ts", "./job": "./src/job.ts", "./method": "./src/method.ts", "./model": "./src/model.ts", "./review-state": "./src/review-state.ts", "./units": "./src/units.ts", "./upload": "./src/upload.ts" },
+  "exports": { ".": "./src/index.ts", "./account": "./src/account.ts", "./country-codes": "./src/country-codes.ts", "./data-source": "./src/data-source.ts", "./highlight": "./src/highlight.ts", "./job": "./src/job.ts", "./labels": "./src/labels.ts", "./method": "./src/method.ts", "./model": "./src/model.ts", "./review-state": "./src/review-state.ts", "./units": "./src/units.ts", "./upload": "./src/upload.ts", "./wiki": "./src/wiki.ts" },
   "dependencies": { "zod": "^4.6.7" }
 }

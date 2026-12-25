@@ -20,6 +20,7 @@
     "patents:regression": "node scripts/claims-regression.ts",
     "records:check": "node packages/wiki-compiler/src/cli.ts check",
     "records:import": "node --env-file-if-exists=deploy/.env packages/wiki-compiler/src/cli.ts import",
+    "wiki:build": "node --env-file-if-exists=deploy/.env packages/wiki-compiler/src/wiki-cli.ts",
     "db:generate": "pnpm --filter @mech-design/server generate",
     "db:migrate": "node --env-file-if-exists=deploy/.env packages/server/src/db/migrate.ts",
     "accounts:reset": "node --env-file-if-exists=deploy/.env scripts/reset-password.ts",

@@ -1,5 +1,5 @@
 import { claimContentHash, compactNumber, searchText, withConfirmedKinds } from '@mech-design/shared';
-import { type Db, schema } from '@mech-design/server';
+import { type Db, schema, UserError } from '@mech-design/server';
 import { getTableColumns, type InferInsertModel, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { checkLibrary, expandRights } from './check.ts';
@@ -7,9 +7,20 @@ import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.
 import { awaited } from './family-records.ts';
 import type { Library } from './library.ts';
 import { sourceState } from './source-basis.ts';
+import { inspectPages, type PageState } from './weaver-linter.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const CHUNK = 200;
+
+/** 有过期页面，不能生成版本 */
+export class StalePages extends UserError {
+  constructor(titles: string[]) {
+    super(`有 ${titles.length} 个页面已过期，没有发布。请先重新生成：${listTitles(titles)}`);
+  }
+}
+const listTitles = (titles: string[]) => `${titles.slice(0, 10).join('、')}${titles.length > 10 ? ' 等' : ''}`;
+/** 写进任务日志：人改过的，任务不会盖掉 */
+export const staleNote = (titles: string[]) => `${titles.length} 个页面仍为过期，记录或页面被人改过，没有自动更新。请在“发布更新”页重新生成：${listTitles(titles)}`;
 
 /** 写入全部行，已有的更新；返回一个函数，用来删除这次没有的行，并给出删除条数 */
 async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: InferInsertModel<T>[]): Promise<() => Promise<number>> {
@@ -38,11 +49,15 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
   };
 }
 
+const pageRows = (states: PageState[]) => states.map(({ slug, packageId, title, body, citations, stale }) => ({ slug, domainId: packageId, title, body, citations, stale: stale !== undefined }));
+/** 只更新页面和它是否过期，知识不变。library 须已通过检查 */
+export const importPages = (db: Db, library: Library) => db.transaction(async (tx) => { await (await put(tx, schema.wikiPages, [schema.wikiPages.slug], pageRows(inspectPages(library))))(); });
+
 /**
  * 把整套知识导入数据库，只写知识表。全部在一个事务里完成：任何一处不合格就整体不导入。
  * 导入后知识表与文件完全一致，文件里已删除的记录也会从库里删除。
  */
-export async function importLibrary(db: Db | Tx, library: Library) {
+export async function importLibrary(db: Db | Tx, library: Library, { noStale = false }: { noStale?: boolean | undefined } = {}) {
   const errors = checkLibrary(library).filter((i) => i.level === 'error');
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
@@ -167,6 +182,11 @@ export async function importLibrary(db: Db | Tx, library: Library) {
     structureTerms: v.terms, symptomTags: v.symptoms,
   }));
 
+  const states = inspectPages(library);
+  const stale = states.filter((p) => p.stale !== undefined).map((p) => p.title);
+  if (noStale && stale.length) throw new StalePages(stale);
+  const pages = pageRows(states);
+
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);
     const s = schema;
@@ -177,6 +197,7 @@ export async function importLibrary(db: Db | Tx, library: Library) {
       claims: await put(tx, s.patentClaims, [s.patentClaims.docId, s.patentClaims.claimNo], claims),
       coverage: await put(tx, s.patentCoverage, [s.patentCoverage.domainId, s.patentCoverage.country, s.patentCoverage.componentSlot], coverage),
       knowledge: await put(tx, s.designKnowledge, [s.designKnowledge.recordId], knowledge),
+      pages: await put(tx, s.wikiPages, [s.wikiPages.slug], pages),
     };
     // 法律状态和权利要求引用专利，须先删
     return {
@@ -186,8 +207,9 @@ export async function importLibrary(db: Db | Tx, library: Library) {
       coverage: await prune.coverage(),
       knowledge: await prune.knowledge(),
       vocabularies: await prune.vocabularies(),
+      pages: await prune.pages(),
     };
   });
-  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length, vocabularies: vocabularies.length };
-  return { written, deleted };
+  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length, vocabularies: vocabularies.length, pages: pages.length };
+  return { written, deleted, stale };
 }

@@ -11,7 +11,7 @@ import { parse, stringify } from 'yaml';
 import { withRecords } from '../commit-records.ts';
 import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
 import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
-import { type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf } from '../fetch-family.ts';
+import { type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf, storer } from '../fetch-family.ts';
 import { COMMON, type Family, type Library, readLibrary } from '../library.ts';
 import { cleanNumber, docIdOf, notMember, pageLanguages } from '../patent-number.ts';
 import { readPageFacts } from '../patent-page.ts';
@@ -372,7 +372,6 @@ export async function ingestUploadedPatent(
     slots: slots.length ? { [packageId]: slots } : {},
   };
   const publications = crawl!.members.flatMap((m) => m.publications);
-  const writing = () => { alive(); onWrite?.(); };
 
   if (!family && !slots.length) {
     if (!split) throw new UserError('新家族没有指明部位');
@@ -392,7 +391,7 @@ export async function ingestUploadedPatent(
   }
 
   // 只有实际在线整簇抓取过才算全族核查；离线单件解析命中已有家族时按 partial 合并
-  const plan = writeFamily(root, crawl!, target, localToday(), !crawledOnline && Boolean(family), writing);
+  const plan = await writeFamily(root, crawl!, target, localToday(), !crawledOnline && Boolean(family), storer(db, root, alive, onWrite));
   await clearUnplaced(db, publications);
   await settlePending(db, plan.settled);
   notes.push(...plan.notes);

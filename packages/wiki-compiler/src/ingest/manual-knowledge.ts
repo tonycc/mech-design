@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { type Db, reservedRecordIds, UserError } from '@mech-design/server';
 import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds } from '@mech-design/shared';
 import { parse, parseDocument, stringify, type YAMLSeq } from 'yaml';
-import { withRecords } from '../commit-records.ts';
-import { type Changes, readGood, tryChanges, write } from '../family-records.ts';
+import { withRecords, writeRecords } from '../commit-records.ts';
+import { type Changes, readGood, tryChanges } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
 import { cleanNumber } from '../patent-number.ts';
 import { importLibrary } from '../sync-index.ts';
@@ -129,8 +129,7 @@ export async function createManualKnowledge(
       throw new UserError(`记录校验不通过，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
     }
 
-    alive();
-    write(root, changes);
+    await writeRecords({ db, root, alive }, changes);
     try {
       await importLibrary(db, readLibrary(root));
     } catch (e) {

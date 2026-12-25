@@ -4,7 +4,7 @@ import {
   beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
-import { withRecords } from './commit-records.ts';
+import { isBlocked, withRecords } from './commit-records.ts';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
 import type { PdfLimits } from './ingest/pdf-reader.ts';
@@ -15,7 +15,7 @@ import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
 import { type Library, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
 import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
-import { importLibrary } from './sync-index.ts';
+import { importLibrary, staleNote } from './sync-index.ts';
 
 export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' | 'pretendMissing'> {
   split: Omit<SplitTools, 'onStep' | 'spoil'>;
@@ -67,9 +67,10 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   const publish = async () => {
     await flush();
     alive();
-    await importLibrary(db, readLibrary(root));
+    const { stale } = await importLibrary(db, readLibrary(root));
     written = false;
     log('ok', '已发布');
+    if (stale.length) log('warn', staleNote(stale));
     options.onPublish?.();
   };
   /** 专利已经发布，提炼设计知识另成一个任务，做不成也不影响专利。partly 时还有没拆完的，一件也没有拆成的家族不排 */
@@ -255,7 +256,11 @@ export async function fetchNow(options: JobOptions, input: string, place: { doma
 export async function retryNow(options: JobOptions): Promise<JobResult[]> {
   return withRecords(options, async (alive) => {
     const results: JobResult[] = [];
-    for (const { family } of missingIn(readLibrary(options.root))) results.push(await runJob({ ...options, retryAll: true }, await beginJob(options.db, 'retry', family.record.family_id), alive));
+    for (const { family } of missingIn(readLibrary(options.root))) {
+      results.push(await runJob({ ...options, retryAll: true }, await beginJob(options.db, 'retry', family.record.family_id), alive));
+      // 上一个没能还原的，要人先处理，后面的也写不进去
+      if (await isBlocked(options.db)) break;
+    }
     return results;
   });
 }

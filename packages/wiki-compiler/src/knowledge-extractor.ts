@@ -23,6 +23,7 @@ import { ATTEMPTS, findRepeats, keyOf, type Known, reviewConclusions, reviseConc
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { sourceState, sourceText } from './source-basis.ts';
 import type { Ask } from './split-claims.ts';
+import { staleNote } from './sync-index.ts';
 
 export type ExtractOptions = Omit<DocumentOptions, 'pdf'>;
 
@@ -592,12 +593,15 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       absent: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
       rewritten: [...works].flatMap(([recordId, { record }]) => { const before = entryOf(recordId)?.record; return before ? [{ recordId, from: hash(before), to: hash(record) }] : []; }),
     };
+    let stale: string[] = [];
     await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
       settle: (tx) => finishExtraction(tx, familyId, settled),
       words: { action: '提炼', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
+      onPublished: (titles) => { stale = titles; },
     });
     log('ok', works.size ? `已发布 ${works.size} 条设计知识` : '没有要发布的设计知识');
     if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
+    if (stale.length) log('warn', staleNote(stale));
     return true;
   }, waitMs);
 }
