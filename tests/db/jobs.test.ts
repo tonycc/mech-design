@@ -74,8 +74,10 @@ async function call<T = any>(method: 'GET' | 'POST' | 'PUT', path: string, { pay
 }
 const todo = async (today = '2026-01-01') => (await call<Api['todo']>('GET', 'todo', { today: () => today })).body;
 const cutLock = async () => {
-  await admin.db.execute(sql`select pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'advisory' and d.datname = ${name}`);
+  const { rows } = await admin.db.execute<{ pid: number }>(sql`select l.pid, pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'advisory' and d.datname = ${name}`);
   await new Promise((resolve) => setTimeout(resolve, 100));
+  // 电脑忙时连接要过一会儿才断开，锁也才放开
+  for (const { pid } of rows) await vi.waitUntil(async () => !(await admin.db.execute(sql`select 1 from pg_stat_activity where pid = ${pid}`)).rowCount, { timeout: 10_000, interval: 50 });
 };
 const scheduleNow = (kind: 'status' | 'members') => db.update(c.schedules).set({ nextRunAt: sql`now() - interval '100 days'` }).where(eq(c.schedules.kind, kind));
 async function drain() {
