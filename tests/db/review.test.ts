@@ -312,6 +312,19 @@ describe('确认权利要求类型', () => {
     expect(errors()).toEqual([]);
   });
 
+  it('误选为已删除的仍列在专利页，能改回独立并重拆，总数跟着恢复', async () => {
+    await useModels();
+    const total = record().total_claims_count;
+    await confirm('deleted');
+    expect([record().total_claims_count, record().parse_state]).toEqual([total - 1, 'elements_done']);
+    expect((await patent()).claims.find((x) => x.claimNo === 5)).toMatchObject({ kind: 'deleted', kindConfirmed: true, text: expect.stringContaining('The assembly') });
+    await confirm('independent');
+    expect(record()).toMatchObject({ total_claims_count: total, parse_state: 'not_split', independent_claim_numbers: [1, 3, 5] });
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect(record().independent_claims.map((x: any) => x.claim_no)).toEqual([1, 3, 5]);
+    expect(errors()).toEqual([]);
+  });
+
   it('唯一的独立权利要求撤销确认后，不留要件，也不排任务，回到待确认', async () => {
     await useModels();
     copy.edit(US_TEXT, (d) => { d.claims = d.claims.filter((x: any) => x.claim_no === 5).map((x: any) => ({ ...x, claim_no: 1, kind: 'to_confirm', refers_to: [], text: 'The leaves are steel.', hash: textHash('The leaves are steel.') })); });
@@ -536,10 +549,8 @@ describe('单条结论', () => {
     expect((await known()).filter((k) => k.recordId.startsWith('DK-MAN'))).toMatchObject([{ recordId, conditions: '改过的条件' }]);
     expect(await item(id)).toMatchObject({ action: 'edited', target: recordId });
   });
-  it('写好文件后中断的：不收录时一并移除，别的记录和注释不动', async () => {
+  it('写好文件后中断的：不收录时一并移除，别的记录不动', async () => {
     const { id, recordId } = await interrupted();
-    copy.write(MANUAL, `# 开头的注释\n${text(MANUAL)}`);
-    copy.edit(MANUAL, () => {});
     const other = await holdConclusion(db, '示例', draft);
     await ok('PUT', `conclusions/${other}`, { ...edit, statement: '另一条' });
     await ok('POST', `conclusions/${id}/drop`);

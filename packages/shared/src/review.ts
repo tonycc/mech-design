@@ -46,7 +46,7 @@ export const ConclusionDraft = z.strictObject({
     unit: z.string(), sources: z.array(z.string()), statement: z.string(), conditions: z.string(), credibility: z.string().min(1),
   }).omit({ record_id: true, severity: true, reviewed_by: true, reviewed_on: true, reviewed_hash: true }).partial().required({ kind: true, statement: true, credibility: true }),
 }).superRefine(({ record }, ctx) => {
-  const { metric: _m, value: _v, unit: _u, required_measure: _r, ...kept } = record;
+  const { metric: _m, value: _v, unit: _u, ...kept } = record;
   const { error } = KnowledgeRecord.safeParse({ ...kept, ...FILLED, ...(record.kind === 'failure_mode' ? FILLED_FAILURE : {}) });
   for (const { message, path } of error?.issues ?? []) ctx.addIssue({ code: 'custom', path: ['record', ...path], message });
 });

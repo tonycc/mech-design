@@ -203,6 +203,10 @@ describe('不合格的记录会被拦下', () => {
     copy.edit(US, (d) => { element(d).feature = '改过的说明'; }).edit(KNOWLEDGE, (d) => { d.knowledge[1].conditions = '改过'; });
     expect(notes()).toEqual([expect.stringMatching(/^warning 核对后内容改过/), expect.stringMatching(/^warning DK-DEMO-002 核对后内容改过/)]);
   });
+  it('须审定的设计知识，提示由研发负责人审定，不说在门户核对', () => {
+    copy.edit(KNOWLEDGE, (d) => { Object.assign(d.knowledge[0], { reviewed_by: '示例', reviewed_on: '2026-12-01' }); });
+    expect(checkLibrary(readLibrary(copy.root)).map((i) => i.message)).toEqual(['DK-DEMO-001 写了核对人和日期，没有核对时的校验值，按未经人工核对显示，须由研发负责人审定']);
+  });
   it('结构引用另一品类的记录', () => {
     mkdirSync(copy.path('domains/demo-two/records/knowledge'), { recursive: true });
     copy.write('domains/demo-two/domain_schema.yaml', 'name: 另一品类\ncomponent_slots: [{id: slot_two, name: 部位二}]\nstructure_terms: []\n');
@@ -409,6 +413,9 @@ describe('没有通过检查的单条结论', () => {
   });
   it.each(Object.keys(NEEDED))('%s 缺了表单里填不了的必填项，不收', (kind) => {
     expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind } }).success).toBe(false);
+  });
+  it('表单里去不掉的多余字段，也不收', () => {
+    expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind: 'structure', ...NEEDED.structure, required_measure: '示例措施' } }).success).toBe(false);
   });
   it('不收严重度', () => {
     expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind: 'failure_mode', ...NEEDED.failure_mode, severity: 'high' } }).success).toBe(false);

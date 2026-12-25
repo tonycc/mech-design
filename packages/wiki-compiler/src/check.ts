@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
+import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, requiresApproval, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
@@ -309,7 +309,7 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
     if (first !== undefined) error(where, `记录编号 ${record.record_id} 重复，另一处在 ${first}`);
     if (docs.has(record.record_id)) error(where, `记录编号 ${record.record_id} 与专利编号相同，报告错误时分不清是哪一条`);
     seen.set(record.record_id, where);
-    const unreviewed = reviewProblem(record, knowledgeHash(library, record));
+    const unreviewed = reviewProblem(record, knowledgeHash(library, record), requiresApproval(record.kind) ? '须由研发负责人审定' : undefined);
     if (unreviewed) warn(where, `${record.record_id} ${unreviewed}`);
     for (const source of record.sources) {
       const [, id = '', anchor = ''] = /^([^#]+)#([^#]+)$/.exec(source) ?? [];

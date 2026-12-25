@@ -27,7 +27,7 @@ type Review = Pick<KnowledgeRecord, 'reviewed_on' | 'reviewed_hash'> & { reviewe
 export const validReview = ({ reviewed_by, reviewed_on, reviewed_hash }: Review, hash: string) =>
   reviewed_by && reviewed_on && reviewed_hash === hash ? { reviewedBy: reviewed_by, reviewedOn: reviewed_on } : { reviewedBy: null, reviewedOn: null };
 /** 写了核对人和日期却不算数的原因 */
-export function reviewProblem({ reviewed_by, reviewed_on, reviewed_hash }: Review, hash: string): string | undefined {
+export function reviewProblem({ reviewed_by, reviewed_on, reviewed_hash }: Review, hash: string, todo = '请在门户重新核对'): string | undefined {
   if (!reviewed_by || !reviewed_on || reviewed_hash === hash) return undefined;
-  return reviewed_hash ? '核对后内容改过，按未经人工核对显示，请在门户重新核对' : '写了核对人和日期，没有核对时的校验值，按未经人工核对显示，请在门户重新核对';
+  return `${reviewed_hash ? '核对后内容改过' : '写了核对人和日期，没有核对时的校验值'}，按未经人工核对显示，${todo}`;
 }
