@@ -48,7 +48,14 @@ export async function findMcpToken(db: Db, token: string): Promise<number | null
   return found?.id ?? null;
 }
 
-export const logMcpCall = (db: Db, call: { tokenId: number; tool: string; arguments: unknown; outcome: McpOutcome }) => db.insert(mcpCalls).values(call);
+/** 数据库存不了空字符和残缺的字符，去掉后再存 */
+const storable = (value: unknown): unknown => {
+  if (typeof value === 'string') return value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\uFFFD');
+  if (Array.isArray(value)) return value.map(storable);
+  return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [storable(k), storable(v)])) : value;
+};
+export const logMcpCall = (db: Db, { tokenId, tool, arguments: args, outcome }: { tokenId: number; tool: string; arguments: unknown; outcome: McpOutcome }) =>
+  db.insert(mcpCalls).values({ tokenId, tool: storable(tool) as string, arguments: storable(args), outcome });
 
 export const listMcpCalls = async (db: Db) => ({
   total: await db.$count(mcpCalls),

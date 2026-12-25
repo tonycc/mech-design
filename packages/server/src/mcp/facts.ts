@@ -29,6 +29,7 @@ export const PatentFacts = z.strictObject({
   publication: z.string().describe('现行有效的公开号，写给使用者看时用它'),
   title: z.string(),
   country: z.string().describe('受理局'),
+  right_type: z.string().describe('design 是外观设计，没有筛查也没有比对，不能与发明、实用新型一起计入风险'),
   legal_status: legalStatus,
   human_checked: humanChecked,
 });
@@ -45,7 +46,8 @@ export const KnowledgeFacts = z.strictObject({
   severity: z.string().nullable(),
   required_measure: z.string().nullable().describe('失效模式的对应措施'),
   literal_check: z.string().nullable(),
-  component_slots: z.array(z.string()),
+  component_slots: z.array(z.string()).describe('适用的部位；空的是没有标注，不等于不适用'),
+  sub_architectures: z.array(z.string()).describe('适用的子构型；空的是没有限定'),
   symptoms: z.array(z.string()),
   structure_terms: z.array(z.strictObject({ name: z.string(), presence: z.string().describe('yes 有，no 没有，unclear 须由代理人判断') })).describe('只有结构方案有'),
   equivalence_risk: z.string().nullable(),
@@ -59,7 +61,7 @@ export const KnowledgeFacts = z.strictObject({
 /** 每个查询都带的部分 */
 export const COMMON_OUTPUT = {
   uncovered: z.array(z.strictObject({ domain: z.string(), component_slot: z.string(), name: z.string(), countries: z.array(z.string()) })).nullable()
-    .describe('没有有效采集记录的部位和国家，查不到专利不代表没有风险；null 表示没有指明国家，无法判断'),
+    .describe('没有有效采集记录的部位和国家，查不到专利不代表没有风险；null 表示无法判断，原因见 coverage_note'),
   coverage_note: z.string(),
   families_without_slot: z.number().int().describe('还没有标注部位的专利家族数，按部位查不到它们'),
   notice: z.string().describe('回答时须原样写出'),
@@ -79,6 +81,7 @@ export function checkSlots(vocabulary: Vocabulary, slots: string[]): void {
 /** 未覆盖的国家与部位。没有国家时不能给空清单，那会被当作都覆盖了 */
 export async function coverageOf(tx: Tx, vocabularies: Vocabularies, areas: { domain: string; slots: string[] }[], countries: string[], on: string) {
   if (!countries.length) return { uncovered: null, coverage_note: '没有指明国家，无法判断有没有采集过。请在 countries 里填写生产国和销售国再查' };
+  if (!areas.some((a) => a.slots.length)) return { uncovered: null, coverage_note: '没有涉及具体品类的部位，无法判断所查国家有没有采集过' };
   const bySlot = new Map<string, { domain: string; component_slot: string; name: string; countries: string[] }>();
   for (const { domain, slot, country } of await findGaps(tx, areas, countries, on)) {
     const key = JSON.stringify([domain, slot]);
@@ -106,17 +109,20 @@ export async function patentFacts(tx: Tx, docIds: string[]): Promise<z.output<ty
   const ids = [...new Set(docIds)];
   if (!ids.length) return [];
   const documents = await tx.select({
-    docId: patentDocuments.docId, familyId: patentDocuments.familyId, publication: patentDocuments.effectivePublication, title: patentDocuments.title, country: patentDocuments.country,
+    docId: patentDocuments.docId, familyId: patentDocuments.familyId, publication: patentDocuments.effectivePublication, title: patentDocuments.title, country: patentDocuments.country, rightType: patentDocuments.patentRightType,
     parseState: patentDocuments.parseState, reviewedBy: patentDocuments.reviewedBy, reviewedOn: patentDocuments.reviewedOn,
   }).from(patentDocuments).where(inArray(patentDocuments.docId, ids)).orderBy(patentDocuments.familyId, patentDocuments.docId);
   const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, ids)).orderBy(patentRights.country);
   const checks = await loadCustomerChecks(tx);
   return documents.map((d) => ({
-    doc_id: d.docId, family_id: d.familyId, publication: d.publication, title: d.title, country: d.country,
+    doc_id: d.docId, family_id: d.familyId, publication: d.publication, title: d.title, country: d.country, right_type: d.rightType,
     legal_status: groupRights(rights.filter((r) => r.docId === d.docId).map((r) => ({ country: r.country, ...checks.light(d, r) }))),
     human_checked: isReviewed(d),
   }));
 }
+
+/** 记录限定的子构型；空的表示没有限定 */
+export const architecturesOf = (k: { subArchitecture: string | null; appliesTo?: { architectures: string[] } | null | undefined }) => [...new Set([...(k.subArchitecture ? [k.subArchitecture] : []), ...(k.appliesTo?.architectures ?? [])])];
 
 type Described = Awaited<ReturnType<typeof describeSources<Omit<typeof designKnowledge.$inferSelect, 'searchText'>>>>[number];
 /** disabled 是本地停用的知识，相关记录里也不能提到 */
@@ -126,7 +132,7 @@ export function knowledgeFacts(k: Described, vocabularies: Vocabularies, disable
   return {
     record_id: k.recordId, domain: k.domainId, kind: k.kind, statement: k.statement, conditions: k.conditions, credibility: k.credibility,
     metric: k.metric, value: k.value, unit: k.unit, severity: k.severity, required_measure: k.requiredMeasure, literal_check: k.literalCheck,
-    component_slots: k.appliesTo?.component_slots ?? [], symptoms: k.symptomTags.map((t) => symptoms.get(t) ?? t),
+    component_slots: k.appliesTo?.component_slots ?? [], sub_architectures: architecturesOf(k), symptoms: k.symptomTags.map((t) => symptoms.get(t) ?? t),
     structure_terms: Object.entries(k.structureTerms ?? {}).map(([id, presence]) => ({ name: terms.get(id) ?? id, presence })),
     equivalence_risk: k.equivalenceRisk, related_records: k.relatedRecords.filter((id) => !disabled.has(id)),
     sources: k.sources.map((source, i) => ({ source, label: k.links[i]!.label })),

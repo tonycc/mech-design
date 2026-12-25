@@ -177,10 +177,13 @@ function forward(req: IncomingMessage & { originalUrl?: string | undefined }, re
   };
   if (!apiPort) return fail();
   const { method, headers, originalUrl: path } = req;
-  req.pipe(request({ host: '127.0.0.1', port: apiPort, method, headers, path }, (reply) => {
+  const upstream = request({ host: '127.0.0.1', port: apiPort, method, headers, path }, (reply) => {
     res.writeHead(reply.statusCode!, reply.headers);
     reply.on('error', fail).pipe(res);
-  }).on('error', fail));
+  }).on('error', fail);
+  // 对方断开后，接口一侧的长连接也要关掉
+  res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+  req.pipe(upstream);
 }
 
 /** 结束旧的接口，包括还没启动完的，再启动新的 */

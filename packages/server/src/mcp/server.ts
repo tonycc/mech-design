@@ -45,7 +45,8 @@ export function mcpEndpoint(context: ToolContext) {
           return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
         } catch (e) {
           if (!(e instanceof UserError)) console.error(describeError(e));
-          await log('failed');
+          // 记录写不进去时也不能把数据库的报错带出去
+          await log('failed').catch((x) => console.error(describeError(x)));
           return { content: [{ type: 'text', text: e instanceof UserError ? e.message : '查询出错，请联系平台负责人' }], isError: true };
         }
       });
@@ -56,7 +57,7 @@ export function mcpEndpoint(context: ToolContext) {
   return async (request: Request, tokenId: number, body: unknown): Promise<Response> => {
     for (const message of [body].flat()) {
       const call = refused(message);
-      if (call) await logMcpCall(context.db, { tokenId, ...call, outcome: 'refused' });
+      if (call) await logMcpCall(context.db, { tokenId, ...call, outcome: 'refused' }).catch((e) => console.error(describeError(e)));
     }
     return handler.fetch(request, { authInfo: { token: '', clientId: String(tokenId), scopes: [] }, ...(body === undefined || body === null ? {} : { parsedBody: body }) });
   };

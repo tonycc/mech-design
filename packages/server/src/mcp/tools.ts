@@ -1,21 +1,21 @@
 // 开放给第三方工具的 4 个只读查询。每次调用在同一份快照里读完，灯号、比对结果与门户用同一套函数算出
 
-import { explainLight, isReviewed, Jurisdiction, KNOWLEDGE_KINDS, type McpToolName, MCP_TOOLS, STATUS_LIGHTS, VERDICT_NAME } from '@mech-design/shared';
+import { CHOICE_NOTE, explainLight, isChoice, isReviewed, Jurisdiction, KNOWLEDGE_KINDS, type McpToolName, MCP_TOOLS, STATUS_LIGHTS, VERDICT_NAME } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
 import { countUnplaced } from '../db/fetching.ts';
-import { disabledOn, inUse } from '../db/overrides.ts';
+import { disabledIds, inUse } from '../db/overrides.ts';
 import { patentsInSlots } from '../db/patents.ts';
 import { findFailures, getPatent, vocabulariesOf } from '../db/portal.ts';
 import { findOwners } from '../db/renamed.ts';
-import { designKnowledge, domainOverrides, patentDocuments, patentRights } from '../db/schema.ts';
+import { designKnowledge, patentDocuments, patentRights } from '../db/schema.ts';
 import { searchLibrary } from '../db/search.ts';
 import { snapshot, type Tx } from '../db/snapshot.ts';
 import { describeSources } from '../db/sources.ts';
 import { findStructuresIn } from '../db/structures.ts';
 import { getWikiPage } from '../db/wiki.ts';
-import { checkSlots, citedDocs, COMMON_OUTPUT, coverageOf, groupRights, humanChecked, KnowledgeFacts, knowledgeFacts, legalStatus, NOTICE, PatentFacts, patentFacts, type Vocabularies, vocabularyOf } from './facts.ts';
+import { architecturesOf, checkSlots, citedDocs, COMMON_OUTPUT, coverageOf, groupRights, humanChecked, KnowledgeFacts, knowledgeFacts, legalStatus, NOTICE, PatentFacts, patentFacts, type Vocabularies, vocabularyOf } from './facts.ts';
 
 export interface ToolContext {
   db: Db;
@@ -114,8 +114,8 @@ const queryEvidences = define({
     domain: Domain.optional().describe('品类编号；不填就查所有品类'),
     query: Text.optional().describe('中、日、韩、英文都可以，多个词用空格分开，须全部命中；查不到时减少词再试。也可以写故障现象'),
     kinds: z.array(PUBLIC_KIND).max(20).default([]).describe('不填就查全部种类'),
-    component_slot: Id.optional().describe('部位编号'),
-    sub_architecture: Id.optional().describe('子构型编号'),
+    component_slot: Id.optional().describe('部位编号；没有标注部位的记录一并返回，排在后面'),
+    sub_architecture: Id.optional().describe('子构型编号，见记录的 sub_architectures；没有限定子构型的记录一并返回，排在后面'),
     metric_ranges: z.array(z.strictObject({ metric: Id, unit: Id, min: z.number().optional(), max: z.number().optional() })).max(10).default([]).describe('只取有数值且在范围内的；单位须与记录相同，不换算'),
     countries: Countries,
     offset: z.number().int().min(0).max(1_000_000).default(0).describe('接着读时填上次返回的 next_offset'),
@@ -140,12 +140,18 @@ const queryEvidences = define({
       const order = new Map([...search.structures, ...search.knowledge, ...failures.failureModes].map((k, i) => [k.recordId, i]));
       found = found.filter((k) => order.has(k.recordId)).sort((a, b) => order.get(a.recordId)! - order.get(b.recordId)!);
     }
+    if (input.sub_architecture) {
+      const known = [...new Set((await tx.select({ subArchitecture: designKnowledge.subArchitecture, appliesTo: designKnowledge.appliesTo }).from(designKnowledge).where(inUse)).flatMap(architecturesOf))].sort();
+      if (!known.includes(input.sub_architecture)) throw new UserError(`没有子构型 ${input.sub_architecture}；${known.length ? `可选：${known.join('、')}` : '现有记录都没有限定子构型'}`);
+    }
     const inRange = (k: (typeof found)[number]) => input.metric_ranges.every((r) => k.metric === r.metric && k.unit === r.unit && k.value !== null && k.value >= (r.min ?? -Infinity) && k.value <= (r.max ?? Infinity));
+    // 没有标注的不等于不适用，去掉就像是没有录入
+    const fits = (asked: string | undefined, marked: string[]) => !asked || !marked.length || marked.includes(asked);
+    const unmarked = (k: (typeof found)[number]) => Number(!!input.component_slot && !k.appliesTo?.component_slots.length) + Number(!!input.sub_architecture && !architecturesOf(k).length);
     const matched = found.filter((k) => (!input.domain || k.domainId === input.domain || k.domainId === 'common')
       && (!input.kinds.length || input.kinds.includes(k.kind))
-      && (!input.component_slot || k.appliesTo?.component_slots.includes(input.component_slot))
-      && (!input.sub_architecture || k.subArchitecture === input.sub_architecture || k.appliesTo?.architectures.includes(input.sub_architecture))
-      && inRange(k));
+      && fits(input.component_slot, k.appliesTo?.component_slots ?? []) && fits(input.sub_architecture, architecturesOf(k))
+      && inRange(k)).sort((a, b) => unmarked(a) - unmarked(b));
     const shown = matched.slice(input.offset, input.offset + PAGE_SIZE);
     const next = input.offset + shown.length;
     return {
@@ -153,7 +159,7 @@ const queryEvidences = define({
       result: {
         total: matched.length, records: (await describeSources(tx, shown)).map((k) => knowledgeFacts(k, vocabularies, disabled)),
         next_offset: next < matched.length ? next : null, cited_patents: await patentFacts(tx, citedDocs(shown)),
-        ...(matched.length ? {} : { message: '没有记录。库里没有录入，不要用自己的知识补成库里的结论' }),
+        ...(matched.length ? {} : { message: '没有记录。没有符合全部条件的，可以减少条件再查；不要用自己的知识补成库里的结论' }),
       },
     };
   },
@@ -162,7 +168,7 @@ const queryEvidences = define({
 const DESCRIPTION_PART = 20_000;
 const Claim = z.strictObject({
   claim_no: z.number().int(), kind: z.string(), refers_to: z.array(z.number().int()), text: z.string().describe('该国原文，逐字引用，不要改写'),
-  elements: z.array(z.strictObject({ id: z.string(), quote: z.string(), feature: z.string(), terms: z.array(z.string()), species: z.array(z.string()) })).nullable().describe('拆解出的要件；null 表示没有拆解'),
+  elements: z.array(z.strictObject({ id: z.string(), quote: z.string(), feature: z.string(), terms: z.array(z.string()), species: z.array(z.string()) })).nullable().describe('拆解出的要件；null 表示没有拆解，或正在等待重新拆解，须直接看原文'),
 });
 const readDetail = define({
   description: '按编号读取专利的权利要求原文与要件、说明书和法律状态，或一条设计知识的全文与来源。专利可以填 doc_id 或公开号。侵权判断须逐国看该国自己的原文。',
@@ -177,7 +183,7 @@ const readDetail = define({
   output: {
     patents: z.array(z.strictObject({
       ...PatentFacts.shape,
-      publications: z.array(z.string()), right_type: z.string(), assignee: z.string(), language: z.string(), source_url: z.string(),
+      publications: z.array(z.string()), assignee: z.string(), language: z.string(), source_url: z.string(),
       split: z.boolean().describe('是否已拆成要件'), split_problem: z.string().nullable(),
       claims: z.array(Claim), omitted_claims: z.array(z.number().int()).describe('没有列出的从属权利要求编号'),
       family_members: z.array(z.string()), design_knowledge: z.array(z.string()).describe('出自本家族的设计知识编号'),
@@ -199,9 +205,9 @@ const readDetail = define({
       const shown = claims.filter((c) => input.include_dependent_claims || c.kind !== 'dependent');
       const end = input.description_offset + DESCRIPTION_PART;
       patents.push({
-        ...facts.get(id)!, publications: patent.publications, right_type: patent.patentRightType, assignee: patent.assigneeOrAuthor, language: patent.textLanguage, source_url: patent.sourceUrl,
+        ...facts.get(id)!, publications: patent.publications, assignee: patent.assigneeOrAuthor, language: patent.textLanguage, source_url: patent.sourceUrl,
         split: patent.parseState === 'elements_done', split_problem: patent.splitProblem,
-        claims: shown.map((c) => ({ claim_no: c.claimNo, kind: c.kind, refers_to: c.refersTo, text: c.text, elements: c.elements })),
+        claims: shown.map((c) => ({ claim_no: c.claimNo, kind: c.kind, refers_to: c.refersTo, text: c.text, elements: patent.parseState === 'elements_done' ? c.elements : null })),
         omitted_claims: claims.filter((c) => !shown.includes(c)).map((c) => c.claimNo),
         family_members: members.map((m) => m.docId), design_knowledge: knowledge.map((k) => k.recordId),
         ...(input.include_description ? { description: { text: patent.description.slice(input.description_offset, end), total_length: patent.description.length, next_offset: end < patent.description.length ? end : null, complete: patent.descriptionComplete && patent.description !== '' } } : {}),
@@ -241,6 +247,8 @@ const Structure = z.strictObject({
     doc_id: z.string(), publication: z.string(), countries: z.array(z.string()), light: z.enum(STATUS_LIGHTS), status: z.string(),
     result: z.string().describe('只比字面；“缺少要件”的仍要看等同侵权'),
     claims: z.array(z.strictObject({ claim_no: z.number().int(), terms: z.array(z.string()) })).describe('得出这个结果的权利要求和用语'),
+    note: z.string().nullable().describe('结果的限定说明，引用结果时一并写出'),
+    not_compared: z.array(z.number().int()).describe('没有参与比对的权利要求，须看原文'),
   })),
   failure_modes: z.array(z.string()),
 });
@@ -343,6 +351,7 @@ function groupResults(results: Results, vocabularies: Vocabularies): z.input<typ
       doc_id: r.docId, publication: r.effectivePublication, countries: [], light: r.light, status: r.reason,
       result: r.comparison ? VERDICT_NAME[r.comparison.verdict] : '已查册失效，没有比对',
       claims: r.comparison?.claims.map((c) => ({ claim_no: c.claimNo, terms: c.terms.map((t) => names.get(t) ?? t) })) ?? [],
+      note: r.comparison ? (r.comparison.equivalenceRisk ?? (isChoice(r.comparison) ? CHOICE_NOTE : null)) : null, not_compared: r.comparison?.notCompared ?? [],
     };
     own.countries.push(r.country);
     groups.set(key, own);
@@ -380,7 +389,7 @@ export async function runTool({ db, collection, today }: ToolContext, name: McpT
   const on = today();
   return snapshot(db, async (tx) => {
     const vocabularies = await vocabulariesOf(tx);
-    const disabled = new Set((await tx.select({ id: designKnowledge.recordId }).from(designKnowledge).innerJoin(domainOverrides, disabledOn)).map((k) => k.id));
+    const disabled = await disabledIds(tx);
     const { areas, result } = await run({ tx, vocabularies, on, disabled }, input);
     const domains = [...new Set(areas.map((a) => a.domain))];
     let unplaced = 0;

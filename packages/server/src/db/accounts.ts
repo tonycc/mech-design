@@ -102,17 +102,23 @@ export async function setAccountEnabled(db: Db, actor: Session, id: number, enab
       .where(eq(users.id, id)).returning({ id: users.id });
     if (!changed) return null;
     if (!enabled) {
-      await tx.delete(userSessions).where(eq(userSessions.userId, id));
-      await tx.update(mcpTokens).set({ revokedAt: sql`now()` }).where(and(eq(mcpTokens.userId, id), isNull(mcpTokens.revokedAt)));
+      await signOut(tx, id);
     }
     return {};
   });
 }
 
+/** 登录和第三方工具的令牌一起失效：密码可能已泄露，对方也能用它新建令牌 */
+async function signOut(tx: Tx, id: number) {
+  await tx.delete(userSessions).where(eq(userSessions.userId, id));
+  await tx.update(mcpTokens).set({ revokedAt: sql`now()` }).where(and(eq(mcpTokens.userId, id), isNull(mcpTokens.revokedAt)));
+}
+
+/** 重设后原来的登录和令牌立即失效 */
 async function setPassword(tx: Tx, id: number, passwordHash: string) {
   const [changed] = await tx.update(users).set({ passwordHash, updatedAt: sql`now()` }).where(eq(users.id, id)).returning({ id: users.id });
   if (!changed) return null;
-  await tx.delete(userSessions).where(eq(userSessions.userId, id));
+  await signOut(tx, id);
   return {};
 }
 
