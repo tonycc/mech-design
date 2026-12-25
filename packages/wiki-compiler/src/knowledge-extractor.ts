@@ -7,7 +7,7 @@ import {
   countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, finishExtraction, getExtraction, type NewExtracted, pendingChanges, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
   reservedRecordIds, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
 } from '@mech-design/server';
-import { type ConclusionDraft, isSameModel, type JobStep, type KnowledgeRecord, stripBlank, textHash } from '@mech-design/shared';
+import { type ConclusionDraft, isSameModel, type JobStep, KnowledgeRecord, stripBlank, textHash } from '@mech-design/shared';
 import { stringify } from 'yaml';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
 import { commitRecords, withRecords } from './commit-records.ts';
@@ -389,8 +389,8 @@ const sameReason = (library: Library, id: string) => {
   return `复核认为与 ${id} 意思相同，没有自动合并：${twin?.statement ?? ''}`;
 };
 
-/** 失效模式的严重度由审定时填，不算改过内容 */
-const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(library, record.kind === 'failure_mode' ? { ...record, severity: null } : record);
+/** 失效模式的严重度由审定时填，不算改过内容。校验值与各栏的先后有关，先按记录的格式排好 */
+const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(library, KnowledgeRecord.parse(record.kind === 'failure_mode' ? { ...record, severity: null } : record));
 
 type Write = { row: Extracted; recordId: string; edit?: KnowledgeEdit; record?: KnowledgeRecord; sameAs?: string };
 /** 占着抓取锁重新读取记录、再核对一遍，然后一起写入、发布，把不合格的放进待处理。来源已经变了的不写，返回 false */
