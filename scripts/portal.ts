@@ -8,11 +8,12 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { BusyError, collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE, UserError } from '@mech-design/server';
-import { addTerms, importRecords, type JobOptions, runBackground, runNext } from '@mech-design/wiki-compiler';
-import { BACKGROUND_KINDS, type BackgroundKind, ROLE_NAME } from '@mech-design/shared';
+import { collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, UserError } from '@mech-design/server';
+import { addTerms, importRecords } from '@mech-design/wiki-compiler';
+import { ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
+import { jobRunner } from './job-runner.ts';
 import { ensureModelSecret } from './model-secret.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -208,19 +209,30 @@ function stopApi() {
   child?.kill('SIGKILL');
 }
 
+const jobs = jobRunner({
+  script: join(ROOT, 'scripts/jobs.ts'),
+  env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: libraryRoot },
+  onPublish: () => web.ws.send({ type: 'full-reload' }),
+});
+
+let timer: NodeJS.Timeout | undefined;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
+    clearTimeout(timer);
     stopApi();
+    jobs.stop();
     void web.close().finally(() => process.exit(0));
   });
 }
 
 // 不用 Vite 的监听：改了 vite.config.ts 后它会重建，原来登记的就失效了
-let timer: NodeJS.Timeout | undefined;
 for (const name of ['server', 'shared', 'wiki-compiler']) {
   watch(join(ROOT, 'packages', name, 'src'), { recursive: true }, () => {
     clearTimeout(timer);
-    timer = setTimeout(startApi, 200);
+    timer = setTimeout(() => {
+      startApi();
+      jobs.reload();
+    }, 200);
   });
 }
 
@@ -228,40 +240,8 @@ startApi();
 await ready;
 await web.listen();
 
-/** 运行排队的任务，并把到时间的自动重试和定期任务排上队。虚构品类不联网 */
-async function runJobs() {
-  let last = '';
-  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0 };
-  for (;;) {
-    let ran = false;
-    const { db, close } = connect(url);
-    try {
-      const options: JobOptions = {
-        db, root: ROOT, split: { secret: process.env[SECRET_VARIABLE] },
-        onLog: (level, message, job) => (level === 'bad' ? console.error : console.log)(`任务 ${job.request}  ${message}`),
-        onPublish: () => web.ws.send({ type: 'full-reload' }),
-      };
-      for (const kind of BACKGROUND_KINDS) {
-        if (Date.now() < nextAt[kind]) continue;
-        const ok = await runBackground(options, kind);
-        // 自动重试要读全部记录，出错的也不会马上恢复，都不必太频繁
-        if (!ok || kind === 'retry') nextAt[kind] = Date.now() + 60_000;
-      }
-      const result = await runNext(options);
-      ran = Boolean(result);
-      last = '';
-    } catch (e) {
-      // 过几秒就会再试，同样的错误只说一次；锁被占用时等着就行
-      const message = (e as Error).message;
-      if (!(e instanceof BusyError) && message !== last) console.error(`任务没有运行：${message}`);
-      last = message;
-    } finally {
-      await close();
-    }
-    if (!ran) await new Promise((resolve) => setTimeout(resolve, 3000));
-  }
-}
-if (!demo) void runJobs();
+// 虚构品类不联网，不运行任务
+if (!demo) jobs.start();
 
 /** 新建的账号；密码只在这里显示一次，所以等门户打开后再建 */
 async function newAccounts(): Promise<NewAccount[]> {
