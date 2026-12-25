@@ -1,0 +1,252 @@
+doc_id: JP2017191604
+family_id: FAM-US16113535
+country: JP
+patent_right_type: invention
+publications:
+  - JP7049795B2
+  - JP2019062809A
+effective_publication: JP7049795B2
+text_language: ja
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - gear_mesh
+source_url: https://patents.google.com/patent/JP7049795B2/ja
+raw_file: common/raw/patents/JP7049795B2.ja.cc00359e.html
+rights:
+  - countries:
+      - JP
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 3
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: JP-C1-F1
+        source_clause_quote: ハンドルを有する
+        feature: 具有手柄
+        structure_terms:
+          - reel_body_has_handle
+      - id: JP-C1-F2
+        source_clause_quote: リール本体と、
+        feature: 卷线器主体
+        structure_terms:
+          - reel_body
+      - id: JP-C1-F3
+        source_clause_quote: 第１軸線回りに回転可能に前記リール本体に支持されると共に、
+        feature: 绕第1轴线可旋转地支撑于卷线器主体，并且
+        structure_terms:
+          - drive_shaft_rotatably_supported_on_reel_body
+      - id: JP-C1-F4
+        source_clause_quote: 前記ハンドルに連結された
+        feature: 连结于手柄
+        structure_terms:
+          - drive_shaft_connected_to_handle
+      - id: JP-C1-F5
+        source_clause_quote: ドライブ軸と、
+        feature: 驱动轴
+        structure_terms:
+          - drive_shaft
+      - id: JP-C1-F6
+        source_clause_quote: 前記ドライブ軸に形成された
+        feature: 形成于驱动轴
+        structure_terms:
+          - drive_gear_formed_on_drive_shaft
+      - id: JP-C1-F7
+        source_clause_quote: ドライブギアと、
+        feature: 驱动齿轮
+        structure_terms:
+          - drive_gear
+      - id: JP-C1-F8
+        source_clause_quote: 前記ドライブギアに噛み合うと共に、
+        feature: 与驱动齿轮啮合，并且
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: JP-C1-F9
+        source_clause_quote: 前記ドライブ軸の回転に伴って
+        feature: 小齿轮的转动随驱动轴的旋转而发生
+        structure_terms:
+          - pinion_rotates_with_drive_shaft_rotation
+      - id: JP-C1-F10
+        source_clause_quote: 前記第１軸線に交差する第２軸線
+        feature: 第2轴线与第1轴线交叉
+        structure_terms:
+          - second_axis_crosses_first_axis
+      - id: JP-C1-F11
+        source_clause_quote: 回りに回転する
+        feature: 小齿轮绕所述第2轴线旋转
+        structure_terms:
+          - pinion_rotates_about_second_axis
+      - id: JP-C1-F12
+        source_clause_quote: ピニオンギアと、
+        feature: 小齿轮
+        structure_terms:
+          - pinion
+      - id: JP-C1-F13
+        source_clause_quote: 前記ドライブ軸と前記リール本体との間に設けられ、
+        feature: 设于驱动轴与卷线器主体之间
+        structure_terms:
+          - bearing_between_drive_shaft_and_reel_body
+      - id: JP-C1-F14
+        source_clause_quote: 前記ドライブ軸を前記第１軸線回りに回転可能に支持する
+        feature: 将驱动轴绕第1轴线可旋转地支撑
+        structure_terms:
+          - bearing_rotatably_supports_drive_shaft
+      - id: JP-C1-F15
+        source_clause_quote: 軸受と、を備え、 前記軸受は、
+        feature: 具备轴承，并限定所述轴承
+        structure_terms:
+          - bearing
+      - id: JP-C1-F16
+        source_clause_quote: 内周面の少なくとも一部に
+        feature: 内周面的至少一部分上
+        structure_terms:
+          - inner_bearing_surface_on_part_of_inner_periphery
+      - id: JP-C1-F17
+        source_clause_quote: 前記ドライブ軸に対して接触する
+        feature: 与驱动轴接触
+        structure_terms:
+          - inner_bearing_surface_contacts_drive_shaft
+        term_doubts:
+          - term: inner_bearing_surface_contacts_drive_shaft
+            problem: 本段只限定内侧轴承面与驱动轴接触，用语还纳入了前一段关于内轮内周面至少一部分的位置限定
+      - id: JP-C1-F18
+        source_clause_quote: 内側軸受面を有する
+        feature: 具有内侧轴承面
+        structure_terms:
+          - inner_ring_has_inner_bearing_surface
+        term_doubts:
+          - term: inner_ring_has_inner_bearing_surface
+            problem: 引文限定内轮具有内侧轴承面，属于结构归属关系而非位置关系
+      - id: JP-C1-F19
+        source_clause_quote: 内輪と、
+        feature: 内轮
+        structure_terms:
+          - inner_ring
+      - id: JP-C1-F20
+        source_clause_quote: 外周面の少なくとも一部に
+        feature: 外周面的至少一部分上
+        structure_terms:
+          - outer_bearing_surface_on_part_of_outer_periphery
+      - id: JP-C1-F21
+        source_clause_quote: 前記リール本体に対して接触する
+        feature: 与卷线器主体接触
+        structure_terms:
+          - outer_bearing_surface_contacts_reel_body
+        term_doubts:
+          - term: outer_bearing_surface_contacts_reel_body
+            problem: 本段只限定外侧轴承面与卷线器主体接触，用语还纳入了前一段关于外轮外周面至少一部分的位置限定
+      - id: JP-C1-F22
+        source_clause_quote: 外側軸受面を有する
+        feature: 具有外侧轴承面
+        structure_terms:
+          - outer_ring_has_outer_bearing_surface
+        term_doubts:
+          - term: outer_ring_has_outer_bearing_surface
+            problem: 引文限定外轮具有外侧轴承面，属于结构归属关系而非位置关系
+      - id: JP-C1-F23
+        source_clause_quote: 外輪と、を備え、 前記外輪は、
+        feature: 具备外轮，并限定所述外轮
+        structure_terms:
+          - bearing_comprises_outer_ring
+      - id: JP-C1-F24
+        source_clause_quote: 前記内輪との間に転動体を保持する
+        feature: 与内轮之间保持滚动体
+        structure_terms:
+          - first_outer_ring_part_holds_rolling_elements_with_inner_ring
+        term_doubts:
+          - term: first_outer_ring_part_holds_rolling_elements_with_inner_ring
+            problem: 引文限定第1外轮部在其与内轮之间保持滚动体的功能，并非限定这些部件彼此连接
+      - id: JP-C1-F25
+        source_clause_quote: 第１外輪部と、
+        feature: 第1外轮部
+        structure_terms:
+          - first_outer_ring_part
+      - id: JP-C1-F26
+        source_clause_quote: 前記第１外輪部と前記リール本体との間に配置されると共に、
+        feature: 配置于第1外轮部与卷线器主体之间，并且
+        structure_terms:
+          - second_outer_ring_part_between_first_outer_ring_part_and_reel_body
+      - id: JP-C1-F27
+        source_clause_quote: 前記第１外輪部の外側に嵌合された
+        feature: 嵌合于第1外轮部外侧
+        structure_terms:
+          - second_outer_ring_part_fitted_outside_first_outer_ring_part
+      - id: JP-C1-F28
+        source_clause_quote: 第２外輪部と、を備え、
+        feature: 具备第2外轮部
+        structure_terms:
+          - second_outer_ring_part
+      - id: JP-C1-F29
+        source_clause_quote: 前記第２外輪部の外周面には、前記外側軸受面が形成されていると共に、
+        feature: 在第2外轮部的外周面上形成有外侧轴承面，并且
+        structure_terms:
+          - outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery
+        term_doubts:
+          - term: outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery
+            problem: 引文限定外侧轴承面形成在第2外轮部外周面这一位置，并非两个零件之间的连接
+      - id: JP-C1-F30
+        source_clause_quote: 第１ねじ部を有する
+        feature: 具有第1螺纹部
+        structure_terms:
+          - adjustment_part_has_first_threaded_portion
+      - id: JP-C1-F31
+        source_clause_quote: 調整部が形成され、
+        feature: 形成有调整部
+        structure_terms:
+          - adjustment_part_formed
+        term_doubts:
+          - term: adjustment_part_formed
+            problem: “形成有调整部”本身未表达连接关系，原句承接的形成位置是第2外轮部的外周面
+      - id: JP-C1-F32
+        source_clause_quote: 前記リール本体には、
+        feature: 在卷线器主体上
+        structure_terms:
+          - on_reel_body
+      - id: JP-C1-F33
+        source_clause_quote: 前記第１ねじ部に螺合する
+        feature: 与第1螺纹部螺合
+        structure_terms:
+          - second_threaded_portion_threadedly_engages_first_threaded_portion
+      - id: JP-C1-F34
+        source_clause_quote: 第２ねじ部を有する
+        feature: 具有第2螺纹部
+        structure_terms:
+          - adjusted_part_has_second_threaded_portion
+      - id: JP-C1-F35
+        source_clause_quote: 被調整部が設けられ、
+        feature: 设有被调整部
+        structure_terms:
+          - adjusted_part
+      - id: JP-C1-F36
+        source_clause_quote: 前記調整部は、前記ドライブ軸及び前記リール本体に対して前記第２外輪部を前記第１軸線回りに回転させたときに、
+        feature: 所述调整部的情形为：使第2外轮部相对于驱动轴及卷线器主体绕第1轴线旋转时
+        structure_terms:
+          - second_outer_ring_relative_rotation_about_first_axis_to_drive_shaft_and_reel_body
+          - adjustment_part
+        term_doubts:
+          - term: second_outer_ring_relative_rotation_about_first_axis_to_drive_shaft_and_reel_body
+            problem: 该用语描述第2外轮部相对于驱动轴及卷线器主体的旋转运动，而非部件之间的连接关系
+      - id: JP-C1-F37
+        source_clause_quote: 前記第１ねじ部と前記第２ねじ部との協働によって、前記リール本体に対して前記ドライブ軸を前記第１軸線方向に相対移動させる
+        feature: 通过第1螺纹部与第2螺纹部的协作，使驱动轴相对于卷线器主体沿第1轴线方向移动
+        structure_terms:
+          - first_and_second_threaded_portions_cooperate_to_move_drive_shaft_axially_relative_to_reel_body
+      - id: JP-C1-F38
+        source_clause_quote: 、魚釣用リール。
+        feature: 钓鱼用卷线器
+        structure_terms:
+          - fishing_reel
+        term_doubts:
+          - term: fishing_reel
+            problem: 钓鱼用卷线器是权利要求保护的整机，而非整机中的零件

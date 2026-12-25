@@ -1,0 +1,449 @@
+knowledge:
+  - record_id: DK-MAN-144
+    kind: mechanism
+    statement: 滑行时，导向部使第一棘齿与第二棘齿脱离啮合。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: In accordance with a fifth aspect of the present invention, the bicycle hub according to the first aspect is configured so that the guiding portion is configured so as to release a meshing engagement between the at least one first ratchet tooth and the at least one second ratchet tooth while coasting.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-145
+    kind: mechanism
+    statement: 偏置件随轮毂壳旋转时，其与第一棘轮件之间的摩擦扭矩产生第二推力，使第一棘轮件接触导向部并脱离第二棘轮件。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: In accordance with a tenth aspect of the present invention, the bicycle hub according to the ninth aspect is configured so that the biasing member is configured to rotate with the hub shell, and so that the first ratchet member contacts the guiding portion and disengages from the second ratchet member by a second thrust force caused by friction torque between the biasing member and the first ratchet member while coasting.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 滑行时，偏置件随轮毂壳旋转
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-146
+    kind: mechanism
+    statement: 偏置件对第一棘轮件施加轴向偏置，使其朝向第二棘轮件。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The biasing member biases the first ratchet member in an axial direction toward the second ratchet member.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-147
+    kind: mechanism
+    statement: 滑行时，当链轮支撑体相对轮毂壳停止转动或沿非驱动方向转动，第一棘轮件沿轴向朝轮毂壳移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: As explained later, during coasting, the first ratchet member 31 is moved in an axial direction D 2 toward the hub shell 16 when the sprocket support body 30 stops rotating or moves in a non-driving rotational direction relative to the hub shell 16 .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: during coasting; when the sprocket support body stops rotating or moves in a non-driving rotational direction relative to the hub shell
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-148
+    kind: mechanism
+    statement: 导向部沿至少周向延伸，其第二表面为相对转动轴线的螺旋面且比第一表面倾角更缓，两者形成钝角；滑行时导向部将第一棘轮件导向轮毂壳。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The first helical spline 44 has a first surface 44 a that extends helically with respect to the rotational axis A.
+      - source: US14159735#description
+        text: The outer peripheral surface 42 of the sprocket support body 30 also has a guiding portion 46 that is configured to guide the first ratchet member 31 toward the hub shell 16 while coasting (also called freewheeling).
+      - source: US14159735#description
+        text: The guiding portion 46 extends in at least a circumferential direction with respect to the sprocket support body 30 .
+      - source: US14159735#description
+        text: The guiding portion 46 has a second surface 46 a that extends helically with respect to the rotational axis A, but at a shallower angle than the first surface 44 a .
+      - source: US14159735#description
+        text: Thus, the second surface 46 a is arranged to define an obtuse angle with the first surface 44 a .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: while coasting
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-149
+    kind: mechanism
+    statement: 第一棘轮构件通过第二螺旋花键与第一螺旋花键的啮合，在塔基支撑体施加的顺时针第一推力作用下，可相对塔基支撑体沿轴向移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The first ratchet member 31 is movably mounted in the axial direction D 1 with respect to the sprocket support body 30 via the second helical spline 54 engaging the first helical spline 44 while driving by a first thrust force applied from the sprocket support body 30 in a clockwise direction about the rotational axis A as viewed along from the freewheel side of the bicycle hub 10 .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 从自行车轮毂的飞轮侧沿轴向观察，塔基支撑体施加顺时针方向的第一推力时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-150
+    kind: tolerance
+    statement: 第一棘轮齿与第二棘轮齿之间设有周向间隙 P，使第一棘轮构件能相对轮毂壳和第二棘轮构件转动，并在啮合位置与分离位置之间轴向移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - CN201410166652.2#description
+    source_quotes:
+      - source: CN201410166652.2#description
+        text: "如图9所示，第一棘轮齿52和第二棘轮齿62的尺寸被设计成：使两者之间形成周向间隙P。以这种方式，第一棘轮构件31能相对于轮毂外壳16和第二棘轮构件32旋转，使第一棘轮构件31能在接合位置和松开位置之间轴向移动。"
+    source_basis:
+      texts:
+        CN201410166652.2#description: c6ec8df03614
+    conditions: 按中国文本录入，德国文本相同；美国文本此处把间隙写在两组螺旋花键之间
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-151
+    kind: mechanism
+    statement: 在塔基支撑体处于未施加扭矩的静止位置时，偏压构件使第一棘齿与第二棘齿保持驱动啮合。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: With the sprocket support body 30 in a rest position (i.e., no torque being applied thereto), the biasing member 34 maintains the first ratchet teeth 52 of the first ratchet member 31 in driving engagement with the second ratchet teeth 62 of the second ratchet member 32 .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 塔基支撑体处于静止位置（即未施加扭矩）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-152
+    kind: mechanism
+    statement: 施加滑行扭矩时，偏压构件与第一棘轮构件之间的摩擦力矩使第一棘轮构件稍作周向转动并沿导向部的第二表面滑动，产生第二推力使第一棘齿脱离第二棘齿。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: When a coasting torque is applied to the sprocket support body 30 , the first ratchet member 31 rotates a little bit in a circumferential direction and slides along the second surface 46 a of the guiding portion 46 due to the friction torque between the biasing member 34 and the first ratchet member 31 so that the first ratchet teeth 52 move out of contact with the second ratchet teeth 62 .
+      - source: US14159735#description
+        text: The first ratchet member 31 contacts the guiding portion 46 and disengages from the second ratchet member 32 by a second thrust force caused by friction torque between the biasing member 34 and the first ratchet member 31 while coasting.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 滑行扭矩施加到塔基支撑体时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-153
+    kind: mechanism
+    statement: 滑行时，第一棘轮构件的螺旋花键抵靠塔基支撑体第二螺旋花键的第二表面，产生滑行推力，使第一棘轮构件克服偏压构件的力移动，第一棘齿与第二棘齿不接触。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The first helical spline 54 of the first ratchet member 31 abuts the second surface 46 a of the second helical spline 46 of the sprocket support body 30 by the sliding torque.
+      - source: US14159735#description
+        text: Then a coasting thrust force arises so that the first ratchet member 31 moves against the force of the biasing member 34 .
+      - source: US14159735#description
+        text: As a result, the first ratchet teeth 52 of the first ratchet member 31 do not contact the second ratchet teeth 62 of the second ratchet member 32 during coasting.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-154
+    kind: mechanism
+    statement: 滑行时第一棘轮构件持续在偏压构件与第二棘轮构件的齿面之间滑动，因此从驱动或静止位置向轮毂壳方向轴向移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: During coasting, the first ratchet member 31 constantly slides between the biasing member 34 and the toothed surface of the second ratchet member 32 .
+      - source: US14159735#description
+        text: Thus, during coasting (i.e., freewheeling), the first ratchet member 31 substantially moves in the axial direction D 2 toward the hub shell 16 from the driving or rest position.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 滑行（自由轮）时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-155
+    kind: mechanism
+    statement: 驱动时，第一棘轮构件的第二螺旋花键沿塔基支撑体外周面上第一螺旋花键的第一表面轴向滑动，偏压构件将第一棘轮构件向第二棘轮构件偏压，使第一棘齿与第二棘齿啮合。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: However, during driving when the sprocket support body 30 is rotated in the driving direction, the second helical spline 54 of the first ratchet member 31 slides axially along the first surface 44 a of the first helical spline 44 on the outer peripheral surface 42 of the sprocket support body 30 in the axial direction D 1 of the bicycle hub 10 .
+      - source: US14159735#description
+        text: The first ratchet member 31 is biased towards the second ratchet member 32 by the biasing member 34 in the axial direction D 1 of the bicycle hub 10 .
+      - source: US14159735#description
+        text: When the driving torque is applied to the sprocket support body 30 , the first ratchet teeth 52 of the first ratchet member 31 and the second ratchet teeth 62 of the second ratchet member 32 are meshed so that the hub shell rotates with the sprocket support body 30 .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 塔基支撑体沿驱动方向旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-156
+    kind: mechanism
+    statement: 随着驱动力矩升高，第一棘轮构件与第二棘轮构件之间的啮合增强。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: Thus, as the driving torque rises, the mesh engagement between the first ratchet member 31 and the second ratchet member 32 becomes stronger.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 驱动力矩施加于塔基支撑体时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-157
+    kind: failure_mode
+    statement: 第二棘轮构件在轴向浮动，以避免其与塔基支撑体和第一棘轮构件啮合不良。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    severity: null
+    required_measure: 将第二棘轮构件设置成在轴向浮动
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The second ratchet member 32 is also arranged to float in the axial direction to prevent an imperfect mesh with the sprocket support body 30 and the first ratchet member 31 .
+      - source: US14159735#description
+        text: The second ratchet member 32 is also arranged to float in the axial direction to prevent an imperfect mesh with the sprocket support body 30 and the first ratchet member 31 .
+        measure: true
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-158
+    kind: mechanism
+    statement: 塔基的外周面设有导向部，该导向部构造成在滑行时引导第一棘轮件朝轮毂壳方向移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The outer peripheral surface of the sprocket support body has a guiding portion configured to guide the first ratchet member toward the hub shell while coasting.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-159
+    kind: mechanism
+    statement: 在驱动时，第一棘轮件通过第二螺旋花键与第一螺旋花键的啮合，在由塔基施加第一推力的情况下相对于塔基沿轴向可移动地安装。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: In accordance with a third aspect of the present invention, the bicycle hub according to the first aspect is configured so that the first ratchet member is movably mounted in an axial direction with respect to the sprocket support body via the second helical spline engaging the first helical spline while driving by a first thrust force applied from the sprocket support body.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 驱动时由塔基施加第一推力
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-160
+    kind: mechanism
+    statement: 偏压件将第一棘轮件沿轴向朝第二棘轮件偏压。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The biasing member 34 biases the first ratchet member 31 in an axial direction D 1 toward the second ratchet member 32 .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-161
+    kind: mechanism
+    statement: 在所示实施例中，偏压件例如为压缩弹簧。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: The biasing member 34 is, for example, a compression spring in the illustrated embodiment.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 所示实施例中
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-162
+    kind: mechanism
+    statement: 优选地，偏压件构造成随轮毂壳一起转动。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: Preferably, the biasing member 34 is configured to rotate with the hub shell 16 .
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 优选
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-163
+    kind: mechanism
+    statement: 轮毂壳接合部与轮毂壳中的一方设有至少一个沿径向延伸的凸起，另一方设有与所述至少一个凸起接合的至少一个凹槽。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: Preferably, as in the illustrated embodiment, one of the hub shell engagement portion 64 and the hub shell 16 includes at least one protrusion extending radially and the other of the hub shell engagement portion 64 and the hub shell 16 includes at least one recess that is engaged with the at least one protrusion.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 优选地，如所示实施例
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-164
+    kind: mechanism
+    statement: 在所示实施例中，轮毂壳接合部由多个凸起限定，轮毂壳包括多个凹槽；通过该接合，第二棘轮构件随轮毂壳转动，并可沿旋转轴相对轮毂壳轴向滑动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US14159735#description
+    source_quotes:
+      - source: US14159735#description
+        text: In the illustrated embodiment, the hub shell engagement portion 64 is defined by a plurality of protrusions and the hub shell 16 includes a plurality of recess 16 d .
+      - source: US14159735#description
+        text: In this way, the second ratchet member 32 rotates with the hub shell 16 , but can also slide axially with respect to the hub shell 16 along the rotational axis A.
+    source_basis:
+      texts:
+        US14159735#description: 780da8cc05c7
+    conditions: 在所示实施例中
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null

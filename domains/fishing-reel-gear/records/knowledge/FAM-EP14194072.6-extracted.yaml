@@ -1,0 +1,880 @@
+knowledge:
+  - record_id: DK-MAN-099
+    kind: mechanism
+    statement: 现有技术通过减小驱动齿轮与小齿轮的模数来增加齿数，从而缩短传到手柄的振动周期并提升转动手感；但振动周期对手柄转速保持不变，结果传到手柄的是单调振动。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: In such a well-known fishing reel, the number of teeth of the drive gear is increased by reducing the module of the drive gear and that of the pinion gear. Accordingly, the period of vibration to be transmitted to the handle is reduced, and the rotational feeling is enhanced.
+      - source: EP14194072.6#description
+        text: Therefore, the period of vibration becomes constant with respect to the rotation speed of the handle. In other words, monotonous vibrations are transmitted to the handle.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-100
+    kind: mechanism
+    statement: 在驱动齿轮的至少一部分轮齿上，将压力角、节距、扭转角、齿形形状或齿线形状中的特征设为与其余轮齿不同，可把啮合振动的波形调整为不规则；这样传到手柄的振动成为复杂组合，可得到类似物体沿丝或天鹅绒等纤维表面滑动时的质感振动，从而进一步提升手柄转动手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part is configured to regulate the waveform in the irregular pattern by causing at least one feature of the drive gear teeth to be different from the remainder of the drive gear teeth, the at least one feature being selected from the group consisting of a pressure angle, a pitch, a torsion angle, a tooth profile shape and a tooth trace shape.
+      - source: EP14194072.6#description
+        text: Thus, vibrations transmitted to the handle are a complicated combination of vibrations. It is thereby possible to obtain texture vibrations that are just like vibrations to be produced when a given object is slid along the surface of a texture made of fibers (e.g., silk or velvet). Consequently, it is possible to further enhance the rotational feeling to be transmitted to the handle in the fishing reel.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-101
+    kind: mechanism
+    statement: 让至少一个轮齿的压力角与其他轮齿不同，可以较为容易地把振动波形设为不规则。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part may be configured to regulate the waveform in the irregular pattern by having the at least one of the drive gear teeth be different from the remainder of the drive gear teeth with respect to at least the pressure angle. According to the structure, the waveform can be relatively easily set in the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-102
+    kind: mechanism
+    statement: 让至少一个轮齿的节距与其他轮齿不同，可通过改变节距来改变振动的周期和振幅，从而把波形变为不规则。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part may be configured to regulate the waveform in the irregular pattern by having the at least one of the drive gear teeth be different from the remainder of the drive gear teeth with respect to at least the pitch. According to the structure, the period and the amplitude of vibration can be changed by changing the pitch. The waveform can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-103
+    kind: mechanism
+    statement: 让至少一个轮齿的扭转角与其他轮齿不同，可通过改变扭转角来改变振动的周期和振幅，从而把波形变为不规则。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part may be configured to regulate the waveform in the irregular pattern by having the at least one of the drive gear teeth be different from the remainder of the drive gear teeth with respect to at least the torsion angle. According to the structure, the period and the amplitude of vibration can be changed by changing the torsion angle. The waveform can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-104
+    kind: mechanism
+    statement: 让至少一个轮齿的齿形形状与其他轮齿不同，可通过改变齿形形状来改变振动的周期和振幅，从而把波形变为不规则。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part may be configured to regulate the waveform in the irregular pattern by havnig the at least one of the drive gear teeth be different from the remainder of the drive gear teeth with respect to at least the tooth profile shape. According to the structure, the period and the amplitude of vibration can be changed by changing the tooth profile shape. The waveform can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-105
+    kind: mechanism
+    statement: 让至少一个轮齿的齿线形状与其他轮齿不同，可通过改变齿线形状来改变振动的周期和振幅，从而把波形变为不规则。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part may be configured to regulate the waveform in the irregular pattern by having the at least one of the drive gear teeth be different from remainder of the drive gear teeth with respect to at least the tooth trace shape. According to the structure, the period and the amplitude of vibration can be changed by changing the tooth trace shape. The waveform can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-106
+    kind: mechanism
+    statement: 纺车轮驱动齿轮的轮齿采用形成于齿轮本体外周侧侧面的面齿轮齿时，可进一步提升传递到手柄的转动手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - JP2013259045#description
+    source_quotes:
+      - source: JP2013259045#description
+        text: "駆動ギア歯は、ギア本体の外周側の側面に形成されるフェースギア歯を含んでもよい。この場合には、スピニングリールのハンドルに伝わる回転フィーリングをさらに向上させることができる。"
+    source_basis:
+      texts:
+        JP2013259045#description: 168631cdca09
+    conditions: 纺车轮；欧洲文本的概述把位置写成外周面，与它自己的实施例不一致，按日本文本录入
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-107
+    kind: mechanism
+    statement: 驱动齿轮的轮齿采用形成于齿轮本体外周面的直齿或斜齿时，可进一步提升双轴承卷线器的手柄转动手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The drive gear teeth may include either spur teeth or helical teeth formed on the outer peripheral surface of the gear body. According to the structure, it is possible to further enhance the rotational feeling to be transmitted to the handle in a dual-bearing reel.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-108
+    kind: mechanism
+    statement: 通过使至少一个面齿轮齿在压力角、节距、扭转角、齿廓形状和齿线形状中的至少一项特征上不同于其余面齿轮齿，波形调节部以不规则模式调节振动波形。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: Specifically, as depicted with dashed two-dotted lines in FIG. 5 , the at least one waveform regulating part 16 regulates the waveform WS in the irregular pattern by causing at least one of the face gear teeth 11c to be different from the rest of the face gear teeth 11c regarding at least one feature selected from the group including a pressure angle PA, a pitch PE, a torsion (or helix) angle TA, a tooth profile shape TS and a tooth trace shape TLS.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-109
+    kind: material
+    statement: 纺车轮的驱动齿轮通过例如铝合金的锻造与驱动轴一体形成。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The drive gear 11 is integrally formed with the drive shaft 10 by forging of, for instance, aluminum alloy.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 纺车轮实施例，与驱动轴一体形成时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-110
+    kind: mechanism
+    statement: 波形调节部通过使一部分端面齿轮齿的齿形形状与其他端面齿轮齿不同而形成。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: In the first exemplary embodiment, the at least one waveform regulating part 16 is formed by causing a part of the face gear teeth 11 c to be different from the rest of the face gear teeth 11c regarding the tooth profile shape TS.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 第一实施例
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-111
+    kind: material
+    statement: 转子由轻金属合金制成，例如镁合金或铝合金。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The rotor 3 is made of, for instance, light metal alloy such as magnesium alloy or aluminum alloy.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-112
+    kind: material
+    statement: 双轴承卷线器的驱动齿轮由不锈钢合金制成，可采用压铸、轧制等方式成形。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: For example, the drive gear 131 is formed by die casting, rolling or so forth, stainless alloy.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 双轴承卷线器实施例
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-113
+    kind: mechanism
+    statement: 单向离合器使驱动轴只能沿钓鱼线卷绕方向旋转。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The drive shaft 130 is rotatable only in the fishing-line winding direction by a one-way clutch 140 mounted to the first boss 106c of the reel unit 101.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 单向离合器安装于卷线器单元的第一凸台
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-114
+    kind: mechanism
+    statement: 棘轮同时作为承受拖曳机构拖曳力的拖曳受件和使离合器机构从分离状态复位到接合状态的离合器复位机构。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: As illustrated in FIG. 9 , a ratchet wheel 136, functioning as a drag receiver member for receiving drag force of the drag mechanism 121, is mounted to the drive shaft 130, while being unitarily rotatable therewith.
+      - source: EP14194072.6#description
+        text: The ratchet wheel 136 functions not only as the drag receiver member but also as a clutch return mechanism for returning the clutch mechanism from a clutch-off state to a clutch-on state.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-115
+    kind: mechanism
+    statement: 第二齿轮与第一齿轮啮合，并随手柄旋转使排线机构左右往复运动。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The second gear 134 is meshed with the first gear 133.
+      - source: EP14194072.6#description
+        text: The second gear 134 reciprocates the right and left the level wind mechanism 115 in conjunction with rotation of the handle 102.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-116
+    kind: mechanism
+    statement: 拖拽作动时，为使驱动齿轮顺畅打滑，在拖拽板与驱动齿轮之间安装第一拖拽垫圈，并在驱动齿轮与棘轮之间安装第二拖拽垫圈。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: To smoothly slip the drive gear 131 in drag actuation, a first drag washer 141 a is mounted between the drag plate 137 and the drive gear 131, whereas a second drag washer 141b is mounted between the drive gear 131 and the ratchet wheel 136.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 拖拽作动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-117
+    kind: mechanism
+    statement: 驱动齿轮至少一个第一齿面设有波形调节部，因此驱动齿轮带动小齿轮时，啮合中传到手柄的振动成为不同周期、不同振幅振动的复杂组合。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: At least one first tooth surface 131 d includes the waveform regulating part 119. Therefore, when the drive gear 131 rotates the pinion gear 132, vibrations transmitted to the handle 102 in meshing are a complicated combination of vibrations having waveforms with different periods and different amplitudes as represented in FIG. 6 .
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 驱动齿轮带动小齿轮时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-118
+    kind: mechanism
+    statement: 将波形WS设定为不规则模式，可获得类似物体沿纤维表面滑动时产生的纹理振动，并增强传递给手柄的旋转手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: Thus, the waveform WS is set in the irregular pattern and it is possible to obtain texture vibrations that are just like vibrations produced when a given object is slid along the surface of a texture made of fibers (e.g., silk or velvet). This enables the angler to feel that the rotational feeling transmitted to the handle 102 has been further enhanced in the dual- bearing reel 200.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 双轴承卷线器中
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-119
+    kind: mechanism
+    statement: 小齿轮齿数少于驱动齿轮，因此小齿轮的波形WS变化比驱动齿轮小，宜在齿数更多的驱动齿轮上设置至少一个波形调节部。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: It should be noted that the number of teeth of the pinion gear 12 (or 132) is less than that of the drive gear 11 (or 131). Hence, the waveform WS of the pinion gear 12 (or 132) varies less in comparison with the drive gear 11 (or 131). It is thus preferable to provide at least one waveform regulating part 16 (or 119) for the drive gear 11 (or 131) having the number of teeth greater than that of the pinion gear 12 (or 132).
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 小齿轮齿数少于驱动齿轮时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-120
+    kind: mechanism
+    statement: 为将波形WS调成不规则模式，可使至少一个面齿轮齿或螺旋齿在压力角、节距、扭转角、齿形形状和齿痕形状中的至少一项上不同于其余齿。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part 16 (or 119) may be arbitrarily set as long as it is configured to regulate the waveform WS in the irregular pattern by causing at least one of the face gear teeth 11c (or the helical teeth 131c) to be different from the rest of the face gear teeth 11 c (or the helical teeth 131 c) regarding at least one feature selected from the group consisting of the pressure angle PA, the pitch PE, the torsion angle TA, the tooth profile shape TS and the tooth trace shape TLS.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 在面齿轮齿或螺旋齿上设置波形调节部时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-121
+    kind: mechanism
+    statement: 鱼强烈拉线使线轴旋转力增大到超过拖拽机构设定的旋转阻力时，拖拽机构打滑，线轴及包括驱动齿轮的相关部分开始旋转；此时拖拽机构对线轴持续施加预定阻力即拖拽力。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: When the fishing line is strongly pulled by a fish and the rotational force of the spool 112 is increased, the rotational force to be transmitted therefrom exceeds a set rotational resistive force of the drag mechanism 121. Accordingly, a slip occurs in the drag mechanism 121, and the spool 112 and its relevant portions including the drive gear 131 start rotating. At this time, the drag mechanism 121 constantly applies predetermined resistive force, i.e., drag force to the spool 112.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 鱼强烈拉线、线轴旋转力增大时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-122
+    kind: mechanism
+    statement: 波形调节部通过使至少一个驱动齿轮齿在压力角、齿距、扭转角、齿形形状和齿线形状中的至少一个特征上与其他驱动齿轮齿不同，将与小齿轮啮合时产生的振动波形调节成不规则模式。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part 16 (or 119) is disposed on at least a part of the plural drive gear teeth 11 b (or 131b) and is configured to regulate the waveform WS of vibration produced in meshing with the pinion gear 12 (132) in the irregular pattern.
+      - source: EP14194072.6#description
+        text: The waveform regulating part 16 (or 119) is configured to regulate the waveform WS in the irregular pattern by causing at least one of the drive gear teeth 11 b (or 131 b) to be different from the rest of the drive gear teeth 11 b (or 131b) regarding at least one feature selected from the group consisting of the pressure angle PA, the pitch PE, the torsion angle TA, the tooth profile shape TS and the tooth trace shape TLS.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 与小齿轮啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-123
+    kind: mechanism
+    statement: 传递到手柄的振动成为复杂的振动组合，能获得像物体沿纤维（如丝或天鹅绒）表面滑动时产生的质感振动，并提高旋转手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: Thus, vibrations transmitted to the handle 1 (or 102) are a complicated combination of vibrations. It is thereby possible to obtain texture vibrations that are just like vibrations produced when a given object is slid along the surface of a texture made of fibers (e.g., silk or velvet). Consequently, it is possible to further enhance the rotational feeling to be transmitted to the handle 1 (or 102) in the spinning reel 100 (or the dual-bearing reel 200).
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 在纺车式绕线轮或双轴承绕线轮中
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-124
+    kind: mechanism
+    statement: 通过使至少一个驱动齿轮齿至少在压力角上与其他驱动齿轮齿不同，可较容易地将振动波形设定为不规则模式。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: (B) The waveform regulating part 16 (or 119) may be configured to regulate the waveform WS in the irregular pattern by causing at least one of the drive gear teeth 11 b (or 131 b) to be different from the rest of the drive gear teeth 11 b (or 131 b) regarding at least the pressure angle PA. According to the structure, the waveform WS can be relatively easily set in the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-126
+    kind: mechanism
+    statement: 在双轴承绕线轮中，驱动齿轮齿包含形成于齿轮主体外周面上的直齿或斜齿时，可进一步提高传递到手柄的旋转手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: (H) The drive gear teeth 131 b may include either spur teeth or the helical teeth 131 c formed on the outer peripheral surface of the gear body 131 a. According to the structure, it is possible to further enhance the rotational feeling transmitted to the handle 102 in the dual- bearing reel 200.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 在双轴承绕线轮中
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-127
+    kind: mechanism
+    statement: 小齿轮的波形调节部通过使至少一个轮齿在压力角、节距、扭转角、齿形形状和齿线形状中的至少一项特征上不同于其余轮齿，以不规则模式调节啮合时产生的振动波形；由此，传递到手柄的振动成为复杂组合，可能获得类似物体沿丝或天鹅绒等纤维表面滑动时产生的质感振动，并可能进一步提升传递到手柄的旋转手感。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform regulating part is configured to regulate the waveform in the irregular pattern by having at least one feature of the pinion gear teeth be different from the rest of the pinion gear teeth, the at least one feature being selected from the group consisting of a pressure angle, a pitch, a torsion angle, a tooth profile shape and a tooth trace shape.
+      - source: EP14194072.6#description
+        text: According to the pinion gear, the waveform regulating part has at least one of the pinion gear teeth different from the rest of the pinion gear teeth regarding at least one feature selected from the group consisting of the pressure angle, the pitch, the torsion angle, the tooth profile shape and the tooth trace shape. Thus, vibrations to be transmitted to a handle are a complicated combination of vibrations. It is thereby possible to obtain texture vibrations that are just like vibrations to be produced when a given object is slid along the surface a texture made of fibers (e.g., silk or velvet). Consequently, it is possible to further enhance rotational feeling transmitted to the handle in the fishing reel.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-128
+    kind: mechanism
+    statement: 将驱动齿轮与小齿轮啮合时产生的振动波形设为不规则模式时，传递到手柄的振动会成为复杂组合；由此可能获得如同物体沿丝或绒等纤维表面滑动时产生的质感振动。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: According to the present invention, the waveform of vibration to be produced in meshing between the drive gear and the pinion gear is set in the irregular pattern. Thus, vibrations transmitted to the handle are a complicated combination of vibrations. It is thereby possible to obtain texture vibrations that are just like vibrations to be produced when a given object is slid along the surface of a texture made of fibers (e.g., silk or velvet).
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 驱动齿轮与小齿轮啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-129
+    kind: mechanism
+    statement: 通过有意使至少一个面齿轮齿在至少一项齿轮规格上不同于其余面齿轮齿，即有意在至少一个面齿轮齿的该齿轮规格与其余面齿轮齿之间产生误差（差异），形成波形调节部；该波形调节部以不规则模式调节振动波形。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: Unlike this precision, the waveform regulating part 16 is formed by purposefully causing at least one of the face gear teeth 11c to be different from the rest of the face gear teeth 11c regarding at least one gear specification, in other words, by purposefully producing an error (difference) between the at least one gear specification for at least one of the face gear teeth 11 c and that for the rest of the face gear teeth 11c.
+      - source: EP14194072.6#description
+        text: Specifically, as depicted with dashed two-dotted lines in FIG. 5 , the at least one waveform regulating part 16 regulates the waveform WS in the irregular pattern by causing at least one of the face gear teeth 11c to be different from the rest of the face gear teeth 11c regarding at least one feature selected from the group including a pressure angle PA, a pitch PE, a torsion (or helix) angle TA, a tooth profile shape TS and a tooth trace shape TLS.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-130
+    kind: tolerance
+    statement: 在原文所举的驱动齿轮规格示例中，内径为21.4 mm。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    metric: 内径
+    value: 21.4
+    unit: mm
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: "For example, the gear specifications of the drive gear 11 are set as follows: the teeth number of 31; an outer diameter of 25. 9 mm; an inner diameter of 21.4 mm; and a reference offset of 6.5 mm."
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-131
+    kind: tolerance
+    statement: 在原文所举的驱动齿轮规格示例中，参考偏移量为6.5 mm。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    metric: 参考偏移量
+    value: 6.5
+    unit: mm
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: "For example, the gear specifications of the drive gear 11 are set as follows: the teeth number of 31; an outer diameter of 25. 9 mm; an inner diameter of 21.4 mm; and a reference offset of 6.5 mm."
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-132
+    kind: tolerance
+    statement: 在原文所举小齿轮规格示例中，小齿轮的模数为0.65 mm。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    metric: 模数
+    value: 0.65
+    unit: mm
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: "For example, the gear specifications of the pinion gear 12 are set as follows: a module of 0.65 mm; a pressure angle of 20; a teeth number of 6; an addendum modification coefficient of +0.5; and a torsion angle of 55 degrees."
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 原文所举小齿轮规格示例
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-133
+    kind: tolerance
+    statement: 在原文所举小齿轮规格示例中，小齿轮的齿顶高变位系数为+0.5。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    metric: 齿顶高变位系数
+    value: 0.5
+    unit: "1"
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: "For example, the gear specifications of the pinion gear 12 are set as follows: a module of 0.65 mm; a pressure angle of 20; a teeth number of 6; an addendum modification coefficient of +0.5; and a torsion angle of 55 degrees."
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 原文所举小齿轮规格示例
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-134
+    kind: mechanism
+    statement: 在至少一个第一齿面设置波形调节部时，驱动齿轮带动小齿轮旋转，啮合过程中传递到手柄的振动成为具有不同周期和不同振幅的波形的复杂组合；波形WS被设定为不规则模式，从而可能获得类似物体沿纤维表面滑动的质感振动。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: At least one first tooth surface 11 d is provided with the waveform regulating part 16. Therefore, when the drive gear 11 rotates the pinion gear 12, vibrations transmitted to the handle 1 during meshing are a complicated combination of vibrations having waveforms with different periods and different amplitudes as represented in FIG. 6 . Thus, the waveform WS is set in the irregular pattern and it is possible to obtain texture vibrations that are just like vibrations to be produced when a given object is slid along the surface of a texture made of fibers (e.g., silk or velvet).
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 至少一个第一齿面设有波形调节部，驱动齿轮使小齿轮旋转
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-135
+    kind: tolerance
+    statement: 在原文所举驱动齿轮示例中，驱动齿轮的节圆直径约为42 mm。
+    metric: 节圆直径
+    value: 42
+    unit: mm
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: the drive gear 131 is, for instance, a cylindrical gear with a module of roughly 1 and a teeth number of roughly 42. Therefore, the drive gear 131 has a pitch circle diameter (PCD) of roughly 42 mm.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 原文所举驱动齿轮示例：驱动齿轮为模数约1、齿数约42的圆柱齿轮
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-136
+    kind: mechanism
+    statement: 手柄沿卷线方向旋转时，驱动齿轮的第一齿面与小齿轮啮合。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The first tooth surface 131 d is configured to be meshed with the pinion gear 132 when the handle 102 is rotated in the fishing-line winding direction.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 手柄沿卷线方向旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-137
+    kind: mechanism
+    statement: 手柄沿放线方向旋转时，驱动齿轮的第二齿面与小齿轮啮合。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The second tooth surface 131e is configured to be meshed with the pinion gear 132 when the handle 102 is rotated in the fishing-line releasing direction.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 手柄沿放线方向旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-138
+    kind: mechanism
+    statement: 波形调节部通过有意使至少一个斜齿与其他斜齿在形状或齿距上不同，使驱动齿轮与小齿轮啮合时产生的振动波形呈不规则模式；具体可使至少一个斜齿在压力角、齿距、扭转角、齿形形状和齿向线形状中的至少一项上与其他斜齿不同。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The waveform WS is a waveform of vibration produced when the drive gear 131 is meshed with the pinion gear 132.
+      - source: EP14194072.6#description
+        text: As illustrated in FIG. 6 , the waveform regulating part 119 regulates the waveform WS in an irregular pattern.
+      - source: EP14194072.6#description
+        text: Unlike this precision, at least one waveform regulating part 119 is formed by purposefully causing at least one of the helical teeth 131c to be different from the rest of the helical teeth 131c regarding the shape or the pitch.
+      - source: EP14194072.6#description
+        text: Specifically, as depicted with dashed two-dotted lines in FIG, 10 , the at least one waveform regulating part 119 regulates the waveform WS in the irregular pattern by causing at least one of the helical teeth 131 c to be different from the rest of the helical teeth 131c regarding at least one feature selected from the group including the pressure angle PA, the pitch PE, the torsion (or helix) angle TA, the tooth profile shape TS and the tooth trace shape TLS.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: 驱动齿轮与小齿轮啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-139
+    kind: material
+    statement: 第一拖拽垫圈和第二拖拽垫圈均采用毛毡或石墨制造。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: The first and second drag washers 141 a and 141 b are made of felt or graphite.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-140
+    kind: mechanism
+    statement: 波形调节部可采用这样的结构：使至少一个驱动齿轮齿的齿距与其余驱动齿轮齿不同，以将波形调节为不规则模式；通过改变齿距，能够改变振动的周期和振幅。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: (C) The waveform regulating part 16 (or 119) may be configured to regulate the waveform WS in the irregular pattern by causing at least one of the drive gear teeth 11 b (or 131 b) to be different from the rest of the drive gear teeth 11 b (or 131 b) regarding at least the pitch PE. According to the structure, the period and the amplitude of vibration can be changed by changing the pitch PE. The waveform WS can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-141
+    kind: mechanism
+    statement: 波形调节部可采用这样的结构：使至少一个驱动齿轮齿的扭转角与其余驱动齿轮齿不同，以将波形调节为不规则模式；通过改变扭转角，能够改变振动的周期和振幅。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: (D) The waveform regulating part 16 (or 119) may be configured to regulate the waveform WS in the irregular pattern by causing at least one of the drive gear teeth 11 b (or 131 b) to be different from the rest of the drive gear teeth 11 b (or 131 b) regarding at least the torsion angle TA. According to the structure, the period and the amplitude of vibration can be changed by changing the torsion angle TA. The waveform WS can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-142
+    kind: mechanism
+    statement: 波形调节部可采用这样的结构：使至少一个驱动齿轮齿的齿形形状与其余驱动齿轮齿不同，以将波形调节为不规则模式；通过改变齿形形状，能够改变振动的周期和振幅。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: (E) The waveform regulating part 16 (or 119) may be configured to regulate the waveform WS in the irregular pattern by causing at least one of the drive gear teeth 11 b (or 131 b) to be different from the rest of the drive gear teeth 11 b (or 131 b) regarding at least the tooth profile shape TS. According to the structure, the period and the amplitude of vibration can be changed by changing the tooth profile shape TS. The waveform WS can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-143
+    kind: mechanism
+    statement: 波形调节部可采用这样的结构：使至少一个驱动齿轮齿的齿线形状与其余驱动齿轮齿不同，以将波形调节为不规则模式；通过改变齿线形状，能够改变振动的周期和振幅。
+    applies_to:
+      component_slots:
+        - gear_mesh
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - EP14194072.6#description
+    source_quotes:
+      - source: EP14194072.6#description
+        text: (F) The waveform regulating part 16 (or 119) may be configured to regulate the waveform WS in the irregular pattern by causing at least one of the drive gear teeth 11 b (or 131 b) to be different from the rest of the drive gear teeth 11 b (or 131 b) regarding at least the tooth trace shape TLS. According to the structure, the period and the amplitude of vibration can be changed by changing the tooth trace shape TLS. The waveform WS can be thereby changed into the irregular pattern.
+    source_basis:
+      texts:
+        EP14194072.6#description: be92f77c1600
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null

@@ -1,0 +1,234 @@
+doc_id: TW107126649
+family_id: FAM-US16113535
+country: TW
+patent_right_type: invention
+publications:
+  - TWI771463B
+  - TW201914417A
+effective_publication: TWI771463B
+text_language: zh
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - gear_mesh
+source_url: https://patents.google.com/patent/TWI771463B/zh
+raw_file: common/raw/patents/TWI771463B.zh.eb7444af.html
+rights:
+  - countries:
+      - TW
+    public_source_status: UNKNOWN
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源没有给出法律状态（2026-12-25）
+total_claims_count: 3
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: TW-C1-F1
+        source_clause_quote: 一種釣具用捲線器，其具備：
+        feature: 一种钓具用卷线器，其具备后列部件。
+        structure_terms:
+          - fishing_reel
+        term_doubts:
+          - term: fishing_reel
+            problem: 钓具用卷线器是权利要求保护的整机，不是其中的零件
+      - id: TW-C1-F2
+        source_clause_quote: 捲線器本體，
+        feature: 卷线器本体。
+        structure_terms:
+          - reel_body
+      - id: TW-C1-F3
+        source_clause_quote: 其具有手柄；
+        feature: 卷线器本体具有手柄。
+        structure_terms:
+          - reel_body_has_handle
+      - id: TW-C1-F4
+        source_clause_quote: 驅動軸，
+        feature: 驱动轴。
+        structure_terms:
+          - drive_shaft
+      - id: TW-C1-F5
+        source_clause_quote: 其可繞第1軸線旋轉地支持於上述捲線器本體
+        feature: 驱动轴可绕第1轴线旋转地支撑于卷线器本体。
+        structure_terms:
+          - drive_shaft_rotatably_supported_on_reel_body
+      - id: TW-C1-F6
+        source_clause_quote: 並且連結於上述手柄；
+        feature: 驱动轴还连结于手柄。
+        structure_terms:
+          - drive_shaft_connected_to_handle
+      - id: TW-C1-F7
+        source_clause_quote: 驅動齒輪，
+        feature: 驱动齿轮。
+        structure_terms:
+          - drive_gear
+      - id: TW-C1-F8
+        source_clause_quote: 其形成於上述驅動軸；
+        feature: 驱动齿轮形成于驱动轴。
+        structure_terms:
+          - drive_gear_formed_on_drive_shaft
+      - id: TW-C1-F9
+        source_clause_quote: 小齒輪，
+        feature: 小齿轮。
+        structure_terms:
+          - pinion
+      - id: TW-C1-F10
+        source_clause_quote: 其嚙合於上述驅動齒輪
+        feature: 小齿轮啮合于驱动齿轮。
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: TW-C1-F11
+        source_clause_quote: 並且隨著上述驅動軸之旋轉而繞
+        feature: 小齿轮随着上述驱动轴之旋转而转动。
+        structure_terms:
+          - pinion_rotates_with_drive_shaft_rotation
+      - id: TW-C1-F12
+        source_clause_quote: 與上述第1軸線交叉
+        feature: 上述第2轴线与上述第1轴线交叉。
+        structure_terms:
+          - second_axis_crosses_first_axis
+      - id: TW-C1-F13
+        source_clause_quote: 之第2軸線旋轉；
+        feature: 小齿轮绕上述第2轴线旋转。
+        structure_terms:
+          - pinion_rotates_about_second_axis
+      - id: TW-C1-F14
+        source_clause_quote: 及軸承，
+        feature: 轴承。
+        structure_terms:
+          - bearing
+      - id: TW-C1-F15
+        source_clause_quote: 其設置於上述驅動軸與上述捲線器本體之間，
+        feature: 轴承设置于驱动轴与卷线器本体之间。
+        structure_terms:
+          - bearing_between_drive_shaft_and_reel_body
+      - id: TW-C1-F16
+        source_clause_quote: 且支持上述驅動軸使之可繞上述第1軸線旋轉；
+        feature: 轴承支持驱动轴，使之可绕第1轴线旋转。
+        structure_terms:
+          - bearing_rotatably_supports_drive_shaft
+      - id: TW-C1-F17
+        source_clause_quote: 上述軸承具備：內輪，
+        feature: 轴承具备内轮。
+        structure_terms:
+          - bearing_comprises_inner_ring
+      - id: TW-C1-F18
+        source_clause_quote: 其於內周面之至少一部分具有
+        feature: 内轮于内周面之至少一部分具有内侧轴承面。
+        structure_terms:
+          - inner_bearing_surface_on_part_of_inner_periphery
+      - id: TW-C1-F19
+        source_clause_quote: 與上述驅動軸接觸之內側軸承面；
+        feature: 内侧轴承面与上述驱动轴接触。
+        structure_terms:
+          - inner_bearing_surface_contacts_drive_shaft
+      - id: TW-C1-F20
+        source_clause_quote: 及外輪，
+        feature: 上述轴承还包括外轮。
+        structure_terms:
+          - bearing_comprises_outer_ring
+        term_doubts:
+          - term: bearing_comprises_outer_ring
+            problem: 外轮是轴承的组成部分，引文表述的是组成关系而非连接关系
+      - id: TW-C1-F21
+        source_clause_quote: 其於外周面之至少一部分具有
+        feature: 外轮于外周面之至少一部分具有外侧轴承面。
+        structure_terms:
+          - outer_bearing_surface_on_part_of_outer_periphery
+      - id: TW-C1-F22
+        source_clause_quote: 與上述捲線器本體接觸之外側軸承面；
+        feature: 外侧轴承面与上述卷线器本体接触。
+        structure_terms:
+          - outer_bearing_surface_contacts_reel_body
+      - id: TW-C1-F23
+        source_clause_quote: 且上述外輪具備：第1外輪部，
+        feature: 外轮具备第1外轮部。
+        structure_terms:
+          - outer_ring_comprises_first_outer_ring_part
+      - id: TW-C1-F24
+        source_clause_quote: 其於與上述內輪之間保持滾動體；
+        feature: 第1外轮部于其与内轮之间保持滚动体。
+        structure_terms:
+          - first_outer_ring_part_holds_rolling_elements_with_inner_ring
+      - id: TW-C1-F25
+        source_clause_quote: 及第2外輪部，
+        feature: 上述外轮还包括第2外轮部。
+        structure_terms:
+          - outer_ring_comprises_second_outer_ring_part
+        term_doubts:
+          - term: outer_ring_comprises_second_outer_ring_part
+            problem: 第2外轮部是外轮的组成部分，引文表述的是组成关系而非连接关系
+      - id: TW-C1-F26
+        source_clause_quote: 其配置於上述第1外輪部與上述捲線器本體之間，
+        feature: 第2外轮部配置于第1外轮部与卷线器本体之间。
+        structure_terms:
+          - second_outer_ring_part_between_first_outer_ring_part_and_reel_body
+      - id: TW-C1-F27
+        source_clause_quote: 並嵌合於上述第1外輪部之外側；
+        feature: 第2外轮部还嵌合于第1外轮部之外侧。
+        structure_terms:
+          - second_outer_ring_part_fitted_outside_first_outer_ring_part
+      - id: TW-C1-F28
+        source_clause_quote: 於上述第2外輪部之外周面形成有上述外側軸承面，
+        feature: 于第2外轮部之外周面形成有外侧轴承面。
+        structure_terms:
+          - outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery
+        term_doubts:
+          - term: outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery
+            problem: 该用语描述外侧轴承面在第2外轮部上的形成位置，不是两个零件之间的连接
+      - id: TW-C1-F29
+        source_clause_quote: 並形成有
+        feature: 于上述第2外轮部之外周面还形成有调整部。
+        structure_terms:
+          - adjustment_part_formed_on_second_outer_ring_part_outer_periphery
+      - id: TW-C1-F30
+        source_clause_quote: 具有第1螺紋部之調整部；
+        feature: 调整部具有第1螺纹部。
+        structure_terms:
+          - adjustment_part_has_first_threaded_portion
+        term_doubts:
+          - term: adjustment_part_has_first_threaded_portion
+            problem: 引文限定调整部具有第1螺纹部，属于结构限定而非连接关系
+      - id: TW-C1-F31
+        source_clause_quote: 於上述捲線器本體設有被調整部，
+        feature: 于卷线器本体设有被调整部。
+        structure_terms:
+          - adjusted_part_installed
+          - on_reel_body
+      - id: TW-C1-F32
+        source_clause_quote: 該被調整部具有
+        feature: 被调整部具有第2螺纹部。
+        structure_terms:
+          - adjusted_part_has_second_threaded_portion
+        term_doubts:
+          - term: adjusted_part_has_second_threaded_portion
+            problem: 引文限定被调整部具有第2螺纹部，属于结构限定而非连接关系
+      - id: TW-C1-F33
+        source_clause_quote: 螺合於上述第1螺 紋部之第2螺紋部；
+        feature: 第2螺纹部螺合于上述第1螺纹部。
+        structure_terms:
+          - second_threaded_portion_threadedly_engages_first_threaded_portion
+      - id: TW-C1-F34
+        source_clause_quote: 於使上述第2外輪部相對於上述驅動軸及上述捲線器本體繞上述第1軸線旋轉時，
+        feature: 在使第2外轮部相对于驱动轴及卷线器本体绕第1轴线旋转时。
+        structure_terms:
+          - second_outer_ring_relative_rotation_about_first_axis_to_drive_shaft_and_reel_body
+        term_doubts:
+          - term: second_outer_ring_relative_rotation_about_first_axis_to_drive_shaft_and_reel_body
+            problem: 该用语描述第2外轮部的相对旋转条件，不是连接关系
+      - id: TW-C1-F35
+        source_clause_quote: 上述調整部藉由上述第1螺紋部與上述第2螺紋部之協作，使上述驅動軸相對於上述捲線器本體於上述第1軸線方向上相對移動。
+        feature: 上述调整部借由上述第1螺纹部与上述第2螺纹部之协作，使上述驱动轴相对于上述卷线器本体于上述第1轴线方向上相对移动。
+        structure_terms:
+          - adjustment_part_moves_drive_shaft_axially_via_threaded_cooperation
+        term_doubts:
+          - term: adjustment_part_moves_drive_shaft_axially_via_threaded_cooperation
+            problem: “轴向相对移动”未指明相对移动的参照物是卷线器本体

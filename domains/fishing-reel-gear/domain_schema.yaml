@@ -4,6 +4,7 @@ component_slots:
   - {id: main_shaft_axial_datum, name: "主轴轴向定位"}
   - {id: main_shaft_bearing_support, name: "主轴轴承支撑"}
   - {id: shim_adjustment, name: "垫片调隙"}
+  - {id: gear_mesh, name: "齿轮啮合"}
 
 structure_terms:
   - {id: body_with_lid, kind: "零件", name: "箱体与盖体组成的本体", synonyms: ["壳体与侧盖"], key: true}
@@ -17,6 +18,103 @@ structure_terms:
   - {id: shim_between_positioner_and_bearing, kind: "零件", name: "定位件与第1轴承之间的垫片", short_name: "垫片", synonyms: ["调整垫片"], includes: ["平垫圈", "弹性垫圈"], key: true}
   - {id: bearing_in_chassis_boss, kind: "位置", name: "第1轴承设于箱体一侧凸起部", short_name: "轴承设于凸起部", synonyms: [], key: true}
   - {id: handle_on_boss_side, kind: "位置", name: "手柄装于该凸起部一侧", short_name: "手柄在凸起部侧", synonyms: [], key: true}
+  - {id: reel_body, kind: 零件, name: 卷线器主体, key: true, candidate: true}
+  - {id: reel_body_has_handle, kind: 连接, name: 卷线器主体具有手柄, key: true, candidate: true}
+  - {id: drive_shaft, kind: 零件, name: 驱动轴, key: true, candidate: true}
+  - {id: drive_shaft_rotatably_supported_on_reel_body, kind: 连接, name: 驱动轴绕第一轴线可旋转地支撑于卷线器主体, key: true, candidate: true}
+  - {id: drive_shaft_connected_to_handle, kind: 连接, name: 驱动轴连结于手柄, key: true, candidate: true}
+  - {id: drive_gear, kind: 零件, name: 驱动齿轮, key: true, candidate: true}
+  - {id: drive_gear_formed_on_drive_shaft, kind: 连接, name: 驱动齿轮形成于驱动轴, key: true, candidate: true}
+  - {id: pinion, kind: 零件, name: 小齿轮, key: true, candidate: true}
+  - {id: pinion_meshes_with_drive_gear, kind: 连接, name: 小齿轮与驱动齿轮啮合, key: true, candidate: true}
+  - {id: pinion_rotates_about_crossing_second_axis_with_drive_shaft, kind: 功能, name: 小齿轮随驱动轴旋转而绕与第一轴线交叉的第二轴线旋转, key: true, candidate: true}
+  - {id: bearing, kind: 零件, name: 轴承, key: true, candidate: true}
+  - {id: bearing_between_drive_shaft_and_reel_body, kind: 位置, name: 轴承设于驱动轴与卷线器主体之间, key: true, candidate: true}
+  - {id: bearing_rotatably_supports_drive_shaft, kind: 功能, name: 轴承将驱动轴绕第一轴线可旋转地支撑, key: true, candidate: true}
+  - {id: inner_ring, kind: 零件, name: 内轮, key: true, candidate: true}
+  - {id: inner_bearing_surface_contacts_drive_shaft, kind: 连接, name: 内轮内周面至少一部分的内侧轴承面接触驱动轴, key: true, candidate: true}
+  - {id: outer_ring, kind: 零件, name: 外轮, key: true, candidate: true}
+  - {id: outer_bearing_surface_contacts_reel_body, kind: 连接, name: 外轮外周面至少一部分的外侧轴承面接触卷线器主体, key: true, candidate: true}
+  - {id: adjustment_part, kind: 零件, name: 调整部, key: true, candidate: true}
+  - {id: adjustment_part_on_inner_or_outer_periphery, kind: 位置, name: 调整部设于内周面及外周面中的至少任一者, key: true, candidate: true}
+  - {id: adjustment_part_moves_drive_shaft_axially, kind: 功能, name: 轴承相对驱动轴及卷线器主体移动时调整部使驱动轴相对卷线器主体沿第一轴线方向移动, key: true, candidate: true}
+  - {id: drive_gear_can_move_axially_toward_and_away_from_pinion, kind: 功能, name: 驱动齿轮能够沿第一轴线方向接近及远离小齿轮, key: true, candidate: true}
+  - {id: drive_gear_disposed_on_drive_shaft, kind: 连接, name: 驱动齿轮设于驱动轴, key: true, candidate: true}
+  - {id: inner_bearing_surface_touches_drive_shaft, kind: 连接, name: 内侧轴承面接触驱动轴, key: true, candidate: true}
+  - {id: inner_bearing_surface_on_part_of_inner_periphery, kind: 位置, name: 内侧轴承面设于内轮内周面的至少一部分, key: true, candidate: true}
+  - {id: outer_bearing_surface_touches_reel_body, kind: 连接, name: 外侧轴承面接触卷线器主体, key: true, candidate: true}
+  - {id: outer_bearing_surface_on_part_of_outer_periphery, kind: 位置, name: 外侧轴承面设于外轮外周面的至少一部分, key: true, candidate: true}
+  - {id: adjustment_part_configured_to_move_drive_shaft_in_first_axial_direction, kind: 功能, name: 调整部构造成在轴承与卷线器主体一体相对驱动轴移动或与驱动轴一体相对卷线器主体移动时使驱动轴相对卷线器主体沿第一轴向方向移动, key: true, candidate: true}
+  - {id: pinion_rotates_about_second_axis, kind: 功能, name: 小齿轮绕第二轴线旋转, key: true, candidate: true}
+  - {id: inner_ring_has_inner_bearing_surface, kind: 位置, name: 内轮具有内侧轴承面, key: true, candidate: true}
+  - {id: bearing_comprises_outer_ring, kind: 连接, name: 轴承包括外轮, key: true, candidate: true}
+  - {id: outer_ring_has_outer_bearing_surface, kind: 位置, name: 外轮具有外侧轴承面, key: true, candidate: true}
+  - {id: bearing_comprises_adjustment_part, kind: 连接, name: 轴承包括调整部, key: true, candidate: true}
+  - {id: second_axis_orthogonal_to_first_axis, kind: 位置, name: 第二轴线与第一轴线正交, key: true, candidate: true}
+  - {id: pinion_rotates_about_second_axis_when_drive_shaft_rotates, kind: 功能, name: 驱动轴旋转时小齿轮绕第二轴线旋转, key: true, candidate: true}
+  - {id: first_outer_ring_part_holds_rolling_elements_with_inner_ring, kind: 连接, name: 第1外轮部与内轮之间保持滚动体, key: true, candidate: true}
+  - {id: first_outer_ring_part, kind: 零件, name: 第1外轮部, key: true, candidate: true}
+  - {id: second_outer_ring_part_between_first_outer_ring_part_and_reel_body, kind: 位置, name: 第2外轮部配置于第1外轮部与卷线器主体之间, key: true, candidate: true}
+  - {id: second_outer_ring_part_fitted_outside_first_outer_ring_part, kind: 连接, name: 第2外轮部嵌合于第1外轮部外侧, key: true, candidate: true}
+  - {id: second_outer_ring_part, kind: 零件, name: 第2外轮部, key: true, candidate: true}
+  - {id: outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery, kind: 连接, name: 外侧轴承面形成于第2外轮部外周面, key: true, candidate: true}
+  - {id: adjustment_part_has_first_threaded_portion, kind: 连接, name: 调整部具有第1螺纹部, key: true, candidate: true}
+  - {id: adjustment_part_formed, kind: 连接, name: 形成有调整部, key: true, candidate: true}
+  - {id: on_reel_body, kind: 位置, name: 在卷线器主体上, key: true, candidate: true}
+  - {id: second_threaded_portion_threadedly_engages_first_threaded_portion, kind: 连接, name: 第2螺纹部与第1螺纹部螺合, key: true, candidate: true}
+  - {id: adjusted_part_has_second_threaded_portion, kind: 连接, name: 被调整部具有第2螺纹部, key: true, candidate: true}
+  - {id: adjusted_part, kind: 零件, name: 被调整部, key: true, candidate: true}
+  - {id: fishing_reel, kind: 零件, name: 钓鱼用卷线器, key: true, candidate: true}
+  - {id: pinion_rotates_with_drive_shaft_rotation, kind: 功能, name: 小齿轮随驱动轴旋转, key: true, candidate: true}
+  - {id: second_axis_crosses_first_axis, kind: 位置, name: 第2轴线与第1轴线交叉, key: true, candidate: true}
+  - {id: second_outer_ring_relative_rotation_about_first_axis_to_drive_shaft_and_reel_body, kind: 连接, name: 第2外轮部相对于驱动轴及卷线器主体绕第1轴线旋转, key: true, candidate: true}
+  - {id: first_and_second_threaded_portions_cooperate_to_move_drive_shaft_axially_relative_to_reel_body, kind: 功能, name: 第1螺纹部与第2螺纹部协作使驱动轴相对于卷线器主体沿第1轴线方向移动, key: true, candidate: true}
+  - {id: adjusted_part_installed, kind: 连接, name: 被调整部设置, key: true, candidate: true}
+  - {id: adjustment_part_formed_on_second_outer_ring_part_outer_periphery, kind: 位置, name: 调整部形成于第2外轮部外周面, key: true, candidate: true}
+  - {id: adjustment_part_adjusts_when_second_outer_ring_part_rotates_relative, kind: 功能, name: 调整部在第2外轮部相对旋转时实施调节, key: true, candidate: true}
+  - {id: bearing_comprises_inner_ring, kind: 连接, name: 轴承包括内轮, key: true, candidate: true}
+  - {id: outer_ring_comprises_first_outer_ring_part, kind: 连接, name: 外轮包括第1外轮部, key: true, candidate: true}
+  - {id: outer_ring_comprises_second_outer_ring_part, kind: 连接, name: 外轮包括第2外轮部, key: true, candidate: true}
+  - {id: adjustment_part_moves_drive_shaft_axially_via_threaded_cooperation, kind: 功能, name: 调整部借由第1螺纹部与第2螺纹部协作使驱动轴轴向相对移动, key: true, candidate: true}
+  - {id: second_axis_transverse_to_first_axis, kind: 位置, name: 第二轴线与第一轴线呈横向关系, key: true, candidate: true}
+  - {id: gear_body, kind: 零件, name: 齿轮本体, key: true, candidate: true}
+  - {id: gear_body_has_outer_peripheral_side, kind: 位置, name: 齿轮本体具有外周侧, key: true, candidate: true}
+  - {id: disc_shaped_gear_body, kind: 形状, name: 齿轮本体呈圆盘形, key: true, candidate: true}
+  - {id: gear_body_mounted_on_drive_shaft, kind: 连接, name: 齿轮本体安装于驱动轴, key: true, candidate: true}
+  - {id: drive_gear_teeth, kind: 零件, name: 驱动齿轮齿, key: true, candidate: true}
+  - {id: drive_gear_teeth_on_gear_body_outer_peripheral_side, kind: 位置, name: 驱动齿轮齿配置于齿轮本体外周侧, key: true, candidate: true}
+  - {id: drive_gear_teeth_circumferentially_spaced, kind: 位置, name: 驱动齿轮齿沿周向间隔配置, key: true, candidate: true}
+  - {id: drive_gear_teeth_configured_to_mesh_with_pinion_gear_teeth, kind: 连接, name: 驱动齿轮齿构造成能够与小齿轮的小齿轮齿啮合, key: true, candidate: true}
+  - {id: pinion_gear_teeth, kind: 零件, name: 小齿轮齿, key: true, candidate: true}
+  - {id: waveform_regulating_part, kind: 零件, name: 波形调节部, key: true, candidate: true}
+  - {id: waveform_regulating_part_on_at_least_part_of_drive_gear_teeth, kind: 位置, name: 波形调节部设于驱动齿轮齿的至少一部分, key: true, candidate: true}
+  - {id: waveform_regulating_part_regulates_waveform_in_irregular_pattern, kind: 功能, name: 波形调节部构造成以不规则图案调节波形, key: true, candidate: true}
+  - {id: drive_gear_tooth_feature_differs_from_remainder, kind: 形状, name: 驱动齿轮齿的至少一个特征与其余驱动齿轮齿不同, key: true, candidate: true}
+  - {id: tooth_feature_selected_from_group, kind: 形状, name: 至少一个齿特征从压力角、齿距、扭转角、齿形形状及齿线形状的组中选择, key: true, candidate: true}
+  - {id: pressure_angle, kind: 尺寸关系, name: 压力角, key: true, candidate: true}
+  - {id: pitch, kind: 尺寸关系, name: 齿距, key: true, candidate: true}
+  - {id: torsion_angle, kind: 尺寸关系, name: 扭转角, key: true, candidate: true}
+  - {id: tooth_profile_shape, kind: 形状, name: 齿形形状, key: true, candidate: true}
+  - {id: tooth_trace_shape, kind: 形状, name: 齿线形状, key: true, candidate: true}
+  - {id: gear_body_has_outer_peripheral_surface, kind: 位置, name: 齿轮本体具有外周面, key: true, candidate: true}
+  - {id: tubular_gear_body, kind: 形状, name: 齿轮本体呈管状, key: true, candidate: true}
+  - {id: pinion_gear_teeth_on_gear_body_outer_peripheral_surface, kind: 位置, name: 小齿轮齿配置于齿轮本体外周面, key: true, candidate: true}
+  - {id: pinion_gear_teeth_circumferentially_spaced, kind: 位置, name: 小齿轮齿沿周向间隔配置, key: true, candidate: true}
+  - {id: pinion_gear_teeth_configured_to_mesh_with_drive_gear_teeth, kind: 连接, name: 小齿轮齿构造成能够与驱动齿轮的驱动齿轮齿啮合, key: true, candidate: true}
+  - {id: waveform_regulating_part_on_at_least_part_of_pinion_gear_teeth, kind: 位置, name: 波形调节部设于小齿轮齿的至少一部分, key: true, candidate: true}
+  - {id: pinion_gear_tooth_feature_differs_from_rest, kind: 形状, name: 小齿轮齿的至少一个特征与其余小齿轮齿不同, key: true, candidate: true}
+  - {id: waveform_regulating_part_regulates_meshing_vibration_in_irregular_pattern, kind: 功能, name: 波形调节部构造成以不规则图案调节驱动齿轮齿与小齿轮齿啮合时产生的振动波形, key: true, candidate: true}
+  - {id: line_spool_shaft, kind: 零件, name: 线轴轴, key: true, candidate: true}
+  - {id: gear_body_configured_to_enable_line_spool_shaft_passage, kind: 连接, name: 齿轮本体构造成能够使线轴轴穿过, key: true, candidate: true}
+  - {id: drive_gear_teeth_mesh_with_pinion_gear_teeth, kind: 连接, name: 驱动齿轮齿与小齿轮齿啮合, key: true, candidate: true}
+  - {id: pinion_allows_line_spool_shaft_passage, kind: 连接, name: 小齿轮能够使线轴轴穿过, key: true, candidate: true}
+  - {id: pinion_meshes_with_drive_gear_teeth, kind: 连接, name: 小齿轮与驱动齿轮齿啮合, key: true, candidate: true}
+  - {id: make_meshing_vibration_waveform_nonuniform, kind: 功能, name: 使啮合时产生的振动波形不均一, key: true, candidate: true}
+  - {id: drive_gear_teeth_mesh_with_pinion_gear, kind: 连接, name: 驱动齿轮齿与小齿轮啮合, key: true, candidate: true}
+  - {id: waveform_regulating_part_on_pinion_gear_teeth, kind: 位置, name: 波形调节部设于小齿轮齿, key: true, candidate: true}
+  - {id: helix_angle, kind: 尺寸关系, name: 螺旋角, key: true, candidate: true}
+  - {id: drive_gear_teeth_differ_in_selected_feature, kind: 功能, name: 使至少一个驱动齿轮齿与其余驱动齿轮齿在所列五项中至少一项不同, key: true, candidate: true}
+  - {id: pinion_gear_teeth_differ_in_selected_feature, kind: 功能, name: 使至少一个小齿轮齿与其余小齿轮齿在所列五项中至少一项不同, key: true, candidate: true}
 
 # 故障现象：专利家族和失效模式共用这套标签
 symptom_tags:

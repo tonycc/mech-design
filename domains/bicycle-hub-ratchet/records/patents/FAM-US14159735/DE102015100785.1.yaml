@@ -1,0 +1,121 @@
+doc_id: DE102015100785.1
+family_id: FAM-US14159735
+country: DE
+patent_right_type: invention
+publications:
+  - DE102015100785A1
+effective_publication: DE102015100785A1
+text_language: de
+parse_state: elements_done
+grant_state: published_only
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+source_url: https://patents.google.com/patent/DE102015100785A1/de
+raw_file: common/raw/patents/DE102015100785A1.de.da38ebec.html
+rights:
+  - countries:
+      - DE
+    public_source_status: PENDING
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源标为 Pending（2026-12-25）
+total_claims_count: 20
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: DE-C1-F1
+        source_clause_quote: "Fahrradnabe umfassend: eine Nabenwelle,"
+        feature: 自行车轮毂包括花鼓轴。
+        structure_terms:
+          - bicycle_hub
+          - hub_axle
+      - id: DE-C1-F2
+        source_clause_quote: die eine Drehachse festlegt;
+        feature: 花鼓轴限定一条旋转轴线。
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: DE-C1-F3
+        source_clause_quote: ein zum Drehen um die Drehachse drehbar an der Nabenwelle montiertes Nabengehäuse;
+        feature: 花鼓壳绕旋转轴线可转动地安装在花鼓轴上。
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: DE-C1-F4
+        source_clause_quote: ein zum Drehen um die Drehachse drehbar an der Nabenwelle montierter Zahnradlagerkörper,
+        feature: 链轮支撑体绕旋转轴线可转动地安装在花鼓轴上。
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: DE-C1-F5
+        source_clause_quote: wobei der Zahnradlagerköper eine äußere Umfangsfläche
+        feature: 链轮支撑体具有一个外周面。
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: DE-C1-F6
+        source_clause_quote: mit einer ersten schraubenförmigen Keilverzahnung hat;
+        feature: 该外周面具有第一螺旋花键。
+        structure_terms:
+          - first_helical_spline_on_outer_surface
+      - id: DE-C1-F7
+        source_clause_quote: ein erstes Sperrelement,
+        feature: 设有第一棘轮构件。
+        structure_terms:
+          - first_ratchet_member
+      - id: DE-C1-F8
+        source_clause_quote: das zumindest einen ersten Sperrzahn
+        feature: 第一棘轮构件具有至少一个第一棘轮齿。
+        structure_terms:
+          - first_ratchet_tooth
+      - id: DE-C1-F9
+        source_clause_quote: und eine zweite schraubenförmige Keilverzahnung hat,
+        feature: 第一棘轮构件还具有第二螺旋花键。
+        structure_terms:
+          - second_helical_spline
+      - id: DE-C1-F10
+        source_clause_quote: die mit der ersten schraubenförmigen Keilverzahnung zusammenpasst;
+        feature: 第二螺旋花键与第一螺旋花键相配合。
+        structure_terms:
+          - second_helical_spline_mates_first_helical_spline
+      - id: DE-C1-F11
+        source_clause_quote: ein zweites Sperrelement,
+        feature: 设有第二棘轮构件。
+        structure_terms:
+          - second_ratchet_member
+      - id: DE-C1-F12
+        source_clause_quote: das zumindest einen zweiten Sperrzahn,
+        feature: 第二棘轮构件具有至少一个第二棘轮齿。
+        structure_terms:
+          - second_ratchet_tooth
+      - id: DE-C1-F13
+        source_clause_quote: der mit dem zumindest einen ersten Sperrzahn zusammenpasst
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合。
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: DE-C1-F14
+        source_clause_quote: und einen Nabengehäuseeingriffsbereich hat,
+        feature: 第二棘轮构件具有轮毂外壳接合区域。
+        structure_terms:
+          - second_ratchet_member_hub_shell_engaging_portion
+        term_doubts:
+          - term: second_ratchet_member_hub_shell_engaging_portion
+            problem: 引文将接合区域界定为第二棘轮构件的一部分，并未将该区域列为单独的零件
+      - id: DE-C1-F15
+        source_clause_quote: der mit dem Nabengehäuse in Eingriff ist;
+        feature: 轮毂外壳接合区域与轮毂外壳接合。
+        structure_terms:
+          - engaging_portion_engages_hub_shell
+      - id: DE-C1-F16
+        source_clause_quote: wobei die äußere Umfangsfläche des Zahnradlagerkörpers einen Führungsbereich hat,
+        feature: 链轮支撑体的外周面具有导向区域。
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: DE-C1-F17
+        source_clause_quote: der ausgebildet ist, das erste Sperrelement beim Fahren im Leerlauf auf das Nabengehäuse zuzuführen.
+        feature: 导向区域构造成在惯性滑行时朝轮毂外壳引导第一棘轮构件。
+        structure_terms:
+          - coasting_guide_function

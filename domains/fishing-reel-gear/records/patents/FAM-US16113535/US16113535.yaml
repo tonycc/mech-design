@@ -1,0 +1,174 @@
+doc_id: US16113535
+family_id: FAM-US16113535
+country: US
+patent_right_type: invention
+publications:
+  - US10617101B2
+  - US20190098884A1
+effective_publication: US10617101B2
+text_language: en
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - gear_mesh
+source_url: https://patents.google.com/patent/US10617101B2/en
+raw_file: common/raw/patents/US10617101B2.en.18f40a3c.html
+rights:
+  - countries:
+      - US
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 12
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: US-C1-F1
+        source_clause_quote: "A fishing reel, comprising: a reel body"
+        feature: 钓鱼用卷线器包括卷线器主体。
+        structure_terms:
+          - fishing_reel
+          - reel_body
+      - id: US-C1-F2
+        source_clause_quote: having a handle;
+        feature: 卷线器主体具有手柄。
+        structure_terms:
+          - reel_body_has_handle
+      - id: US-C1-F3
+        source_clause_quote: a drive shaft
+        feature: 包括驱动轴。
+        structure_terms:
+          - drive_shaft
+      - id: US-C1-F4
+        source_clause_quote: supported by the reel body so as to be rotatable about a first axis
+        feature: 驱动轴由卷线器主体支承为能够绕第一轴线旋转。
+        structure_terms:
+          - drive_shaft_rotatably_supported_on_reel_body
+      - id: US-C1-F5
+        source_clause_quote: and connected to the handle;
+        feature: 驱动轴连结于手柄。
+        structure_terms:
+          - drive_shaft_connected_to_handle
+      - id: US-C1-F6
+        source_clause_quote: a drive gear
+        feature: 包括驱动齿轮。
+        structure_terms:
+          - drive_gear
+      - id: US-C1-F7
+        source_clause_quote: disposed on the drive shaft;
+        feature: 驱动齿轮设于驱动轴上。
+        structure_terms:
+          - drive_gear_disposed_on_drive_shaft
+        term_doubts:
+          - term: drive_gear_disposed_on_drive_shaft
+            problem: “设于驱动轴上”限定的是驱动齿轮的位置，引文未另行限定连接关系，类型应为“位置”
+      - id: US-C1-F8
+        source_clause_quote: a pinion gear
+        feature: 包括小齿轮。
+        structure_terms:
+          - pinion
+      - id: US-C1-F9
+        source_clause_quote: meshing with the drive gear
+        feature: 小齿轮与驱动齿轮啮合。
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: US-C1-F10
+        source_clause_quote: and rotating about a second axis,
+        feature: 小齿轮绕第二轴线旋转。
+        structure_terms:
+          - pinion_rotates_about_second_axis
+      - id: US-C1-F11
+        source_clause_quote: which is transverse to the first axis,
+        feature: 第二轴线与第一轴线呈横向关系。
+        structure_terms:
+          - second_axis_transverse_to_first_axis
+      - id: US-C1-F12
+        source_clause_quote: when the drive shaft rotates;
+        feature: 驱动轴旋转时发生上述绕第二轴线的旋转。
+        structure_terms:
+          - pinion_rotates_about_second_axis_when_drive_shaft_rotates
+      - id: US-C1-F13
+        source_clause_quote: and a shaft bearing
+        feature: 包括轴承。
+        structure_terms:
+          - bearing
+      - id: US-C1-F14
+        source_clause_quote: between the drive shaft and the reel body
+        feature: 轴承设于驱动轴与卷线器主体之间。
+        structure_terms:
+          - bearing_between_drive_shaft_and_reel_body
+      - id: US-C1-F15
+        source_clause_quote: and supporting the drive shaft so as to rotate about the first axis;
+        feature: 轴承将驱动轴支承为能够绕第一轴线旋转。
+        structure_terms:
+          - bearing_rotatably_supports_drive_shaft
+      - id: US-C1-F16
+        source_clause_quote: the shaft bearing comprising an inner race
+        feature: 轴承包括内轮。
+        structure_terms:
+          - bearing_comprises_inner_ring
+      - id: US-C1-F17
+        source_clause_quote: having an inner bearing surface
+        feature: 内轮具有内侧轴承面。
+        structure_terms:
+          - inner_ring_has_inner_bearing_surface
+        term_doubts:
+          - term: inner_ring_has_inner_bearing_surface
+            problem: “具有”说明内侧轴承面是内轮的结构特征，并未限定该面在内轮上的位置，标为“位置”不当
+      - id: US-C1-F18
+        source_clause_quote: in contact with the drive shaft,
+        feature: 内侧轴承面与驱动轴接触。
+        structure_terms:
+          - inner_bearing_surface_touches_drive_shaft
+      - id: US-C1-F19
+        source_clause_quote: the inner bearing surface disposed on at least part of an inner circumferential surface of the inner race,
+        feature: 内侧轴承面设于内轮内周面的至少一部分上。
+        structure_terms:
+          - inner_bearing_surface_on_part_of_inner_periphery
+      - id: US-C1-F20
+        source_clause_quote: and an outer race
+        feature: 以及外轮。
+        structure_terms:
+          - outer_ring
+      - id: US-C1-F21
+        source_clause_quote: having an outer bearing surface
+        feature: 外轮具有外侧轴承面。
+        structure_terms:
+          - outer_ring_has_outer_bearing_surface
+        term_doubts:
+          - term: outer_ring_has_outer_bearing_surface
+            problem: “具有”说明外侧轴承面是外轮的结构特征，并未限定该面在外轮上的位置，标为“位置”不当
+      - id: US-C1-F22
+        source_clause_quote: in contact with the reel body,
+        feature: 外侧轴承面与卷线器主体接触。
+        structure_terms:
+          - outer_bearing_surface_touches_reel_body
+      - id: US-C1-F23
+        source_clause_quote: the outer bearing surface disposed on at least part of an outer circumferential surface of the outer race,
+        feature: 外侧轴承面设于外轮外周面的至少一部分上。
+        structure_terms:
+          - outer_bearing_surface_on_part_of_outer_periphery
+      - id: US-C1-F24
+        source_clause_quote: an adjustment portion
+        feature: 包括调整部。
+        structure_terms:
+          - adjustment_part
+      - id: US-C1-F25
+        source_clause_quote: disposed on at least one of the inner circumferential surface and the outer circumferential surface,
+        feature: 调整部设于内周面和外周面中的至少一者上。
+        structure_terms:
+          - adjustment_part_on_inner_or_outer_periphery
+      - id: US-C1-F26
+        source_clause_quote: and configured to move the drive shaft relative to the reel body in a first axial direction when the shaft bearing is moved relative to the drive shaft and the reel body.
+        feature: 调整部构造成在轴承相对驱动轴及卷线器主体移动时，使驱动轴相对卷线器主体沿第一轴向方向移动。
+        structure_terms:
+          - adjustment_part_moves_drive_shaft_axially

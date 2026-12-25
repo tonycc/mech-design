@@ -1,0 +1,222 @@
+doc_id: JP2013259045
+family_id: FAM-EP14194072.6
+country: JP
+patent_right_type: invention
+publications:
+  - JP6219702B2
+  - JP2015112099A
+  - JP2015112099A5
+effective_publication: JP6219702B2
+text_language: ja
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - gear_mesh
+source_url: https://patents.google.com/patent/JP6219702B2/ja
+raw_file: raw/patents/JP6219702B2.ja.6a35765d.html
+rights:
+  - countries:
+      - JP
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-26）
+total_claims_count: 9
+independent_claim_numbers:
+  - 1
+  - 9
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: JP-C1-F1
+        source_clause_quote: 釣り用リールの駆動軸に設けられ、
+        feature: 设于钓鱼用卷线器的驱动轴
+        structure_terms:
+          - drive_gear_disposed_on_drive_shaft
+      - id: JP-C1-F2
+        source_clause_quote: ピニオンギアに噛み合う駆動ギアであって、
+        feature: 该驱动齿轮与小齿轮啮合
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: JP-C1-F3
+        source_clause_quote: 前記駆動軸に設けられる
+        feature: 齿轮本体设于驱动轴
+        structure_terms:
+          - gear_body_mounted_on_drive_shaft
+      - id: JP-C1-F4
+        source_clause_quote: 円板状のギア本体と、
+        feature: 齿轮本体呈圆盘状
+        structure_terms:
+          - disc_shaped_gear_body
+      - id: JP-C1-F5
+        source_clause_quote: 前記ギア本体の外周側に
+        feature: 驱动齿轮齿位于齿轮本体的外周侧
+        structure_terms:
+          - drive_gear_teeth_on_gear_body_outer_peripheral_side
+      - id: JP-C1-F6
+        source_clause_quote: 周方向に間隔を隔てて設けられ、
+        feature: 驱动齿轮齿沿周向间隔设置
+        structure_terms:
+          - drive_gear_teeth_circumferentially_spaced
+      - id: JP-C1-F7
+        source_clause_quote: 前記ピニオンギアにかみ合う
+        feature: 驱动齿轮齿与小齿轮啮合
+        structure_terms:
+          - drive_gear_teeth_mesh_with_pinion_gear
+      - id: JP-C1-F8
+        source_clause_quote: 複数の駆動ギア歯と、
+        feature: 包括多个驱动齿轮齿
+        structure_terms:
+          - drive_gear_teeth
+      - id: JP-C1-F9
+        source_clause_quote: 前記複数の駆動ギア歯の少なくとも一部に設けられ、
+        feature: 波形调节部设于多个驱动齿轮齿的至少一部分
+        structure_terms:
+          - waveform_regulating_part_on_at_least_part_of_drive_gear_teeth
+      - id: JP-C1-F10
+        source_clause_quote: 前記ピニオンギアとの噛み合いにおいて発生する振動の波形が不均一になるように調整する
+        feature: 调节由与小齿轮的啮合产生的振动波形，使其变为不均一
+        structure_terms:
+          - make_meshing_vibration_waveform_nonuniform
+      - id: JP-C1-F11
+        source_clause_quote: 波形調整部と、を備え、
+        feature: 包括波形调节部
+        structure_terms:
+          - waveform_regulating_part
+      - id: JP-C1-F12
+        source_clause_quote: 前記波形調整部は、少なくとも１つの前記駆動ギア歯と残りの前記駆動ギア歯との間で、圧力角、ピッチ、ねじれ角、歯形形状、及び歯すじ形状の少なくともいずれか一つを異ならせることによって、
+        feature: 波形调节部通过使至少一个驱动齿轮齿与其余驱动齿轮齿之间在压力角、齿距、螺旋角、齿形形状及齿线形状中的至少任一项不同，来进行调节
+        structure_terms:
+          - waveform_regulating_part
+          - pressure_angle
+          - pitch
+          - helix_angle
+          - tooth_profile_shape
+          - tooth_trace_shape
+          - drive_gear_teeth_differ_in_selected_feature
+        term_doubts:
+          - term: drive_gear_teeth_differ_in_selected_feature
+            problem: 该用语描述的是驱动齿轮齿之间至少一项几何参数或形状不同的结构关系，而非波形调节部的功能
+      - id: JP-C1-F13
+        source_clause_quote: 前記波形が不均一になるように調整する、
+        feature: 调节所述波形使其变为不均一
+        structure_terms:
+          - waveform_regulating_part_regulates_waveform_in_irregular_pattern
+          - make_meshing_vibration_waveform_nonuniform
+        term_doubts:
+          - term: waveform_regulating_part_regulates_waveform_in_irregular_pattern
+            problem: 引文限定的是调节后波形不均一，并未限定调节方式采用不规则图案
+      - id: JP-C1-F14
+        source_clause_quote: 釣り用リールの駆動ギア。
+        feature: 其为钓鱼用卷线器的驱动齿轮
+        structure_terms:
+          - drive_gear
+          - fishing_reel
+        term_doubts:
+          - term: fishing_reel
+            problem: 卷线器是驱动齿轮所属的整机，并非该齿轮的零件，类型不符
+  - claim_no: 9
+    elements:
+      - id: JP-C9-F1
+        source_clause_quote: 釣り用リールのスプール軸が貫通可能であり、
+        feature: 钓鱼用卷线器的线轴轴能够穿过
+        structure_terms:
+          - line_spool_shaft
+          - pinion_allows_line_spool_shaft_passage
+      - id: JP-C9-F2
+        source_clause_quote: 駆動軸に設けられる駆動ギアの
+        feature: 驱动齿轮设于驱动轴
+        structure_terms:
+          - drive_gear_disposed_on_drive_shaft
+      - id: JP-C9-F3
+        source_clause_quote: 駆動ギア歯に噛み合う
+        feature: 小齿轮与驱动齿轮齿啮合
+        structure_terms:
+          - pinion_meshes_with_drive_gear_teeth
+      - id: JP-C9-F4
+        source_clause_quote: ピニオンギアであって、
+        feature: 其为小齿轮
+        structure_terms:
+          - pinion
+      - id: JP-C9-F5
+        source_clause_quote: 前記スプール軸が貫通可能な
+        feature: 齿轮本体能够供线轴轴穿过
+        structure_terms:
+          - gear_body_configured_to_enable_line_spool_shaft_passage
+      - id: JP-C9-F6
+        source_clause_quote: 筒状のギア本体と、
+        feature: 齿轮本体呈筒状
+        structure_terms:
+          - tubular_gear_body
+          - gear_body
+      - id: JP-C9-F7
+        source_clause_quote: 前記ギア本体の外周面に
+        feature: 小齿轮齿位于齿轮本体的外周面
+        structure_terms:
+          - pinion_gear_teeth_on_gear_body_outer_peripheral_surface
+      - id: JP-C9-F8
+        source_clause_quote: 周方向に間隔を隔てて設けられ、
+        feature: 小齿轮齿沿周向间隔设置
+        structure_terms:
+          - pinion_gear_teeth_circumferentially_spaced
+      - id: JP-C9-F9
+        source_clause_quote: 前記駆動ギア歯に噛み合う
+        feature: 小齿轮齿与驱动齿轮齿啮合
+        structure_terms:
+          - drive_gear_teeth_mesh_with_pinion_gear_teeth
+      - id: JP-C9-F10
+        source_clause_quote: 複数のピニオンギア歯と、
+        feature: 包括多个小齿轮齿
+        structure_terms:
+          - pinion_gear_teeth
+      - id: JP-C9-F11
+        source_clause_quote: 前記ピニオンギア歯に設けられ、
+        feature: 波形调节部设于小齿轮齿
+        structure_terms:
+          - waveform_regulating_part_on_pinion_gear_teeth
+      - id: JP-C9-F12
+        source_clause_quote: 前記駆動ギアとの噛み合いにおいて発生する振動の波形が不均一になるように調整する
+        feature: 调节由与驱动齿轮的啮合产生的振动波形，使其变为不均一
+        structure_terms:
+          - make_meshing_vibration_waveform_nonuniform
+      - id: JP-C9-F13
+        source_clause_quote: 波形調整部と、を備え、
+        feature: 包括波形调节部
+        structure_terms:
+          - waveform_regulating_part
+      - id: JP-C9-F14
+        source_clause_quote: 前記波形調整部は、少なくとも１つの前記ピニオンギア歯と残りの前記ピニオンギア歯との間で、圧力角、ピッチ、ねじれ角、歯形形状、及び歯すじ形状の少なくともいずれか一つを異ならせることによって、
+        feature: 波形调节部通过使至少一个小齿轮齿与其余小齿轮齿之间在压力角、齿距、螺旋角、齿形形状及齿线形状中的至少任一项不同，来进行调节
+        structure_terms:
+          - waveform_regulating_part
+          - pressure_angle
+          - pitch
+          - helix_angle
+          - tooth_profile_shape
+          - tooth_trace_shape
+          - pinion_gear_teeth_differ_in_selected_feature
+        term_doubts:
+          - term: pinion_gear_teeth_differ_in_selected_feature
+            problem: 该用语描述的是小齿轮齿之间至少一项几何参数或形状不同的结构关系，而非波形调节部的功能
+      - id: JP-C9-F15
+        source_clause_quote: 前記波形を不均一にする、
+        feature: 使所述波形变为不均一
+        structure_terms:
+          - waveform_regulating_part_regulates_waveform_in_irregular_pattern
+          - make_meshing_vibration_waveform_nonuniform
+        term_doubts:
+          - term: waveform_regulating_part_regulates_waveform_in_irregular_pattern
+            problem: 引文限定的是使波形不均一，并未限定调节方式采用不规则图案
+      - id: JP-C9-F16
+        source_clause_quote: 釣り用リールのピニオンギア。
+        feature: 其为钓鱼用卷线器的小齿轮
+        structure_terms:
+          - pinion
+          - fishing_reel
+        term_doubts:
+          - term: fishing_reel
+            problem: 卷线器是小齿轮所属的整机，并非该小齿轮的零件，类型不符

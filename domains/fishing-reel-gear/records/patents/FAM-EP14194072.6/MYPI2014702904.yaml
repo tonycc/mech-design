@@ -1,0 +1,25 @@
+doc_id: MYPI2014702904
+family_id: FAM-EP14194072.6
+country: MY
+patent_right_type: invention
+publications:
+  - MY168374A
+effective_publication: MY168374A
+text_language: en
+parse_state: not_fetched
+grant_state: unknown
+relations: UNKNOWN
+domain_slots: {}
+source_url: https://patents.google.com/patent/MY168374A/en
+rights:
+  - countries:
+      - MY
+    public_source_status: UNKNOWN
+    official_register_verified: false
+    status_light: YELLOW
+    note: 没有取到（2026-12-26）
+total_claims_count: 0
+independent_claim_numbers: []
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims: []

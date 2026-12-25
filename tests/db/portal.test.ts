@@ -187,11 +187,12 @@ describe.runIf(search)('门户搜索', () => {
     await using((c) => cpSync(join(REPO, 'domains'), c.path('domains'), { recursive: true }), async () => {
       // 日文原文写的是全角的“第１軸受”
       const { families: wide } = await get('search', 'search', { q: '第1軸受' });
-      expect(wide[0]!.patents.find((p) => p.patent.country === 'JP')!.excerpt!.text).toContain('第１軸受');
+      expect(wide.find((f) => f.familyId === 'PAT-SPIN-001')!.patents.find((p) => p.patent.country === 'JP')!.excerpt!.text).toContain('第１軸受');
       for (const [country, q] of [['CN', '驱动轴'], ['JP', '駆動軸'], ['KR', '구동축'], ['US', 'drive shaft']]) {
         const { families } = await get('search', 'search', { q: q! });
-        expect([q, families.map((f) => f.familyId)]).toEqual([q, ['PAT-SPIN-001']]);
-        expect(families[0]!.patents.find((p) => p.patent.country === country)!.excerpt!.text!.toLowerCase()).toContain(q);
+        const family = families.find((f) => f.familyId === 'PAT-SPIN-001')!;
+        expect(family.patents, q).toHaveLength(6);
+        expect(family.patents.find((p) => p.patent.country === country)!.excerpt!.text!.toLowerCase()).toContain(q);
       }
     });
   });
@@ -200,7 +201,7 @@ describe.runIf(search)('门户搜索', () => {
 it('真实样板与虚构品类放在一起时，两个品类都看得到', async () => {
   await using((c) => cpSync(join(REPO, 'domains'), c.path('domains'), { recursive: true }), async () => {
     const { domains } = await get('catalog', 'catalog');
-    expect(domains.filter((d) => d.families.length).length).toBe(2);
+    expect(domains.filter((d) => d.families.length).map((d) => d.id)).toEqual(expect.arrayContaining(['demo-hinge', 'fishing-reel-gear']));
     expect(domains.every((d) => d.name && d.slots.every((s) => s.name))).toBe(true);
   });
 });

@@ -1,0 +1,263 @@
+doc_id: US08565004
+family_id: FAM-US08565004
+country: US
+patent_right_type: invention
+publications:
+  - US5676227A
+effective_publication: US5676227A
+text_language: en
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+    - driver_mounting
+source_url: https://patents.google.com/patent/US5676227A/en
+raw_file: common/raw/patents/US5676227A.en.1f797ae6.html
+rights:
+  - countries:
+      - US
+    public_source_status: INACTIVE_REPORTED
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源标为 Expired - Lifetime（2026-12-25）
+total_claims_count: 15
+independent_claim_numbers:
+  - 1
+  - 11
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers:
+  - 8
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: US-C1-F1
+        source_clause_quote: "A free-wheel hub for a bicycle comprising:"
+        feature: 一种自行车用自由轮花鼓，包括：
+        structure_terms:
+          - bicycle_freewheel_hub
+      - id: US-C1-F2
+        source_clause_quote: an axle,
+        feature: 轴
+        structure_terms:
+          - hub_axle
+      - id: US-C1-F3
+        source_clause_quote: a hub shell
+        feature: 花鼓壳
+        structure_terms:
+          - hub_shell
+      - id: US-C1-F4
+        source_clause_quote: rotatably arranged on said axle,
+        feature: 花鼓壳可转动地装于所述轴
+        structure_terms:
+          - hub_shell_on_axle
+      - id: US-C1-F5
+        source_clause_quote: a sprocket body
+        feature: 链轮支撑体
+        structure_terms:
+          - sprocket_support_body
+      - id: US-C1-F6
+        source_clause_quote: for carrying sprockets,
+        feature: 用于承载链轮
+        structure_terms:
+          - sprocket_body_carries_sprockets
+      - id: US-C1-F7
+        source_clause_quote: said sprocket body being mounted on said axle
+        feature: 所述链轮支撑体安装于所述轴
+        structure_terms:
+          - sprocket_body_mounted_on_axle
+      - id: US-C1-F8
+        source_clause_quote: by means of an inner
+        feature: 通过内滚子轴承安装
+        structure_terms:
+          - inner_roller_bearing
+      - id: US-C1-F9
+        source_clause_quote: and an outer roller bearing,
+        feature: 通过外滚子轴承安装
+        structure_terms:
+          - outer_roller_bearing
+      - id: US-C1-F10
+        source_clause_quote: a clutch
+        feature: 离合器
+        structure_terms:
+          - clutch
+      - id: US-C1-F11
+        source_clause_quote: arranged between said hub shell and said sprocket body
+        feature: 离合器设置在花鼓壳与链轮支撑体之间
+        structure_terms:
+          - clutch_between_hub_shell_and_sprocket_body
+      - id: US-C1-F12
+        source_clause_quote: for coupling said sprocket body to said hub shell in a first direction of rotation
+        feature: 用于在第一旋转方向上将链轮支撑体联接到花鼓壳
+        structure_terms:
+          - couples_sprocket_body_to_hub_shell_in_first_direction
+      - id: US-C1-F13
+        source_clause_quote: while allowing a free movement in a second direction of rotation,
+        feature: 同时允许在第二旋转方向自由运动
+        structure_terms:
+          - allows_free_movement_in_second_direction
+      - id: US-C1-F14
+        source_clause_quote: a releasable locking means
+        feature: 可释放锁定装置
+        structure_terms:
+          - releasable_locking_means
+      - id: US-C1-F15
+        source_clause_quote: for urging said sprocket body against said hub shell in an operating position,
+        feature: 用于在工作位置将链轮支撑体压向花鼓壳
+        structure_terms:
+          - urges_sprocket_body_against_hub_shell_in_operating_position
+      - id: US-C1-F16
+        source_clause_quote: a first spacer tube
+        feature: 第一间隔管
+        structure_terms:
+          - first_spacer_tube
+      - id: US-C1-F17
+        source_clause_quote: arranged between said inner and said outer roller bearing,
+        feature: 第一间隔管设置在内滚子轴承与外滚子轴承之间
+        structure_terms:
+          - first_spacer_tube_between_inner_and_outer_roller_bearings
+      - id: US-C1-F18
+        source_clause_quote: and a second spacer tube
+        feature: 以及第二间隔管
+        structure_terms:
+          - second_spacer_tube
+      - id: US-C1-F19
+        source_clause_quote: arranged on a clutch side of said inner roller bearing,
+        feature: 第二间隔管设置在内滚子轴承的离合器侧
+        structure_terms:
+          - second_spacer_tube_on_clutch_side_of_inner_roller_bearing
+      - id: US-C1-F20
+        source_clause_quote: wherein in an unlocked state of said locking means, said sprocket body is freely displaceable along said axle away from said hub shell
+        feature: 在锁定装置未锁定的状态下，链轮支撑体能够沿轴自由移离花鼓壳
+        structure_terms:
+          - sprocket_body_freely_displaceable_along_axle_when_unlocked
+      - id: US-C1-F21
+        source_clause_quote: and thereby removable from said axle.
+        feature: 从而能够从所述轴上拆下
+        structure_terms:
+          - sprocket_body_removable_from_axle
+        term_doubts:
+          - term: sprocket_body_removable_from_axle
+            problem: 该用语仅表示可从轴上拆下，未体现引文限定的是通过前述自由移离花鼓壳而实现的拆卸
+  - claim_no: 11
+    elements:
+      - id: US-C11-F1
+        source_clause_quote: "A free-wheel hub for a bicycle comprising:"
+        feature: 一种自行车用自由轮花鼓，包括：
+        structure_terms:
+          - bicycle_freewheel_hub
+      - id: US-C11-F2
+        source_clause_quote: an axle
+        feature: 轴
+        structure_terms:
+          - hub_axle
+      - id: US-C11-F3
+        source_clause_quote: having a cylindrical section
+        feature: 轴具有圆柱形段
+        structure_terms:
+          - axle_has_cylindrical_section
+      - id: US-C11-F4
+        source_clause_quote: of constant diameter,
+        feature: 所述圆柱形段的直径恒定
+        structure_terms:
+          - cylindrical_section_constant_diameter
+      - id: US-C11-F5
+        source_clause_quote: a hub shell
+        feature: 花鼓壳
+        structure_terms:
+          - hub_shell
+      - id: US-C11-F6
+        source_clause_quote: rotatably arranged on said axle,
+        feature: 花鼓壳可转动地装于所述轴
+        structure_terms:
+          - hub_shell_on_axle
+      - id: US-C11-F7
+        source_clause_quote: a sprocket body
+        feature: 链轮支撑体
+        structure_terms:
+          - sprocket_support_body
+      - id: US-C11-F8
+        source_clause_quote: for carrying sprockets,
+        feature: 用于承载链轮
+        structure_terms:
+          - sprocket_body_carries_sprockets
+      - id: US-C11-F9
+        source_clause_quote: said sprocket body being mounted on said axle
+        feature: 所述链轮支撑体安装于所述轴
+        structure_terms:
+          - sprocket_body_mounted_on_axle
+      - id: US-C11-F10
+        source_clause_quote: by means of an inner
+        feature: 通过内滚子轴承安装
+        structure_terms:
+          - inner_roller_bearing
+      - id: US-C11-F11
+        source_clause_quote: and an outer roller bearing,
+        feature: 通过外滚子轴承安装
+        structure_terms:
+          - outer_roller_bearing
+      - id: US-C11-F12
+        source_clause_quote: a clutch
+        feature: 离合器
+        structure_terms:
+          - clutch
+      - id: US-C11-F13
+        source_clause_quote: arranged between said hub shell and said sprocket body
+        feature: 离合器设置在花鼓壳与链轮支撑体之间
+        structure_terms:
+          - clutch_between_hub_shell_and_sprocket_body
+      - id: US-C11-F14
+        source_clause_quote: for coupling said sprocket body to said hub shell in a first direction of rotation
+        feature: 用于在第一旋转方向上将链轮支撑体联接到花鼓壳
+        structure_terms:
+          - couples_sprocket_body_to_hub_shell_in_first_direction
+      - id: US-C11-F15
+        source_clause_quote: while allowing a free movement in a second direction of rotation,
+        feature: 同时允许在第二旋转方向自由运动
+        structure_terms:
+          - allows_free_movement_in_second_direction
+      - id: US-C11-F16
+        source_clause_quote: and a releasable locking means
+        feature: 以及可释放锁定装置
+        structure_terms:
+          - releasable_locking_means
+      - id: US-C11-F17
+        source_clause_quote: for urging said sprocket body against said hub shell in an operating position,
+        feature: 用于在工作位置将链轮支撑体压向花鼓壳
+        structure_terms:
+          - urges_sprocket_body_against_hub_shell_in_operating_position
+      - id: US-C11-F18
+        source_clause_quote: wherein in an unlocked state of said locking means said sprocket body is freely displaceable along said axle away from said hub shell
+        feature: 在锁定装置未锁定的状态下，链轮支撑体能够沿轴自由移离花鼓壳
+        structure_terms:
+          - sprocket_body_freely_displaceable_along_axle_when_unlocked
+      - id: US-C11-F19
+        source_clause_quote: and thereby removable from said axle,
+        feature: 从而能够从所述轴上拆下
+        structure_terms:
+          - sprocket_body_removable_from_axle
+        term_doubts:
+          - term: sprocket_body_removable_from_axle
+            problem: 该用语仅表示可从轴上拆下，未体现引文限定的是通过前述自由移离花鼓壳而实现的拆卸
+      - id: US-C11-F20
+        source_clause_quote: and wherein said roller bearings are tightly pressed into said sprocket body
+        feature: 并且所述滚子轴承紧密压入所述链轮支撑体
+        structure_terms:
+          - roller_bearings_pressed_into_sprocket_body
+      - id: US-C11-F21
+        source_clause_quote: and in said operating position, said roller bearings are body disposed around said cylindrical section of said axle,
+        feature: 并且在所述工作位置，所述滚子轴承围绕所述轴的所述圆柱形段设置
+        structure_terms:
+          - roller_bearings_around_axle_cylindrical_section_in_operating_position
+      - id: US-C11-F22
+        source_clause_quote: wherein an outer diameter of said axle in said cylindrical section is smaller than an inner diameter of said roller bearings
+        feature: 其中所述轴在所述圆柱形段处的外径小于所述滚子轴承的内径
+        structure_terms:
+          - axle_outer_diameter_in_cylindrical_section_smaller_than_roller_bearing_inner_diameter
+      - id: US-C11-F23
+        source_clause_quote: for allowing a free displacement of said roller bearings along said cylindrical section of said axle in said unlocked state of said locking means for removal of said sprocket body.
+        feature: 用于允许所述滚子轴承在所述锁定装置未锁定的状态下沿所述轴的所述圆柱形段自由移位，以拆下所述链轮支撑体
+        structure_terms:
+          - roller_bearings_freely_displaceable_along_cylindrical_section_when_unlocked
