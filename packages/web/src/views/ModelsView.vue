@@ -62,9 +62,8 @@ async function choose(step: ModelStep, modelId: number | undefined) {
 
 const chosen = (step: ModelStep) => data.value?.models.find((m) => m.id === data.value?.steps[step]);
 const same = (step: ModelStep) => {
-  const reviewed = REVIEW_OF[step];
-  const [a, b] = [chosen(step), reviewed && chosen(reviewed)];
-  return Boolean(a && b && isSameModel(a, b));
+  const own = chosen(step);
+  return Boolean(own && REVIEW_OF[step]?.map(chosen).some((m) => m && isSameModel(own, m)));
 };
 </script>
 

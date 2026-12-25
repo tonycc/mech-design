@@ -107,7 +107,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public'> = {
   'GET /api/terms': LEAD, 'PUT /api/terms/:id': LEAD,
   'GET /api/review': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/conclusions/:id/drop': LEAD,
   'PUT /api/patents/:id/review': LEAD, 'POST /api/patents/:id/split': LEAD, 'PUT /api/patents/:id/claim-kinds': LEAD, 'PUT /api/knowledge/:id/review': LEAD, 'PUT /api/conclusions/:id': LEAD,
-  'GET /api/uploads': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
+  'GET /api/uploads': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/:id/process': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
 };
 
 describe('每条路由的权限', () => {

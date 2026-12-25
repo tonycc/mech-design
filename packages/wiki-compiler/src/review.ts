@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeConclusion, type Db, type Handler, isKnowledgeDisabled, logHandled, openConclusion, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
+import { closeConclusion, type Db, documentTermIds, type Handler, isKnowledgeDisabled, logHandled, openConclusion, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, describeError, KnowledgeRecord, type PatentRecord, requiresApproval } from '@mech-design/shared';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
@@ -140,7 +140,7 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
     const claims = record.independent_claims.filter((c) => independent.includes(c.claim_no));
     const next: PatentRecord = { ...(outdated ? outdate({ ...rest, independent_claims: claims }) : unreviewed), ...counts, ...decided };
     const changes = fileChange(options.root, patent, next);
-    dropUnusedTerms(options.root, library, changes, record, claims);
+    dropUnusedTerms(options.root, library, changes, record, claims, await documentTermIds(options.db));
     return {
       changes,
       settle: async (tx) => {

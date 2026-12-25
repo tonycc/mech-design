@@ -9,6 +9,7 @@ import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
 import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
+import { processUpload } from '../db/documents.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
 import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
@@ -250,6 +251,10 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
+    app.post('/api/uploads/:id/process', manage, async (r) => {
+      mustRun();
+      return found(await processUpload(db, parse(RowId, id(r.params))));
+    });
     app.get('/api/manual-sources', manage, () => listManualSources(db));
     if (uploadFile) {
       app.post('/api/uploads', { ...manage, bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body)));
@@ -306,6 +311,7 @@ export interface Api {
   published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
   uploads: Awaited<ReturnType<typeof listUploads>>;
+  uploadProcessed: NonNullable<Awaited<ReturnType<typeof processUpload>>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;
   uploadCreated: { upload: UploadedFile; jobId: number | null };
   patentListImported: { jobs: { id: number; request: string }[]; query: string };

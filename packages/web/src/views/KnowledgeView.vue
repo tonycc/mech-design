@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import PageState from '../components/PageState.vue';
@@ -16,6 +16,15 @@ const groups = computed(() =>
     .map((d) => ({ ...d, items: (data.value ?? []).filter((r) => r.domainId === d.id && (!kind.value || r.kind === kind.value)) }))
     .filter((d) => d.items.length),
 );
+
+// 从任务页点进来的，滚动到那一条
+let sought = false;
+watch(data, async () => {
+  if (sought || !data.value || !route.query.at) return;
+  sought = true;
+  await nextTick();
+  document.getElementById(String(route.query.at))?.scrollIntoView({ block: 'center' });
+});
 </script>
 
 <template>
@@ -28,7 +37,7 @@ const groups = computed(() =>
       </div>
       <section v-for="g in groups" :key="g.id" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">{{ g.name }}</h2></div>
-        <KnowledgeItem v-for="k in g.items" :key="k.recordId" :item="k" />
+        <KnowledgeItem v-for="k in g.items" :id="k.recordId" :key="k.recordId" :item="k" />
       </section>
       <PageState v-if="!groups.length" empty="未录入" />
     </template>

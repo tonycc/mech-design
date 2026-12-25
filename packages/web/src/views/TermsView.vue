@@ -28,7 +28,7 @@ const closed = () => {
           <ElTableColumn label="品类" prop="domain" min-width="130" />
           <ElTableColumn label="来源" min-width="260">
             <template #default="{ row }: { row: Candidate }">
-              <div class="stack-cell"><RouterLink v-for="s in row.sources" :key="`${s.docId}/${s.claimNo}`" :to="`/patent/${encodeURIComponent(s.docId)}/${s.claimNo}`"><span class="mono">{{ s.publication }}</span> 权利要求 {{ s.claimNo }}</RouterLink></div>
+              <div class="stack-cell"><RouterLink v-for="s in row.sources" :key="`${s.docId}/${s.claimNo}`" :to="`/patent/${encodeURIComponent(s.docId)}/${s.claimNo}`"><span class="mono">{{ s.publication }}</span> 权利要求 {{ s.claimNo }}</RouterLink><RouterLink v-for="d in row.documents" :key="d.recordId" :to="{ path: '/knowledge', query: { at: d.recordId } }">{{ d.label }}</RouterLink></div>
             </template>
           </ElTableColumn>
           <ElTableColumn label="操作" width="70" fixed="right"><template #default="{ row }: { row: Candidate }"><button class="text-link" :aria-label="`处理 ${row.name}`" @click="editing = row">处理</button></template></ElTableColumn>

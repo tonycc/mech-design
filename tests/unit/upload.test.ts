@@ -224,6 +224,10 @@ describe('文本提取与纯文本专利解析', () => {
     );
     expect(html.text).not.toContain('alert(1)');
     expect(html.text).toContain('1. A hinge having a pin.');
+
+    // 专利页夹在句子里的标签不断行
+    const claim = await extractText('html', Buffer.from('<claim>2. The hinge of <claim-ref>claim 1</claim-ref>, wherein the pin <figref>12</figref> is steel.</claim>'));
+    expect(claim.text).toBe('2. The hinge of claim 1, wherein the pin 12 is steel.');
   });
 
   it('无文字层的空白 PDF 提取为空', async () => {

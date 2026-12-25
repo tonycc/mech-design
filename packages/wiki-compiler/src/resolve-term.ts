@@ -40,11 +40,11 @@ export function addTerms(root: string, changes: Changes, packageId: string, term
   changes.set(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
 }
 
-/** 一件专利换掉或去掉要件后，只有旧要件用过、现在全库都没有用到的候选用语，一并从用语表删去 */
-export function dropUnusedTerms(root: string, library: Library, changes: Changes, before: PatentRecord, after: PatentRecord['independent_claims']): void {
+/** 一件专利换掉或去掉要件后，只有旧要件用过、现在全库都没有用到的候选用语，一并从用语表删去。cited 是文档的结论用到的，只存在采集库里 */
+export function dropUnusedTerms(root: string, library: Library, changes: Changes, before: PatentRecord, after: PatentRecord['independent_claims'], cited: string[]): void {
   const termsOf = (claims: PatentRecord['independent_claims']) => claims.flatMap((c) => c.elements.flatMap((e) => e.structure_terms));
   const others = library.families.flatMap((f) => f.patents).filter((p) => p.record.doc_id !== before.doc_id).flatMap((p) => termsOf(p.record.independent_claims));
-  const used = new Set([...termsOf(after), ...others, ...library.knowledge.flatMap((k) => Object.keys(k.record.structure_terms ?? {}))]);
+  const used = new Set([...cited, ...termsOf(after), ...others, ...library.knowledge.flatMap((k) => Object.keys(k.record.structure_terms ?? {}))]);
   for (const id of new Set(termsOf(before.independent_claims))) {
     const found = used.has(id) ? undefined : findTerm(library, id);
     if (found?.term.candidate) editTerm(root, changes, found.packageId, id, (_, list, index) => list.delete(index));

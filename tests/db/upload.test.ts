@@ -35,7 +35,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy();
   site = new Site(sampleApps());
@@ -85,7 +85,7 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
     },
   });
   expect(rPdf.status).toBe(200);
-  expect(rPdf.body.jobId).toBeNull();
+  expect(rPdf.body.jobId).toBeGreaterThan(0);
   expect(rPdf.body.upload.refId).toBe('REF-001');
   expect(existsSync(copy.path(rPdf.body.upload.path!))).toBe(true);
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { UNITS } from '@mech-design/shared/units';
 import {
-  formatFromName, MANUAL_KNOWLEDGE_KINDS, ManualKnowledgeCreate, PatentListImport, SEVERITIES, UPLOAD_KIND_NAME, UPLOAD_KINDS, UPLOAD_MAX_BYTES, UploadCreate, type UploadKind,
+  formatFromName, isDocumentKind, MANUAL_KNOWLEDGE_KINDS, ManualKnowledgeCreate, PatentListImport, SEVERITIES, UPLOAD_KIND_NAME, UPLOAD_KINDS, UPLOAD_MAX_BYTES, UploadCreate, type UploadKind,
 } from '@mech-design/shared/upload';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -140,6 +140,24 @@ async function submitUpload() {
     uploadNotice.value = { type: 'error', title: (e as Error).message };
   } finally {
     uploading.value = false;
+  }
+}
+
+/** 还没有处理，也没有任务在做的；任务关闭后可以重新开始 */
+const waiting = (row: UploadRow) => isDocumentKind(row.kind) && !row.processedAt && (!row.jobState || row.jobState === 'closed');
+const starting = ref(false);
+async function start(row: UploadRow) {
+  if (starting.value) return;
+  starting.value = true;
+  uploadNotice.value = null;
+  try {
+    const { jobId } = await saveApi<Api['uploadProcessed']>('POST', `uploads/${row.id}/process`, {});
+    await router.push(`/jobs/${jobId}`);
+  } catch (e) {
+    uploadNotice.value = { type: 'error', title: (e as Error).message };
+    await reloadUploads();
+  } finally {
+    starting.value = false;
   }
 }
 
@@ -331,7 +349,7 @@ async function submitManual() {
             <ElInput v-model="uploadForm.url" placeholder="https://" />
           </ElFormItem>
           <div>
-            <ElButton type="primary" native-type="submit" :loading="uploading">{{ uploadForm.kind === 'patent' ? '上传并处理' : '上传并保存' }}</ElButton>
+            <ElButton type="primary" native-type="submit" :loading="uploading">{{ uploadForm.kind === 'product_literature' ? '上传并保存' : '上传并处理' }}</ElButton>
           </div>
         </ElForm>
       </section>
@@ -364,7 +382,8 @@ async function submitManual() {
           </ElTableColumn>
           <ElTableColumn label="处理" width="120" fixed="right">
             <template #default="{ row }: { row: UploadRow }">
-              <RouterLink v-if="row.jobId && row.jobState" :to="`/jobs/${row.jobId}`">
+              <button v-if="waiting(row)" class="text-link" :disabled="starting" :aria-label="`开始处理 ${row.refId}`" @click="start(row)">开始处理</button>
+              <RouterLink v-else-if="row.jobId && row.jobState" :to="`/jobs/${row.jobId}`">
                 <StatusTag :tone="JOB_TONE[row.jobState]">{{ JOB_STATE[row.jobState] }}</StatusTag>
               </RouterLink>
               <StatusTag v-else tone="success">已保存</StatusTag>

@@ -1,12 +1,14 @@
-// 运行一个任务：抓取、发布、拆解、再发布。每一步开始前记下进度，出错或中断后从那一步继续
+// 运行一个任务：抓取、发布、拆解、再发布，或处理一份上传的文档。每一步开始前记下进度，出错或中断后从那一步继续
 
 import {
-  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, type Job, logJob, duePublications, prunePending, saveProblem, sourcesReady, updateJob, UserError,
+  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import { withRecords } from './commit-records.ts';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
+import type { PdfLimits } from './ingest/pdf-reader.ts';
+import { processDocument } from './ingest/process-document.ts';
 import { ingestUploadedPatent } from './ingest/upload-file.ts';
 import { readGood } from './family-records.ts';
 import { type Library, readLibrary } from './library.ts';
@@ -21,6 +23,10 @@ export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' |
   retryAll?: boolean;
   /** 发布了新内容 */
   onPublish?: () => void;
+  /** 写入文档的结论时，抓取锁被占用最多等多少毫秒 */
+  waitMs?: number;
+  /** 读 PDF 的上限，测试时改小 */
+  pdf?: PdfLimits;
 }
 export interface JobResult { job: Job; state: 'done' | 'needs_slots' | 'failed'; problem?: string }
 /** 已知原因的失败：写进任务，不当作程序出错 */
@@ -163,6 +169,49 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   return { job, ...result };
 }
 
+/** 处理一份文档。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
+async function runDocument(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
+  const { db, root } = options;
+  let step = job.step;
+  // 按先后写入，等写完再结束
+  let writes: Promise<unknown> = Promise.resolve();
+  const save = (work: () => Promise<unknown>) => { writes = writes.then(work); writes.catch(() => undefined); };
+  const log = (level: LogLevel, message: string) => {
+    const at = step;
+    options.onLog?.(level, message, job);
+    save(() => logJob(db, job.id, at, level, message));
+  };
+  let result: Omit<JobResult, 'job'>;
+  try {
+    const note = await processDocument({
+      db, root, split: options.split, alive, log, pdf: options.pdf,
+      enter: (next) => {
+        step = next;
+        save(() => updateJob(db, job.id, { step: next }));
+      },
+      progress: () => updateJob(db, job.id, { interruptions: 0 }),
+      ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+    }, job);
+    await writes;
+    result = { state: 'done', ...(note ? { problem: note } : {}) };
+    options.onPublish?.();
+  } catch (e) {
+    alive();
+    if (e instanceof BusyError) {
+      await writes;
+      await requeueJob(db, job.id);
+      throw e;
+    }
+    if (!(e instanceof UserError)) console.error(e);
+    result = { state: 'failed', problem: (e as Error).message };
+    log('bad', result.problem!);
+    await writes;
+  }
+  alive();
+  await endJob(db, job.id, result);
+  return { job, ...result };
+}
+
 /** 从取到过原文的一件开始查找 */
 function memberOf(library: Library, familyId: string): string | undefined {
   const patents = library.families.find((f) => f.record.family_id === familyId)?.patents.map((p) => p.record) ?? [];
@@ -227,8 +276,16 @@ export async function runBackground(options: JobOptions, kind: BackgroundKind): 
 /** 运行下一个排队的任务；没有时返回 undefined。锁被占用时抛出 BusyError，过一会儿再来 */
 export async function runNext(options: JobOptions): Promise<JobResult | undefined> {
   if (!(await hasOpenJobs(options.db))) return undefined;
-  return withRecords(options, async (alive) => {
+  const claimed = await withRecords(options, async (alive) => {
     const job = await claimJob(options.db);
-    return job && runJob(options, job, alive);
+    if (job?.kind !== 'document') return { result: job && await runJob(options, job, alive) };
+    // 让出抓取锁以前先占住这个任务，免得被当作中断
+    return { job, held: await holdJob(options.db, job.id) };
   });
+  if (!claimed.job) return claimed.result;
+  try {
+    return await runDocument(options, claimed.job, claimed.held.alive);
+  } finally {
+    await claimed.held.release();
+  }
 }

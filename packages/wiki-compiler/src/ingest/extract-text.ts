@@ -4,9 +4,16 @@ import { UserError } from '@mech-design/server';
 import { UPLOAD_MAX_BYTES, type UploadFormat } from '@mech-design/shared';
 import { type ChildNode, isTag, isText } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
-import { getDocument, VerbosityLevel } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { extractPdfPages } from './pdf-reader.ts';
 
+/** 专利原件按这份名单分行：其中有 claim-ref、figref 这类夹在句子里的标签，不能另起一行 */
 const BLOCK_TAGS = new Set(['p', 'div', 'li', 'tr', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'header', 'footer', 'claim', 'blockquote', 'pre']);
+/** 论文、标准和手册里只有这些标签不另起一行，其余一律隔开，免得相邻两项的数字连成一个 */
+const INLINE_TAGS = new Set([
+  'a', 'abbr', 'acronym', 'b', 'bdi', 'bdo', 'big', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var', 'wbr',
+  // 公式
+  'math', 'semantics', 'mrow', 'mstyle', 'mi', 'mn', 'mo', 'mtext', 'msup', 'msub', 'msubsup', 'mfrac', 'msqrt', 'mpadded', 'mphantom',
+]);
 const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'svg']);
 const PDF_HEADER = Buffer.from('%PDF-');
 
@@ -27,64 +34,39 @@ export function verifyFileBytes(format: UploadFormat, bytes: Buffer): void {
   }
 }
 
-/** 逐页提取 PDF 文本；扫描件（无文字层）的页面为空字符串 */
-export async function extractPdfPages(bytes: Buffer): Promise<string[]> {
-  const task = getDocument({ data: new Uint8Array(bytes), verbosity: VerbosityLevel.ERRORS, useSystemFonts: true });
-  let doc: Awaited<typeof task.promise>;
-  try {
-    doc = await task.promise;
-  } catch (e) {
-    await task.destroy().catch(() => undefined);
-    throw new UserError(`无法读取这份 PDF：${(e as Error).message}`);
-  }
-  try {
-    const pages: string[] = [];
-    for (let i = 1; i <= doc.numPages; i++) {
-      const page = await doc.getPage(i);
-      const content = await page.getTextContent();
-      const lines: string[] = [];
-      let current = '';
-      let lastY: number | undefined;
-      for (const item of content.items) {
-        if (!('str' in item)) continue;
-        const y = Array.isArray(item.transform) ? Math.round(Number(item.transform[5] ?? 0)) : lastY;
-        if (lastY !== undefined && y !== undefined && Math.abs(y - lastY) > 2 && current.trim()) {
-          lines.push(current.trim());
-          current = '';
-        }
-        current += item.str;
-        if (item.hasEOL) {
-          if (current.trim()) lines.push(current.trim());
-          current = '';
-          lastY = undefined;
-        } else {
-          lastY = y;
-        }
-      }
-      if (current.trim()) lines.push(current.trim());
-      pages.push(lines.join('\n'));
-      page.cleanup();
-    }
-    return pages;
-  } finally {
-    await task.destroy();
-  }
-}
+/** 标题前后的记号，正文里不会有 */
+export const HEADING_MARK = '\u0001';
 
-/** 从普通 HTML 提取保留换行结构的纯文本 */
-export function extractHtmlText(html: string): string {
+/** 从普通 HTML 提取保留换行结构的纯文本。marked 为真时标出各级标题，上标前加 ^、下标前加 _、分数用 ⁄，免得 10 的 5 次方变成 105 */
+export function extractHtmlText(html: string, marked = false): string {
   const parts: string[] = [];
+  const mark = (s: string) => { if (marked) parts.push(s); };
   const walk = (nodes: readonly ChildNode[]) => {
     for (const node of nodes) {
       if (isText(node)) {
         const text = node.data.replace(/[\r\n\t]+/g, ' ');
-        if (text) parts.push(text);
+        if (text) parts.push(marked ? text.replaceAll(HEADING_MARK, '') : text);
       } else if (isTag(node)) {
         const name = node.name.toLowerCase();
-        if (SKIP_TAGS.has(name)) continue;
-        if (BLOCK_TAGS.has(name)) parts.push('\n');
+        if (SKIP_TAGS.has(name) || (marked && (name === 'annotation' || name === 'annotation-xml'))) continue;
+        if (marked && ['msup', 'msub', 'msubsup', 'mfrac'].includes(name)) {
+          const joints = { msup: ['^'], msub: ['_'], msubsup: ['_', '^'], mfrac: ['⁄'] }[name]!;
+          node.children.filter(isTag).forEach((child, i) => {
+            if (i) parts.push(joints[i - 1] ?? ' ');
+            walk([child]);
+          });
+          continue;
+        }
+        const heading = marked && /^h[1-6]$/.test(name) ? HEADING_MARK : '';
+        // 同一行的各格仍在一行，用竖线隔开
+        const cell = name === 'td' || name === 'th';
+        const block = marked ? !cell && !INLINE_TAGS.has(name) : BLOCK_TAGS.has(name);
+        if (block) parts.push(`\n${heading}`);
+        if (name === 'sup') mark('^');
+        if (name === 'sub') mark('_');
         walk(node.children);
-        if (BLOCK_TAGS.has(name)) parts.push('\n');
+        if (cell) parts.push(marked ? ' ｜ ' : ' ');
+        if (block) parts.push(`${heading}\n`);
       }
     }
   };
@@ -92,9 +74,16 @@ export function extractHtmlText(html: string): string {
   return parts
     .join('')
     .replace(/[ \u00a0]+/g, ' ')
+    .replace(marked ? /(?: ?｜ ?)+(?=\n|$)/g : /$^/, '')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** HTML 里有几张图片；其中的文字不识别 */
+export function countHtmlImages(html: string): number {
+  const count = (nodes: readonly ChildNode[]): number => nodes.reduce((n, node) => n + (isTag(node) ? (['img', 'svg', 'object', 'canvas'].includes(node.name.toLowerCase()) ? 1 : 0) + count(node.children) : 0), 0);
+  return count(parseDocument(html).children as ChildNode[]);
 }
 
 /** 按文件格式提取纯文本；PDF 另返回每页文本 */

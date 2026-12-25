@@ -4,17 +4,27 @@ import { isModelId, type ModelApi } from '@mech-design/shared';
 import { UserError } from '../db/client.ts';
 
 export interface ModelTarget { api: ModelApi; url: string; model: string; key: string | null }
-export interface ModelRequest { system?: string; prompt: string }
+export interface ModelImage { type: 'image/jpeg' | 'image/png'; /** base64，不带 data: 前缀 */ data: string }
+export interface ModelRequest { system?: string; prompt: string; images?: ModelImage[] }
 export interface CallOptions { fetch?: typeof fetch; timeout?: number }
 
 /** 接通了，但这一次的回答不能用；换个问法或再问一次可能就好，与地址、密钥和网络无关 */
-export class ModelAnswerError extends UserError {}
-/** 没有调用成功。rejected 表示对方不接受这一次的内容，换一件可能就好；其余多半每件都会这样 */
+export class ModelAnswerError extends UserError {
+  /** 太长而没有写完：问得少一些可能就好 */
+  readonly cut: boolean;
+  constructor(message: string, cut = false) {
+    super(message);
+    this.cut = cut;
+  }
+}
+/** 没有调用成功。rejected 表示对方不接受这一次的内容，换一件可能就好；broken 表示超时、对方出错或中途断开，分不清是这一件还是整个服务的问题；其余多半每件都会这样 */
 export class ModelCallError extends UserError {
   readonly rejected: boolean;
-  constructor(message: string, rejected = false) {
+  readonly broken: boolean;
+  constructor(message: string, rejected = false, broken = false) {
     super(message);
     this.rejected = rejected;
+    this.broken = broken;
   }
 }
 
@@ -55,7 +65,13 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
     path: () => '/chat/completions',
     headers: (key) => ({ authorization: `Bearer ${key}` }),
     // 不写长度上限：新旧服务用的参数名不同，写错会被拒绝
-    body: ({ model }, { system, prompt }) => ({ model, messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: prompt }] }),
+    body: ({ model }, { system, prompt, images }) => ({
+      model,
+      messages: [
+        ...(system ? [{ role: 'system', content: system }] : []),
+        { role: 'user', content: images?.length ? [{ type: 'text', text: prompt }, ...images.map(({ type, data }) => ({ type: 'image_url', image_url: { url: `data:${type};base64,${data}` } }))] : prompt },
+      ],
+    }),
     read: (reply) => {
       const choice = list(reply.choices)[0];
       if (!choice) return null;
@@ -71,7 +87,11 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
     path: ({ url }) => `${/\/v1$/.test(url) ? '' : '/v1'}/messages`,
     // 兼容 Anthropic 的服务多半只认这个版本；这里用到的内容在新旧版本里相同
     headers: (key) => ({ 'x-api-key': key }),
-    body: ({ model }, { system, prompt }) => ({ model, max_tokens: MAX_TOKENS, ...(system ? { system } : {}), messages: [{ role: 'user', content: prompt }] }),
+    // 官方建议图片放在文字前面
+    body: ({ model }, { system, prompt, images }) => ({
+      model, max_tokens: MAX_TOKENS, ...(system ? { system } : {}),
+      messages: [{ role: 'user', content: images?.length ? [...images.map(({ type, data }) => ({ type: 'image', source: { type: 'base64', media_type: type, data } })), { type: 'text', text: prompt }] : prompt }],
+    }),
     read: (reply) => {
       if (!Array.isArray(reply.content)) return null;
       const reason = string(reply.stop_reason);
@@ -88,7 +108,10 @@ const PROTOCOLS: Record<ModelApi, Protocol> = {
   gemini: {
     path: ({ url, model }) => `${/\/v1(?:beta)?$/.test(url) ? '' : '/v1beta'}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`,
     headers: (key) => ({ 'x-goog-api-key': key }),
-    body: (_, { system, prompt }) => ({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: prompt }] }] }),
+    body: (_, { system, prompt, images = [] }) => ({
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      contents: [{ role: 'user', parts: [{ text: prompt }, ...images.map(({ type, data }) => ({ inlineData: { mimeType: type, data } }))] }],
+    }),
     read: (reply) => {
       if (reply.blockReason || object(reply.promptFeedback).blockReason) return { text: '', reason: '', done: false, refused: true };
       const candidate = list(reply.candidates)[0];
@@ -134,7 +157,7 @@ function refusal(status: number, body: string, key: string | null, listing: bool
   return said && !reveals(said, key) ? `${reason}。对方说明：${said.slice(0, 300)}` : reason;
 }
 
-type Fail = (why: string, rejected?: boolean) => ModelCallError;
+type Fail = (why: string, rejected?: boolean, broken?: boolean) => ModelCallError;
 type Place = Pick<ModelTarget, 'api' | 'url' | 'key'>;
 
 /** 发出一次请求，返回成功时的原文；body 为空的是读取 */
@@ -154,9 +177,9 @@ async function request({ api, url, key }: Place, path: string, body: Json | unde
     text = await response.text();
   } catch (e) {
     // 原来的错误可能带有请求内容，不往外传
-    throw fail((e as Error).name === 'TimeoutError' ? `等待超过 ${Math.round(timeout / 1000)} 秒没有回应` : '连不上，请核对地址和网络');
+    throw fail((e as Error).name === 'TimeoutError' ? `等待超过 ${Math.round(timeout / 1000)} 秒没有回应` : '连不上，请核对地址和网络', false, (e as Error).name === 'TimeoutError');
   }
-  if (status < 200 || status >= 300) throw fail(refusal(status, text, key, !body), [400, 413, 422].includes(status));
+  if (status < 200 || status >= 300) throw fail(refusal(status, text, key, !body), [400, 413, 422].includes(status), status >= 500);
   return text;
 }
 
@@ -190,8 +213,8 @@ export async function fetchModelIds(place: Place, options: CallOptions = {}): Pr
 export async function callModel(target: ModelTarget, question: ModelRequest, options: CallOptions = {}): Promise<string> {
   const { api, key } = target;
   const protocol = PROTOCOLS[api];
-  const fail: Fail = (why, rejected = false) => new ModelCallError(`调用没有成功：${why}`, rejected);
-  const unusable = (why: string) => new ModelAnswerError(`调用没有成功：${why}`);
+  const fail: Fail = (why, rejected = false, broken = false) => new ModelCallError(`调用没有成功：${why}`, rejected, broken);
+  const unusable = (why: string, cut = false) => new ModelAnswerError(`调用没有成功：${why}`, cut);
   const body = await request(target, protocol.path(target), protocol.body(target, question), fail, options);
   let answer: Answer | null = null;
   try {
@@ -199,11 +222,11 @@ export async function callModel(target: ModelTarget, question: ModelRequest, opt
   } catch { /* 下面一并说明 */ }
   if (!answer) throw fail('返回的内容不是这种接口的格式，请核对接口和地址');
   if (answer.refused) throw unusable('模型拒绝回答');
-  if (answer.cut) throw unusable('回答太长，没有写完');
+  if (answer.cut) throw unusable('回答太长，没有写完', true);
   if (!answer.done) {
     const reason = answer.reason.replace(/\s+/g, ' ').slice(0, 100);
     // 多半是对方中途断了，不能算这件专利拆不了
-    throw fail(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`);
+    throw fail(`回答没有写完${!reason ? '，对方没有说明结束原因' : reveals(reason, key) ? '' : `，对方给的结束原因是 ${reason}`}`, false, true);
   }
   if (!answer.text.trim()) throw unusable('模型没有给出内容');
   return answer.text;
