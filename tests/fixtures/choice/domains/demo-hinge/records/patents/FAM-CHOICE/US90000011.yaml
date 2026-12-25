@@ -1,0 +1,30 @@
+doc_id: "US90000011"
+family_id: "FAM-CHOICE"
+country: "US"
+patent_right_type: "invention"
+publications: ["US9000011B2"]
+effective_publication: "US9000011B2"
+text_language: "en"
+parse_state: "elements_done"
+grant_state: "granted"
+relations: "UNKNOWN"
+domain_slots: {demo-hinge: ["pin_joint"]}
+source_url: "https://example.com/US9000011B2"
+raw_file: "raw/patents/US9000011B2.txt"
+rights:
+  - {countries: ["US"], public_source_status: "GRANTED_ACTIVE", official_register_verified: false, status_light: "RED"}
+total_claims_count: 1
+independent_claim_numbers: [1]
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: "US-C1-F1"
+        source_clause_quote: "A hinge comprising: two leaves; and a pin joining the leaves,"
+        feature: "两片页板及连接页板的销轴"
+        structure_terms: [two_leaves, pin_joins_leaves]
+      - id: "US-C1-F2"
+        source_clause_quote: "the pin having a tapered end or being pressed into one leaf."
+        feature: "销轴端部带锥度或压入一片页板"
+        structure_terms: [tapered_pin_end, pin_pressed_into_leaf]

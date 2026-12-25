@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
-import { checkAround, checkLibrary, compareWithout, differencesOf, hasChoice, knowledgeHash, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
+import { checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 
 let copy: Copy;
@@ -72,6 +72,9 @@ describe('去掉一个要件后各国的结果', () => {
     // 两种可能拆成了相邻的两个要件
     us('the pin having a tapered end', ['or a pressed end']);
     expect(first()).toBe('US1 unknown');
+    // 拆成三个以上的，每一个都算
+    us('the pin having a tapered end,', ['a pressed end,', 'or a glued end']);
+    expect(first()).toBe('US1 unknown');
     us('the pin is tapered or pressed', ['the tapered pin']);
     expect(first()).toBe('US1 has');
     expect(compared('tapered_pin_end').quotes.map((q) => q.text)).toContain('the tapered pin');
@@ -95,14 +98,14 @@ describe('去掉一个要件后各国的结果', () => {
     expect(compared('tapered_pin_end').hash).not.toBe(before);
   });
 
-  it('与结构比对得出的缺少要件一致；写有择一写法的除外', () => {
+  it('与结构比对得出的缺少要件一致，写有择一写法的也一样', () => {
     const library = readLibrary(copy.root);
     const family = library.families[0]!;
     const terms = [...library.vocabularies.values()].flatMap((v) => v.terms);
     for (const { term, patents } of differencesOf(library, family)) {
       const presence = Object.fromEntries(terms.map((t) => [t.id, t.id === term.id ? 'no' as const : 'yes' as const]));
       for (const p of patents.filter((x) => !x.problem)) {
-        const claims = family.patents.find((x) => x.record.doc_id === p.docId)!.record.independent_claims.filter((x) => !x.elements.some((e) => hasChoice(e.source_clause_quote))).map((x) => ({ claimNo: x.claim_no, kind: 'independent' as const, elements: x.elements }));
+        const claims = family.patents.find((x) => x.record.doc_id === p.docId)!.record.independent_claims.map((x) => ({ claimNo: x.claim_no, kind: 'independent' as const, elements: x.elements }));
         const missing = claims.filter((x) => compareStructure({ structureTerms: presence, equivalenceRisk: null }, { parseState: 'elements_done', claims: [x] }, terms).verdict === 'missing').map((x) => x.claimNo);
         expect([p.docId, term.id, missing]).toEqual([p.docId, term.id, p.claims.filter((c) => c.result === 'has' && claims.some((x) => x.claimNo === c.claimNo)).map((c) => c.claimNo)]);
       }

@@ -1,6 +1,6 @@
 // 规避参考的依据：去掉某个标准用语以后，各国各条独立权利要求在字面上缺不缺要件。全部由程序对照要件记录得出，不经过模型
 
-import { countryName, narrowerTerms, type PatentRecord, recordHash, type SourceQuote, type StructureTerm } from '@mech-design/shared';
+import { choicesIn, countryName, narrowerTerms, type PatentRecord, recordHash, type SourceQuote, type StructureTerm } from '@mech-design/shared';
 import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
 
 /** has 写了这个要件；absent 没有写；unknown 不能判断 */
@@ -28,27 +28,13 @@ export function termsIn(library: Library, family: Family): StructureTerm[] {
   return [...scopes].flatMap((s) => library.vocabularies.get(s)?.terms ?? []);
 }
 
-/**
- * 引文里的择一写法。拆解没有记下几条用语是并列还是择一，只看原文：写了这些的，去掉其中一种仍可能符合，不能得出缺少。
- * “一个或多个”“至少一个轴承”也会算进来，宁可写不能判断；one of the leaves 这样指其中一个的不算。只认专利常见的中、英、日、韩、德、法文
- */
-const CHOICE = new RegExp([
-  String.raw`(?<!\p{L})(?:or|(?:any|at least|either) one of|one of(?! (?:the|said) (?!group|following)(?:(?!and |or )\p{L}+ ){0,2}\p{L}+s(?!\p{L}|,? (?:and|or) ))|any of|either of|selected from|chosen from|alternatively|oder|entweder|(?:mindestens|wenigstens|zumindest) eine?[mnrs]?|ausgewählt|ou|au moins une?|choisie?s?)(?!\p{L})`,
-  '或|任[一何意]|择一|擇一|之一|其中一|至少一(?!部)|至少1|选自|選自',
-  'または|又は|若しくは|もしくは|或いは|あるいは|いずれか|何れか|何れ|少なくとも(?:一つ|1つ|ひとつ|一方|1個|一個|一種|1種)|選択され|選ばれ',
-  '또는|혹은|거나|적어도 ?(?:하나|한 ?개|일)|어느 ?하나|중 ?하나|선택되|선택된',
-].join('|'), 'iu');
-const flat = (quote: string) => quote.normalize('NFKC').replace(/\s+/g, ' ');
-export const hasChoice = (quote: string) => CHOICE.test(flat(quote));
-/** 两种可能被拆成相邻的两个要件时，“或”字写在后一个的开头 */
-const goesOnWithChoice = (quote: string | undefined) => quote !== undefined && /^[\s\p{P}]*(?:(?:or|oder|ou)(?!\p{L})|或|または|又は|若しくは|もしくは|또는|혹은)/iu.test(flat(quote));
-
 function compareClaim(claim: PatentRecord['independent_claims'][number], same: Set<string>, broader: StructureTerm[], known: Map<string, StructureTerm>): ClaimResult {
   const base = { claimNo: claim.claim_no, quotes: [] };
   const unknown = (reason: string): ClaimResult => ({ ...base, result: 'unknown', reason });
   const holding = claim.elements.filter((e) => e.structure_terms.some((t) => same.has(t)));
   // 复核对用语有疑问的，对应得不确定
-  const plain = holding.filter((e) => !hasChoice(e.source_clause_quote) && !goesOnWithChoice(claim.elements[claim.elements.indexOf(e) + 1]?.source_clause_quote));
+  const choices = choicesIn(claim.elements);
+  const plain = holding.filter((e) => !choices.has(e));
   const sure = plain.filter((e) => e.structure_terms.some((t) => same.has(t) && !known.get(t)?.candidate && !e.term_doubts?.some((d) => d.term === t)));
   if (sure.length) return { ...base, result: 'has', quotes: sure.map((e) => ({ text: e.source_clause_quote, feature: e.feature })) };
   if (plain.length < holding.length) return unknown('原文是择一写法');

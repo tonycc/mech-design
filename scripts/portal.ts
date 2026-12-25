@@ -20,6 +20,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
 const ENV = join(ROOT, 'deploy/.env');
 const DEMO_LIBRARY = join(ROOT, 'tests/fixtures/library');
+/** 两件只差“或”与“和”的虚构专利，用来演示比对 */
+const DEMO_CHOICE = join(ROOT, 'tests/fixtures/choice');
 const demo = process.argv.includes('--demo');
 const unknown = process.argv.slice(2).filter((a) => a !== '--demo');
 if (unknown.length) throw new Error(`不认识的参数 ${unknown.join(' ')}。用法：pnpm dev [--demo]`);
@@ -97,7 +99,7 @@ function addDemoTerm(root: string) {
 function demoLibrary(): string {
   const merged = mkdtempSync(join(tmpdir(), 'mech-portal-'));
   process.once('exit', () => rmSync(merged, { recursive: true, force: true }));
-  for (const from of [ROOT, DEMO_LIBRARY]) {
+  for (const from of [ROOT, DEMO_LIBRARY, DEMO_CHOICE]) {
     for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
   }
   addDemoTerm(merged);

@@ -4,7 +4,7 @@
 
 import { posix } from 'node:path';
 import {
-  CLAIM_KIND, compareStructure, type CoverageRecord, explainLight, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
+  CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
   withConfirmedKinds,
 } from '@mech-design/shared';
 import { checkLibrary, expandRights } from './check.ts';
@@ -307,6 +307,7 @@ function slotPage(page: Page) {
         result ? [
           ...result.claims.map((c) => `${c.terms.map((t) => page.term(t)).join('、')} [${p.id}#${c.claimNo}]`.trim()),
           ...(result.verdict === 'see_text' ? [p.parseState === 'elements_done' ? '没有可以比对的要件' : PARSE_STATE[p.parseState]] : []),
+          ...(isChoice(result) ? [CHOICE_NOTE] : []),
           ...(result.equivalenceRisk ? ['等同侵权风险'] : []),
           ...(result.notCompared.length ? [`权利要求 ${result.notCompared.join('、')} 没有参与比对`] : []),
         ].join('；') : '',
