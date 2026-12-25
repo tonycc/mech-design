@@ -366,7 +366,11 @@ async function settleRepeats({ db, log }: DocumentOptions, file: File): Promise<
 interface Group { rows: DocumentConclusion[]; pages: DocumentPage[] }
 function groupsOf(rows: DocumentConclusion[], ready: Map<number, DocumentPage>): Group[] {
   const groups: Group[] = [];
-  const quoted = (row: DocumentConclusion) => [...new Set(row.quotes.map((q) => q.page))].flatMap((no) => ready.get(no) ?? []);
+  const quoted = (row: DocumentConclusion) => {
+    const own = [...new Set(row.quotes.map((q) => q.page))].flatMap((no) => ready.get(no) ?? []);
+    // 引文对不上任何一页的，给出它所在的那一批
+    return own.length ? own : [ready.get(row.batch)!];
+  };
   for (const row of [...rows].sort((a, b) => (a.pageNo ?? 0) - (b.pageNo ?? 0) || a.id - b.id)) {
     const last = groups.at(-1);
     const own = quoted(row);

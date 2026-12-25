@@ -1,6 +1,6 @@
 // 把论文、标准、手册切成能核对出处的几页或几段，并在其中找引文
 
-import { stripBlank, type PageState, type UploadFormat } from '@mech-design/shared';
+import { pageRanges, stripBlank, type PageState, type UploadFormat } from '@mech-design/shared';
 import { countHtmlImages, extractHtmlText, HEADING_MARK } from './extract-text.ts';
 import { type Measure, measures } from './measures.ts';
 import type { PageFacts } from './pdf-pages.ts';
@@ -162,13 +162,4 @@ export function whereOf(format: UploadFormat, page: Passage, spot: { at: number;
 }
 /** 对模型和使用者怎么称呼一页 */
 export const pageName = (format: UploadFormat, no: number | string) => (format === 'pdf' ? `第 ${no} 页` : `片段 ${no}`);
-/** 连着三个以上的写成“2–5” */
-export function pageNames(format: UploadFormat, list: number[]): string {
-  const runs: number[][] = [];
-  for (const no of [...list].sort((a, b) => a - b)) {
-    const run = runs.at(-1);
-    if (run && run.at(-1) === no - 1) run.push(no);
-    else runs.push([no]);
-  }
-  return pageName(format, runs.map((r) => (r.length > 2 ? `${r[0]}–${r.at(-1)}` : r.join('、'))).join('、'));
-}
+export const pageNames = (format: UploadFormat, list: number[]) => pageName(format, pageRanges(list));

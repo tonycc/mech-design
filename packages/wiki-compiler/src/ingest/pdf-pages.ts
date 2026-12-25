@@ -160,7 +160,7 @@ async function checkDrawing(factory: Factory): Promise<void> {
     const { canvas } = factory.create(8, 8);
     if (!(await canvas.encode('jpeg', 90)).length) throw new Error('画不出图片');
   } catch (e) {
-    throw new DrawingUnavailable((e as Error).message);
+    throw new DrawingUnavailable((e as Error).message.split('\n')[0]);
   }
   checked = true;
 }

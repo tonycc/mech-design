@@ -21,6 +21,17 @@ export const isDocumentKind = (kind: UploadKind): kind is DocumentKind => (DOCUM
 export const PAGE_STATES = ['to_extract', 'ready', 'to_scan', 'unclear', 'blank', 'failed'] as const;
 export type PageState = (typeof PAGE_STATES)[number];
 
+/** 连着三个以上的写成“2–5” */
+export function pageRanges(list: number[]): string {
+  const runs: number[][] = [];
+  for (const no of [...list].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run && run.at(-1) === no - 1) run.push(no);
+    else runs.push([no]);
+  }
+  return runs.map((r) => (r.length > 2 ? `${r[0]}–${r.at(-1)}` : r.join('、'))).join('、');
+}
+
 export const UPLOAD_FORMATS = ['pdf', 'html', 'txt'] as const;
 export type UploadFormat = (typeof UPLOAD_FORMATS)[number];
 export const UPLOAD_MAX_BYTES = 30 * 1024 * 1024;

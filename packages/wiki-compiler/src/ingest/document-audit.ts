@@ -173,11 +173,16 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
     }
     if (!unit) {
       if (written) problems.push(`引文里写的是 ${written.text}，单位漏填了`);
-      else if (found.length) final.push(`有数值没有单位：原文没有写明 ${value} 的单位`);
-      else problems.push('有数值没有单位');
+      else if (found.length) {
+        handled.add(value);
+        final.push(`有数值没有单位：原文没有写明 ${value} 的单位`);
+      } else problems.push('有数值没有单位');
     } else if (unit === '1') {
       if (written) problems.push(`引文里写的是 ${written.text}，不是没有单位`);
-      else if (found.length && !main.some((s) => isDimensionless(value, s.text, { style: s.style }))) final.push(`有数值没有单位：原文没有写明 ${value} 的单位，也看不出是比值或系数`);
+      else if (found.length && !main.some((s) => isDimensionless(value, s.text, { style: s.style }))) {
+        handled.add(value);
+        final.push(`有数值没有单位：原文没有写明 ${value} 的单位，也看不出是比值或系数`);
+      }
     } else if (!isListed(unit)) {
       final.push(`单位 ${unit} 不在允许的单位表内`);
     } else {

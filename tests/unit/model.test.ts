@@ -37,7 +37,8 @@ it.each([['有换行', 'abc\ndef'], ['有中文', '密钥abc'], ['有空格', 'a
 
 it('处理方法里由模型做的步骤，与能设置模型的步骤完全一致', () => {
   const used = Object.values(METHODS).flatMap((m) => m.steps).flatMap((s) => (typeof s.by === 'string' ? [] : [s.by.model]));
-  expect(used).toEqual(MODEL_STEPS);
+  // 专利和文档都要复核设计知识
+  expect([...new Set(used)]).toEqual(MODEL_STEPS);
   for (const { steps } of Object.values(METHODS)) expect(new Set(steps.map((s) => s.name)).size).toBe(steps.length);
 });
 it('同一个模型配了两次，也算同模型', () => {

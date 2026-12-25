@@ -4,8 +4,8 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
-import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, listChanges, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
-import { correctKnowledge, importLibrary, type JobOptions, publishChanges, readLibrary, resolveTerm, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { BusyError, collectionSchema as c, connect, createReport, type Db, documentTermIds, getJob, hasPgroonga, listChanges, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
+import { correctKnowledge, dropUnusedTerms, importLibrary, type JobOptions, publishChanges, readLibrary, resolveTerm, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
 import { Copy, REPO } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -401,6 +401,22 @@ describe('发布前由模型复核', () => {
     expect((await held()).map((h) => h.reason).join()).toContain('7 h 不在引文里');
   });
 
+  it('改的时候把引文也写错了：带着核对的意见再改，改对了照常发布', async () => {
+    await useModels();
+    model.judge = (said) => (said.结论 === 'Wear 的限值为 0.2 mm' ? '没有写明是上限' : null);
+    let n = 0;
+    model.special = (step, prompt) => {
+      if (step !== 'conclusions' || !prompt.includes('没有通过的结论')) return undefined;
+      const said = { kind: 'baseline', statement: 'Wear 不超过 0.2 mm', metric: 'Wear限值', value: 0.2, unit: 'mm' };
+      return reply({ fixes: [{ id: 'K1', conclusions: [{ ...said, quotes: [{ page: 1, text: ++n === 1 ? 'Wear shall stay under 0.2 mm' : 'Wear limit is 0.2 mm' }] }] }] });
+    };
+    const { upload: { refId } } = await upload(buildTestPdf([page('Wear limit is 0.2 mm')]));
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect(model.asked.filter((a) => a.step === 'conclusions').at(-1)!.prompt).toContain('找不到，须逐字摘抄');
+    expect(published(refId!).map((r) => r.statement)).toEqual(['Wear 不超过 0.2 mm']);
+    expect([model.count('conclusions'), model.count('knowledge_review')]).toEqual([3, 2]);
+  });
+
   it('漏答的再问一次，仍漏的不算通过，进入待处理', async () => {
     await useModels();
     model.judge = (said) => (String(said.结论).startsWith('Load') ? undefined : null);
@@ -611,6 +627,20 @@ describe('与待发布的改动', () => {
     expect(terms).toHaveLength(1);
     expect(terms[0]!.candidate).toBeFalsy();
     expect((await rows()).map((x) => x.terms!.map((t) => t.id))).toEqual([['cup'], ['cup']]);
+  });
+
+  it('专利重拆后不再用的候选用语，文档的结论还在用就不删', async () => {
+    await first();
+    const library = readLibrary(copy.root);
+    const { record } = library.families[0]!.patents.find((p) => p.record.independent_claims.length)!;
+    const before = structuredClone(record);
+    before.independent_claims[0]!.elements[0]!.structure_terms = ['cup'];
+    const dropped = (cited: string[]) => {
+      const changes = new Map<string, string>();
+      dropUnusedTerms(copy.root, library, changes, before, [], cited);
+      return changes.size;
+    };
+    expect([dropped(await documentTermIds(db)), dropped([])]).toEqual([0, 1]);
   });
 
   /** 更正甲册的那一条，先不发布 */
