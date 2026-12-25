@@ -552,6 +552,7 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
   const { writeFileSync } = await import('node:fs');
   const { stringify } = await import('yaml');
   writeFileSync(deYamlPath, stringify(deRec, { lineWidth: 0 }));
+  copy.pages();
   await importLibrary(db, readLibrary(copy.root));
 
   // 停用在线数据源，上传 DE 授权文本 HTML（带原公开号和申请号）
