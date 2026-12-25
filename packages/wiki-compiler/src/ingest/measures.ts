@@ -15,6 +15,8 @@ export interface Measure {
   needs: number;
   /** 后面跟着“次”“个”等，是个数或编号 */
   counted: boolean;
+  /** 是公式里的系数，后面乘的是这个符号，不是单位 */
+  symbol?: string;
   /** 分不清是多少的原因 */
   unclear?: string;
 }
@@ -117,8 +119,16 @@ function read(token: string, style: DecimalStyle): { digits: string } | { unclea
   return { digits: `${groups.slice(0, -1).join('')}.${groups.at(-1)}` };
 }
 
-/** 标准号、图表号、章节号和日期，不是数量 */
+const EQUATION = String.raw`\(\d+(?:[.-]\d+)*[a-z]?\)`;
+/** 公式编号：式(53)、equation (53)、eqs. (53) and (54) */
+const EQUATIONS = new RegExp(`(?:式|方程|(?<![A-Za-z])(?:Eqs?\\.?|Equations?|Formula[es]?|Gl\\.|Gleichung(?:en)?))\\s*${EQUATION}(?:\\s*(?:[-,、和与及至到]|and|or|to|und|bis)\\s*${EQUATION})*|(?<![A-Za-z])Equations?\\s+\\d+(?:[.-]\\d+)*(?![\\d.]*\\d)`, 'gi');
+/** 文字里提到的公式编号 */
+export const equationNumbers = (source: string): string[] =>
+  [...normalize(source).text.matchAll(EQUATIONS)].flatMap((m) => [...m[0].matchAll(/\d+(?:[.-]\d+)*[a-z]?/gi)].map((n) => n[0]));
+
+/** 标准号、图表号、章节号、公式编号和日期，不是数量 */
 const CODES = [
+  EQUATIONS,
   /(?<![A-Za-z])(?:ISO|DIN|EN|GB|JB|HB\/T|JIS|KS|ANSI|ASME|ASTM|SAE|AISI|IEC|BS|NF|UNI|GOST|VDI|AGMA|API)(?:[\s/-]*[A-Z]{1,5})*[\s-]*\d[\d.:/-]*/g,
   /(?:[图表式]|步骤?|第|(?<![A-Za-z])(?:Fig\.?|Figure|Table|Eq\.?|Section|Step|Page|Chapter|No\.))\s*\d+(?:[.-]\d+)*/gi,
   /\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日/g,
@@ -141,6 +151,14 @@ const HYPHEN_INCH = /^(?:\s?[·*×]\s?|-)(in)(?![A-Za-z\d^])/;
 const INCH_FIRST = /^(?:\s?[·*×]\s?|-)(lbf?|oz)(?![A-Za-z\d^])/;
 /** 分开写的负指数或除号：m s^-1、N m/rad */
 const DIVIDED = new RegExp(`^(?:[ \\u202f]?[·*]?[ \\u202f]?(${LATIN}+)\\^-(\\d)|/(${LATIN}+(?:\\^?\\d)?))(?![A-Za-z\\d])`);
+/** 数后面乘的是公式里的符号：带下标的（2.25 m_n），或等号后面、三角和对数函数前面的单个字母（=1.1 A sin ψ） */
+function symbolAt(text: string, at: number, start: number): string | undefined {
+  const named = /^[A-Za-zμΩ]{1,2}_(?:\{[^}\n]{1,8}\}|\w{1,4})/.exec(text.slice(start, start + 20));
+  if (named) return named[0];
+  const single = /^([A-Za-z])\s*(?:sin|cos|tan|cot|log|ln|exp)(?![a-z])/.exec(text.slice(start, start + 20));
+  return single && !listed.has(single[1]!) && /[=≤≥<>≈][^;。；\n]*$/.test(text.slice(Math.max(0, at - 60), at)) ? single[1] : undefined;
+}
+
 /** 单位后面还连着别的单位时，合起来才是完整的单位；不在表内的照实写出，不能只取前一半 */
 function extendUnit(token: string, after: string): { token: string; length: number } | undefined {
   let [whole, length] = [token, 0];
@@ -172,7 +190,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
   const { text, from, to } = normalize(source);
   const codes = CODES.flatMap((r) => [...text.matchAll(r)].map((m) => ({ at: m.index, end: m.index + m[0].length })));
   const stickAt = (r: RegExp, i: number) => { r.lastIndex = i; return r.exec(text); };
-  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; counted: boolean; unclear?: string }
+  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; counted: boolean; symbol?: string; unclear?: string }
   const found: Raw[] = [];
   /** 上一个数量到这里为止 */
   let done = 0;
@@ -235,7 +253,8 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     const gap = /^(?:[ \t]*\n[ \t]*|[ \t\u202f]{0,2})/.exec(text.slice(end))![0];
     const start = end + gap.length;
     const chinese = [...Object.keys(UNIT_ALIASES).filter((u) => /\p{Script=Han}/u.test(u)), ...CHINESE].sort((a, b) => b.length - a.length).find((u) => text.startsWith(u, start));
-    let token = chinese ?? stickAt(TOKEN, start)?.[0];
+    const symbol = chinese || gap.includes('\n') ? undefined : symbolAt(text, i, start);
+    let token = symbol ? undefined : chinese ?? stickAt(TOKEN, start)?.[0];
     if (token && !chinese && !unitOf(token).sure) {
       // “5 mm.The next” 这样少了空格的，取前面认得的一段
       const cut = token.split('.')[0]!;
@@ -263,7 +282,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     }
     // “温度 - 20 degC” 里的横线可能是负号
     if (!negative && unit === 'degC' && /(?:^|[^\d\s)%])\s*-\s+$/.test(text.slice(Math.max(done, i - 6), i))) unclear ??= '分不清前面的横线是不是负号';
-    found.push({ value: Number(`${negative ? '-' : ''}${digits}`), unit, at, digits: digitsEnd, end, needs: end, counted: unit === '1' && COUNTED.test(text.slice(end)), ...(unclear ? { unclear } : {}) });
+    found.push({ value: Number(`${negative ? '-' : ''}${digits}`), unit, at, digits: digitsEnd, end, needs: end, counted: unit === '1' && COUNTED.test(text.slice(end)), ...(symbol ? { symbol } : {}), ...(unclear ? { unclear } : {}) });
     i = done = Math.max(end, i + 1);
   }
   let joined = false;
@@ -276,6 +295,24 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     if (joined) Object.assign(mine, { unit: next.unit, counted: next.counted, needs: next.needs });
   }
   return found.map(({ digits, ...f }) => ({ ...f, text: text.slice(f.at, f.end), at: from[f.at]!, end: to[f.end - 1]!, needs: to[f.needs - 1]! }));
+}
+
+/** 公制后面括注的英制，如 121 °C (250 °F)、71 到 149 °C（160 到 300 °F）。原文先写英制的也算一对 */
+export interface Gloss { metric: Measure[]; other: Measure[] }
+export function glosses(source: string, all: Measure[]): Gloss[] {
+  const blank = (from: number, to: number) => !source.slice(from, to).trim();
+  const linked = (run: Measure[]) => run.every((m, i) => !i || [JOINED, LISTED].some((r) => r.test(normalize(source.slice(run[i - 1]!.end, m.at)).text)));
+  return [...source.matchAll(/[(（]([^()（）]*)[)）]/g)].flatMap((m) => {
+    const [open, close] = [m.index + 1, m.index + m[0].length - 1];
+    const inside = all.filter((x) => x.at >= open && x.end <= close);
+    const before = all.filter((x) => x.end <= m.index).slice(-inside.length);
+    const [first, last, near] = [inside[0], inside.at(-1), before.at(-1)];
+    if (!first || !last || !near || before.length !== inside.length || !blank(open, first.at) || !/^\s*\.?\s*$/.test(source.slice(last.end, close)) || !blank(near.end, m.index)) return [];
+    if (!linked(inside) || !linked(before) || [...inside, ...before].some((x) => x.unclear || x.unit === '1')) return [];
+    const metric = [before, inside].find((run) => run.every((x) => isListed(x.unit)));
+    const other = [before, inside].find((run) => run.every((x) => !isListed(x.unit)));
+    return metric && other ? [{ metric, other }] : [];
+  });
 }
 
 const COMMA_LANGUAGES = new Set(['de', 'fr', 'es', 'it', 'nl', 'pt', 'ru', 'pl', 'cs', 'sk', 'sl', 'hr', 'sv', 'da', 'nb', 'nn', 'no', 'fi', 'hu', 'tr', 'ro', 'bg', 'uk', 'el']);
@@ -295,9 +332,12 @@ export function decimalStyle(page: string, language?: string | null, elsewhere =
 }
 
 /** 原文里没有单位、本来就没有量纲的说法 */
-const DIMENSIONLESS = /比(?!较|如|起)|系数|係数|因数|因子|倍|齿数|歯数|个数|件数|次数|圈数|级数|效率|\b(?:ratio|coefficient|factor|efficiency|number of|times|teeth)\b/iu;
+const DIMENSIONLESS = /比(?!较|如|起)|系数|係数|因数|因子|倍|齿数|歯数|个数|件数|次数|圈数|级数|效率|\b(?:ratios?|coefficients?|factors?|efficienc(?:y|ies)|number of|times|teeth)\b/iu;
+/** 一句话排成两行的接起来：上一行以介词、系动词或等号结尾，或够长而下一行以小写字母开头。短行多半是表格 */
+const unwrap = (s: string) => s.replace(/(?<=(?:(?<![A-Za-z])(?:of|is|are|was|were|be|to|than|from|between|and|or|about|by)|=)[ \t]*)\n/gi, ' ').replace(/(?<=[^\n]{25})\n(?=[a-z])/g, ' ');
 /** 在这个数旁边写明了它是比值、系数或个数；只看同一个分句 */
-export function isDimensionless(value: number, source: string, options: Options): boolean {
+export function isDimensionless(value: number, original: string, options: Options): boolean {
+  const source = unwrap(original);
   return measures(source, options).some((q) => {
     if (q.value !== value || q.unit !== '1' || q.unclear) return false;
     if (q.counted) return true;

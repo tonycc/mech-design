@@ -369,6 +369,55 @@ it('不填数值时，结论、条件和措施里的单位也须在表内', () =
   expect(plainCheck('x', '压力为 3 兆帕', more, 'en', text)).toContain('兆帕');
 });
 
+it('公制后面括注的英制，与原文成对的通过；单独用、数写错、配错对的不通过', () => {
+  const one = 'Operation above 149 °C (300 °F) is not recommended, and 121 °C (250 °F) is safe.';
+  const at = (value: number) => ({ metric: '温度', value, unit: 'degC' });
+  expect(plainCheck(one, '不建议高于 149 °C（300 °F）', at(149))).toBe('');
+  expect(plainCheck(one, '不建议高于 149 °C', at(149))).toBe('');
+  expect(plainCheck('Run between 71 and 149 °C\n(160 and 300 °F) only.', '在 71 到 149 °C（160 到 300 °F）之间运行')).toBe('');
+  expect(plainCheck('Heat it to 300 °F (149 °C) first.', '先加热到 149 °C（300 °F）')).toBe('');
+  expect(plainCheck('Stress is 1.4 GPa (200 000 psi) here.', '应力为 1.4 GPa（200000 psi）', { metric: '应力', value: 1.4, unit: 'GPa' })).toBe('');
+  expect(plainCheck(one, '运行有要求', { conditions: '高于 149 °C（300 °F）' })).toBe('');
+  expect(plainCheck(one, '不建议高于 300 °F')).toContain('单位 °F 不在允许的单位表内');
+  expect(plainCheck(one, '不建议高于 149 °C（310 °F）')).toContain('不成对');
+  expect(plainCheck(one, '不建议高于 149 °C（250 °F）')).toContain('不成对');
+  // 原文没有括注，结论自己换算的
+  expect(plainCheck('Operation above 149 °C is not recommended.', '不建议高于 149 °C（300 °F）')).not.toBe('');
+  // 引文没有把括注包括进来
+  expect(plainCheck('x', '不建议高于 149 °C（300 °F）', { quotes: [{ page: 1, text: 'Operation above 149 °C' }] }, 'en', one)).not.toBe('');
+  expect(plainCheck(one, '不建议高于 300 °F', { metric: '温度', value: 300, unit: '°F' })).toContain('不在允许的单位表内');
+});
+it('比值和系数认复数，句子换行后仍算同一句；短行多半是表格，不接', () => {
+  const quote = 'Gears are generally designed with contact ratios of 1.2 to\n1.6.';
+  expect(plainCheck(quote, '接触比一般取 1.2 至 1.6')).toBe('');
+  const two = 'These gears have contact ratios greater\nthan 2 in all cases.';
+  expect(plainCheck(two, '接触比大于 2', { metric: '接触比', value: 2, unit: '1' })).toBe('');
+  // 模型没有填单位的，按没有量纲处理
+  expect(auditConclusion(readClaimed({ kind: 'term', statement: '接触比大于 2', metric: '接触比', value: 2, conditions: '', quotes: [{ page: 1, text: two }] }, 'en'), { ...ctx, pages: new Map([[1, { no: 1, heading: null, firstLine: null, text: two, scanned: false }]]) })).toMatchObject({ record: { unit: '1' }, problems: [], final: [] });
+  expect(plainCheck('Gear ratio\nmax load 5', '最大载荷为 5')).toContain('有数值没有单位');
+  expect(plainCheck('The contact ratios vary. The load is 5 here.', '载荷为 5')).toContain('有数值没有单位');
+});
+it('公式编号不当作数值；所引的页里没有的编号不通过', () => {
+  const quote = 'The factor enters the denominator of the stress equation (eq. (53)).';
+  expect(plainCheck(quote, '该系数放在应力方程式(53)的分母中')).toBe('');
+  expect(plainCheck(quote, '该系数放在应力方程(53)的分母中')).toBe('');
+  expect(plainCheck('Use equations (53) and (54) for bending.', '弯曲按式（53）和（54）计算')).toBe('');
+  expect(plainCheck(quote, '该系数放在式(54)的分母中')).toContain('公式编号 54');
+  expect(plainCheck('By equation (53) the load is 5 here.', '按式(53)，载荷为 5')).toContain('有数值没有单位：结论里的 5');
+  expect(measures('equation (53), 5 mm').map((m) => `${m.value} ${m.unit}`)).toEqual(['5 mm']);
+});
+it('公式里的符号不当作单位；系数或符号与原文不同的不通过，真正的单位照认', () => {
+  const quote = 'The cutter has a radius given by r_c=1.1 A sin ψ (56)';
+  expect(plainCheck(quote, '刀具半径按 r_c=1.1 A sin ψ 确定')).toBe('');
+  expect(plainCheck(quote, '刀具半径按 r_c=1.2 A sin ψ 确定')).toContain('不在引文里');
+  expect(plainCheck(quote, '刀具半径按 r_c=1.1 B sin ψ 确定')).not.toBe('');
+  expect(plainCheck('Whole depth is h=2.25 m_n here.', '全齿高为 h=2.25 m_n')).toBe('');
+  // m_n 是模数，不是米
+  expect(plainCheck('Whole depth is h=2.25 m_n here.', '全齿高为 2.25 m', { metric: '全齿高', value: 2.25, unit: 'm' })).not.toBe('');
+  expect(read('Current is 20 A here')).toEqual(['20 A']);
+  expect(read('F=5 N sin 30')).toEqual(['5 N', '30 1']);
+});
+
 it('结论相同而条件或指标不同的都留下；真正重复的只留一条并计数', async () => {
   const text = 'Wear limit is 0.2 mm when dry. Wear limit is 0.2 mm when oiled.';
   const one = (conditions: string, quote: string) => ({ kind: 'baseline', statement: '磨损不超过 0.2 mm', conditions, metric: '磨损限值', value: 0.2, unit: 'mm', quotes: [{ page: 1, text: quote }] });
