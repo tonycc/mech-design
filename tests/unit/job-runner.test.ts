@@ -35,7 +35,7 @@ beforeEach(() => {
   writeFileSync(join(dir, 'log'), '');
   said = [];
   published = 0;
-  runner = jobRunner({ script: join(dir, 'jobs.cjs'), env: process.env, onPublish: () => published++, say: (_, message) => said.push(message) });
+  runner = jobRunner({ script: join(dir, 'jobs.cjs'), env: process.env, onPublish: () => published++, restartMs: 100, say: (_, message) => said.push(message) });
 });
 afterEach(() => {
   runner.stop();
@@ -99,6 +99,34 @@ it('旧进程收尾时崩溃，照样换用新代码', async () => {
   runner.reload();
   await until(async () => expect(await log()).toContain('做完 新'));
   expect(said).toEqual([RENEWED]);
+});
+
+it('运行中意外退出的自动重启，接连不行才停下，保存代码后恢复', async () => {
+  const CRASHED = '后台任务意外停止，0.1 秒后自动重启';
+  // 第一次开始后崩溃，以后正常
+  const crashing = (when: string) => `const n = require('node:fs').readFileSync(${JSON.stringify(join(dir, 'log'))}, 'utf8').split('开始').length;
+    process.on('message', () => { if (${when}) setTimeout(() => process.exit(1), 50); });`;
+  save(crashing('n === 1') + code('旧', 200));
+  runner.start();
+  await until(async () => expect(await log()).toEqual(['开始 旧', '开始 旧', '做完 旧']));
+  expect(said).toEqual([CRASHED]);
+  save(crashing('true') + code('坏', 200));
+  runner.reload();
+  await until(() => expect(said).toEqual([CRASHED, RENEWED, CRASHED, CRASHED, CRASHED, STOPPED]));
+  await quiet();
+  expect((await log()).filter((l) => l === '开始 坏')).toHaveLength(4);
+  save(code('新'));
+  runner.reload();
+  await until(async () => expect(await log()).toContain('做完 新'));
+});
+
+it('等待自动重启时停止，不再启动', async () => {
+  save('process.on("message", () => process.exit(1)); process.send("ready");');
+  runner.start();
+  await until(() => expect(said).toHaveLength(1));
+  runner.stop();
+  await quiet();
+  expect(said).toHaveLength(1);
 });
 
 it('启动以前的改动不会提前运行任务；停止后立即结束，不再启动', async () => {

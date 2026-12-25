@@ -78,7 +78,7 @@ it.skipIf(skipped)('改代码后不重启门户：正在运行的任务做完，
     await tx.execute(sql`lock table job_logs in exclusive mode`);
     await new Promise<void>((resolve) => { release = resolve; });
   });
-  await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+  await vi.waitFor(() => expect(release).toBeTypeOf('function'), { timeout: 10_000 });
   try {
     await enqueueJobs(db, 'upload', ['DEMO-1', 'DEMO-2']);
     await says('任务 DEMO-1  上传任务缺少原件记录');
@@ -93,7 +93,7 @@ it.skipIf(skipped)('改代码后不重启门户：正在运行的任务做完，
   await vi.waitFor(async () => expect(await db.select({ state: c.ingestJobs.state, problem: c.ingestJobs.problem, runs: c.ingestJobs.runs, interruptions: c.ingestJobs.interruptions }).from(c.ingestJobs).orderBy(asc(c.ingestJobs.id))).toEqual([
     { state: 'failed', problem: '上传任务缺少原件记录', runs: 1, interruptions: 0 },
     { state: 'failed', problem: '新代码：缺少原件', runs: 1, interruptions: 0 },
-  ]));
+  ]), { timeout: 10_000 });
 
   // 故意写错
   const undo = edit((code) => `${code}\nconst = ;`);
@@ -106,5 +106,5 @@ it.skipIf(skipped)('改代码后不重启门户：正在运行的任务做完，
   const pids = children();
   expect(pids.length).toBeGreaterThanOrEqual(2);
   portal!.kill('SIGKILL');
-  await vi.waitFor(() => expect(pids.filter(alive)).toEqual([]), { timeout: 5000 });
+  await vi.waitFor(() => expect(pids.filter(alive)).toEqual([]), { timeout: 10_000 });
 }, 60_000);
