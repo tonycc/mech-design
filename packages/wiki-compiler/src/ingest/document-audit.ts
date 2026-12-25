@@ -101,15 +101,21 @@ function readSpots(ctx: AuditContext, page: Passage, language: string | undefine
   return { style, spots };
 }
 
-/** 数前面是这些词的，说的是数量，不是零件 */
-const NOT_PARTS = /^(?:of|is|are|be|to|and|or|at|by|as|in|on|for|from|than|about|over|under|with|above|below|between|exceeds?|equals?|approximately|step|claims?|figs?|figures?|tables?|examples?|[为為是约約至到达達于於第过過超和与與及或在取用以即共每有은는이가을를의에로와과])$/iu;
-/** 说明书里至少两次紧跟在同一个零件名后面的整数，如 pin 12、销(12)，是附图标号 */
-export function isFigureLabel(value: string, text: string): boolean {
-  if (!/^\d{1,4}$/.test(value)) return false;
+/** 数前面是这些词的，说的是数量，不是零件；拿不准的宁可算数量，由人处理 */
+const NOT_PARTS = new RegExp(`^(?:of|is|are|was|were|be|to|and|or|at|by|as|in|on|for|from|than|about|over|under|with|above|below|between|least|most|only|exceed(?:s|ing)?|equals?|approximately|step|claims?|figs?|figures?|tables?|examples?
+  |[a-z]*(?:ness|ity|ature|ength|idth|eight|epth|ance)|speeds?|loads?|diameters?|radius|radii|gaps?|forces?|torques?|pressures?|angles?|ratios?|rates?|values?|numbers?|factors?|coefficients?|limits?|mass|stress|strain|modul(?:us|e)|sizes?|pitch|friction|preload|backlash|energy|power|voltage|current|frequency|life|cycles?|counts?|teeth|degrees?|levels?|grades?|class|types?|range|minimum|maximum|min|max|stroke|travel|play|interference|amount
+  |[为為是约約至到達达于於第過过超和与與及或在取用以即共每有은는이가을를의에로와과度径徑力量速率距压壓圧比数數值角限差重积積温溫厚长長宽寬幅高深隙级級도력량속률치각수경압])$`.replace(/\s+/g, ''), 'iu');
+/** 后面跟着这些的，说的是取值的范围 */
+const RANGED = /^\s*(?:以上|以下|以内|未满|未満|이상|이하|미만|or\s+(?:more|less|above|below|higher|lower|greater|over)\b|(?:to|[-~～–至到])\s*\d)/iu;
+/** 说明书里至少两次紧跟在同一个零件名后面、没有单位的整数，如 pin 12、销(12)，是附图标号；带字母的如 flange 12 b，读出来的“单位”是那个字母 */
+export function isFigureLabel({ value, unit }: Pick<Measure, 'value' | 'unit'>, text: string, spots: Measure[]): boolean {
+  if (!Number.isInteger(value) || value < 1 || value > 9999 || (unit !== '1' && !/^[a-z]$/.test(unit))) return false;
   const seen = new Set<string>();
-  for (const [, latin, other] of text.normalize('NFKC').matchAll(new RegExp(`(?:([A-Za-z]{3,})|([\\p{Script=Han}\\p{Script=Katakana}\\p{Script=Hangul}ー]))\\s*\\(?${value}(?![\\d%°]|[.,]\\d)`, 'gu'))) {
-    const name = (latin ?? other)!.toLowerCase();
-    if (NOT_PARTS.test(name)) continue;
+  for (const s of spots) {
+    if (s.value !== value || s.unit !== unit || s.symbol || s.unclear || !/^\d/.test(s.text) || RANGED.test(text.slice(s.end, s.end + 20))) continue;
+    const [, latin, other] = /(?:([A-Za-z]{3,})|([\p{Script=Han}\p{Script=Katakana}\p{Script=Hangul}ー]))\s*[(（]?$/u.exec(text.slice(Math.max(0, s.at - 40), s.at)) ?? [];
+    const name = (latin ?? other)?.toLowerCase();
+    if (!name || NOT_PARTS.test(name)) continue;
     if (seen.has(name)) return true;
     seen.add(name);
   }
@@ -238,13 +244,21 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
     const numbered = new Set(cited.length ? from.flatMap((s) => [...knownEquations(s.page.text)]) : []);
     const lost = cited.filter((n) => !numbered.has(n));
     if (lost.length) problems.push(`${name}里的公式编号 ${list(lost)} 在所引的页里找不到`);
-    const [all, missing, foreign, bare] = [from.flatMap((s) => s.have), [] as string[], [] as string[], [] as string[]];
+    const [all, missing, foreign, bare, labels] = [from.flatMap((s) => s.have), [] as string[], [] as string[], [] as string[], [] as string[]];
+    // 附图标号去掉就能用，退回重写；真的没有单位的，重写也补不出来
+    const isLabel = (q: Measure) => ctx.patent && from.some((s) => isFigureLabel(q, s.page.text, readSpots(ctx, s.page, claimed.language).spots));
     for (const q of found) {
       if (q.unclear) {
         problems.push(`${name}里的“${q.text}”写法不清（${q.unclear}），小数用小数点，不分节，乘方写成 10^5`);
         continue;
       }
-      if (q.unit !== '1' && !isListed(q.unit) && !glossed.has(q)) foreign.push(q.unit);
+      if (q.unit !== '1' && !isListed(q.unit) && !glossed.has(q)) {
+        if (isLabel(q)) {
+          labels.push(q.text);
+          continue;
+        }
+        foreign.push(q.unit);
+      }
       if (handled.has(q.value)) continue;
       const matches = all.filter((h) => !h.unclear && h.value === q.value);
       if (!matches.length && vague(all)) final.push(`原文的数值写法分不清：${vague(all)}`);
@@ -257,15 +271,12 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       }
       else if (matches.every((h) => isListed(h.unit))) problems.push(`${name}里的 ${q.text} 漏了单位`);
       else if (matches.every((h) => h.unit !== '1')) foreign.push(...matches.map((h) => h.unit));
-      else if (!q.counted && !from.some((s) => isDimensionless(q.value, s.text, { style: s.style }))) bare.push(q.text);
+      else if (!q.counted && !from.some((s) => isDimensionless(q.value, s.text, { style: s.style }))) (isLabel(q) ? labels : bare).push(q.text);
     }
     if (missing.length) problems.push(halves.length && where === '引文里' ? `${name}里的 ${list(missing)} 不在引文里；引文须把单位抄全，如“${list(halves)}”` : `${name}里的 ${list(missing)} 不在${where}`);
     if (foreign.length) final.push(`单位 ${list(foreign)} 不在允许的单位表内`);
-    // 附图标号去掉就能用，退回重写；真的没有单位的，重写也补不出来
-    const labels = ctx.patent ? bare.filter((n) => from.some((s) => isFigureLabel(n, s.page.text))) : [];
     if (labels.length) problems.push(`${name}里的 ${list(labels)} 像是附图标号：是标号的去掉，只写零件名称；是数量的照原样保留，不要删掉`);
-    const others = bare.filter((n) => !labels.includes(n));
-    if (others.length) final.push(`有数值没有单位：${name}里的 ${list(others)}`);
+    if (bare.length) final.push(`有数值没有单位：${name}里的 ${list(bare)}`);
   };
   if (usable) {
     verify('结论', statement, main, '引文里');

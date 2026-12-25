@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
-import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, isFigureLabel, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
+import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 
 let copy: Copy;
@@ -205,13 +205,38 @@ describe('附图标号', () => {
     expect(problems.join()).not.toContain('5');
   });
 
-  it('只认反复紧跟在同一个零件名后面的整数', () => {
-    expect(['12', '16'].map((n) => isFigureLabel(n, text))).toEqual([true, true]);
-    expect(['14', '5', '60', '1.2'].map((n) => isFigureLabel(n, text))).toEqual([false, false, false, false]);
-    expect(isFigureLabel('12', '销12穿过套筒，销(12)压入页板')).toBe(true);
-    expect(isFigureLabel('12', 'ピン12は葉板に圧入される。ピン12の端部')).toBe(true);
-    expect(isFigureLabel('60', '硬度为60，淬火后硬度为60；厚度约60')).toBe(false);
-    expect(isFigureLabel('60', '경도는 60 이고, 표면 경도는 60')).toBe(false);
-    expect(isFigureLabel('12', 'gap 12.5 mm, gap 12.5 mm, gap 120, gap 120')).toBe(false);
+  const audit = (text: string, statement: string, language = 'en', patent = true) => {
+    const { problems, final } = auditConclusion(readClaimed({ kind: 'mechanism', statement, conditions: '', quotes: [{ page: 1, text }] }, language), {
+      ...(patent ? { patent: { language } } : {}), format: 'txt', kind: 'paper', refId: 'US90000001', pages: new Map([[1, { no: 1, heading: null, firstLine: null, text, scanned: false }]]), slots: [], symptoms: [],
+    } as unknown as AuditContext);
+    return { label: problems.join().includes('像是附图标号'), final: final.join() };
+  };
+
+  it.each([
+    ['The pin 12 is round. The pin 12 is hard.', '销12是圆的', 'en'],
+    ['销12穿过套筒，销(12)压入页板', '销12压入页板', 'zh'],
+    ['ピン12は葉板に圧入される。ピン12の端部', '销12压入页板', 'ja'],
+    ['핀(12)은 둥글다. 핀(12)을 누른다', '销12是圆的', 'ko'],
+    ['The hole 25 d is large. The hole 25 d is round.', '孔25d较大', 'en'],
+  ])('认得出的标号退回重写：%s', (text, statement, language) => {
+    expect(audit(text, statement, language)).toEqual({ label: true, final: '' });
+  });
+
+  it.each([
+    ['The surface hardness 60 is kept. A hardness 60 or more prevents wear.', '硬度60以上可防止磨损', 'en'],
+    ['表面硬度60以上可防止磨损。芯部硬度60时易断裂。', '硬度60以上可防止磨损', 'zh'],
+    ['硬度60以上で摩耗を防ぐ。表面硬度60とする。', '硬度60以上可防止磨损', 'ja'],
+    ['경도 60 이상이면 마모를 막는다. 표면경도 60 이다.', '硬度60以上可防止磨损', 'ko'],
+    ['The speed 300 is exceeded and the pin wears. The speed 300 is a limit.', '转速超过300时销磨损', 'en'],
+    ['The length 60 mm of the arm. A length 60 mm is used. With a length 60 the arm bends.', '长度60时臂会弯', 'en'],
+    ['The arm 60 mm long. The arm 60 mm wide. The arm bends at 60 here.', '到60时臂会弯', 'en'],
+    ['硬度为60，淬火后硬度为60', '硬度为60', 'zh'],
+    ['The pin 60 or more in number. The pin 60 or more is used.', '销60以上时可靠', 'en'],
+  ])('真正缺单位的数量不当作标号，直接进入待处理：%s', (text, statement, language) => {
+    expect(audit(text, statement, language)).toEqual({ label: false, final: expect.stringContaining('有数值没有单位') });
+  });
+
+  it('论文和手册不判断标号', () => {
+    expect(audit('The pin 12 is round. The pin 12 is hard.', '销12是圆的', 'en', false)).toEqual({ label: false, final: '有数值没有单位：结论里的 12' });
   });
 });
