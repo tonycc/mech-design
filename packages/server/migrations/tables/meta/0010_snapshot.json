@@ -1,5 +1,5 @@
 {
-  "id": "57b19fee-a60f-4fb0-9ce9-d6e13918e9ee",
+  "id": "619f559a-b3a8-4153-9854-f88a6c95ef6e",
   "prevId": "b50a5f1c-dd58-4cfd-b0ee-d9c1b3e585df",
   "version": "7",
   "dialect": "postgresql",
@@ -892,6 +892,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "publications": {
+          "name": "publications",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -1120,7 +1126,7 @@
         },
         "error_report_status_valid": {
           "name": "error_report_status_valid",
-          "value": "\"error_reports\".\"status\" in ('open', 'corrected_pending', 'corrected', 'transferred', 'rejected')"
+          "value": "\"error_reports\".\"status\" in ('open', 'corrected', 'transferred', 'rejected')"
         },
         "error_report_resolution_complete": {
           "name": "error_report_resolution_complete",

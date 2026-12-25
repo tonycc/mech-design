@@ -2,7 +2,9 @@
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import SearchBar from '../components/SearchBar.vue';
+import UnsettledChecks from '../components/UnsettledChecks.vue';
 import { KNOWLEDGE_KIND } from '../lib/labels.ts';
+import { can } from '../lib/session.ts';
 import { catalog, domains } from '../lib/state.ts';
 
 const router = useRouter();
@@ -13,6 +15,7 @@ const counts = computed(() => new Map(catalog.value!.knowledge.map((k) => [k.kin
 <template>
   <div class="ops-page">
     <SearchBar label="搜索知识库" @search="search" />
+    <UnsettledChecks v-if="can('check')" />
     <section class="content-panel content-panel--flush">
       <div class="panel-header"><h2 class="panel-title">按部位</h2></div>
       <template v-for="d in domains" :key="d.id">

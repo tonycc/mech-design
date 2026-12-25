@@ -1,13 +1,13 @@
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
 } from '@mech-design/shared';
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
 import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
-import { deleteCustomerCheck, saveCustomerCheck } from '../db/customer.ts';
+import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
@@ -158,16 +158,27 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.get('/api/patents/expired', view, () => listExpired(db));
   app.get('/api/patents/:id', view, async (r) => found(await getPatent(db, id(r.params))));
   const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
-  /** 本公司查册：保存后立即生效，不进知识包 */
-  app.put('/api/patents/:id/customer-checks/:country', check, async (r) => {
+  /** 登记本公司查册：保存后立即生效，不进知识包 */
+  app.post('/api/patents/:id/customer-checks/:country', check, async (r) => {
     const { docId, country } = checkKey(r.params);
-    const input = parse(CustomerCheckInput, r.body);
-    if (!(await saveCustomerCheck(db, docId, country, input))) throw Object.assign(new UserError(`${docId} 在 ${country} 没有法律状态，不能登记查册`), { statusCode: 404 });
-    return {};
+    const saved = await createCustomerCheck(db, docId, country, parse(CustomerCheckCreate, r.body));
+    if (!saved) throw Object.assign(new UserError(`${docId} 在 ${country} 没有法律状态，不能登记查册`), { statusCode: 404 });
+    return saved;
   });
-  app.delete('/api/patents/:id/customer-checks/:country', check, async (r) => {
+  // 以下按登记时的编号和国家指明是哪一条，只动这一条
+  app.put('/api/customer-checks/:id/:country', check, async (r) => {
     const { docId, country } = checkKey(r.params);
-    return found(await deleteCustomerCheck(db, docId, country));
+    return found(await updateCustomerCheck(db, docId, country, parse(CustomerCheckUpdate, r.body)));
+  });
+  app.delete('/api/customer-checks/:id/:country', check, async (r) => {
+    const { docId, country } = checkKey(r.params);
+    return found(await deleteCustomerCheck(db, docId, country, parse(CustomerCheckRevoke, r.body).updatedAt));
+  });
+  /** 须由人处理的查册：专利换了编号等原因对应不上，结论互相矛盾，或登记后有新的公开文本 */
+  app.get('/api/customer-checks/unsettled', check, () => listUnsettledChecks(db));
+  app.delete('/api/customer-checks/unsettled/:id/:country', check, async (r) => {
+    const { docId, country } = checkKey(r.params);
+    return found(await deleteUnsettledCheck(db, docId, country, parse(CustomerCheckRevoke, r.body).updatedAt));
   });
   app.get('/api/families/:id', view, async (r) => found(await getFamilyHead(db, id(r.params))));
   app.get('/api/status', view, (r) => getStatusMatrix(db, parse(Countries, r.query).countries));
@@ -273,6 +284,8 @@ export interface Api {
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
   patent: NonNullable<Awaited<ReturnType<typeof getPatent>>>;
+  checkSaved: NonNullable<Awaited<ReturnType<typeof createCustomerCheck>>>;
+  unsettledChecks: Awaited<ReturnType<typeof listUnsettledChecks>>;
   family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;
   status: Awaited<ReturnType<typeof getStatusMatrix>>;
   search: Awaited<ReturnType<typeof searchLibrary>>;

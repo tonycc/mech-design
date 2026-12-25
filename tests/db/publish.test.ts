@@ -141,7 +141,7 @@ it('任务自动发布和重新导入时，待发布的改动不生效，也不�
 });
 
 it('三种改动一起发布，同时生效，版本加一；账号、报错、查册和停用都还在', async () => {
-  await ok(call(RD, 'PUT', 'patents/US90000001/customer-checks/US', { statusLight: 'RED', registerName: '示例登记簿', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01' }));
+  await ok(call(RD, 'POST', 'patents/US90000001/customer-checks/US', { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: (await get('patent', 'patents/US90000001')).patent.publications }));
   await setKnowledgeEnabled(db, BASELINE, false, { by: '示例', on: TODAY });
   await ok(correct());
   await ok(approve());
@@ -234,6 +234,22 @@ describe('有一项不行就全部不发布，并指明是哪一项；撤回后�
     swap(US, 'total_claims_count: 5', 'total_claims_count: 4');
     await refusedToPublish(/现有记录有 1 处不合格[^]*US90000001\.yaml {2}权利要求总数应为 5/);
   });
+});
+
+it('本公司查册“登记后有新的公开文本”与发布更新互不影响：客户表逐行不变，仍须重新核对', async () => {
+  await ok(call(RD, 'POST', 'patents/US90000001/customer-checks/US', { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: (await get('patent', 'patents/US90000001')).patent.publications }));
+  copy.edit(US, (d) => { d.publications.push('US9000001A1'); });
+  await importLibrary(db, readLibrary(copy.root));
+  const customer = async () => [await db.select().from(schema.customerRegisterChecks), await get('unsettledChecks', 'customer-checks/unsettled', RD), (await get('patent', 'patents/US90000001', RD)).rights.map((r) => [r.country, r.light, r.reason])];
+  const before = await customer();
+  expect(before[1]).toMatchObject([{ docId: 'US90000001', problem: 'outdated' }]);
+  // 合并用语会改写同一件专利的记录
+  await ok(merge());
+  await ok(correct());
+  expect(await customer()).toEqual(before);
+  expect((await publish()).status).toBe(200);
+  expect(await shownTerms()).toContain('带锥度的销轴端部');
+  expect(await customer()).toEqual(before);
 });
 
 it('两条候选并入同一条用语，先后重做，不算定义变了', async () => {

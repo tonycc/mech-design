@@ -75,8 +75,15 @@
     {
       "idx": 10,
       "version": "7",
-      "when": 1798164998411,
-      "tag": "0010_pending_changes",
+      "when": 1798165669109,
+      "tag": "0010_customer_check_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798166663697,
+      "tag": "0011_pending_changes",
       "breakpoints": true
     }
   ]

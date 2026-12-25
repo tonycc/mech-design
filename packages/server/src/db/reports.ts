@@ -5,6 +5,7 @@ import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { type Handler, isDisabled } from './overrides.ts';
+import { findRenamed } from './renamed.ts';
 import { designKnowledge, errorReports, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
@@ -19,20 +20,6 @@ interface Target {
   hash: string;
   /** 更正设计知识时用；contentHash 是整条记录的校验值 */
   knowledge: Pick<typeof designKnowledge.$inferSelect, 'kind' | 'statement' | 'conditions' | 'value' | 'unit' | 'contentHash'> | null;
-}
-
-/** 专利原来用公开号作编号，查到申请号后换成申请号：旧编号在现在哪一件的公开号里，就对应到哪一件；对应到多件的不猜 */
-async function findRenamed(tx: Tx, ids: string[]): Promise<Map<string, string>> {
-  const renamed = new Map<string, string>();
-  if (!ids.length) return renamed;
-  const list = sql`${sql.param(ids)}::text[]`;
-  const rows = await tx.select({ docId: patentDocuments.docId, publications: patentDocuments.publications }).from(patentDocuments).where(sql`${patentDocuments.publications} ?| ${list}`);
-  const current = new Set((await tx.select({ docId: patentDocuments.docId }).from(patentDocuments).where(inArray(patentDocuments.docId, ids))).map((d) => d.docId));
-  for (const id of ids) {
-    const owners = rows.filter((r) => r.publications.includes(id));
-    if (!current.has(id) && owners.length === 1) renamed.set(id, owners[0]!.docId);
-  }
-  return renamed;
 }
 
 /** 以查询时的编号为键。逐项列出参与校验的字段：以后加的字段不会让以前的报告都变成“已改过” */
