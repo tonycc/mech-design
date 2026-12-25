@@ -6,7 +6,7 @@ import { parse, stringify } from 'yaml';
 import { collectionSchema as c, conclusionVersion, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
 import { type ConclusionDraft, recordHash } from '@mech-design/shared';
 import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext, stalePages } from '@mech-design/wiki-compiler';
-import { failWith } from '../document-model.ts';
+import { failWith, reply } from '../document-model.ts';
 import { type Item, KnowledgeModel } from '../knowledge-model.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
 import { Model } from '../model.ts';
@@ -118,6 +118,24 @@ describe('模型写错的', () => {
     expect(model.count('split') + model.count('fix')).toBe(3);
   });
 
+  it('结论带着附图标号的退回重写，去掉后发布；一直不去掉的进入待处理', async () => {
+    const LABELLED = 'The pin 12 wears because dust enters the hole.';
+    const labelled = (keep: boolean) => (said: Item, n: number): Item => (said.statement.startsWith('sleeve') ? said : said.kind === 'mechanism' ? { ...said, statement: n > 1 && !keep ? '灰尘使销磨损' : '灰尘使销12磨损' } : said);
+    model.special = (step) => (step === 'split' ? reply({ conclusions: [{ kind: 'mechanism', statement: '灰尘使销12磨损', conditions: '', quotes: [{ text: LABELLED }] }] }) : undefined);
+    describeIn(`Door hinge. ${LABELLED} The pin 12 is round.`);
+    model.spoil = (said, n) => labelled(false)(said, n + 1);
+    await extract();
+    expect(find('灰尘使销磨损')).toMatchObject({ source_quotes: [{ text: LABELLED }] });
+    expect(await held()).toEqual([]);
+    expect(model.asked.find((a) => a.step === 'fix')!.prompt).toContain('像是附图标号');
+    await db.execute(sql`truncate extracted_conclusions, knowledge_extractions restart identity cascade`);
+    copy.remove(FILE);
+    await publish();
+    model.spoil = labelled(true);
+    await extract();
+    expect(await held()).toMatchObject([{ reason: expect.stringContaining('像是附图标号') }]);
+  });
+
   it('改不出原来的引文时，不会因为写得像就放过', async () => {
     model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, quotes: [{ text: 'The pin wears because sand enters the hole.' }] } : said);
     await extract();
@@ -157,6 +175,15 @@ describe('模型写错的', () => {
     expect(find('不采用销轴压入一片页板')).toBeDefined();
     expect(await held()).toMatchObject([{ reason: expect.stringContaining('KR1020900000002#1 没有要求这个要件'), draft: { record: { kind: 'design_around' } } }]);
     expect(readFileSync(copy.path(FILE), 'utf8')).not.toMatch(/侵权|可以规避/);
+  });
+
+  it('复核规避参考时看不到程序算的各国结果，免得把它当成结论写的', async () => {
+    await extract();
+    const asked = model.asked.filter((a) => a.step === 'review' && a.prompt.includes('不采用带锥度的销轴端部'));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.prompt).toContain('所引的原文');
+    expect(asked[0]!.prompt.split('要复核的结论：')[1]).not.toMatch(/各国结果|缺少该要件|不能判断|韩国/);
+    expect(find('不采用带锥度的销轴端部').literal_check).toContain('韩国');
   });
 
   it('复核不支持的带理由重写；漏答的不算通过', async () => {

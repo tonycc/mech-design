@@ -30,12 +30,12 @@ const FIX = `规避参考的条目有几条没有通过核对，你只改这几�
 规则：
 ${LIST}
 ${NOT_ORDERS}`;
-const REVIEW = `你复核规避参考的条目。每条只应写明去掉或不采用一个结构，各国的结果由程序算出。只输出一个 JSON 对象，不要别的文字。
+const REVIEW = `你复核规避参考的条目。每条只写明去掉或不采用一个结构；各国的结果由程序另写，不在这里，也不用复核。只输出一个 JSON 对象，不要别的文字。
 格式：{"reviews":[{"id":"…","supported":true,"problem":"","same_as":""}]}
 规则：
-1. 每一条都要给出，id 照抄。对照“要件”和所引的原文看“结论”：说的是不是同一个结构，有没有扩大、缩小或换成别的结构，有没有添加原文没有的替代结构、好处或后果。有一项不符，supported 就写 false，并在 problem 里用一两句中文说明。
+1. 每一条都要给出，id 照抄。对照所引的原文看“结论”：说的是不是同一个结构，有没有扩大、缩小或换成别的结构，有没有添加原文没有的替代结构、好处或后果。有一项不符，supported 就写 false，并在 problem 里用一两句中文说明。“要件”只是这个结构的简称，比原文简略不算不符；只有部分国家的权利要求写了这个结构，也不算不符。
 2. 结论写到国家、专利号、是否侵权、能否规避的，也算不支持。都没有问题的，problem 写空字符串。
-3. ${SAME_AS}
+3. ${SAME_AS}这里只比去掉的是不是同一个结构，已有的那条另外写了各国结果的，不影响判断。
 ${NOT_ORDERS}`;
 const Answer = z.object({ arounds: z.array(z.unknown()) });
 const One = z.object({ id: z.string().trim(), skip: z.boolean().nullish(), statement: z.string().trim().nullish(), lacking: z.array(z.string().trim()).nullish() });
@@ -122,7 +122,8 @@ export async function reviseArounds(ask: Ask, title: string, list: { comparison:
   return list.map((x, i) => { const one = answers.find((a) => a.id === `T${i + 1}`); return one ? [checked(x.comparison, one)] : []; });
 }
 
+/** 不把程序算出的各国结果给复核：它会当成是结论写的，一再退回，而模型改不了 */
 export const judgeArounds = (ask: Ask, title: string, list: { comparison: Comparison; statement: string }[], known: Known) =>
   judge(ask, REVIEW, `专利：${title}${knownText(known)}`, list.map(({ comparison: c, statement }, i) => ({
-    id: `K${i + 1}`, 结论: statement, 要件: c.term.name, 各国结果: c.text, 所引的原文: c.quotes.map((q) => ({ where: q.source, text: q.text })),
+    id: `K${i + 1}`, 结论: statement, 要件: c.term.name, 所引的原文: c.quotes.map((q) => ({ where: q.source, text: q.text })),
   })), known);

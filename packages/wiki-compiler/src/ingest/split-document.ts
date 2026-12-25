@@ -58,10 +58,12 @@ const CONCLUSION_RULES = [
 ];
 /** 专利说明书是一整篇，没有页码；其余规则与文档相同 */
 const PATENT_FORMAT = CONCLUSION_FORMAT.replaceAll('"page":3,', '');
-const PATENT_RULES = CONCLUSION_RULES.map((rule) => (
+const PATENT_RULES = [...CONCLUSION_RULES.map((rule) => (
   rule.startsWith('kind 是') ? `kind 是 ${PATENT_KINDS.join('、')} 之一，依次为机理、材料、公差（尺寸、配合和间隙的取值）、失效模式。`
     : rule.startsWith('quotes 是') ? 'quotes 是依据的原文，从说明书逐字摘抄，保留原文的语言、标点和错字，不翻译、不省略。数值和单位须在同一段引文里。不从数字、正负号或单位中间截断，范围要抄到写单位的地方。'
-      : rule));
+      : rule)),
+  '附图标号不是数值：statement、conditions 和 required_measure 里只写零件名称，不带标号，如 pin 12 写“销”，flange 12 b 写“凸缘”。引文仍逐字摘抄，保留标号。',
+];
 const SPLIT_PATENT = `你从专利说明书里提炼对机械设计有用的单条结论，供工程师查阅。只输出一个 JSON 对象，不要别的文字。
 格式：{"conclusions":[${PATENT_FORMAT}]}
 规则：
