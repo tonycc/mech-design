@@ -1,22 +1,33 @@
+<script lang="ts">
+import type { Api } from '../lib/api.ts';
+
+type Check = Api['patent']['rights'][number]['customers'][number];
+/** 一个国家和要改的查册；没有 check 的是新登记 */
+export interface Target { country: string; check: Pick<Check, 'docId' | 'updatedAt'> & Partial<Check> | null }
+</script>
+
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
-import { type Api, saveApi } from '../lib/api.ts';
+import { saveApi } from '../lib/api.ts';
 import { CHECK_RESULT, countryName, type Light } from '../lib/labels.ts';
 
-type Check = NonNullable<Api['patent']['rights'][number]['customer']>;
-const props = defineProps<{ docId: string; countries: string[]; check: Check | null }>();
+const props = defineProps<{ docId: string; publications: string[]; targets: Target[] }>();
 defineEmits<{ close: [] }>();
 
 const LIGHTS: Light[] = ['RED', 'YELLOW', 'WHITE'];
+const check = props.targets[0]!.check;
+const countries = props.targets.map((t) => t.country);
+/** 各国现在的那一条；保存一个就更新一个，中途失败后重新保存不会当成别人改过 */
+const current = new Map(props.targets.map((t) => [t.country, t.check]));
 const form = reactive({
   // 查册按国进行：新登记时有多个国家的，须自己选，免得一次把几十个国家都标成失效
-  countries: props.check || props.countries.length === 1 ? [...props.countries] : [],
-  statusLight: props.check?.statusLight ?? null as Light | null,
-  registerName: props.check?.registerName ?? '',
-  queryRef: props.check?.queryRef ?? '',
-  checkedBy: props.check?.checkedBy ?? '',
-  checkedOn: props.check?.checkedOn ?? '',
-  note: props.check?.note ?? '',
+  countries: check || countries.length === 1 ? [...countries] : [],
+  statusLight: check?.statusLight ?? null as Light | null,
+  registerName: check?.registerName ?? '',
+  queryRef: check?.queryRef ?? '',
+  checkedBy: check?.checkedBy ?? '',
+  checkedOn: check?.checkedOn ?? '',
+  note: check?.note ?? '',
 });
 const visible = ref(true);
 const saving = ref(false);
@@ -35,9 +46,16 @@ async function save() {
   if (Object.keys(errors.value).length) return;
   saving.value = true;
   try {
-    const { countries, ...body } = form;
+    const { countries: chosen, ...rest } = form;
+    const body = { ...rest, note: rest.note.trim() || null, publications: props.publications };
     // 一次登记多个国家时逐个保存；中途失败的，已保存的照样生效，重新保存即可
-    for (const country of countries) await saveApi('PUT', `patents/${encodeURIComponent(props.docId)}/customer-checks/${encodeURIComponent(country)}`, { ...body, note: body.note.trim() || null });
+    for (const country of chosen) {
+      const old = current.get(country);
+      const place = encodeURIComponent(country);
+      current.set(country, old
+        ? await saveApi<Api['checkSaved']>('PUT', `customer-checks/${encodeURIComponent(old.docId)}/${place}`, { ...body, updatedAt: old.updatedAt })
+        : await saveApi<Api['checkSaved']>('POST', `patents/${encodeURIComponent(props.docId)}/customer-checks/${place}`, body));
+    }
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;
