@@ -487,7 +487,8 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       published: chosen.filter((c) => !detached.includes(c.row)).map(({ row, recordId, record, sameAs }) => ({ id: row.id, recordId, writtenHash: record ? plainHash(library, record) : null, ...(sameAs ? { sameAs } : {}) })),
       held: [...held.values()].map(({ row, reason }) => {
         const replaces = row.published && entryOf(row.published) ? row.published : undefined;
-        return { id: row.id, reason, draft: { ...toDraft(domain, row), ...(replaces ? { replaces } : {}) } };
+        const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
+        return { id: row.id, reason, draft: { ...draft, ...(replaces ? { replaces } : {}) } };
       }),
       removed: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
     };

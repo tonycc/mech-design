@@ -23,6 +23,6 @@ export async function describeSources<T extends Pick<Knowledge, 'sources' | 'cit
     ...k,
     links: k.sources.map((source) => linkOf(k, source)),
     /** 逐字原文，各自能点到出处 */
-    quotes: (k.sourceQuotes ?? []).map(({ source, text }) => ({ text, language: found.get(source.split('#')[0]!)?.language ?? null, link: linkOf(k, source) })),
+    quotes: (k.sourceQuotes ?? []).filter((q, i, all) => all.findIndex((x) => x.source === q.source && x.text === q.text) === i).map(({ source, text }) => ({ text, language: found.get(source.split('#')[0]!)?.language ?? null, link: linkOf(k, source) })),
   }));
 }

@@ -96,7 +96,8 @@ it('从说明书和各国权利要求提炼，连同逐字引文自动发布，�
   expect(shown!.extraction!.conclusions).toHaveLength(records().length);
   expect([...new Set(shown!.logs.map((l) => l.step))]).toEqual(['knowledge', 'compare', 'review', 'publish']);
   const listed = await listKnowledge(db, {} as Parameters<typeof listKnowledge>[1]);
-  expect(JSON.stringify(listed)).toContain(WEAR);
+  expect(listed.find((k) => k.statement.startsWith('pin 的磨损'))).toMatchObject({ sourceChanged: false, quotes: [{ text: WEAR, language: 'en', link: { docId: 'US90000001', claimNo: null } }] });
+  expect(listed.find((k) => k.statement === '不采用带锥度的销轴端部')).toMatchObject({ quotes: [{ link: { claimNo: 1 } }] });
   // 再提炼一次没有新的内容，不问模型，也不重复
   const [asked, before] = [model.asked.length, readFileSync(copy.path(FILE), 'utf8')];
   await extract();

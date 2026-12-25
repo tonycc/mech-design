@@ -493,6 +493,6 @@ it('字段再乱，草稿也存得进待处理', () => {
   }
 });
 
-it('处理方法页：文档流程除审定外都已开放', () => {
-  expect(METHODS.document.steps.filter((s) => !s.open).map((s) => s.name)).toEqual(['审定']);
+it('处理方法页：两条流程都已开放', () => {
+  for (const { steps } of Object.values(METHODS)) expect(steps.filter((s) => !s.open)).toEqual([]);
 });

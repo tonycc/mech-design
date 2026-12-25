@@ -60,7 +60,9 @@ async function place(familyId: string) {
   if (await act(async () => { ({ jobId } = await saveApi<Api['familyPlaced']>('PUT', `unplaced/${encodeURIComponent(familyId)}/slots`, { slots: slots[familyId] ?? [] })); })) await router.push(`/jobs/${jobId}`);
   else await reload();
 }
-const drop = (c: Review['conclusions'][number]) => run(() => saveApi('POST', `conclusions/${c.id}/drop`, {}), undefined, { title: '不收录', message: c.title, button: '不收录' });
+/** 来源变了的，不改就是保持原来那一条 */
+const keeps = (c: Review['conclusions'][number]) => (c.draft.replaces ? '保持原样' : '不收录');
+const drop = (c: Review['conclusions'][number]) => run(() => saveApi('POST', `conclusions/${c.id}/drop`, {}), undefined, { title: keeps(c), message: c.title, button: keeps(c) });
 const editing = ref<Review['conclusions'][number] | null>(null);
 const closed = () => {
   editing.value = null;
@@ -101,12 +103,12 @@ const closed = () => {
         <div class="panel-item"><ElButton type="primary" :disabled="busy || !slots[u.familyId]?.length" @click="place(u.familyId)">保存</ElButton></div>
       </section>
       <section v-for="c in data.conclusions" :id="`conclusion-${c.id}`" :key="c.id" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">{{ c.title }}</h2><StatusTag tone="warning" class="reason">{{ c.reason }}</StatusTag></div>
+        <div class="panel-header"><h2 class="panel-title">{{ c.title }}</h2><RouterLink v-if="c.draft.replaces" :to="{ path: '/knowledge', query: { at: c.draft.replaces } }" class="mono">{{ c.draft.replaces }}</RouterLink><StatusTag tone="warning" class="reason">{{ c.reason }}</StatusTag></div>
         <div class="pair" :class="{ single: !c.draft.quote }">
           <div v-if="c.draft.quote"><p class="muted">{{ c.draft.quote.where }}</p><div class="original" :lang="c.draft.quote.language">{{ c.draft.quote.text }}</div></div>
-          <div><b v-if="c.draft.record.value !== undefined" class="tabular">{{ c.draft.record.value }} {{ c.draft.record.unit }}</b><p class="muted">{{ c.draft.record.conditions }}</p><p class="mono">{{ c.draft.record.sources?.join('、') }}</p></div>
+          <div><b v-if="c.draft.record.value !== undefined" class="tabular">{{ c.draft.record.value }} {{ c.draft.record.unit }}</b><p v-if="c.draft.record.literal_check">{{ c.draft.record.literal_check }}</p><p class="muted">{{ c.draft.record.conditions }}</p><p class="mono">{{ c.draft.record.sources?.join('、') }}</p></div>
         </div>
-        <div class="panel-item"><ElButton type="primary" :disabled="busy" @click="editing = c">修改</ElButton><ElButton :disabled="busy" @click="drop(c)">不收录</ElButton></div>
+        <div class="panel-item"><ElButton type="primary" :disabled="busy" @click="editing = c">修改</ElButton><ElButton :disabled="busy" @click="drop(c)">{{ keeps(c) }}</ElButton></div>
       </section>
       <section v-if="data.split.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">未拆解</h2></div>

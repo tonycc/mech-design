@@ -11,7 +11,7 @@ export interface MethodStep {
 
 const step = (name: string, by: '程序' | '研发负责人', checks: string, otherwise: string, open = false): MethodStep => ({ name, by, checks, otherwise, open });
 const byModel = (model: ModelStep, checks: string, otherwise: string, open = false): MethodStep => ({ name: MODEL_STEP_NAME[model], by: { model }, checks, otherwise, open });
-const approval = step('审定', '研发负责人', '设计基线和失效模式', '审定前不用于判定');
+const approval = step('审定', '研发负责人', '设计基线和失效模式', '审定前不用于判定', true);
 
 /** 两条处理流程。检查规则由程序固定，不能在页面上关闭 */
 export const METHODS: Record<'patent' | 'document', { name: string; steps: MethodStep[] }> = {
@@ -26,10 +26,10 @@ export const METHODS: Record<'patent' | 'document', { name: string; steps: Metho
       byModel('review', '译述与原文相符，没有多写或漏写；主要结构都有用语，正式用语与原文相符', '只改没有通过的要件，最多拆 3 次，仍不通过的标为未拆解，进入待处理；候选用语不够准确的照常通过，疑问在处理候选用语时显示', true),
       byModel('slots', '选自该品类的部位，拿不准的一并标上', '没有完成的下次补标；新家族先标注，标出一处就写入，一处也定不下来的进入待处理', true),
       step('发布', '程序', '新家族已指明品类、标有部位；全部记录通过检查', '没有指明品类的只列出成员；某一件不合格的标为“解析失败”，其余照常发布；其他地方不合格就都不写入', true),
-      byModel('knowledge', '机理、失效模式取自说明书，规避参考取自各国要件差异', '没有的不写'),
-      step('核对出处', '程序', '引文逐字出自原文，数值也在引文里', '自动重新提炼，仍不通过的进入待处理'),
-      byModel('knowledge_review', '原文能支持结论', '自动重新提炼，仍不通过的进入待处理'),
-      step('发布设计知识', '程序', '以上全部通过', '进入待处理'),
+      byModel('knowledge', '专利发布后另成一个任务。机理、失效模式、材料和公差取自一件的说明书；规避参考写明去掉哪个要件，各国各条独立权利要求缺不缺由程序比对', '专利照常使用，任务可以单独重试；没有的不写，未取到原文、未拆解或解析失败的国家写“不能判断”；始终处理不了的段落列在任务里', true),
+      step('核对出处', '程序', '引文逐字出自原文，数值和单位也在引文里；规避参考所说的国家和要件与比对结果相符，不写是否侵权', '自动重新提炼，合计最多 3 次，仍不通过的进入待处理；原文没有写明对应措施的失效模式直接进入待处理，不补', true),
+      byModel('knowledge_review', '原文能支持结论；用的是提炼设计知识的同一个模型时，标注“同模型复核”', '带着理由重新提炼，与前面合计最多 3 次，仍不通过或没有给出复核结果的进入待处理', true),
+      step('发布设计知识', '程序', '重新读取记录，再核对一遍，全部通过；与已有的完全相同的只补充出处', '不合格的，以及复核认为与已有的意思相同的，进入待处理；来源以后变了的自动重新提炼，人改过的不覆盖，进入待处理', true),
       approval,
     ],
   },
