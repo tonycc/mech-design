@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { collectionSchema as c, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
@@ -71,7 +71,8 @@ async function update() {
 }
 const records = (): any[] => (existsSync(copy.path(FILE)) ? parse(readFileSync(copy.path(FILE), 'utf8')).knowledge : []);
 const find = (part: string) => records().find((r) => r.statement.includes(part));
-const held = () => db.select().from(c.reviewItems).orderBy(c.reviewItems.id);
+/** 不含标为已核对的处理记录 */
+const held = () => db.select().from(c.reviewItems).where(isNotNull(c.reviewItems.draft)).orderBy(c.reviewItems.id);
 const review = () => reviewer({ db, root: copy.root, runsJobs: true });
 const hashOf = (id: string) => { const l = readLibrary(copy.root); return knowledgeHash(l, l.knowledge.find((k) => k.record.record_id === id)!.record); };
 const inDb = async (id: string) => (await db.execute<any>(sql`select * from design_knowledge where record_id = ${id}`)).rows[0];
@@ -127,6 +128,16 @@ describe('模型写错的', () => {
     expect(find('cap')).toBeUndefined();
     expect(await held()).toMatchObject([{ reason: expect.stringContaining('原文没有写明对应措施'), draft: { record: { kind: 'failure_mode' } } }]);
     expect(model.count('fix')).toBe(0);
+    // 由人补上措施后收录，仍带着引文，也随来源更新
+    const [item] = await held();
+    const { record } = item!.draft!;
+    await review().editConclusion(item!.id, { statement: record.statement, conditions: record.conditions!, value: null, metric: '', unit: '', sources: record.sources!, requiredMeasure: '说明端盖的寿命' } as unknown as Parameters<ReturnType<typeof review>['editConclusion']>[1], by);
+    noErrors();
+    const adopted = async () => (await db.execute<any>(sql`select * from design_knowledge where statement like 'cap%'`)).rows[0];
+    expect(await adopted()).toMatchObject({ source_quotes: [{ text: 'The cap breaks after long use.' }], source_changed: false });
+    describeIn(`${WEAR}`);
+    await publish();
+    expect(await adopted()).toMatchObject({ source_changed: true });
   });
 
   it('没有登记的故障现象、设计基线都不通过', async () => {
@@ -183,6 +194,33 @@ describe('与已有的相同', () => {
     const { job } = await extract();
     expect([existing(), find('pin 的磨损')]).toEqual([before, undefined]);
     expect((await getJob(db, job.id))!.extraction!.conclusions.find((x) => x.sameAs)).toMatchObject({ sameAs: 'DK-DEMO-009' });
+  });
+
+  it('核对过、没有动过的那条，引文以后没有了也不打扰人', async () => {
+    await add();
+    await mark('DK-DEMO-009');
+    await extract();
+    const before = existing();
+    describeIn(`Door hinge. ${GAP} ${SAG}`);
+    await update();
+    expect([existing(), await held()]).toEqual([before, []]);
+  });
+
+  it('补充出处以后又被人核对的，引文没有了进入待处理：以那条现在的内容为准；保持原样后不再提起', async () => {
+    await add();
+    await extract();
+    await mark('DK-DEMO-009');
+    const before = existing();
+    describeIn(`Door hinge. ${GAP} ${SAG}`);
+    await update();
+    const [item] = await held();
+    expect(existing()).toEqual(before);
+    expect(item).toMatchObject({ reason: expect.stringContaining('为 DK-DEMO-009 补充的引文'), draft: { replaces: 'DK-DEMO-009', record: { credibility: '手工录入', sources: ['KR1020900000002#description'] } } });
+    expect(item!.draft!.record.source_quotes).toBeUndefined();
+    await review().dropConclusion(item!.id, by);
+    describeIn(`Door hinge. More words. ${GAP} ${SAG}`);
+    await update();
+    expect([existing(), (await held()).filter((h) => !h.action)]).toEqual([before, []]);
   });
 
   it('复核说意思相同、说法不同的，进入待处理，不擅自合并', async () => {

@@ -166,7 +166,8 @@ async function refresh({ db, log }: ExtractOptions, source: Source): Promise<Tod
     const basis = (row.term === null ? doc?.hash : comparison?.hash) ?? GONE;
     if (row.basis === basis || (row.term === null && !isLost(row, doc?.text))) continue;
     if (row.sameAs) {
-      if (row.term === null) todo.detached.push(row.id);
+      // 没有给它补充过出处的，不用告诉人；人决定保持原样的，不再提起
+      if (row.term === null && !row.dropped) (row.writtenHash ? todo.detached : todo.removed).push(row.id);
       continue;
     }
     // 人改过来源、已经不由程序跟踪的
@@ -176,8 +177,7 @@ async function refresh({ db, log }: ExtractOptions, source: Source): Promise<Tod
       else if (row.reason) todo.redraft.add(row.id);
       else reopened.push({ id: row.id, basis, objection: null, reason: null, record: aroundRecord(comparison!, row.record.statement), quotes: aroundQuotes(comparison!) });
     } else if (basis === GONE) {
-      const { record_id: _id, severity: _s, reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...record } = current;
-      reopened.push({ id: row.id, basis, objection: null, reason: row.term === null ? '来源已变：没有可用的说明书，不能重新提炼' : '来源已变：现在没有一条独立权利要求明确要求这个要件，不再支持这条结论', record, quotes: row.quotes });
+      reopened.push({ id: row.id, basis, objection: null, reason: row.term === null ? '来源已变：没有可用的说明书，不能重新提炼' : '来源已变：现在没有一条独立权利要求明确要求这个要件，不再支持这条结论', record: draftOf(current), quotes: row.quotes });
     } else if (comparison) {
       reopened.push({ id: row.id, basis, objection: null, reason: null, record: aroundRecord(comparison, row.record.statement), quotes: aroundQuotes(comparison) });
     } else {
@@ -420,7 +420,9 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       const again = row.reason || row.term !== null || !ctx ? undefined : auditConclusion(reclaim(row), ctx);
       const problems = again ? [...again.final, ...again.problems] : comparison ? checkAround(comparison, row.record.statement) : ['来源已经没有了'];
       let reason = row.reason ?? (problems.join('；') || (row.reviewed ? '' : '没有复核'));
-      const content = again ? withQuotes(again.record, row, doc!) : comparison ? withComparison(comparison, row.record.statement, familyId) : row.record;
+      const content = again ? withQuotes(again.record, row, doc!) : comparison ? withComparison(comparison, row.record.statement, familyId)
+        // 没有通过的也带上能对上的引文，由人改好收录后仍点得到原文、随来源更新
+        : row.term === null && doc ? withQuotes(row.record, { quotes: row.quotes.filter((q) => !isLost({ quotes: [q] }, doc.text)) }, doc) : row.record;
       const entry = row.published ? entryOf(row.published) : undefined;
       const { metric, unit } = content;
       const usedUnit = metric ? units.get(metric) : undefined;
@@ -464,9 +466,15 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
     }
     for (const row of detached) {
       const entry = entryOf(row.sameAs!)!;
-      const left = row.writtenHash === plainHash(library, entry.record) && !entry.record.reviewed_by && !pending.has(row.sameAs!) ? removeSource(entry.record, row) : undefined;
-      if (left) chosen.push({ row, recordId: row.sameAs!, sameAs: row.sameAs!, record: left, edit: { where: entry.where, recordId: row.sameAs!, record: left } });
-      else held.set(row.id, { row, reason: `来源已变：为 ${row.sameAs} 补充的引文在现在的说明书里找不到，请核对它的来源` });
+      // 人已经去掉了这处引文
+      if (!entry.record.source_quotes?.some((q) => row.quotes.some((x) => x.text === q.text))) {
+        todo.removed.push(row.id);
+        continue;
+      }
+      const left = removeSource(entry.record, row);
+      if (left && row.writtenHash === plainHash(library, entry.record) && !entry.record.reviewed_by && !pending.has(row.sameAs!)) chosen.push({ row, recordId: row.sameAs!, sameAs: row.sameAs!, record: left, edit: { where: entry.where, recordId: row.sameAs!, record: left } });
+      // 以已有的那条现在的内容为准，只去掉失效的引文
+      else held.set(row.id, { row: { ...row, record: draftOf(left ?? entry.record) }, reason: `来源已变：为 ${row.sameAs} 补充的引文在现在的说明书里找不到，请核对它的来源` });
     }
 
     // 记录检查不通过的，只退下那几条
@@ -504,6 +512,11 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
 }
 
 type Content = ConclusionDraft['record'];
+/** 已有的一条放进待处理时的样子 */
+function draftOf(record: KnowledgeRecord): Content {
+  const { record_id: _id, severity: _s, reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...content } = record;
+  return content;
+}
 const withQuotes = (record: Content, { quotes }: Pick<Extracted, 'quotes'>, doc: NonNullable<Source['doc']>): Content => {
   const source = `${doc.id}#description`;
   const found = quotes.filter((q) => q.page);
