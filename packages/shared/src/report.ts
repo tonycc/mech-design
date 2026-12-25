@@ -4,8 +4,8 @@ import { z } from 'zod';
 export const REPORT_TARGETS = ['patent', 'knowledge', 'structure'] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
-/** 待处理、已更正、已转去修改记录、不是错误 */
-export const REPORT_STATUSES = ['open', 'corrected', 'transferred', 'rejected'] as const;
+/** 待处理、已更正待发布、已更正、已转去修改记录、不是错误 */
+export const REPORT_STATUSES = ['open', 'corrected_pending', 'corrected', 'transferred', 'rejected'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
 /** 只收编号和问题描述，其余由服务端填写 */

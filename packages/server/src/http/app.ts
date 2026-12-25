@@ -1,10 +1,11 @@
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
 } from '@mech-design/shared';
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
+import { listApprovals, listChanges, withdrawChange } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
 import { deleteCustomerCheck, saveCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
@@ -46,19 +47,27 @@ export interface Reviewer {
   dropConclusion: (id: number, handler: Handler) => Promise<object | null>;
 }
 
-/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer 和 correctKnowledge 等改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
+/** 审定，以及发布攒着的改动，由启动方传入 */
+export interface Publisher {
+  approve: (recordId: string, input: KnowledgeApproval, handler: Handler) => Promise<object | null>;
+  publish: (checksum: string, handler: Handler) => Promise<{ version: number }>;
+}
+
+/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, publisher, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
   runsJobs?: boolean;
-  resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>;
+  /** 处理候选用语，存为待发布的改动 */
+  resolveTerm?: (termId: string, decision: TermDecision, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
   uploadFile?: (input: UploadCreate) => Promise<{ upload: UploadedFile; jobId: number | null }>;
   importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
   createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
-  /** 更正设计知识并处理这条报错；没有这条报错时返回 null */
-  correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<object | null>;
+  /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
+  correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<{ voided: boolean } | null>;
+  publisher?: Publisher;
   modelSecret?: string | undefined;
   sessionCookie?: string;
   today?: () => string;
@@ -125,7 +134,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.get('/api/reports', view, () => listReports(db));
   app.post('/api/reports', report, async (r) => found(await createReport(db, parse(ReportCreate, r.body), handler(r))));
   const correct = collection ? correctKnowledge : undefined;
-  app.get('/api/reports/handling', manage, async () => ({ canCorrect: Boolean(correct), reports: await listReportsToHandle(db) }));
+  app.get('/api/reports/handling', manage, async () => ({ canCorrect: Boolean(correct), reports: await listReportsToHandle(db, collection) }));
   app.put('/api/reports/:id', manage, async (r) => {
     const { result, note } = parse(ReportReply, r.body);
     return found(await closeReport(db, parse(RowId, id(r.params)), result, note, handler(r)));
@@ -199,7 +208,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     app.get('/api/terms', manage, () => listTerms(db));
     if (resolveTerm) {
       app.put('/api/terms/:id', manage, async (r) => {
-        await resolveTerm(id(r.params), parse(TermDecision, r.body));
+        await resolveTerm(id(r.params), parse(TermDecision, r.body), handler(r));
         return {};
       });
     }
@@ -219,6 +228,13 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.put('/api/knowledge/:id/review', manage, async (r) => found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), handler(r))));
       app.put('/api/conclusions/:id', manage, async (r) => found(await reviewer.editConclusion(parse(RowId, id(r.params)), parse(ConclusionEdit, r.body), handler(r))));
+    }
+    if (publisher) {
+      app.get('/api/approvals', approve, () => listApprovals(db));
+      app.put('/api/knowledge/:id/approval', approve, async (r) => found(await publisher.approve(id(r.params), parse(KnowledgeApproval, r.body), handler(r))));
+      app.get('/api/changes', manage, () => listChanges(db));
+      app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
+      app.delete('/api/changes/:id', manage, async (r) => found(await withdrawChange(db, parse(RowId, id(r.params)))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
     app.get('/api/manual-sources', manage, () => listManualSources(db));
@@ -268,6 +284,10 @@ export interface Api {
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
   review: Awaited<ReturnType<typeof listReview>>;
+  approvals: Awaited<ReturnType<typeof listApprovals>>;
+  changes: Awaited<ReturnType<typeof listChanges>>;
+  corrected: { voided: boolean };
+  published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
   uploads: Awaited<ReturnType<typeof listUploads>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;

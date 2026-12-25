@@ -1,7 +1,7 @@
 // 门户的接口，由 portal.ts 启动；代码改动后整个进程重启
 import type { AddressInfo } from 'node:net';
 import { buildApp, connect, SECRET_VARIABLE } from '@mech-design/server';
-import { correctKnowledge, createManualKnowledge, importPatentList, resolveTerm, reviewer, uploadFile } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, createManualKnowledge, importPatentList, publishChanges, resolveTerm, reviewer, uploadFile } from '@mech-design/wiki-compiler';
 
 const { db } = connect();
 // 记录所在的目录由 portal.ts 指明；没有指明时不能改动用语和更正知识，免得写错地方
@@ -17,10 +17,14 @@ const app = buildApp({
   ...(root
     ? {
         reviewer: reviewer({ db, root, runsJobs }),
-        resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision),
+        resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
         uploadFile: (input) => uploadFile({ db, root, runsJobs }, input),
         importPatentList: (input) => importPatentList({ db, root, runsJobs }, input),
         correctKnowledge: (reportId, input, handler) => correctKnowledge({ db, root }, reportId, input, handler),
+        publisher: {
+          approve: (recordId, input, handler) => approveKnowledge({ db, root }, recordId, input, handler),
+          publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler),
+        },
         createManualKnowledge: (input) => createManualKnowledge({ db, root }, input),
       }
     : {}),

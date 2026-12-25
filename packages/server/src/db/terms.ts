@@ -1,5 +1,6 @@
 import type { StructureTerm } from '@mech-design/shared';
 import { eq, isNotNull } from 'drizzle-orm';
+import { pendingChanges } from './changes.ts';
 import type { Db } from './client.ts';
 import { vocabulariesOf } from './portal.ts';
 import { patentClaims, patentDocuments } from './schema.ts';
@@ -7,12 +8,13 @@ import { snapshot } from './snapshot.ts';
 
 const COMMON = 'common';
 
-/** 各品类的标准用语，以及待处理的候选用语和用到它的权利要求 */
+/** 各品类的标准用语，以及待处理的候选用语和用到它的权利要求；处理好、等着发布的不再列 */
 export async function listTerms(db: Db) {
   return snapshot(db, async (tx) => {
     const domains = (await vocabulariesOf(tx)).map((v) => ({ id: v.domainId, name: v.name, terms: v.structureTerms }));
     const formal = domains.map((d) => ({ ...d, terms: d.terms.filter((t) => !t.candidate) }));
-    const waiting = domains.flatMap((d) => d.terms.filter((t) => t.candidate).map((term) => ({ domain: d, term })));
+    const handled = (await pendingChanges(tx)).filter((c) => c.kind === 'term').map((c) => c.target);
+    const waiting = domains.flatMap((d) => d.terms.filter((t) => t.candidate && !handled.includes(t.id)).map((term) => ({ domain: d, term })));
     const claims = waiting.length
       ? await tx
           .select({ docId: patentClaims.docId, claimNo: patentClaims.claimNo, publication: patentDocuments.effectivePublication, elements: patentClaims.elements })

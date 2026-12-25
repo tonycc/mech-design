@@ -1,4 +1,5 @@
 export * from './account.ts';
+export * from './change.ts';
 export * from './countries.ts';
 export * from './customer.ts';
 export * from './data-source.ts';

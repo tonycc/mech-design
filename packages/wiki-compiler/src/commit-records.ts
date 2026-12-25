@@ -50,7 +50,7 @@ export async function commitRecords<T>({ db, root, alive }: { db: Db; root: stri
     const { result } = written;
     const committed = await wasCommitted(db, (tx) => settled(tx, result));
     if (committed) return result;
-    if (committed === undefined) throw new UserError(`数据库连接中断，不知道这次${action}有没有发布。${files ? `${files} 里已是新内容，没有还原。` : ''}请重启门户，核对门户上的内容${also}`);
+    if (committed === undefined) throw new UserError(`数据库连接中断，不知道这次${action}有没有生效。${files ? `${files} 里已是新内容，没有还原。` : ''}请重启门户，核对门户上的内容${also}`);
     try {
       write(root, before);
     } catch (failure) {

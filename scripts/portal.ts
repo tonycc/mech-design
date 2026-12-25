@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { BusyError, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE } from '@mech-design/server';
-import { checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { addTerms, checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { BACKGROUND_KINDS, type BackgroundKind, ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
@@ -84,6 +84,14 @@ async function demoDatabase(url: string): Promise<string> {
   return target.href;
 }
 
+/** 虚构品类另加一条候选用语，用来演示处理和发布 */
+function addDemoTerm(root: string) {
+  const file = 'domains/demo-hinge/records/patents/FAM-DEMO/US90000001.yaml';
+  const changes = new Map<string, string | null>([[file, readFileSync(join(root, file), 'utf8').replace('[pin_joins_leaves, tapered_pin_end]', '[pin_joins_leaves, conical_pin_tip]')]]);
+  addTerms(root, changes, 'demo-hinge', [{ id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', synonyms: [], includes: [], key: true }]);
+  for (const [path, content] of changes) writeFileSync(join(root, path), content!);
+}
+
 /** 导入是整体替换，所以把仓库里的品类和虚构品类放到一起，一次导入。页面上的改动也只写进这份副本，退出时删除 */
 function demoLibrary(): string {
   const merged = mkdtempSync(join(tmpdir(), 'mech-portal-'));
@@ -91,6 +99,7 @@ function demoLibrary(): string {
   for (const from of [ROOT, DEMO_LIBRARY]) {
     for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
   }
+  addDemoTerm(merged);
   return merged;
 }
 

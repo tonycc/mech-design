@@ -360,19 +360,25 @@ export function write(to: string, changes: Changes): void {
   }
 }
 
-/** 在副本里改好再检查，返回不合格的地方 */
-export function tryChanges(root: string, changes: Changes): Issue[] {
+/** 在 records/ 所在目录的副本里试做，做完删掉。原件不复制 */
+export function inCopy<T>(root: string, run: (copy: string) => T): T {
   const copy = mkdtempSync(join(tmpdir(), 'mech-records-'));
   try {
     for (const dir of ['common', 'domains']) {
       if (existsSync(join(root, dir))) cpSync(join(root, dir), join(copy, dir), { recursive: true, filter: (from) => !(basename(from) === 'raw' || from.includes(`${sep}raw${sep}`)) });
     }
-    write(copy, changes);
-    return checkLibrary(readLibrary(copy)).filter((i) => i.level === 'error');
+    return run(copy);
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
 }
+
+/** 在副本里改好再检查，返回不合格的地方 */
+export const tryChanges = (root: string, changes: Changes): Issue[] =>
+  inCopy(root, (copy) => {
+    write(copy, changes);
+    return checkLibrary(readLibrary(copy)).filter((i) => i.level === 'error');
+  });
 
 /**
  * 全部合格才写入。取到的某一件不合格时，只把它改为解析失败，其余照常写入；crawl.members 随之更新。
