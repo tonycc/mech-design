@@ -92,6 +92,13 @@
       "when": 1798168716993,
       "tag": "0012_document_processing",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798182832062,
+      "tag": "0013_patent-knowledge",
+      "breakpoints": true
     }
   ]
 }

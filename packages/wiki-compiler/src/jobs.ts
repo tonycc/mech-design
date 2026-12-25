@@ -1,7 +1,7 @@
 // 运行一个任务：抓取、发布、拆解、再发布，或处理一份上传的文档。每一步开始前记下进度，出错或中断后从那一步继续
 
 import {
-  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
+  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import { withRecords } from './commit-records.ts';
@@ -11,6 +11,7 @@ import type { PdfLimits } from './ingest/pdf-reader.ts';
 import { processDocument } from './ingest/process-document.ts';
 import { ingestUploadedPatent } from './ingest/upload-file.ts';
 import { readGood } from './family-records.ts';
+import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
 import { type Library, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
 import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
@@ -40,6 +41,8 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   // 不是第一次运行的，上次可能写了记录却没有发布
   const resumed = job.runs > 1;
   let step = job.step;
+  /** 这次有拆好的 */
+  let extracting = step === 'publish_split';
   let written = resumed || job.kind === 'fetch' || job.kind === 'upload';
   // 按先后写入，等写完再进入下一步
   let writes = Promise.resolve();
@@ -139,6 +142,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
         },
       }, alive, targets);
       alive();
+      extracting ||= resumed || result.done.length > 0;
       const unfinished = result.skipped.length + result.unlabelled.length + result.left.length;
       if (result.error || unfinished) {
         const problem = `${unfinished ? `${unfinished} 件没有处理完` : '拆解没有完成'}${result.error ? `：${result.error}` : ''}`;
@@ -149,6 +153,8 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       enter('publish_split');
     }
     if (written) await publish();
+    // 专利已经发布，提炼设计知识另成一个任务，做不成也不影响专利
+    if (extracting) await enqueueExtraction(db, familiesOf(readLibrary(root), targets));
     return { state: 'done' };
   };
 
@@ -169,7 +175,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   return { job, ...result };
 }
 
-/** 处理一份文档。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
+/** 处理一份文档，或从一个家族提炼设计知识。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
 async function runDocument(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
   const { db, root } = options;
   let step = job.step;
@@ -183,15 +189,16 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
   };
   let result: Omit<JobResult, 'job'>;
   try {
-    const note = await processDocument({
-      db, root, split: options.split, alive, log, pdf: options.pdf,
-      enter: (next) => {
+    const work = {
+      db, root, split: options.split, alive, log,
+      enter: (next: JobStep) => {
         step = next;
         save(() => updateJob(db, job.id, { step: next }));
       },
       progress: () => updateJob(db, job.id, { interruptions: 0 }),
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
-    }, job);
+    };
+    const note = job.kind === 'knowledge' ? await extractKnowledge(work, job.request) : await processDocument({ ...work, pdf: options.pdf }, job);
     await writes;
     result = { state: 'done', ...(note ? { problem: note } : {}) };
     options.onPublish?.();
@@ -210,6 +217,12 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
   alive();
   await endJob(db, job.id, result);
   return { job, ...result };
+}
+
+/** 这些家族编号、专利编号或公开号属于哪些家族 */
+export function familiesOf(library: Library, names: string[]): string[] {
+  const named = new Set(names.flatMap((x) => [x, cleanNumber(x) ?? x]));
+  return library.families.filter((f) => [f.record.family_id, ...f.patents.flatMap((p) => [p.record.doc_id, ...p.record.publications])].some((x) => named.has(x))).map((f) => f.record.family_id);
 }
 
 /** 从取到过原文的一件开始查找 */
@@ -258,6 +271,7 @@ const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknow
   retry: ({ db, root }) => enqueueRetries(db, root),
   schedule: ({ db, root }) => enqueueScheduled(db, root),
   publish: publishClosed,
+  knowledge: ({ db, root }) => enqueueChanged(db, root),
 };
 /** 做一项后台工作。出错时记下原因，列入待办，不影响其他任务；返回是否正常 */
 export async function runBackground(options: JobOptions, kind: BackgroundKind): Promise<boolean> {
@@ -278,7 +292,7 @@ export async function runNext(options: JobOptions): Promise<JobResult | undefine
   if (!(await hasOpenJobs(options.db))) return undefined;
   const claimed = await withRecords(options, async (alive) => {
     const job = await claimJob(options.db);
-    if (job?.kind !== 'document') return { result: job && await runJob(options, job, alive) };
+    if (job?.kind !== 'document' && job?.kind !== 'knowledge') return { result: job && await runJob(options, job, alive) };
     // 让出抓取锁以前先占住这个任务，免得被当作中断
     return { job, held: await holdJob(options.db, job.id) };
   });

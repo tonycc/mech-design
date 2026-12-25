@@ -1,5 +1,6 @@
 export * from './approve-knowledge.ts';
 export * from './check.ts';
+export * from './claim-differences.ts';
 export * from './claim-tree-parser.ts';
 export * from './library.ts';
 export * from './original-text.ts';
@@ -17,6 +18,9 @@ export * from './publish-changes.ts';
 export * from './resolve-term.ts';
 export * from './review.ts';
 export * from './verbatim-claim-auditor.ts';
+export * from './source-basis.ts';
+export * from './knowledge-extractor.ts';
+export * from './draft-around.ts';
 export * from './split-claims.ts';
 export * from './split-family.ts';
 export * from './split-report.ts';

@@ -231,7 +231,7 @@ await web.listen();
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队。虚构品类不联网 */
 async function runJobs() {
   let last = '';
-  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0 };
+  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0, knowledge: 0 };
   for (;;) {
     let ran = false;
     const { db, close } = connect(url);
@@ -244,8 +244,8 @@ async function runJobs() {
       for (const kind of BACKGROUND_KINDS) {
         if (Date.now() < nextAt[kind]) continue;
         const ok = await runBackground(options, kind);
-        // 自动重试要读全部记录，出错的也不会马上恢复，都不必太频繁
-        if (!ok || kind === 'retry') nextAt[kind] = Date.now() + 60_000;
+        // 自动重试和重新提炼要读全部记录，出错的也不会马上恢复，都不必太频繁
+        if (!ok || kind === 'retry' || kind === 'knowledge') nextAt[kind] = Date.now() + 60_000;
       }
       const result = await runNext(options);
       ran = Boolean(result);

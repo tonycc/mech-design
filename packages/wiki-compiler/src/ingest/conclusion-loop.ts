@@ -94,7 +94,7 @@ export async function eachOf<T>(items: T[], work: Work<T>): Promise<{ left: T[];
 }
 
 /** 存着等复核或发布的一条 */
-export type StoredConclusion = Omit<DocumentConclusion, 'uploadId'>;
+export type StoredConclusion = Pick<DocumentConclusion, 'id' | 'pageNo' | 'batch' | 'record' | 'quotes' | 'language' | 'reason' | 'attempts' | 'objection' | 'reviewed' | 'sameModel' | 'tries' | 'settled'>;
 export type ConclusionResult = Pick<StoredConclusion, 'pageNo' | 'batch' | 'record' | 'quotes' | 'language' | 'reason' | 'attempts' | 'objection'>;
 /** 存下的样子。原文本身缺少的，或已经拆满次数的，不再改；其余等着改 */
 export function toStore(c: Checked, attempts: number, batch: number): ConclusionResult {

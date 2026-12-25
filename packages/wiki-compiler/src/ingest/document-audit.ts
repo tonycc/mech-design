@@ -9,10 +9,13 @@ import { type DecimalStyle, decimalStyle, equationNumbers, glosses, isDimensionl
 /** 从文档能得出的类型。结构方案和规避参考不从文档生成 */
 export const CONCLUSION_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'term'] as const;
 type Kind = (typeof CONCLUSION_KINDS)[number];
+/** 从专利说明书能得出的类型。设计基线不从专利得出：专利只说明能这样做，不说明推荐这样做 */
+export const PATENT_KINDS = ['mechanism', 'material', 'tolerance', 'failure_mode'] as const;
 
 const SOURCE_CREDIBILITY: Record<DocumentKind, string> = { paper: '论文所述，未经实测验证', standard: '标准条文', handbook: '手册所述，未经实测验证' };
 /** 只写资料类型和文字怎么来的；有没有人工核对另有记录 */
 export const credibilityOf = (kind: DocumentKind, scanned: boolean) => `${SOURCE_CREDIBILITY[kind]}；由大模型提炼${scanned ? '，文字由扫描件识别' : ''}`;
+export const PATENT_CREDIBILITY = '专利披露，无实测数据；由大模型提炼';
 const NO_CONDITIONS = 'UNKNOWN（原文没有写明适用条件）';
 
 /** 模型给出的一条，格式已整理，内容还没有核对 */
@@ -42,6 +45,8 @@ export interface Checked {
   final: string[];
 }
 export interface AuditContext {
+  /** 从专利说明书提炼：整篇说明书作为一页，原文本来就是公开的 */
+  patent?: { language: string };
   format: UploadFormat;
   kind: DocumentKind;
   refId: string;
@@ -72,6 +77,9 @@ export function readClaimed(raw: unknown, language?: string): Claimed {
 
 /** 结论里连着这么多字与原文相同就算照抄，不计空白和标点。记录是公开的 */
 const COPY_LENGTH = 30;
+/** 适用条件里的数离引文多远以内才算 */
+const NEARBY = 3000;
+const kindsOf = (ctx: AuditContext) => (ctx.patent ? PATENT_KINDS : CONCLUSION_KINDS);
 const words = (s: string) => s.normalize('NFKC').replace(/[\s\p{P}]/gu, '');
 function copied(own: string, original: string): boolean {
   for (let i = 0; i + COPY_LENGTH <= own.length; i++) if (original.includes(own.slice(i, i + COPY_LENGTH))) return true;
@@ -105,7 +113,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   // 引文和页码。数量在整页上读，再看引文包括了哪几个：只看截下来的一段，35 Nm 会变成 35 N
   const quotes: Checked['quotes'] = [];
   const doubtful: string[] = [];
-  interface Source { page: Passage; text: string; style: DecimalStyle; have: Measure[]; measure: boolean }
+  interface Source { page: Passage; at: number; text: string; style: DecimalStyle; have: Measure[]; measure: boolean }
   const sources: Source[] = [];
   /** 数在引文里，写在后面的单位却没有包括进来 */
   const halves: string[] = [];
@@ -119,11 +127,15 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       const inside = spots.filter((s) => s.at >= spot.at && s.end <= end);
       const have = inside.filter((s) => s.needs <= end || s.unit === '1');
       halves.push(...inside.filter((s) => !have.includes(s)).map((s) => page.text.slice(s.at, s.needs)));
-      sources.push({ page, text: spot.text, style, have, measure: Boolean(forMeasure) });
-      quotes.push({ page: no, where: whereOf(ctx.format, page, spot), text: spot.text, ...(forMeasure ? { measure: true } : {}) });
+      sources.push({ page, at: spot.at, text: spot.text, style, have, measure: Boolean(forMeasure) });
+      quotes.push({ page: no, where: ctx.patent ? 'description' : whereOf(ctx.format, page, spot), text: spot.text, ...(forMeasure ? { measure: true } : {}) });
       continue;
     }
     doubtful.push(text);
+    if (ctx.patent) {
+      problems.push('引文在说明书里找不到，须逐字摘抄');
+      continue;
+    }
     const label = Number.isFinite(no) ? `所标的${pageName(ctx.format, no)}` : '';
     const others = [...ctx.pages.values()].filter((p) => stripBlank(p.text).includes(stripBlank(text))).map((p) => p.no);
     if (!label) problems.push('引文没有写明页码');
@@ -139,11 +151,11 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   if (!statement) problems.push('没有写明结论');
   else if (!/\p{Script=Han}/u.test(statement)) problems.push('结论不是中文');
   if (statement.length > 2000 || claimed.conditions.length > 1000 || (measure?.length ?? 0) > 1000) problems.push('结论、适用条件或对应措施太长');
-  const known = (CONCLUSION_KINDS as readonly string[]).includes(claimed.kind);
+  const known = (kindsOf(ctx) as readonly string[]).includes(claimed.kind);
   if (!known) problems.push(`没有“${claimed.kind}”这个类型`);
   // 与引文所在页和前后两页的全文比：引文可以很短，抄的却是同页别处
   const around = [...new Set(sources.map((s) => s.page.no))].map((no) => words([no - 1, no, no + 1].map((n) => ctx.pages.get(n)?.text ?? '').join('\n')));
-  if ([statement, claimed.conditions, measure ?? '', metric ?? ''].map(words).some((f) => around.some((o) => copied(f, o)))) problems.push('照抄了原文，须用自己的话概括');
+  if (!ctx.patent && [statement, claimed.conditions, measure ?? '', metric ?? ''].map(words).some((f) => around.some((o) => copied(f, o)))) problems.push('照抄了原文，须用自己的话概括');
 
   // 数值和单位。引文分开核对，免得把两处的数和单位拼到一起
   const usable = !doubtful.length && main.length > 0;
@@ -239,7 +251,12 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   if (usable) {
     verify('结论', statement, main, '引文里');
     // 适用条件常写在同一页的别处，看整页
-    verify('适用条件', claimed.conditions, main.map((s) => { const { style, spots } = readSpots(ctx, s.page, claimed.language); return { ...s, text: s.page.text, style, have: spots }; }), '这一页');
+    verify('适用条件', claimed.conditions, main.map((s) => { const { style, spots } = readSpots(ctx, s.page, claimed.language); 
+      if (!ctx.patent) return { ...s, text: s.page.text, style, have: spots };
+      // 说明书很长，只看引文附近
+      const [from, to] = [s.at - NEARBY, s.at + s.text.length + NEARBY];
+      return { ...s, text: s.page.text.slice(Math.max(0, from), to), style, have: spots.filter((h) => h.at >= from && h.end <= to) };
+    }), ctx.patent ? '引文附近' : '这一页');
     if (measure && backing.length) verify('对应措施', measure, backing, '引文里');
   } else {
     // 引文还没有对上，括注的先不算错
@@ -275,7 +292,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       ...(kind === 'failure_mode' && measure ? { required_measure: measure } : {}),
       symptom_tags: kind === 'failure_mode' ? symptoms.filter((s) => !wrongSymptoms.includes(s)) : [], related_records: [],
       ...(quotes.length ? { sources: [...new Set(quotes.map((q) => `${ctx.refId}#${q.where}`))] } : {}),
-      credibility: credibilityOf(ctx.kind, quotes.some((q) => ctx.pages.get(q.page)!.scanned)),
+      credibility: ctx.patent ? PATENT_CREDIBILITY : credibilityOf(ctx.kind, quotes.some((q) => ctx.pages.get(q.page)!.scanned)),
     },
     quotes: [...quotes, ...doubtful.map((text) => ({ page: 0, where: '没有核对上出处', text }))],
     language: claimed.language ?? null,

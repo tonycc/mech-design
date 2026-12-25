@@ -206,7 +206,7 @@ function contextOf(library: Library, file: File): Omit<AuditContext, 'pages'> {
   if (!vocabulary) throw new UserError(`没有品类 ${file.domainId}`);
   return { format: file.format, kind: file.kind, refId: file.refId, domain: file.domainId, slots: vocabulary.componentSlots, symptoms: vocabulary.symptoms };
 }
-const metricUnits = (library: Library) => new Map(library.knowledge.flatMap(({ record }) => (record.metric && record.unit ? [[record.metric, record.unit] as [string, string]] : [])));
+export const metricUnits = (library: Library) => new Map(library.knowledge.flatMap(({ record }) => (record.metric && record.unit ? [[record.metric, record.unit] as [string, string]] : [])));
 
 /** 还没拆的页，连续的几页一批 */
 function batchesOf(pages: DocumentPage[]): DocumentPage[][] {

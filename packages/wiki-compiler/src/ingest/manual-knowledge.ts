@@ -32,16 +32,22 @@ export function appendKnowledge(root: string, domain: string, record: KnowledgeR
   return new Map([[rel, stringify(content, { lineWidth: 0 })]]);
 }
 
-/** 换掉已有的一条，record 为 null 时删去；其余内容和注释保留。没有别的内容时删去文件 */
-export function replaceKnowledge(root: string, where: string, recordId: string, record: KnowledgeRecord | null): Changes {
-  const doc = parseDocument(readFileSync(join(root, where), 'utf8'));
+export interface KnowledgeEdit { where: string; recordId: string; /** 为 null 时删去 */ record: KnowledgeRecord | null }
+/** 换掉已有的，没有的加在末尾；其余内容和注释保留。没有别的内容时返回 null，表示删去文件 */
+export function editKnowledgeFile(source: string, edits: Omit<KnowledgeEdit, 'where'>[]): string | null {
+  const doc = parseDocument(source);
   const list = doc.get('knowledge') as YAMLSeq;
-  const index = (doc.toJS() as KnowledgeFile).knowledge.findIndex((k) => k.record_id === recordId);
-  if (record) list.items[index] = doc.createNode(record);
-  else list.delete(index);
+  for (const { recordId, record } of edits) {
+    const index = (doc.toJS() as KnowledgeFile).knowledge.findIndex((k) => k.record_id === recordId);
+    if (record && index < 0) list.add(doc.createNode(record));
+    else if (record) list.items[index] = doc.createNode(record);
+    else list.delete(index);
+  }
   const empty = !list.items.length && !(doc.toJS() as Partial<KnowledgeFile>).references?.length;
-  return new Map([[where, empty ? null : doc.toString({ lineWidth: 0, flowCollectionPadding: false })]]);
+  return empty ? null : doc.toString({ lineWidth: 0, flowCollectionPadding: false });
 }
+export const replaceKnowledge = (root: string, where: string, recordId: string, record: KnowledgeRecord | null): Changes =>
+  new Map([[where, editKnowledgeFile(readFileSync(join(root, where), 'utf8'), [{ recordId, record }])]]);
 
 /** 解析并校验手工录入的来源编号与位置 */
 function resolveSource(library: Library, rawRef: string, rawAnchor: string | undefined): string {

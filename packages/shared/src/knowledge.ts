@@ -5,6 +5,18 @@ import { Unit } from './units.ts';
 
 export const KNOWLEDGE_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'design_around', 'term', 'structure'] as const;
 
+const basisHash = z.string().regex(/^[0-9a-f]{12}$/);
+/** 专利原文的引文。论文、标准和手册的原文不写进记录 */
+export const SourceQuote = z.strictObject({
+  /** 与 sources 里的写法相同：“编号#权利要求号”或“编号#description” */
+  source: nonEmpty,
+  /** 逐字原文 */
+  text: nonEmpty,
+  /** 对应措施的依据 */
+  measure: z.literal(true).optional(),
+});
+export type SourceQuote = z.infer<typeof SourceQuote>;
+
 export const KnowledgeRecord = z
   .strictObject({
     record_id: nonEmpty,
@@ -29,6 +41,18 @@ export const KnowledgeRecord = z
     /** 结构方案：相关的规避参考、失效模式等 */
     related_records: z.array(nonEmpty).default([]),
     sources: z.array(nonEmpty).min(1),
+    /** 从专利提炼的附逐字原文，须同时写 source_basis */
+    source_quotes: z.array(SourceQuote).min(1).optional(),
+    /**
+     * 程序提炼时所依据内容的校验值，由程序写入。与现在的内容相同时，引文须逐字对得上；不同时表示来源更新过，引文也对不上的显示“来源已变”。
+     * 它只说明依据的是哪一版，不是结论的内容，不计入核对用的校验值
+     */
+    source_basis: z.strictObject({
+      /** 引用说明书的：出处 → 原文的校验值 */
+      texts: z.record(nonEmpty, basisHash).optional(),
+      /** 规避参考：去掉的是哪条标准用语，以及各国各条比对结果的校验值 */
+      comparison: z.strictObject({ family_id: nonEmpty, term: nonEmpty, hash: basisHash }).optional(),
+    }).optional(),
     conditions: nonEmpty,
     credibility: nonEmpty,
     /** 与 reviewed_on 齐全，且 reviewed_hash（所核对内容的校验值）与现在的内容相符，才算经人核对；设计基线和失效模式的只由研发负责人审定时填写 */
@@ -52,6 +76,11 @@ export const KnowledgeRecord = z
       }
     } else if (k.structure_terms || k.equivalence_risk || k.related_records.length) {
       ctx.addIssue({ code: 'custom', message: 'structure_terms、equivalence_risk 和 related_records 只用于结构方案' });
+    }
+    if (k.source_quotes && !k.source_basis) ctx.addIssue({ code: 'custom', message: '写了 source_quotes 就必须写 source_basis' });
+    if (k.source_basis?.comparison && k.kind !== 'design_around') ctx.addIssue({ code: 'custom', message: 'source_basis 的 comparison 只用于规避参考' });
+    for (const s of [...(k.source_quotes ?? []).map((q) => q.source), ...Object.keys(k.source_basis?.texts ?? {})]) {
+      if (!k.sources.includes(s)) ctx.addIssue({ code: 'custom', message: `引文的出处 ${s} 不在 sources 里` });
     }
     if (k.kind !== 'failure_mode' && k.symptom_tags.length) ctx.addIssue({ code: 'custom', message: 'symptom_tags 只用于失效模式' });
   });

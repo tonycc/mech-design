@@ -11,12 +11,14 @@ export class Model {
   readonly fetch = (async (_: unknown, init: RequestInit) => {
     const { model, messages } = JSON.parse(String(init.body)) as { model: string; messages: { content: string }[] };
     const [system, prompt] = [messages[0]!.content, messages[1]!.content];
-    const step = /"claims"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
+    const step = /"reviews"/.test(system) ? 'knowledge_review' : /"arounds"/.test(system) ? 'arounds' : /"conclusions"/.test(system) ? 'knowledge' : /"claims"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
     this.asked.push({ step, model, prompt });
     if (this.asked.length >= this.downFrom) return new Response('', { status: 500 });
     const special = this.special?.(step, prompt);
     if (special) return special;
-    const answer = step === 'slots' ? { slots: this.slots }
+    const answer = step === 'knowledge' ? { conclusions: [] } : step === 'knowledge_review' ? { reviews: [...prompt.matchAll(/"id": "(K\d+)"/g)].map((m) => ({ id: m[1], supported: true, problem: '' })) }
+      : step === 'arounds' ? { arounds: [...prompt.matchAll(/"id": "(T\d+)"/g)].map((m) => ({ id: m[1], skip: true })) }
+      : step === 'slots' ? { slots: this.slots }
       : step === 'review' ? { elements: [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], ok: true })) }
       : {
           claims: this.wrong && prompt.includes(this.wrong) ? [] : [...prompt.matchAll(/【权利要求 (\d+)】\n(.+)/g)].map((m) => ({ claim_no: Number(m[1]), elements: [{ quote: m[2], feature: '铰链有两片页板和油杯', terms: ['two_leaves', 'cup'] }] })),

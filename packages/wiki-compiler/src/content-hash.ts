@@ -16,9 +16,9 @@ export function patentHash({ record, text }: Pick<PatentFile, 'record' | 'text'>
 export function citedBy(library: Library, { sources }: KnowledgeRecord): ReferenceRecord[] {
   return [...new Set(sources.map((s) => s.split('#')[0]!))].flatMap((id) => library.references.find(({ record }) => record.ref_id === id)?.record ?? []);
 }
-/** 与库里 design_knowledge.content_hash 相同，也用来判断文件里的这条是否已经发布 */
+/** 不含 source_basis：来源更新过而所引的部分没有变时，核对仍然有效。与库里 design_knowledge.content_hash 相同，也用来判断文件里的这条是否已经发布 */
 export function knowledgeHash(library: Library, record: KnowledgeRecord): string {
-  const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...content } = record;
+  const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, source_basis: _basis, ...content } = record;
   return recordHash([content, citedBy(library, record)]);
 }
 

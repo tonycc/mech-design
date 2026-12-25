@@ -6,6 +6,7 @@ import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
 import { getDocumentResult } from './documents.ts';
+import { getExtractionResult, lastExtraction } from './extractions.ts';
 import { readReview } from './review.ts';
 import { domainVocabularies, errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
@@ -13,7 +14,7 @@ import { snapshot, type Tx } from './snapshot.ts';
 type Row = typeof ingestJobs.$inferSelect;
 export type Job = Row & { /** 这个时间以后取到的原件直接用 */ since: Date };
 const OPEN = sql`state in ('queued', 'running', 'failed')`;
-const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : kind === 'document' ? 'extract' : 'fetch');
+const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : kind === 'document' ? 'extract' : kind === 'knowledge' ? 'knowledge' : 'fetch');
 /** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
 const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
 
@@ -64,8 +65,8 @@ export async function enqueueFetch(db: Db, request: string, place: Row['place'])
   return (await enqueueManualJob(db, 'fetch', request, place)).updatedPlace;
 }
 
-/** 平台负责人点名要做的：重试没取全的，或重新拆解一件。失败或接连中断而停下的重新开始；已在排队的沿用；正在运行的返回 false */
-export async function requestJob(db: Db | Tx, kind: 'retry' | 'split', request: string, familyId: string, targets: string[] = []): Promise<boolean> {
+/** 平台负责人点名要做的：重试没取全的、重新拆解一件，或从一个家族提炼设计知识。失败或接连中断而停下的重新开始；已在排队的沿用；正在运行的返回 false */
+export async function requestJob(db: Db | Tx, kind: 'retry' | 'split' | 'knowledge', request: string, familyId: string, targets: string[] = []): Promise<boolean> {
   const values = { ...fresh(kind, request, {}), familyId, targets, state: 'queued' as const };
   const [row] = await db.insert(ingestJobs).values(values).onConflictDoUpdate({
     target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} <> 'running'`,
@@ -94,7 +95,7 @@ export async function claimJob(db: Db): Promise<Job | undefined> {
   const ready = await sourcesReady(db);
   const [next] = await db.select({ id: ingestJobs.id }).from(ingestJobs)
     .where(and(eq(ingestJobs.state, 'queued'), ready ? undefined : sql`(${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.step} not in ('fetch', 'check'))`))
-    .orderBy(sql`array_position(array['upload', 'fetch', 'document', 'split', 'retry', 'status', 'members'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
+    .orderBy(sql`array_position(array['upload', 'fetch', 'document', 'split', 'retry', 'status', 'members', 'knowledge'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
   if (!next) return undefined;
   await db.update(ingestJobs).set({ state: 'running', runs: sql`${ingestJobs.runs} + 1`, problem: null, finishedAt: null }).where(eq(ingestJobs.id, next.id));
   return readJob(db, next.id);
@@ -107,7 +108,7 @@ export const logJob = (db: Db, jobId: number, step: JobStep, level: LogLevel, me
 
 /** 接连这么多次没有进展就中断的，不再自动继续，免得反复花钱 */
 const MAX_INTERRUPTIONS = 3;
-/** 处理文档的任务调用模型时不占抓取锁，另占一把自己的锁，用任务编号区分；这是锁的类别 */
+/** 处理文档和提炼设计知识的任务调用模型时不占抓取锁，另占一把自己的锁，用任务编号区分；这是锁的类别 */
 export const JOB_LOCK = 1_947_047;
 const held = sql`exists (select 1 from pg_locks where locktype = 'advisory' and classid::bigint = ${JOB_LOCK}::bigint and objid::bigint = ${ingestJobs.id} and objsubid = 2 and granted and database = (select oid from pg_database where datname = current_database()))`;
 /** 能拿到抓取锁，说明看起来在运行的都已中断，只有还占着自己那把锁的除外：放回队列，从中断的那一步继续 */
@@ -138,7 +139,12 @@ export async function getJob(db: Db, id: number) {
   const [job] = await db.select(summary).from(ingestJobs).where(eq(ingestJobs.id, id));
   if (!job) return null;
   const logs = await db.select({ id: jobLogs.id, step: jobLogs.step, level: jobLogs.level, message: jobLogs.message, loggedAt: jobLogs.loggedAt }).from(jobLogs).where(eq(jobLogs.jobId, id)).orderBy(asc(jobLogs.id));
-  return { ...job, logs, document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null };
+  return {
+    ...job, logs, document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
+    extraction: job.kind === 'knowledge' ? await getExtractionResult(db, job.request) : null,
+    /** 专利发布以后接着提炼设计知识的任务 */
+    knowledge: job.familyId && ['fetch', 'upload', 'retry', 'members', 'split'].includes(job.kind) ? await lastExtraction(db, job.familyId) : null,
+  };
 }
 
 async function changeFailed(db: Db | Tx, id: number, set: Partial<Row>): Promise<Record<string, never> | null> {

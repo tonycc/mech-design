@@ -4,7 +4,7 @@ import { ModelAnswerError } from '@mech-design/server';
 import { TERM_KINDS, type StructureTerm, UNITS } from '@mech-design/shared';
 import { z } from 'zod';
 import { type Ask, readAnswer, termsOf, type Words } from '../split-claims.ts';
-import { type AuditContext, auditConclusion, type Checked, CONCLUSION_KINDS, type FoundTerm, readClaimed } from './document-audit.ts';
+import { type AuditContext, auditConclusion, type Checked, CONCLUSION_KINDS, type FoundTerm, PATENT_KINDS, readClaimed } from './document-audit.ts';
 import { pageName, pageNames, type Passage } from './document-pages.ts';
 import { measures } from './measures.ts';
 
@@ -56,6 +56,27 @@ const CONCLUSION_RULES = [
   '原文有数值却没有写单位的，照样填 value，unit 留空，不要猜。数值是范围或有几个的，写进 statement，value、unit 和 metric 都不填。',
   '失效模式须从部位清单里选 slots，并在 required_measure 里写原文给出的对应措施，在 measure_quote 里逐字摘抄写着这项措施的原文；原文没有写措施的，两项都留空，不要自己补。symptoms 从故障现象清单里选，没有相符的写空数组。其他类型的 slots 能确定时才写。',
 ];
+/** 专利说明书是一整篇，没有页码；其余规则与文档相同 */
+const PATENT_FORMAT = CONCLUSION_FORMAT.replaceAll('"page":3,', '');
+const PATENT_RULES = CONCLUSION_RULES.map((rule) => (
+  rule.startsWith('kind 是') ? `kind 是 ${PATENT_KINDS.join('、')} 之一，依次为机理、材料、公差（尺寸、配合和间隙的取值）、失效模式。`
+    : rule.startsWith('quotes 是') ? 'quotes 是依据的原文，从说明书逐字摘抄，保留原文的语言、标点和错字，不翻译、不省略。数值和单位须在同一段引文里。不从数字、正负号或单位中间截断，范围要抄到写单位的地方。'
+      : rule));
+const SPLIT_PATENT = `你从专利说明书里提炼对机械设计有用的单条结论，供工程师查阅。只输出一个 JSON 对象，不要别的文字。
+格式：{"conclusions":[${PATENT_FORMAT}]}
+规则：
+${rules(
+  '只提炼原文说明了原因、后果或取值的内容：为什么会这样（机理）、会出什么问题和怎么避免（失效模式）、用什么材料、尺寸与配合取多少。原文没有就写空数组，不凑数。',
+  '附图标号的罗列、只描述零件叫什么和装在哪里、权利要求的复述、“可以作各种变更”一类的套话，都不提炼。',
+  '“前文”和“后文”只用来看懂上下文，结论的引文须在“要提炼的内容”里。',
+  ...PATENT_RULES,
+)}
+${NOT_ORDERS}`;
+const FIX_PATENT = `从专利说明书里提炼的单条结论，有几条没有通过核对。你只改这几条。只输出一个 JSON 对象，不要别的文字。
+格式：{"fixes":[{"id":"没有通过的编号","conclusions":[${PATENT_FORMAT}]}]}
+规则：
+${rules('每一条都要给出，id 照抄；conclusions 通常一条，说了几件事的分成几条。', ...PATENT_RULES)}
+${NOT_ORDERS}`;
 const SPLIT = `你从论文、标准或手册里提炼对机械设计有用的单条结论，供工程师查阅。只输出一个 JSON 对象，不要别的文字。
 格式：{"language":"原文语种的两位代码，如 en","conclusions":[${CONCLUSION_FORMAT}]}
 规则：
@@ -70,24 +91,34 @@ const FIX = `从论文、标准或手册里提炼的单条结论，有几条没�
 规则：
 ${rules('每一条都要给出，id 照抄；conclusions 通常一条，说了几件事的分成几条。', ...CONCLUSION_RULES)}
 ${NOT_ORDERS}`;
-const REVIEW = `你复核从论文、标准或手册里提炼的单条结论，判断所引的原文是否支持它。只输出一个 JSON 对象，不要别的文字。
-格式：{"reviews":[{"id":"…","supported":true,"problem":""}]}
-规则：
-${rules(
+const REVIEW_RULES = [
   '每一条都要给出，id 照抄。只以所引的原文为准，“所在页的原文”用来看懂上下文；不用常识替它圆。',
   '逐项看结论、适用条件、数值与单位、对应措施。有任何一项不受支持，supported 就写 false，并在 problem 里用一两句中文说明哪里不符、原文是怎么说的。',
   '这些都算不支持：方向或否定相反；上限和下限弄反；对象、部位或条件张冠李戴；把可能、建议说成必然或必须；加入原文没有的内容，包括原因、条件和措施；把几处不相干的内容拼在一起。',
   '用语不同、概括得更短，而意思相同的算支持；适用条件写着 UNKNOWN 的，表示原文没有写明，原文确实写了的才算不支持。都支持的，problem 写空字符串。',
-)}
+];
+/** 另让复核指出与已有的哪一条意思相同，由程序决定怎么处理 */
+export const SAME_AS = 'same_as 写“已有的设计知识”里与它意思相同的那一条的编号：说的是同一件事、结论也相同才算，只是相关的不算；没有的写空字符串。与 supported 分开判断。';
+const REVIEW_PATENT = `你复核从专利说明书里提炼的单条结论，判断所引的原文是否支持它。只输出一个 JSON 对象，不要别的文字。
+格式：{"reviews":[{"id":"…","supported":true,"problem":"","same_as":""}]}
+规则：
+${rules(...REVIEW_RULES.map((rule) => rule.replace('所在页的原文', '所在段的原文')), SAME_AS)}
+${NOT_ORDERS}`;
+const REVIEW = `你复核从论文、标准或手册里提炼的单条结论，判断所引的原文是否支持它。只输出一个 JSON 对象，不要别的文字。
+格式：{"reviews":[{"id":"…","supported":true,"problem":""}]}
+规则：
+${rules(...REVIEW_RULES)}
 ${NOT_ORDERS}`;
 const SplitAnswer = z.object({ language: z.string().regex(/^[a-z]{2}$/).nullish().catch(undefined), conclusions: z.array(z.unknown()) });
 const ReviewAnswer = z.object({ reviews: z.array(z.unknown()) });
-const OneReview = z.object({ id: z.string().trim(), supported: z.boolean(), problem: z.string().trim().nullish() });
+const OneReview = z.object({ id: z.string().trim(), supported: z.boolean(), problem: z.string().trim().nullish(), same_as: z.string().trim().nullish() });
 const FixAnswer = z.object({ fixes: z.array(z.object({ id: z.string(), conclusions: z.array(z.unknown()).min(1) })) });
 
 export interface Batch {
   /** 要提炼的页，连续 */
   pages: Passage[];
+  /** 只有一页，也能由调用方分开再拆 */
+  divisible?: boolean;
   /** 前后各一页，只用来看懂跨页的句子；识别不清的不给 */
   before?: Passage | undefined;
   after?: Passage | undefined;
@@ -105,30 +136,46 @@ const TAIL = 400;
 const HEAD = 800;
 const accepted = (c: Checked) => !c.problems.length && !c.final.length;
 
+const listsOf = (ctx: SplitContext) => [
+  `部位清单（编号｜名称）：\n${ctx.slots.map((s) => `${s.id}｜${s.name}`).join('\n') || '没有；不提炼失效模式'}`,
+  `故障现象清单（编号｜名称）：\n${ctx.symptoms.map((s) => `${s.id}｜${s.name}`).join('\n') || '没有'}`,
+  ...(ctx.metrics.size ? [`已有的指标（名称｜单位），意思相同时用同样的名称：\n${[...ctx.metrics].map(([m, u]) => `${m}｜${u}`).join('\n')}`] : []),
+];
 /** 要处理的几页，连同清单和前后文 */
 function materialOf({ pages, before, after }: Batch, ctx: SplitContext): string {
+  const lists = listsOf(ctx);
+  if (ctx.patent) return [
+    `专利：${ctx.title}`, ...lists,
+    ...(before ? [`前文：\n${before.text}`] : []), `要提炼的内容：\n${pages.map((p) => p.text).join('\n……\n')}`, ...(after ? [`后文：\n${after.text}`] : []),
+  ].join('\n\n');
   const say = (no: number) => pageName(ctx.format, no);
   return [
     `资料：${ctx.title}`,
-    `部位清单（编号｜名称）：\n${ctx.slots.map((s) => `${s.id}｜${s.name}`).join('\n') || '没有；不提炼失效模式'}`,
-    `故障现象清单（编号｜名称）：\n${ctx.symptoms.map((s) => `${s.id}｜${s.name}`).join('\n') || '没有'}`,
-    ...(ctx.metrics.size ? [`已有的指标（名称｜单位），意思相同时用同样的名称：\n${[...ctx.metrics].map(([m, u]) => `${m}｜${u}`).join('\n')}`] : []),
+    ...lists,
     ...(before ? [`前一页的结尾（${say(before.no)}，page 写 ${before.no}）：\n${before.text.slice(-TAIL)}`] : []),
     `要提炼的内容：\n${pages.map((p) => `【${say(p.no)}，page 写 ${p.no}】\n${p.text}`).join('\n\n')}`,
     ...(after ? [`后一页的开头（${say(after.no)}，page 写 ${after.no}）：\n${after.text.slice(0, HEAD)}`] : []),
   ].join('\n\n');
 }
 
+/** 说明书只有一页，不用模型写页码 */
+function onOnePage(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw;
+  const placed = (x: unknown) => (Array.isArray(x) ? x : x ? [x] : []).map((q: unknown) => (typeof q === 'string' ? { page: 1, text: q } : { ...(q as object), page: 1 }));
+  const { quotes, measure_quote, ...rest } = raw as { quotes?: unknown; measure_quote?: unknown };
+  return { ...rest, quotes: placed(quotes), measure_quote: placed(measure_quote) };
+}
+
 /** 问一次，按意见改这几条；每条改成什么样按顺序给出，没有给出修改的为空 */
-async function fix(ask: Ask, material: string, list: { problem: string; conclusion: unknown }[], feedback = ''): Promise<unknown[][]> {
-  const { fixes } = readAnswer(FixAnswer, await ask('conclusions', { system: FIX, prompt: `${material}\n\n没有通过的结论：\n${JSON.stringify(list.map((x, i) => ({ id: `K${i + 1}`, ...x })), null, 1)}${feedback}` }));
+async function fix(ask: Ask, { patent }: SplitContext, material: string, list: { problem: string; conclusion: unknown }[], feedback = ''): Promise<unknown[][]> {
+  const { fixes } = readAnswer(FixAnswer, await ask(patent ? 'knowledge' : 'conclusions', { system: patent ? FIX_PATENT : FIX, prompt: `${material}\n\n没有通过的结论：\n${JSON.stringify(list.map((x, i) => ({ id: `K${i + 1}`, ...x })), null, 1)}${feedback}` }));
   return list.map((_, i) => fixes.filter((f) => f.id.trim() === `K${i + 1}`).flatMap((f) => f.conclusions));
 }
 
 /** 拆一批。始终没有可用的回答时抛出 ModelAnswerError；个别结论改不好的留着原因返回。句子从前后那一页开始的也留着，与那一批比过再说 */
 export async function splitBatch(ask: Ask, batch: Batch, ctx: SplitContext, onStep: (message: string) => void): Promise<BatchResult> {
   const { pages } = batch;
-  const name = pageNames(ctx.format, pages.map((p) => p.no));
+  const name = ctx.patent ? '说明书' : pageNames(ctx.format, pages.map((p) => p.no));
   const material = materialOf(batch, ctx);
   let found: (Split & { given: unknown })[] | undefined;
   let language: string | undefined;
@@ -138,14 +185,14 @@ export async function splitBatch(ask: Ask, batch: Batch, ctx: SplitContext, onSt
     const failing = found?.filter((c) => c.problems.length) ?? [];
     if (found && !failing.length) break;
     onStep(`${name}：${n === 1 ? '拆成单条结论' : found ? `修改没有通过的 ${failing.length} 条，第 ${n} 次` : `重新拆，第 ${n} 次`}`);
-    const check = (raw: unknown) => ({ ...auditConclusion(readClaimed(raw, language), ctx), given: raw, attempts: n });
+    const check = (raw: unknown) => ({ ...auditConclusion(readClaimed(ctx.patent ? onOnePage(raw) : raw, language), ctx), given: raw, attempts: n });
     try {
       if (!found) {
-        const answer = readAnswer(SplitAnswer, await ask('conclusions', { system: SPLIT, prompt: material + feedback }));
-        language = answer.language ?? undefined;
+        const answer = readAnswer(SplitAnswer, await ask(ctx.patent ? 'knowledge' : 'conclusions', { system: ctx.patent ? SPLIT_PATENT : SPLIT, prompt: material + feedback }));
+        language = ctx.patent?.language ?? answer.language ?? undefined;
         found = answer.conclusions.map(check);
       } else {
-        const fixed = await fix(ask, material, failing.map((c) => ({ problem: c.problems.join('；'), conclusion: c.given })), feedback);
+        const fixed = await fix(ask, ctx, material, failing.map((c) => ({ problem: c.problems.join('；'), conclusion: c.given })), feedback);
         // 没有给出修改的保留原样和原因，不会漏掉
         found = found.flatMap((c) => { const i = failing.indexOf(c); return i < 0 ? [c] : fixed[i]!.length ? fixed[i]!.map(check) : [{ ...c, attempts: n }]; });
       }
@@ -155,7 +202,7 @@ export async function splitBatch(ask: Ask, batch: Batch, ctx: SplitContext, onSt
     } catch (e) {
       if (!(e instanceof ModelAnswerError)) throw e;
       // 几页一起处理不了的，交给调用方分开再拆
-      if (!found && pages.length > 1 && (e.cut || n > 1)) throw e;
+      if (!found && (pages.length > 1 || batch.divisible) && (e.cut || n > 1)) throw e;
       last = e;
       // 改了没改成也算一次，复核时不能再多改
       found = found?.map((c) => (c.problems.length ? { ...c, attempts: n } : c));
@@ -170,19 +217,53 @@ export async function splitBatch(ask: Ask, batch: Batch, ctx: SplitContext, onSt
 /** 复核没有通过的，按意见改一次，再由程序核对。返回每条改成了什么；没有给出修改的为空 */
 export async function reviseConclusions(ask: Ask, batch: Batch, ctx: SplitContext, list: { problem: string; language: string | null; record: Checked['record']; quotes: Checked['quotes'] }[]): Promise<Checked[][]> {
   const given = ({ record: r, quotes }: (typeof list)[number]) => {
-    const quoted = (measure: boolean) => quotes.filter((q) => Boolean(q.measure) === measure).map(({ page, text }) => ({ page, text }));
+    const quoted = (measure: boolean) => quotes.filter((q) => Boolean(q.measure) === measure).map(({ page, text }) => (ctx.patent ? { text } : { page, text }));
     return {
       kind: r.kind, statement: r.statement, conditions: r.conditions ?? '', metric: r.metric ?? '', value: r.value ?? null, unit: r.unit ?? '', slots: r.applies_to?.component_slots ?? [], symptoms: r.symptom_tags ?? [],
       required_measure: r.required_measure ?? '', measure_quote: quoted(true), quotes: quoted(false),
     };
   };
-  const fixed = await fix(ask, materialOf(batch, ctx), list.map((x) => ({ problem: x.problem, conclusion: given(x) })));
-  return fixed.map((all, i) => all.map((raw) => auditConclusion(readClaimed(raw, list[i]!.language ?? undefined), ctx)));
+  const fixed = await fix(ask, ctx, materialOf(batch, ctx), list.map((x) => ({ problem: x.problem, conclusion: given(x) })));
+  return fixed.map((all, i) => all.map((raw) => auditConclusion(readClaimed(ctx.patent ? onOnePage(raw) : raw, list[i]!.language ?? undefined), ctx)));
 }
 
-/** 原文支持的为 null，不支持的为理由；问了两次仍没有给出结果的为 undefined。一条能用的结果都没有时抛出 ModelAnswerError */
-export async function reviewConclusions(ask: Ask, pages: Passage[], ctx: SplitContext, list: Pick<Checked, 'record' | 'quotes'>[]): Promise<(string | null | undefined)[]> {
-  const say = (no: number) => pageName(ctx.format, no);
+/** 可能重复的已有设计知识；repeats 是第几条与哪一条相同 */
+export interface Known { list: { id: string; statement: string }[]; repeats: Map<number, string> }
+export const knownText = ({ list }: Known) => `\n\n已有的设计知识（编号｜结论）：\n${list.map((x) => `${x.id}｜${x.statement}`).join('\n') || '没有'}`;
+
+/** 逐条问是否支持，漏答的再问一次 */
+export async function judge(ask: Ask, system: string, context: string, shown: { id: string }[], known: Known): Promise<(string | null | undefined)[]> {
+  const results = new Map<string, string | null>();
+  let last: ModelAnswerError | undefined;
+  for (let n = 0; n < 2; n++) {
+    const left = shown.filter((x) => !results.has(x.id));
+    if (!left.length) break;
+    try {
+      const { reviews } = readAnswer(ReviewAnswer, await ask('knowledge_review', { system, prompt: `${context}\n\n要复核的结论：\n${JSON.stringify(left, null, 1)}${last ? `\n\n上一次的回答不能用：${last.message}。请重新回答。` : ''}` }));
+      const given = reviews.flatMap((x) => { const one = OneReview.safeParse(x); return one.success ? [one.data] : []; });
+      for (const { id } of left) {
+        const own = given.filter((x) => x.id === id);
+        const same = own.map((x) => x.same_as).find((x) => known.list.some((k) => k.id === x));
+        if (same) known.repeats.set(shown.findIndex((x) => x.id === id), same);
+        const against = own.filter((x) => !x.supported);
+        // 说支持却又写了意见的，不算说清楚
+        if (against.length) results.set(id, against.map((x) => x.problem || '没有说明理由').join('；'));
+        else if (own.length && own.every((x) => !x.problem)) results.set(id, null);
+      }
+      last = new ModelAnswerError(`没有给出 ${shown.filter((x) => !results.has(x.id)).map((x) => x.id).join('、')} 的明确结果；supported 是 true 的，problem 须是空字符串`);
+    } catch (e) {
+      if (!(e instanceof ModelAnswerError)) throw e;
+      if (e.cut && shown.length > 1 && !results.size) throw e;
+      last = e;
+    }
+  }
+  if (!results.size) throw last!;
+  return shown.map((x) => results.get(x.id));
+}
+
+/** 原文支持的为 null，不支持的为理由；问了两次仍没有给出结果的为 undefined。一条能用的结果都没有时抛出 ModelAnswerError。known 是可能重复的已有结论，说是同一件事的记进 repeats */
+export async function reviewConclusions(ask: Ask, pages: Passage[], ctx: SplitContext, list: Pick<Checked, 'record' | 'quotes'>[], known: Known = { list: [], repeats: new Map() }): Promise<(string | null | undefined)[]> {
+  const say = (no: number) => (ctx.patent ? '说明书' : pageName(ctx.format, no));
   const slotName = (id: string) => ctx.slots.find((s) => s.id === id)?.name ?? id;
   const symptomName = (id: string) => ctx.symptoms.find((s) => s.id === id)?.name ?? id;
   const quoted = (quotes: Checked['quotes'], measure: boolean) => quotes.filter((q) => Boolean(q.measure) === measure).map((q) => ({ where: say(q.page), text: q.text }));
@@ -194,35 +275,15 @@ export async function reviewConclusions(ask: Ask, pages: Passage[], ctx: SplitCo
     所引的原文: quoted(quotes, false),
     ...(r.required_measure ? { 对应措施: r.required_measure, 对应措施所引的原文: quoted(quotes, true) } : {}),
   }));
-  const context = `资料：${ctx.title}\n\n所在页的原文：\n${pages.map((p) => `【${say(p.no)}】\n${p.text}`).join('\n\n')}`;
-  const results = new Map<string, string | null>();
-  let last: ModelAnswerError | undefined;
-  for (let n = 0; n < 2; n++) {
-    const left = shown.filter((x) => !results.has(x.id));
-    if (!left.length) break;
-    try {
-      const { reviews } = readAnswer(ReviewAnswer, await ask('knowledge_review', { system: REVIEW, prompt: `${context}\n\n要复核的结论：\n${JSON.stringify(left, null, 1)}${last ? `\n\n上一次的回答不能用：${last.message}。请重新回答。` : ''}` }));
-      const given = reviews.flatMap((x) => { const one = OneReview.safeParse(x); return one.success ? [one.data] : []; });
-      for (const { id } of left) {
-        const own = given.filter((x) => x.id === id);
-        const against = own.filter((x) => !x.supported);
-        // 说支持却又写了意见的，不算说清楚
-        if (against.length) results.set(id, against.map((x) => x.problem || '没有说明理由').join('；'));
-        else if (own.length && own.every((x) => !x.problem)) results.set(id, null);
-      }
-      last = new ModelAnswerError(`没有给出 ${shown.filter((x) => !results.has(x.id)).map((x) => x.id).join('、')} 的明确结果；supported 是 true 的，problem 须是空字符串`);
-    } catch (e) {
-      if (!(e instanceof ModelAnswerError)) throw e;
-      if (e.cut && list.length > 1 && !results.size) throw e;
-      last = e;
-    }
-  }
-  if (!results.size) throw last!;
-  return shown.map((x) => results.get(x.id));
+  const context = ctx.patent
+    ? `专利：${ctx.title}\n\n所在段的原文：\n${pages.map((p) => p.text).join('\n……\n')}${knownText(known)}`
+    : `资料：${ctx.title}\n\n所在页的原文：\n${pages.map((p) => `【${say(p.no)}】\n${p.text}`).join('\n\n')}`;
+  return judge(ask, ctx.patent ? REVIEW_PATENT : REVIEW, context, shown, known);
 }
 
 const plain = (s: string) => s.replace(/[\s，。；、,;]/g, '');
-const keyOf = ({ record }: Pick<Checked, 'record'>) => JSON.stringify([record.kind, plain(record.statement), plain(record.conditions ?? ''), plain(record.required_measure ?? ''), record.metric ?? null, record.value ?? null, record.unit ?? null]);
+/** 类型、说法、条件、措施和数值都相同的，算同一条 */
+export const keyOf = ({ record }: Pick<Checked, 'record'>) => JSON.stringify([record.kind, plain(record.statement), plain(record.conditions ?? ''), plain(record.required_measure ?? ''), record.metric ?? null, record.value ?? null, record.unit ?? null]);
 /** 说法、条件和数值都一样的只留一条，通过核对的优先 */
 function dropRepeats<T extends Checked>(list: T[]): T[] {
   const good = new Set<string>();

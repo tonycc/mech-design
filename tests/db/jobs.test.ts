@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, ne, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
@@ -54,8 +54,9 @@ const DIR = `${DOMAIN}/records/patents/${FAM}`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
 const record0 = () => readLibrary(copy.root).families[0]!.patents[0]!.record;
 const down = () => new Response('', { status: 500 });
+/** 拆解以后接着提炼设计知识的另算 */
 const only = async () => {
-  const rows = await db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id));
+  const rows = await db.select().from(c.ingestJobs).where(ne(c.ingestJobs.kind, 'knowledge')).orderBy(asc(c.ingestJobs.id));
   expect(rows).toHaveLength(1);
   return rows[0]!;
 };
@@ -90,7 +91,10 @@ it('一个任务从抓取做到发布拆解结果，每一步都有结果', asyn
   expect([...new Set(job.logs.map((l) => l.step))]).toEqual(['fetch', 'place', 'publish', 'split', 'publish_split']);
   expect(job.logs.map((l) => l.message)).toEqual(expect.arrayContaining(['US10000001B2：已取到', 'US16000001：已处理']));
   expect(await published('US16000001')).toBe('elements_done');
-  expect([await runNext(options()), (await todo()).jobs]).toEqual([undefined, []]);
+  // 发布以后另起一个任务提炼设计知识
+  expect(job.knowledge).toMatchObject({ state: 'queued' });
+  expect((await drain()).map((r) => [r.job.kind, r.state])).toEqual([['knowledge', 'done']]);
+  expect((await todo()).jobs).toEqual([]);
 });
 
 it('没有设置模型时停在拆解，专利照常发布；设置后重试只拆解，不重新抓取', async () => {
@@ -157,6 +161,7 @@ it('自动重试接连中断而停下的，不会自动重开，点重试才继�
   await useModels();
   site.broken.set('JP7000001B2', down);
   await fetchNow(options(), 'US10000001B2', placed);
+  await drain();
   await db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
   await enqueueRetries(db, copy.root);
   const dying = { ...options(), tools: { sleep: async () => {}, fetch: (async () => { await cutLock(); return down(); }) as typeof fetch } };
@@ -265,6 +270,7 @@ it('没取到的到时间自动重试并拆解；数据源停用时不排队', a
   await useModels();
   site.broken.set('JP7000001B2', down);
   await fetchNow(options(), 'US10000001B2', placed);
+  await drain();
   await enqueueRetries(db, copy.root);
   expect(await runNext(options())).toBeUndefined();
   site.broken.clear();
@@ -331,12 +337,13 @@ it('现有记录不合格时自动任务不排队，改好后照常', async () =
   await useModels();
   site.broken.set('JP7000001B2', down);
   await fetchNow(options(), 'US10000001B2', placed);
+  await drain();
   await db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
   await scheduleNow('status');
   const family = `${DOMAIN}/records/patents/FAM-DEMO/family.yaml`;
   copy.edit(family, (d) => d.members.push('JP1'));
   expect([await runBackground(options(), 'retry'), await runBackground(options(), 'schedule')]).toEqual([false, false]);
-  expect(await db.$count(c.ingestJobs)).toBe(1);
+  await only();
   // 原因列入待办，手动的照常运行
   expect((await todo()).background).toMatchObject([{ kind: 'retry', message: expect.stringContaining('现有记录有') }, { kind: 'schedule' }]);
   await enqueueJobs(db, 'fetch', ['CN111000001B'], placed);
@@ -345,7 +352,7 @@ it('现有记录不合格时自动任务不排队，改好后照常', async () =
   copy.edit(family, (d) => d.members.pop());
   expect([await runBackground(options(), 'retry'), await runBackground(options(), 'schedule')]).toEqual([true, true]);
   expect((await todo()).background).toEqual([]);
-  expect(await db.$count(c.ingestJobs)).toBe(3 + readLibrary(copy.root).families.length);
+  expect(await db.$count(c.ingestJobs)).toBe(4 + readLibrary(copy.root).families.length);
 });
 
 it('法律状态有变化的列入待查册，不改记录和灯号；取不到的不算变化，查册后移出', async () => {

@@ -39,6 +39,8 @@ const FILLED_FAILURE = { severity: null, required_measure: 'x' };
  */
 export const ConclusionDraft = z.strictObject({
   domain: z.string().min(1),
+  /** 来源变了、要由人决定怎么改的，是哪条已发布的设计知识；修改时换掉它，不收录时它保持原样 */
+  replaces: z.string().min(1).optional(),
   quote: z.strictObject({ text: z.string().min(1), where: z.string().min(1), language: z.string().min(1).optional() }).optional(),
   record: z.strictObject({
     ...KnowledgeRecord.shape,
@@ -46,7 +48,7 @@ export const ConclusionDraft = z.strictObject({
     unit: z.string(), sources: z.array(z.string()), statement: z.string(), conditions: z.string(), credibility: z.string().min(1),
   }).omit({ record_id: true, severity: true, reviewed_by: true, reviewed_on: true, reviewed_hash: true }).partial().required({ kind: true, statement: true, credibility: true }),
 }).superRefine(({ record }, ctx) => {
-  const { metric: _m, value: _v, unit: _u, ...kept } = record;
+  const { metric: _m, value: _v, unit: _u, source_quotes: _q, source_basis: _b, ...kept } = record;
   const { error } = KnowledgeRecord.safeParse({ ...kept, ...FILLED, ...(record.kind === 'failure_mode' ? FILLED_FAILURE : {}) });
   for (const { message, path } of error?.issues ?? []) ctx.addIssue({ code: 'custom', path: ['record', ...path], message });
 });

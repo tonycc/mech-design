@@ -3,7 +3,7 @@
 import { ConclusionDraft, patentVersion, type ReviewAction } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
-import { dataSources, documentConclusions, ingestJobs, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
+import { dataSources, documentConclusions, extractedConclusions, ingestJobs, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { enqueueManualJob, requestJob } from './jobs.ts';
 import type { Handler } from './overrides.ts';
 import { domainVocabularies, patentClaims, patentDocuments } from './schema.ts';
@@ -33,8 +33,8 @@ export async function readReview(tx: Tx) {
     // 没有确定的独立权利要求时，须先确认类型
     .where(and(eq(patentDocuments.parseState, 'not_split'), ne(patentDocuments.patentRightType, 'design'), has('independent')))
     .orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId));
-  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态的不拆解，不算）；任务关闭后要列出来，否则没有人知道
-  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && j.kind !== 'status' && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
+  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态和提炼设计知识的不拆解，不算）；任务关闭后要列出来，否则没有人知道
+  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && !['status', 'knowledge'].includes(j.kind) && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
   const claims = await hashesOf(tx, [...split, ...doubtful].map((p) => p.docId));
   const versionOf = (p: { docId: string; publication: string; parseState: string; splitProblem: string | null }) =>
     patentVersion({ effectivePublication: p.publication, parseState: p.parseState, splitProblem: p.splitProblem }, claims.filter((c) => c.docId === p.docId));
@@ -98,10 +98,11 @@ export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promis
 }
 /** 写文件以前先存下预定的编号：中途退出时，下次才认得出文件里的那一条 */
 export const reserveRecordId = (db: Pick<Db, 'update'>, id: number, recordId: string) => db.update(reviewItems).set({ target: recordId }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
-/** 预定了还没有用上的编号，别的记录不能占用：修改单条结论时预定的，和还没有处理完的文档预定的 */
+/** 预定了还没有用上的编号，别的记录不能占用：修改单条结论时预定的、还没有处理完的文档预定的，以及从专利提炼后被人删掉的 */
 export const reservedRecordIds = async (db: Pick<Db, 'select'>) => [
   ...(await db.select({ id: reviewItems.target }).from(reviewItems).where(and(isNull(reviewItems.action), isNotNull(reviewItems.target)))),
   ...(await db.select({ id: documentConclusions.recordId }).from(documentConclusions).where(and(eq(documentConclusions.settled, false), isNotNull(documentConclusions.recordId)))),
+  ...(await db.select({ id: extractedConclusions.recordId }).from(extractedConclusions).where(isNotNull(extractedConclusions.recordId))),
 ].map((r) => r.id!);
 /** 同时处理的，只有先到的一个算数 */
 export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited'; target: string; title: string } | { action: 'dropped'; target: null }, { by, on }: Handler): Promise<number> {

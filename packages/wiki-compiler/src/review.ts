@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeConclusion, type Db, documentTermIds, type Handler, isKnowledgeDisabled, logHandled, openConclusion, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
+import { closeConclusion, type Db, documentTermIds, type Handler, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, describeError, KnowledgeRecord, type PatentRecord, requiresApproval } from '@mech-design/shared';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
@@ -165,8 +165,17 @@ export const markKnowledgeReviewed = (options: ReviewOptions, recordId: string, 
   });
 
 /** 上次修改时已经写进记录的那一条。预定的编号被直接写进文件的另一条占用时，不能当成它 */
-const writtenOf = (library: Library, { draft: { domain, record }, recordId }: { draft: ConclusionDraft; recordId: string | null }) =>
+const writtenOf = (library: Library, { draft: { domain, record, replaces }, recordId }: { draft: ConclusionDraft; recordId: string | null }) =>
+  replaces ? library.knowledge.find((k) => k.record.record_id === replaces) :
   library.knowledge.find((k) => k.record.record_id === recordId && k.packageId === domain && k.record.kind === record.kind && k.record.credibility === record.credibility);
+
+/** 去掉了的来源，引文和校验值也不留；没有引文的不由程序跟踪 */
+function tracked(sources: string[], quotes: KnowledgeRecord['source_quotes'], basis: KnowledgeRecord['source_basis']): Pick<KnowledgeRecord, 'source_quotes' | 'source_basis'> {
+  const left = quotes?.filter((q) => sources.includes(q.source)) ?? [];
+  if (!left.length || !basis || (basis.comparison && left.length < quotes!.length)) return {};
+  const texts = Object.fromEntries(Object.entries(basis.texts ?? {}).filter(([s]) => left.some((q) => q.source === s)));
+  return { source_quotes: left, source_basis: { ...(Object.keys(texts).length ? { texts } : {}), ...(basis.comparison ? { comparison: basis.comparison } : {}) } };
+}
 
 /** 改好没有通过检查的单条结论，合格的写入并发布。改过不等于核对过，仍标为未经人工核对 */
 export const editConclusion = (options: ReviewOptions, id: number, edit: ConclusionEdit, handler: Handler) =>
@@ -178,9 +187,12 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
     const written = writtenOf(library, item);
     const taken = !written && library.knowledge.some((k) => k.record.record_id === item.recordId);
-    const { metric: _m, value: _v, unit: _u, required_measure: _r, ...kept } = draft;
+    const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: quotes, source_basis: basis, ...kept } = draft;
+    if (item.draft.replaces && !written) throw new UserError(`${item.draft.replaces} 已经不在记录里，请选“不收录”`);
+    if (item.draft.replaces && Object.values(await pendingKnowledge(options.db, item.draft.replaces)).some(Boolean)) throw new UserError(`${item.draft.replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
     const parsed = KnowledgeRecord.safeParse({
-      ...kept, record_id: taken || !item.recordId ? nextRecordId(library, await reservedRecordIds(options.db)) : item.recordId, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
+      ...kept, record_id: written ? written.record.record_id : taken || !item.recordId ? nextRecordId(library, await reservedRecordIds(options.db)) : item.recordId, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
+      ...tracked(edit.sources, quotes, basis),
       ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: edit.metric } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
       ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
       // 严重度只由研发负责人审定时填
@@ -203,7 +215,8 @@ export const dropConclusion = (options: ReviewOptions, id: number, handler: Hand
   change(options, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
-    const written = writtenOf(library, item);
+    // 来源变了、要由人决定的，原来那一条保持原样
+    const written = item.draft.replaces ? undefined : writtenOf(library, item);
     return {
       changes: written ? replaceKnowledge(options.root, written.where, written.record.record_id, null) : new Map(),
       settle: (tx) => closeConclusion(tx, id, { action: 'dropped', target: null }, handler),
