@@ -2,7 +2,7 @@ import {
   BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 产品方采集环境的表，不随产品发布，也不进客户数据库；迁移单独放在 migrations/collection
@@ -233,6 +233,19 @@ export const recordChanges = pgTable(
     // 同一条的同一种改动最多一个待发布
     uniqueIndex('record_changes_pending').on(t.kind, t.target).where(sql`version is null`),
   ],
+);
+
+/** 一个文件改动前后的内容；null 表示没有这个文件 */
+export interface FileChange { file: string; before: string | null; after: string | null }
+/** 正在写入 records/ 的一次改动，最多一条。写文件前单独存下，与处理结果在同一事务里删掉；所以它还在，就是那次没有生效，文件要还原，见 wiki-compiler 的 commit-records.ts */
+export const recordsCommits = pgTable(
+  'records_commits',
+  {
+    only: boolean('only').primaryKey().default(true),
+    token: uuid('token').notNull().defaultRandom(),
+    files: jsonb('files').$type<FileChange[]>().notNull(),
+  },
+  (t) => [check('records_commit_single', sql`${t.only}`)],
 );
 
 /** 大模型。密钥加密后保存，主密钥只在服务端环境变量里 */

@@ -2,8 +2,9 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, type Handler, isKnowledgeDisabled, pendingKnowledge, saveApproval, UserError, withFetchLock } from '@mech-design/server';
+import { type Db, type Handler, isKnowledgeDisabled, pendingKnowledge, saveApproval, UserError } from '@mech-design/server';
 import { type ChangeOf, type KnowledgeApproval, requiresApproval } from '@mech-design/shared';
+import { withRecords } from './commit-records.ts';
 import type { Changes } from './family-records.ts';
 import { knowledgeHash, validReview } from './content-hash.ts';
 import { corrected, editKnowledge, publishedEntry } from './correct-knowledge.ts';
@@ -17,15 +18,13 @@ export function applyApproval(root: string, library: Library, { target, payload:
   const { where, record } = entry;
   const next = severity ? { ...record, severity } : record;
   const hash = knowledgeHash(library, next);
-  // 上次写好文件后中断，已经在记录里
-  if (record.reviewed_by === by && record.reviewed_on === on && record.reviewed_hash === hash && knowledgeHash(library, record) === hash) return new Map();
   if (knowledgeHash(library, record) !== baseHash) throw new UserError('审定以后内容已经变了');
   return new Map([[where, editKnowledge(readFileSync(join(root, where), 'utf8'), target, { ...(record.severity === next.severity ? {} : { severity: severity! }), reviewed_by: by, reviewed_on: on, reviewed_hash: hash }, '请直接修改记录文件的写法')]]);
 }
 
 /** 审定的是待发布的更正之后的内容；没有这一条时返回 null */
 export const approveKnowledge = ({ db, root }: { db: Db; root: string }, recordId: string, { version, severity }: KnowledgeApproval, handler: Handler): Promise<object | null> =>
-  withFetchLock(db, async () => {
+  withRecords({ db, root }, async () => {
     const found = await publishedEntry(db, root, recordId, '审定');
     if (!found) return null;
     const { library, record, hash } = found;

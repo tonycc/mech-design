@@ -1,5 +1,5 @@
 {
-  "id": "a539f81e-3c74-4de0-9ff7-edeca85e7ebc",
+  "id": "d988c54f-e6fe-402b-887b-048eb54afea1",
   "prevId": "94f7e3ff-6c0e-4ca2-8b72-2d8dc4db853a",
   "version": "7",
   "dialect": "postgresql",
@@ -933,6 +933,44 @@
         "record_change_kind_valid": {
           "name": "record_change_kind_valid",
           "value": "\"record_changes\".\"kind\" in ('correction', 'approval', 'term')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.records_commits": {
+      "name": "records_commits",
+      "schema": "",
+      "columns": {
+        "only": {
+          "name": "only",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "token": {
+          "name": "token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "files": {
+          "name": "files",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "records_commit_single": {
+          "name": "records_commit_single",
+          "value": "\"records_commits\".\"only\""
         }
       },
       "isRLSEnabled": false

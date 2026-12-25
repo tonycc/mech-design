@@ -8,8 +8,8 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { BusyError, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE } from '@mech-design/server';
-import { addTerms, checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { BusyError, collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE, UserError } from '@mech-design/server';
+import { addTerms, importRecords, type JobOptions, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { BACKGROUND_KINDS, type BackgroundKind, ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
@@ -117,22 +117,29 @@ const { db, close } = connect(url);
 await migrateAll(db, { collection: true });
 
 const libraryRoot = demo ? demoLibrary() : ROOT;
-const library = readLibrary(libraryRoot);
-const errors = checkLibrary(library).filter((i) => i.level === 'error');
-if (errors.length) {
-  console.error(`有 ${errors.length} 处不合格，没有导入：`);
-  for (const e of errors) console.error(`  ${e.where}  ${e.message}`);
+// 演示的副本每次重新生成，上次没有写完的不用还原
+if (demo) await db.delete(collectionSchema.recordsCommits);
+/** 没有导入的原因 */
+let problems: string[] = [];
+try {
+  const { issues, result } = await importRecords({ db, root: libraryRoot });
+  problems = issues.filter((i) => i.level === 'error').map((e) => `${e.where}  ${e.message}`);
+  if (result) console.log(`已导入：专利 ${result.written.patents} 件、设计知识与结构 ${result.written.knowledge} 条`);
+} catch (e) {
+  if (!(e instanceof UserError)) throw e;
+  problems = [e.message];
+}
+if (problems.length) {
+  console.error('没有导入：');
+  for (const p of problems) console.error(`  ${p}`);
   const kept = await db.select({ name: schema.domainVocabularies.name }).from(schema.domainVocabularies);
   // 旧版本导入的内容没有中文名，新版页面打不开
   if (!kept.length || kept.some((v) => !v.name)) {
-    console.error(kept.length ? '库里是旧版本导入的内容，新版门户打不开。请改好以上记录再启动。' : '库里还没有内容，请改好以上记录再启动。');
+    console.error(kept.length ? '库里是旧版本导入的内容，新版门户打不开。请先处理以上问题再启动。' : '库里还没有内容，请先处理以上问题再启动。');
     await close();
     process.exit(1);
   }
   console.error('门户继续显示上次导入的内容。');
-} else {
-  const { written } = await importLibrary(db, library);
-  console.log(`已导入：专利 ${written.patents} 件、设计知识与结构 ${written.knowledge} 条`);
 }
 
 await close();

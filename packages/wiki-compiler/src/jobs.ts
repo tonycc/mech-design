@@ -1,9 +1,10 @@
 // 运行一个任务：抓取、发布、拆解、再发布。每一步开始前记下进度，出错或中断后从那一步继续
 
 import {
-  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, type Job, logJob, duePublications, prunePending, saveProblem, sourcesReady, updateJob, UserError, withFetchLock,
+  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, type Job, logJob, duePublications, prunePending, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
+import { withRecords } from './commit-records.ts';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
 import { ingestUploadedPatent } from './ingest/upload-file.ts';
@@ -172,12 +173,12 @@ function memberOf(library: Library, familyId: string): string | undefined {
 export async function fetchNow(options: JobOptions, input: string, place: { domain?: string; slots?: string[] }): Promise<JobResult> {
   const number = checkRequest(options.root, input, place);
   if (options.pretendMissing?.some((p) => (cleanNumber(p) ?? p) === number)) throw new UserError('输入的这一件取不到就列不出家族，请让其他成员取不到');
-  return withFetchLock(options.db, async (alive) => runJob(options, await beginJob(options.db, 'fetch', number, place), alive));
+  return withRecords(options, async (alive) => runJob(options, await beginJob(options.db, 'fetch', number, place), alive));
 }
 
 /** 立即重试全库没取全的，不管有没有到时间；一个家族出错不影响其他家族 */
 export async function retryNow(options: JobOptions): Promise<JobResult[]> {
-  return withFetchLock(options.db, async (alive) => {
+  return withRecords(options, async (alive) => {
     const results: JobResult[] = [];
     for (const { family } of missingIn(readLibrary(options.root))) results.push(await runJob({ ...options, retryAll: true }, await beginJob(options.db, 'retry', family.record.family_id), alive));
     return results;
@@ -201,7 +202,7 @@ export const enqueueScheduled = (db: Db, root: string) => fireSchedules(db, () =
 /** 关闭的任务写入了记录却没有发布的，补上 */
 async function publishClosed({ db, root, onPublish }: JobOptions): Promise<void> {
   if (!(await hasUnpublished(db))) return;
-  await withFetchLock(db, () => importLibrary(db, readLibrary(root)));
+  await withRecords({ db, root }, () => importLibrary(db, readLibrary(root)));
   onPublish?.();
 }
 const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknown>> = {
@@ -226,7 +227,7 @@ export async function runBackground(options: JobOptions, kind: BackgroundKind): 
 /** 运行下一个排队的任务；没有时返回 undefined。锁被占用时抛出 BusyError，过一会儿再来 */
 export async function runNext(options: JobOptions): Promise<JobResult | undefined> {
   if (!(await hasOpenJobs(options.db))) return undefined;
-  return withFetchLock(options.db, async (alive) => {
+  return withRecords(options, async (alive) => {
     const job = await claimJob(options.db);
     return job && runJob(options, job, alive);
   });

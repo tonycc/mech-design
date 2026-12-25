@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { connect, migrateAll, SECRET_VARIABLE, UserError } from '@mech-design/server';
+import { withRecords } from './commit-records.ts';
 import { readLibrary } from './library.ts';
 import type { Spoil } from './split-claims.ts';
 import { splitWaiting } from './split-family.ts';
@@ -32,7 +33,7 @@ try {
 } finally {
   if (written) {
     try {
-      await importLibrary(db, readLibrary(root));
+      await withRecords({ db, root }, () => importLibrary(db, readLibrary(root)), 10_000);
       console.log('已写入 records/ 并发布，刷新门户即可看到');
     } catch (e) {
       console.error(`记录已写入，但没有发布：${(e as Error).message}\n排除问题后运行 pnpm records:import`);

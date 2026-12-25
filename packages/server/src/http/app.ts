@@ -5,7 +5,7 @@ import {
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
-import { listApprovals, listChanges, withdrawChange } from '../db/changes.ts';
+import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
 import { deleteCustomerCheck, saveCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
@@ -47,10 +47,11 @@ export interface Reviewer {
   dropConclusion: (id: number, handler: Handler) => Promise<object | null>;
 }
 
-/** 审定，以及发布攒着的改动，由启动方传入 */
+/** 审定，以及发布或撤回攒着的改动，由启动方传入 */
 export interface Publisher {
   approve: (recordId: string, input: KnowledgeApproval, handler: Handler) => Promise<object | null>;
   publish: (checksum: string, handler: Handler) => Promise<{ version: number }>;
+  withdraw: (id: number) => Promise<object | null>;
 }
 
 /** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
@@ -231,10 +232,11 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     }
     if (publisher) {
       app.get('/api/approvals', approve, () => listApprovals(db));
+      app.get('/api/approvals/:id', approve, async (r) => found(await getApproval(db, id(r.params))));
       app.put('/api/knowledge/:id/approval', approve, async (r) => found(await publisher.approve(id(r.params), parse(KnowledgeApproval, r.body), handler(r))));
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
-      app.delete('/api/changes/:id', manage, async (r) => found(await withdrawChange(db, parse(RowId, id(r.params)))));
+      app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
     app.get('/api/manual-sources', manage, () => listManualSources(db));
@@ -285,6 +287,7 @@ export interface Api {
   terms: Awaited<ReturnType<typeof listTerms>>;
   review: Awaited<ReturnType<typeof listReview>>;
   approvals: Awaited<ReturnType<typeof listApprovals>>;
+  approval: NonNullable<Awaited<ReturnType<typeof getApproval>>>;
   changes: Awaited<ReturnType<typeof listChanges>>;
   corrected: { voided: boolean };
   published: { version: number };

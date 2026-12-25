@@ -1,23 +1,91 @@
-// 人工处理时改 records/：写文件、发布和处理结果一起生效，不成功就还原，并如实说明现在的状态
+// 改 records/ 都从这里进：先还原上次没有生效的改动，再往下做。人工处理时，写文件、发布和处理结果一起生效，不成功就还原
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, describeError, UserError } from '@mech-design/server';
-import { sql } from 'drizzle-orm';
+import { BusyError, collectionSchema, type Db, describeError, UserError, withFetchLock } from '@mech-design/server';
+import { eq, sql } from 'drizzle-orm';
+import { checkLibrary } from './check.ts';
 import { type Changes, tryChanges, write } from './family-records.ts';
 import { readLibrary } from './library.ts';
+import { writeWhole } from './sources/page-fetcher.ts';
 import { importLibrary } from './sync-index.ts';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+type Place = { db: Db; root: string };
 interface Commit<T> {
   /** 在动文件以前做的：记下处理结果、排上任务等。返回 null 表示没有这一条，不再往下做 */
   settle: (tx: Tx) => Promise<T | null>;
-  /** 提交时连接中断，可能已经生效：查上面的结果在不在 */
-  settled: (tx: Tx, result: T) => Promise<boolean>;
-  /** 出错时的说法：在做什么；没有动过时哪些没有改动；还原后的状态；不知道有没有生效时还要核对什么 */
-  words: { action: string; untouched: string; still?: string; also?: string };
+  /** 出错时的说法：在做什么；没有动过时哪些没有改动；还原后的状态 */
+  words: { action: string; untouched: string; still?: string };
 }
-const LOCK = sql`hashtext('mech-design:commit-records')`;
+const { recordsCommits } = collectionSchema;
+const LOCK = sql`select pg_advisory_xact_lock(hashtext('mech-design:commit-records'))`;
+/** 发布前的内容放在这里，供人对照；不进 Git */
+const KEPT = 'private/before-publish';
+
+/** 文件没能还原，须人处理 */
+class NotRestored extends UserError {}
+
+const contentOf = (root: string, file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null);
+
+/** 把文件还原成原内容。现在的内容既不是原来的也不是写入的，就是有人改过，一个文件也不动 */
+function restore(root: string, files: collectionSchema.FileChange[]): void {
+  const now = files.map((f) => ({ ...f, now: contentOf(root, f.file) }));
+  const edited = now.filter((f) => f.now !== f.before && f.now !== f.after);
+  if (edited.length) {
+    for (const { file, before } of edited) if (before !== null) writeWhole(join(root, KEPT, file), before);
+    throw new NotRestored(`${edited.map((f) => f.file).join('、')} 没能还原：上次写入没有生效，之后又有人改过，所以没有覆盖。请先另存自己的改动，再${edited.some((f) => f.before !== null) ? `用 ${KEPT}/ 里的同名文件换回发布前的内容` : '删掉这个文件'}${edited.some((f) => f.before !== null) && edited.some((f) => f.before === null) ? '（那里没有的，删掉原文件）' : ''}，然后重试。处理好以前不能发布，也不能改动记录`);
+  }
+  try {
+    write(root, new Map(now.filter((f) => f.now !== f.before).map((f) => [f.file, f.before])));
+    // 写到一半时中断留下的
+    for (const { file } of files) rmSync(join(root, `${file}.part`), { force: true });
+    rmSync(join(root, KEPT), { recursive: true, force: true });
+  } catch (e) {
+    console.error(e);
+    throw new NotRestored(`${files.map((f) => f.file).join('、')} 没能还原，里面可能还是没有生效的内容。请排除启动门户的窗口里的报错后再试，下次操作时会先还原`);
+  }
+}
+
+/** 还原上次没有生效的改动，须占着抓取锁。先等它的事务有结果；返回还原了哪些文件，没有要还原的返回 null */
+const recoverRecords = ({ db, root }: Place): Promise<string[] | null> =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`set local lock_timeout = '10s'`);
+    await tx.execute(LOCK).catch((e: { cause?: { code?: string } }) => { throw e.cause?.code === '55P03' ? new BusyError('上一次改动还没有结束，请稍后再试') : e; });
+    const [open] = await tx.select().from(recordsCommits);
+    if (!open) return null;
+    restore(root, open.files);
+    await tx.delete(recordsCommits);
+    return open.files.map((f) => f.file);
+  });
+
+/** 占着抓取锁读取、改动或发布 records/，先还原上次没有生效的改动。客户数据库没有采集环境的表，也不改记录，直接运行。锁被占用时最多等 waitMs 毫秒 */
+export async function withRecords<T>(place: Place, run: (alive: () => void) => Promise<T>, waitMs = 0): Promise<T> {
+  const { rows } = await place.db.execute<{ found: boolean }>(sql`select to_regclass('records_commits') is not null as found`);
+  if (!rows[0]!.found) return run(() => {});
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return await withFetchLock(place.db, async (alive) => {
+        const restored = await recoverRecords(place);
+        if (restored?.length) console.log(`上次写入中断、没有生效，已还原 ${restored.join('、')}`);
+        alive();
+        return run(alive);
+      });
+    } catch (e) {
+      if (!(e instanceof BusyError) || Date.now() >= until) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/** 启动门户和 records:import 用：检查通过就整体导入，否则 result 为 null */
+export const importRecords = (place: Place) =>
+  withRecords(place, async () => {
+    const library = readLibrary(place.root);
+    const issues = checkLibrary(library);
+    return { library, issues, result: issues.some((i) => i.level === 'error') ? null : await importLibrary(place.db, library) };
+  }, 10_000);
 
 /** 写进去通不过检查的，不保存 */
 export function mustPass(root: string, changes: Changes): void {
@@ -25,17 +93,21 @@ export function mustPass(root: string, changes: Changes): void {
   if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
 }
 
-/** 须占着抓取锁，changes 须已通过检查。还原不了，或不知道有没有生效的，如实说明 */
-export async function commitRecords<T>({ db, root, alive }: { db: Db; root: string; alive: () => void }, changes: Changes, { settle, settled, words }: Commit<T>): Promise<T | null> {
-  const { action, untouched, still = '', also = '' } = words;
-  const before: Changes = new Map([...changes.keys()].map((file) => [file, existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null]));
-  const files = [...changes.keys()].join('、');
+/** 须在 withRecords 里调用，changes 须已通过检查。还原不了，或不知道有没有生效的，如实说明 */
+export async function commitRecords<T>({ db, root, alive }: Place & { alive: () => void }, changes: Changes, { settle, words }: Commit<T>): Promise<T | null> {
+  const { action, untouched, still = '' } = words;
   let written: { result: T } | undefined;
   try {
     return await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(${LOCK})`);
+      await tx.execute(LOCK);
       const result = await settle(tx);
       if (result === null) return null;
+      alive();
+      const files = [...changes].map(([file, after]) => ({ file, before: contentOf(root, file), after }));
+      // 另用一个连接，立即存下
+      const [open] = await db.insert(recordsCommits).values({ files }).returning();
+      const { rowCount } = await tx.delete(recordsCommits).where(eq(recordsCommits.token, open!.token));
+      if (!rowCount) throw new Error('没有记下正在写入的改动');
       alive();
       write(root, changes);
       written = { result };
@@ -47,30 +119,18 @@ export async function commitRecords<T>({ db, root, alive }: { db: Db; root: stri
     if (!written && e instanceof UserError) throw e;
     console.error(describeError(e));
     if (!written) throw new UserError(`没有发布成功，${untouched}。请排除启动门户的窗口里的报错后再试`);
-    const { result } = written;
-    const committed = await wasCommitted(db, (tx) => settled(tx, result));
-    if (committed) return result;
-    if (committed === undefined) throw new UserError(`数据库连接中断，不知道这次${action}有没有生效。${files ? `${files} 里已是新内容，没有还原。` : ''}请重启门户，核对门户上的内容${also}`);
+    let restored: string[] | null;
     try {
-      write(root, before);
+      alive();
+      restored = await recoverRecords({ db, root });
+      // 锁断开过的，可能是别人还原的，不能当成已经生效
+      alive();
     } catch (failure) {
-      console.error(failure);
-      throw new UserError(`没有发布成功${still}，但 ${files} 没能还原，里面可能还是新内容，请人工检查`);
+      if (failure instanceof NotRestored) throw new UserError(`没有发布成功${still}，但 ${failure.message}`);
+      console.error(describeError(failure));
+      throw new UserError(`数据库连接中断，不知道这次${action}有没有生效。恢复后请刷新页面，以页面显示的为准；没有生效的，下次操作前会自动还原记录`);
     }
+    if (!restored) return written.result;
     throw new UserError(`没有发布成功，记录已还原${still}。请排除启动门户的窗口里的报错后再试`);
-  }
-}
-
-/** 等还没结束的提交有了结果再查；查不到时返回 undefined */
-async function wasCommitted(db: Db, settled: (tx: Tx) => Promise<boolean>): Promise<boolean | undefined> {
-  try {
-    return await db.transaction(async (tx) => {
-      await tx.execute(sql`set local lock_timeout = '10s'`);
-      await tx.execute(sql`select pg_advisory_xact_lock(${LOCK})`);
-      return settled(tx);
-    });
-  } catch (e) {
-    console.error(describeError(e));
-    return undefined;
   }
 }

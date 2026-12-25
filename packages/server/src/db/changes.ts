@@ -1,12 +1,13 @@
 // 待发布的改动和版本。改动先存在采集环境的库里，发布时才写进 records/，见 wiki-compiler 的 publish-changes.ts
 
-import { type ChangeKind, type ChangeOf, type RecordChange, recordHash } from '@mech-design/shared';
-import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { type ChangeKind, type ChangeOf, type RecordChange, recordHash, requiresApproval } from '@mech-design/shared';
+import { and, asc, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { recordChanges, releases } from './collection-schema.ts';
 import type { Handler } from './overrides.ts';
-import { errorReports } from './schema.ts';
+import { designKnowledge, domainVocabularies, errorReports } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
+import { describeSources } from './sources.ts';
 
 const fields = {
   id: recordChanges.id, kind: recordChanges.kind, target: recordChanges.target, title: recordChanges.title, payload: recordChanges.payload, baseHash: recordChanges.baseHash,
@@ -33,23 +34,42 @@ export const listChanges = (db: Db) =>
     return { version: await currentVersion(tx), changes, checksum: checksumOf(changes) };
   });
 
-/** 供研发负责人审定：各条设计知识待发布的更正和审定，以编号为键 */
+/** 各条设计知识有没有待发布的更正和审定，以编号为键 */
 export const listApprovals = (db: Db) =>
   snapshot(db, async (tx) => {
-    const byRecord: Record<string, { correction: { statement?: string; conditions?: string; hash: string } | null; approval: Handler | null }> = {};
+    const byRecord: Record<string, { corrected: boolean; approval: Handler | null }> = {};
     for (const c of await pendingChanges(tx)) {
       if (c.kind === 'term') continue;
-      const own = (byRecord[c.target] ??= { correction: null, approval: null });
+      const own = (byRecord[c.target] ??= { corrected: false, approval: null });
       if (c.kind === 'approval') own.approval = { by: c.by, on: c.on };
-      else {
-        const { reports: _, ...correction } = c.payload;
-        own.correction = correction;
-      }
+      else own.corrected = true;
     }
     return byRecord;
   });
 
-/** 提出、撤回和发布互相排队，免得更正撤回了，审定还留着 */
+/** 供审定的整条内容，已套用待发布的更正；version 是这份内容的校验值，审定时带回来。没有这一条或不用审定的返回 null */
+export const getApproval = (db: Db, recordId: string) =>
+  snapshot(db, async (tx) => {
+    const { searchText: _, ...fields } = getTableColumns(designKnowledge);
+    const [row] = await describeSources(tx, await tx.select(fields).from(designKnowledge).where(eq(designKnowledge.recordId, recordId)));
+    if (!row || !requiresApproval(row.kind)) return null;
+    const { correction } = await pendingKnowledge(tx, recordId);
+    if (correction && correction.baseHash !== row.contentHash) throw new UserError('更正以后，记录里的内容又变了。请平台负责人在“发布更新”页撤回原来的更正，重新更正后再审定');
+    const terms = (await tx.select({ terms: domainVocabularies.structureTerms }).from(domainVocabularies)).flatMap((v) => v.terms);
+    const related = row.relatedRecords.length ? await tx.select({ id: designKnowledge.recordId, statement: designKnowledge.statement }).from(designKnowledge).where(inArray(designKnowledge.recordId, row.relatedRecords)).orderBy(asc(designKnowledge.recordId)) : [];
+    return {
+      ...row,
+      statement: correction?.payload.statement ?? row.statement,
+      conditions: correction?.payload.conditions ?? row.conditions,
+      corrected: Boolean(correction),
+      version: correction?.payload.hash ?? row.contentHash,
+      /** 结构方案含有、没有和不确定的用语 */
+      structure: Object.entries(row.structureTerms ?? {}).map(([id, presence]) => ({ name: terms.find((t) => t.id === id)?.name ?? id, presence })),
+      related,
+    };
+  });
+
+/** 提出、撤回和发布互相排队。它们都占着抓取锁，这里防的是锁中途断开 */
 export const lockChanges = (tx: Pick<Tx, 'execute'>) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:changes'))`);
 
 type NewChange<K extends ChangeKind> = Omit<ChangeOf<K>, 'id'>;
@@ -101,7 +121,7 @@ export function mustMatch(changes: RecordChange[], checksum: string): void {
   if (checksumOf(changes) !== checksum) throw new UserError('待发布的改动刚刚变了，没有发布。请刷新页面，核对后再发布');
 }
 /** 版本加一，把这些改动记到新版本下，相关报错标为已更正；与发布同成同败 */
-export async function releaseChanges(tx: Tx, checksum: string, { by }: Handler): Promise<{ version: number; ids: number[] }> {
+export async function releaseChanges(tx: Tx, checksum: string, { by }: Handler): Promise<{ version: number }> {
   await lockChanges(tx);
   const changes = await pendingChanges(tx);
   mustMatch(changes, checksum);
@@ -111,7 +131,5 @@ export async function releaseChanges(tx: Tx, checksum: string, { by }: Handler):
   await tx.update(recordChanges).set({ version }).where(inArray(recordChanges.id, ids));
   const reports = changes.flatMap((c) => (c.kind === 'correction' ? c.payload.reports : []));
   if (reports.length) await tx.update(errorReports).set({ status: 'corrected' }).where(and(inArray(errorReports.id, reports), eq(errorReports.status, 'corrected_pending')));
-  return { version, ids };
+  return { version };
 }
-export const wasReleased = async (tx: Pick<Tx, '$count'>, { version, ids }: { version: number; ids: number[] }) =>
-  (await tx.$count(recordChanges, and(eq(recordChanges.version, version), inArray(recordChanges.id, ids)))) === ids.length;

@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  attachUploadJob, clearUnplaced, type Db, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError, withFetchLock,
+  attachUploadJob, clearUnplaced, type Db, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
 } from '@mech-design/server';
 import { formatFromName, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
+import { withRecords } from '../commit-records.ts';
 import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
 import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
 import { type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf } from '../fetch-family.ts';
@@ -158,7 +159,7 @@ export async function uploadFile(
   }
 
   // 非专利文件或链接：登记出处到 records/knowledge/references.yaml 并立即发布
-  return withFetchLock(db, async (alive) => {
+  return withRecords({ db, root }, async (alive) => {
     const library = readGood(root);
     if (!library.vocabularies.has(input.domain)) throw new UserError(`没有品类 ${input.domain}`);
     if (sha256) {

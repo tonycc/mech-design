@@ -3,10 +3,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { closeReport, type Db, getOpenReport, type Handler, pendingKnowledge, saveCorrection, schema, UserError, withFetchLock } from '@mech-design/server';
-import { type ChangeOf, type ChangePayload, type KnowledgeCorrection, type KnowledgeRecord, SEVERITIES, UNITS } from '@mech-design/shared';
+import { closeReport, type Db, getOpenReport, type Handler, pendingKnowledge, saveCorrection, schema, UserError } from '@mech-design/server';
+import { type ChangeOf, type ChangePayload, type KnowledgeCorrection, type KnowledgeRecord, UNITS } from '@mech-design/shared';
 import { eq } from 'drizzle-orm';
 import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
+import { withRecords } from './commit-records.ts';
 import { type Changes, readGood } from './family-records.ts';
 import { knowledgeHash } from './content-hash.ts';
 import type { Library } from './library.ts';
@@ -104,13 +105,10 @@ export const corrected = (record: KnowledgeRecord, { statement, conditions }: Te
   return { ...rest, ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }), reviewed_by: null };
 };
 
-export function applyCorrection(root: string, library: Library, { target, payload: { statement, conditions, hash }, baseHash }: Omit<ChangeOf<'correction'>, 'id'>): Changes {
+export function applyCorrection(root: string, library: Library, { target, payload: { statement, conditions }, baseHash }: Omit<ChangeOf<'correction'>, 'id'>): Changes {
   const entry = library.knowledge.find((k) => k.record.record_id === target);
   if (!entry) throw new UserError(`${target} 已经移除`);
-  const now = knowledgeHash(library, entry.record);
-  // 上次写好文件后中断，已经在记录里；同时发布的审定可能又填了严重度
-  if ([entry.record.severity, null, ...SEVERITIES].some((severity) => knowledgeHash(library, { ...entry.record, severity }) === hash)) return new Map();
-  if (now !== baseHash) throw new UserError('更正以后，记录里的内容又变了');
+  if (knowledgeHash(library, entry.record) !== baseHash) throw new UserError('更正以后，记录里的内容又变了');
   return new Map([[entry.where, editKnowledge(readFileSync(join(root, entry.where), 'utf8'), target, {
     ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }), reviewed_by: null, reviewed_on: null, reviewed_hash: null,
   })]]);
@@ -130,7 +128,7 @@ export async function publishedEntry(db: Db, root: string, recordId: string, act
 
 /** 更正并处理这条报错，存为待发布的改动；没有这条报错时返回 null。同一条已有待发布的更正时，以这次为准；voided 表示以前的审定已作废 */
 export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<{ voided: boolean } | null> =>
-  withFetchLock(db, async () => {
+  withRecords({ db, root }, async () => {
     const report = await getOpenReport(db, reportId);
     if (!report) return null;
     if (report.targetType !== 'knowledge') throw new UserError('这里只能更正设计知识，其他内容请直接修改记录');
@@ -139,6 +137,7 @@ export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportI
     if (!found) throw new UserError(`${targetId} 已经移除，不能更正`);
     const { library, record, hash } = found;
     const { correction } = await pendingKnowledge(db, targetId);
+    if (correction && correction.baseHash !== hash) throw new UserError('上次更正以后，记录里的内容又变了，没有保存。请先在“发布更新”页撤回原来的更正，再重新更正');
     if ((correction?.payload.hash ?? hash) !== input.contentHash) throw new UserError('这条知识刚刚改过，没有保存。请刷新页面，核对后再更正');
     /** 与 from 不同的几栏 */
     const changed = (from: KnowledgeRecord): Texts => ({ ...(from.statement.trim() === input.statement ? {} : { statement: input.statement }), ...(from.conditions.trim() === input.conditions ? {} : { conditions: input.conditions }) });

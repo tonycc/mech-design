@@ -2,8 +2,9 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { callModel, type CallOptions, type Db, ModelCallError, requireStepModel, UserError, withFetchLock } from '@mech-design/server';
+import { callModel, type CallOptions, type Db, ModelCallError, requireStepModel, UserError } from '@mech-design/server';
 import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } from '@mech-design/shared';
+import { withRecords } from './commit-records.ts';
 import { type Changes, joinSlots, readGood, rewrite, tryChanges, write } from './family-records.ts';
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
@@ -128,7 +129,7 @@ export async function splitWaiting(options: SplitOptions, only: string[] = [], a
   if (unknown.length) throw new UserError(`库里没有 ${unknown.join('、')}`);
   // 没有要做的就不占用锁
   if (!waitingIn(stored, only, again).length) return { done: [], failed: [], unlabelled: [], skipped: [], left: [] };
-  return withFetchLock(options.db, (alive) => splitHeld(options, alive, only, again));
+  return withRecords(options, (alive) => splitHeld(options, alive, only, again));
 }
 
 const needsSplit = (p: PatentFile, again: boolean) => isWaiting(p) && (again || !p.record.split_problem);

@@ -1,17 +1,17 @@
 // 发布更新：把攒着的改动依次在现在的记录上重做，全部合格才写入 records/ 并发布，否则一项也不发布
 
-import { type Db, type Handler, mustMatch, pendingChanges, releaseChanges, UserError, wasReleased, withFetchLock } from '@mech-design/server';
+import { type Db, type Handler, mustMatch, pendingChanges, releaseChanges, UserError, withdrawChange } from '@mech-design/server';
 import type { ChangeKind, ChangeOf, RecordChange } from '@mech-design/shared';
 import { applyApproval } from './approve-knowledge.ts';
 import { checkLibrary } from './check.ts';
-import { commitRecords } from './commit-records.ts';
+import { commitRecords, withRecords } from './commit-records.ts';
 import { applyCorrection } from './correct-knowledge.ts';
 import { type Changes, inCopy, readGood, tryChanges, write } from './family-records.ts';
 import { type Issue, type Library, readLibrary } from './library.ts';
 import { applyTerm } from './resolve-term.ts';
 
 type Proposed<K extends ChangeKind = ChangeKind> = { [X in K]: Omit<ChangeOf<X>, 'id'> }[K];
-/** 各种改动怎样改记录。已经改好的返回空；所依据的内容变了的抛出 UserError，不硬套 */
+/** 各种改动怎样改记录。所依据的内容变了的抛出 UserError，不硬套 */
 const APPLY: { [K in ChangeKind]: { name: string; apply: (root: string, library: Library, change: Proposed<K>) => Changes } } = {
   correction: { name: '更正', apply: applyCorrection },
   approval: { name: '审定', apply: applyApproval },
@@ -60,7 +60,7 @@ export function mustApply({ root }: Library, list: Proposed[]): void {
 
 /** 发布页面上看到的那些改动，成为新的一版。任何一步失败时，记录、门户和待发布的改动都不变；不知道有没有生效的，如实说明 */
 export const publishChanges = ({ db, root }: { db: Db; root: string }, checksum: string, handler: Handler): Promise<{ version: number }> =>
-  withFetchLock(db, async (alive) => {
+  withRecords({ db, root }, async (alive) => {
     const pending: RecordChange[] = await pendingChanges(db);
     mustMatch(pending, checksum);
     if (!pending.length) throw new UserError('没有待发布的改动');
@@ -69,8 +69,10 @@ export const publishChanges = ({ db, root }: { db: Db; root: string }, checksum:
     if (problems.length) throw new UserError(`没有发布，知识库内容不变。请撤回以下改动，需要的重新提出：\n${problems.map(({ change, message }) => `${APPLY[change.kind].name}“${change.title}”（${change.target}）：${message}`).join('\n')}`);
     const { version } = (await commitRecords({ db, root, alive }, changes, {
       settle: (tx) => releaseChanges(tx, checksum, handler),
-      settled: wasReleased,
-      words: { action: '发布', untouched: '记录、门户和待发布的改动都没有变', still: '，改动仍待发布', also: '；“发布更新”里还有这些改动的，再发布一次即可' },
+      words: { action: '发布', untouched: '记录、门户和待发布的改动都没有变', still: '，改动仍待发布' },
     }))!;
     return { version };
   });
+
+/** 撤回一项。先还原没有生效的发布，免得撤回的内容还留在记录里；没有这一项时返回 null */
+export const withdraw = (place: { db: Db; root: string }, id: number): Promise<object | null> => withRecords(place, () => withdrawChange(place.db, id));

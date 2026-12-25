@@ -2,9 +2,10 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, type Handler, pendingChanges, saveTermChange, schema, UserError, withFetchLock } from '@mech-design/server';
+import { type Db, type Handler, pendingChanges, saveTermChange, schema, UserError } from '@mech-design/server';
 import { type ChangeOf, narrowerTerms, normalizeSearch, type PatentRecord, recordHash, type StructureTerm, type TermDecision } from '@mech-design/shared';
 import { isMap, isSeq, parseDocument, Scalar, type YAMLMap, YAMLSeq } from 'yaml';
+import { withRecords } from './commit-records.ts';
 import { type Changes, readGood } from './family-records.ts';
 import { COMMON, type Library } from './library.ts';
 import { mustApply } from './publish-changes.ts';
@@ -160,14 +161,10 @@ const doubtsOn = (library: Library, id: string) =>
 /** 处理时所依据的定义。目标的同义叫法会随其他并入增加，不算 */
 const termBase = (term: StructureTerm, target: StructureTerm | undefined) => recordHash([term, target ? [target.id, target.kind, target.name, target.includes] : null]);
 
-export function applyTerm(root: string, library: Library, { target: id, title, payload: { into, doubts }, baseHash }: Omit<ChangeOf<'term'>, 'id'>): Changes {
+export function applyTerm(root: string, library: Library, { target: id, payload: { into, doubts }, baseHash }: Omit<ChangeOf<'term'>, 'id'>): Changes {
   const candidate = findTerm(library, id);
   const target = into ? findTerm(library, into.id)?.term : undefined;
-  if (!candidate?.term.candidate) {
-    // 上次写好文件后中断，已经在记录里
-    if (into ? !candidate && target?.synonyms.includes(title) : candidate && termBase({ ...candidate.term, candidate: true }, undefined) === baseHash) return new Map();
-    throw new UserError(candidate ? '已经是正式用语' : '候选用语已经不在，可能随重新拆解删去了');
-  }
+  if (!candidate?.term.candidate) throw new UserError(candidate ? '已经是正式用语' : '候选用语已经不在，可能随重新拆解删去了');
   const changes: Changes = new Map();
   for (const { where, record } of patentsOf(library)) {
     if (record.independent_claims.some((c) => c.elements.some((e) => e.term_doubts?.some((d) => d.term === id)))) changes.set(where, dropDoubts(readFileSync(join(root, where), 'utf8'), id));
@@ -183,7 +180,7 @@ export function applyTerm(root: string, library: Library, { target: id, title, p
 
 /** 存为待发布的改动 */
 export const resolveTerm = ({ db, root }: { db: Db; root: string }, id: string, { into }: TermDecision, handler: Handler): Promise<void> =>
-  withFetchLock(db, async () => {
+  withRecords({ db, root }, async () => {
     const library = readGood(root);
     const term = findTerm(library, id)?.term;
     if (!term?.candidate) {

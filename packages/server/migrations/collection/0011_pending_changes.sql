@@ -11,6 +11,13 @@ CREATE TABLE "record_changes" (
 	CONSTRAINT "record_change_kind_valid" CHECK ("record_changes"."kind" in ('correction', 'approval', 'term'))
 );
 --> statement-breakpoint
+CREATE TABLE "records_commits" (
+	"only" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"token" uuid DEFAULT gen_random_uuid() NOT NULL,
+	"files" jsonb NOT NULL,
+	CONSTRAINT "records_commit_single" CHECK ("records_commits"."only")
+);
+--> statement-breakpoint
 CREATE TABLE "releases" (
 	"version" integer PRIMARY KEY NOT NULL,
 	"published_by" text NOT NULL,

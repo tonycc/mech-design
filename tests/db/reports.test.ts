@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
-import { correctKnowledge, importLibrary, knowledgeHash, publishChanges, readLibrary } from '@mech-design/wiki-compiler';
+import { correctKnowledge, importLibrary, knowledgeHash, publishChanges, readLibrary, withRecords } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -34,12 +34,13 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   copy = new Copy();
+  await db.delete(collectionSchema.recordsCommits);
   await db.delete(collectionSchema.recordChanges);
   await db.delete(schema.errorReports);
   await db.delete(schema.domainOverrides);
   await importLibrary(db, readLibrary(copy.root));
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler) } });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')) } });
 });
 afterEach(async () => {
   await app.close();
@@ -316,11 +317,14 @@ describe('更正设计知识', () => {
     const spy = interrupt(true, false);
     try {
       const { result, logged } = await quietly(() => call('platform_lead', 'POST', 'changes/publish', { checksum }));
-      expect(result).toEqual({ status: 400, body: { message: expect.stringMatching(/不知道这次发布有没有生效。.*basics\.yaml 里已是新内容，没有还原/) } });
+      expect(result).toEqual({ status: 400, body: { message: expect.stringContaining('不知道这次发布有没有生效') } });
       expect(logged).toMatch(/模拟连接中断[^]*模拟仍连不上/);
     } finally {
       spy.mockRestore();
     }
+    // 其实已经生效：恢复连接后，页面和文件都是新内容，下次操作不会还原
+    expect([(await get('reports', 'reports'))[0]!.status, (await known(FAILURE)).statement]).toEqual(['corrected', '新结论']);
+    await withRecords({ db, root: copy.root }, async () => {});
     expect(text()).toContain('新结论');
   });
   it('发布失败后文件也还原不了的，写明是哪个文件，两个错误都记下', async () => {
@@ -345,6 +349,10 @@ describe('更正设计知识', () => {
       spy.mockRestore();
     }
     expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, FAILURE_TEXT, 'corrected_pending']);
+    // 能写了，下次操作先还原
+    rmSync(copy.path(`${BASICS}.part`), { recursive: true });
+    await withRecords({ db, root: copy.root }, async () => {});
+    expect(text()).not.toContain('新结论');
   });
   it('文件改过而没有发布的，发布后请人重新核对', async () => {
     const { id } = await report(FAILURE);

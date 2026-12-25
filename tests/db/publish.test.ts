@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, resolveTerm, reviewer, runNext } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, resolveTerm, reviewer, runNext, withdraw, withRecords } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -55,11 +57,11 @@ const start = () => {
     db, collection: true, today: () => TODAY, reviewer: reviewer({ db, root, runsJobs: true }),
     resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
     correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler),
-    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler) },
+    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id) },
   });
 };
 beforeEach(async () => {
-  await db.execute(sql`truncate record_changes, releases, ingest_jobs, job_logs, review_items, error_reports, domain_overrides, customer_register_checks restart identity cascade`);
+  await db.execute(sql`truncate records_commits, record_changes, releases, ingest_jobs, job_logs, review_items, error_reports, domain_overrides, customer_register_checks restart identity cascade`);
   copy = new Copy();
   swap(SCHEMA, 'symptom_tags:\n', `${TIP}${CAP}symptom_tags:\n`);
   swap(US, '[pin_joins_leaves, tapered_pin_end]', '[pin_joins_leaves, conical_pin_tip, pin_cap]');
@@ -100,7 +102,8 @@ async function correct(target = FAILURE, change: object = { statement: NEW }) {
 }
 /** 按审定人现在看到的内容审定 */
 async function approve(target = FAILURE, input: object = target === FAILURE ? { severity: '高' } : {}, role: Role = RD) {
-  const version = (await get('approvals', 'approvals', RD))[target]?.correction?.hash ?? (await known(target)).contentHash;
+  const { body } = await call(RD, 'GET', `approvals/${target}`);
+  const version = body.version ?? (await known(target)).contentHash;
   return call(role, 'PUT', `knowledge/${target}/approval`, { version, ...input });
 }
 const merge = (id = 'conical_pin_tip', into: string | null = 'tapered_pin_end') => call(LEAD, 'PUT', `terms/${id}`, { into, sameScope: into !== null });
@@ -258,8 +261,10 @@ it('写文件以前改动被撤回的，也不发布', async () => {
   const before = files();
   const original = db.transaction.bind(db);
   let withdrawn = false;
+  // 第一个事务是占到锁后的还原检查
+  let nth = 0;
   const spy = vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
-    if (!withdrawn && !config) {
+    if (!config && ++nth === 2) {
       withdrawn = true;
       await original(async (tx) => { await tx.delete(c.recordChanges).where(eq(c.recordChanges.id, changes[1]!.id)); });
     }
@@ -284,7 +289,7 @@ describe('更正与审定的先后', () => {
   it('先更正后审定：审定的是更正后的内容，看着旧内容的不能审定', async () => {
     await ok(correct());
     const old = (await known(FAILURE)).contentHash;
-    expect((await get('approvals', 'approvals', RD))[FAILURE]).toEqual({ correction: { statement: NEW, hash: expect.any(String) }, approval: null });
+    expect((await get('approvals', 'approvals', RD))[FAILURE]).toEqual({ corrected: true, approval: null });
     expect((await call(RD, 'PUT', `knowledge/${FAILURE}/approval`, { version: old, severity: '高' })).body.message).toContain('内容已经变了');
     await ok(approve());
     expect((await approve()).body.message).toContain('已经审定过');
@@ -338,8 +343,10 @@ describe('更正与审定的先后', () => {
     const report = (await get('reportsToHandle', 'reports/handling')).reports[0]!;
     const original = db.transaction.bind(db);
     let withdrawn = false;
+    // 第一个事务是占到锁后的还原检查
+    let nth = 0;
     const spy = vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
-      if (!withdrawn && !config) {
+      if (!config && ++nth === 2) {
         withdrawn = true;
         await withdrawChange(db, id);
       }
@@ -399,12 +406,14 @@ describe('发布中断', () => {
     const spy = vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
       if (broken && !reachable) throw new Error('模拟仍连不上');
       if (broken) return original(run, config);
-      broken = true;
-      await original(async (tx) => {
-        await run(tx);
-        if (!commits) throw new Error('模拟提交失败');
+      const result = await original(async (tx) => {
+        const value = await run(tx);
+        broken = (await tx.$count(c.releases)) > 0;
+        if (broken && !commits) throw new Error('模拟提交失败');
+        return value;
       }, config);
-      throw new Error('模拟连接中断');
+      if (broken) throw new Error('模拟连接中断');
+      return result;
     });
     try {
       return await publishChanges({ db, root: copy.root }, checksum, { by: '示例', on: TODAY }).catch((e: Error) => e.message);
@@ -428,17 +437,170 @@ describe('发布中断', () => {
     expect(await interrupted(false, true)).toContain('没有发布成功，记录已还原，改动仍待发布');
     expect([files(), (await list()).version, (await list()).changes.length]).toEqual([before, 0, 4]);
   });
-  it('不知道有没有提交的，如实说明；重启后还列着的，再发布一次就补上版本', async () => {
-    const message = await interrupted(false, false);
-    expect(message).toMatch(/不知道这次发布有没有生效。[^]*已是新内容，没有还原[^]*再发布一次/);
-    const written = files();
-    expect(written[0]).toContain(NEW);
-    // 重启门户时导入文件里的内容
-    await importLibrary(db, readLibrary(copy.root));
+  it('不知道有没有提交的，如实说明；没有生效的，下次操作前还原', async () => {
+    const before = files();
+    const seen = await portal();
+    expect(await interrupted(false, false)).toMatch(/不知道这次发布有没有生效。[^]*以页面显示的为准/);
+    expect([files()[0]!.includes(NEW), await portal()]).toEqual([true, seen]);
+    await importRecords({ db, root: copy.root });
+    expect([files(), await portal(), await list()]).toEqual([before, seen, expect.objectContaining({ version: 0 })]);
     expect(await publish()).toEqual({ status: 200, body: { version: 1 } });
-    expect(files()).toEqual(written);
-    expect([await known(FAILURE), (await reports())[0]]).toMatchObject([{ statement: NEW, severity: '高', reviewedBy: '测试账号' }, { status: 'corrected' }]);
   });
+  it('锁断开后不查也不还原，免得把别人的还原当成自己已经生效', async () => {
+    const before = files();
+    const { checksum } = await list();
+    // 写好文件以后锁断开，别的进程先还原了
+    await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin
+      perform pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid() and database = (select oid from pg_database where datname = current_database());
+      perform pg_sleep(0.5); raise exception '模拟导入失败'; end $$; create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(publishChanges({ db, root: copy.root }, checksum, { by: '示例', on: TODAY })).rejects.toThrow('不知道这次发布有没有生效');
+    } finally {
+      log.mockRestore();
+      await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
+    }
+    expect(files()).not.toEqual(before);
+    await withRecords({ db, root: copy.root }, async () => {});
+    expect([files(), (await list()).version]).toEqual([before, 0]);
+  });
+});
+
+describe('写好文件后进程被强行结束', () => {
+  const CHILD = `
+    import { connect } from '@mech-design/server';
+    import { publishChanges } from '@mech-design/wiki-compiler';
+    const [root, checksum] = process.argv.slice(1);
+    await publishChanges({ db: connect().db, root }, checksum, { by: '示例', on: '${TODAY}' });`;
+  let before: string[];
+  let seen: Awaited<ReturnType<typeof portal>>;
+  let url: string;
+  beforeEach(async () => {
+    url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names[0]!}` }).href;
+    await ok(correct());
+    await ok(approve());
+    await ok(merge());
+    [before, seen] = [files(), await portal()];
+    const { checksum } = await list();
+    // 只让子进程在写好文件、还没提交时停住
+    await db.execute(sql.raw(`create function hold_import() returns trigger language plpgsql as $$ begin
+      if current_setting('application_name') = 'doomed' then perform pg_sleep(2); end if; return null; end $$;
+      create trigger hold_import before insert on domain_vocabularies execute function hold_import()`));
+    const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, copy.root, checksum], { cwd: REPO, env: { ...process.env, DATABASE_URL: url, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
+    const ended = new Promise((resolve) => { child.once('exit', (_code, signal) => resolve(signal)); });
+    try {
+      await vi.waitFor(() => expect(files().map((x, i) => x !== before[i])).toEqual([true, false, true, true, true]), { timeout: 15_000, interval: 20 });
+    } finally {
+      child.kill('SIGKILL');
+    }
+    expect(await ended).toBe('SIGKILL');
+    expect([await portal(), (await list()).version, (await list()).changes.length]).toEqual([seen, 0, 3]);
+  }, 30_000);
+  afterEach(async () => { await db.execute(sql.raw('drop trigger hold_import on domain_vocabularies; drop function hold_import()')); });
+  const untouched = async () => expect([files(), await portal(), await db.select().from(c.recordsCommits), await db.$count(c.releases)]).toEqual([before, seen, [], 0]);
+
+  it('重新导入：还原后才导入', async () => {
+    const { status, stdout } = spawnSync(process.execPath, [join(REPO, 'packages/wiki-compiler/src/cli.ts'), 'import'], { cwd: copy.root, env: { ...process.env, DATABASE_URL: url }, encoding: 'utf8' });
+    expect([status, stdout]).toEqual([0, expect.stringMatching(/没有生效，已还原 [^]*已导入/)]);
+    await untouched();
+    expect([(await reports())[0]!.status, (await list()).changes.length]).toEqual(['corrected_pending', 3]);
+  });
+  it('任务自动发布：不带上没有生效的内容', async () => {
+    await db.insert(c.ingestJobs).values({ kind: 'retry', request: 'FAM-DEMO', familyId: 'FAM-DEMO', state: 'queued', step: 'publish', runs: 1 });
+    const onPublish = vi.fn();
+    await vi.waitFor(() => runNext({ db, root: copy.root, tools: { sleep: async () => {} }, split: { secret: undefined }, onPublish }), { timeout: 10_000 });
+    expect(onPublish).toHaveBeenCalled();
+    await untouched();
+    expect((await reports())[0]!.status).toBe('corrected_pending');
+  });
+  it('逐项撤回：记录还原，撤回的审定和更正以后也不会带出', async () => {
+    for (const { id, kind } of (await list()).changes) {
+      // 审定随更正一起撤回
+      if (kind !== 'approval') await vi.waitFor(() => ok(call(LEAD, 'DELETE', `changes/${id}`)), { timeout: 10_000 });
+    }
+    await importRecords({ db, root: copy.root });
+    await untouched();
+    expect([(await list()).changes, (await reports())[0]!.status]).toEqual([[], 'open']);
+    // 重新更正成同样的内容，仍须重新审定
+    await ok(correct());
+    expect((await publish()).body).toEqual({ version: 1 });
+    expect(await known(FAILURE)).toMatchObject({ statement: NEW, severity: null, reviewedBy: null });
+  });
+  it('再次发布：只成为一个版本，内容完整', async () => {
+    await vi.waitFor(async () => expect(await publish()).toEqual({ status: 200, body: { version: 1 } }), { timeout: 10_000 });
+    expect(await known(FAILURE)).toMatchObject({ statement: NEW, severity: '高', reviewedBy: '测试账号' });
+    expect([await db.$count(c.releases), (await list()).changes, (await reports())[0]!.status, await db.$count(c.recordsCommits)]).toEqual([1, [], 'corrected', 0]);
+  });
+  it('文件又被人改过：不覆盖，指明文件，处理好以前不能发布；换回后照常', async () => {
+    const mine = text().replace(NEW, '别人改的');
+    copy.write(BASICS, mine);
+    const written = files();
+    const blocked = expect.stringMatching(new RegExp(`${BASICS} 没能还原：[^]*有人改过[^]*private/before-publish`));
+    await vi.waitFor(async () => expect((await publish()).body.message).toEqual(blocked), { timeout: 10_000 });
+    await expect(importRecords({ db, root: copy.root })).rejects.toThrow('没能还原');
+    expect((await call(LEAD, 'DELETE', `changes/${(await list()).changes[0]!.id}`)).body.message).toEqual(blocked);
+    expect([files(), await portal(), (await list()).changes.length]).toEqual([written, seen, 3]);
+    copy.write(BASICS, text(`private/before-publish/${BASICS}`));
+    await importRecords({ db, root: copy.root });
+    await untouched();
+    expect(existsSync(copy.path('private/before-publish'))).toBe(false);
+  });
+});
+
+it('写到一半时中断的：换到一半的文件和留下的临时文件都清理好', async () => {
+  const before = files();
+  copy.write(`${BASICS}.part`, '写了一半');
+  copy.write(SCHEMA, `${before[2]}# 新内容\n`);
+  const file = 'domains/demo-hinge/records/knowledge/new.yaml';
+  copy.write(file, 'knowledge: []\n');
+  await db.insert(c.recordsCommits).values({ files: [{ file: BASICS, before: before[0]!, after: '新' }, { file: SCHEMA, before: before[2]!, after: `${before[2]}# 新内容\n` }, { file, before: null, after: 'knowledge: []\n' }] });
+  await importRecords({ db, root: copy.root });
+  expect([files(), existsSync(copy.path(`${BASICS}.part`)), existsSync(copy.path(file)), await db.$count(c.recordsCommits)]).toEqual([before, false, false, 0]);
+});
+
+it('改动和发布记录的入口都先还原：抓取锁只在一处取得', () => {
+  const sources = ['packages/wiki-compiler/src', 'scripts'].flatMap((dir) => readdirSync(join(REPO, dir), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => join(dir, f)));
+  expect(sources.filter((f) => readFileSync(join(REPO, f), 'utf8').includes('withFetchLock'))).toEqual(['packages/wiki-compiler/src/commit-records.ts']);
+});
+
+describe('审定时看到的就是提交的', () => {
+  const shown = (id = FAILURE) => call(RD, 'GET', `approvals/${id}`);
+  it('给出整条内容和它的校验值，已套用待发布的更正', async () => {
+    expect((await shown()).body).toMatchObject({ statement: OLD, corrected: false, version: (await known(FAILURE)).contentHash });
+    await ok(correct());
+    const { body } = await shown();
+    expect(body).toMatchObject({ statement: NEW, corrected: true, requiredMeasure: expect.any(String), links: [{ label: expect.stringContaining('权利要求') }] });
+    // 看过以后又更正的，用看到的那一份审定不了
+    await ok(correct(FAILURE, { conditions: '新条件' }));
+    expect((await call(RD, 'PUT', `knowledge/${FAILURE}/approval`, { version: body.version, severity: '高' })).body.message).toContain('内容已经变了');
+    expect((await list()).changes).toHaveLength(1);
+    const again = (await shown()).body;
+    expect(again).toMatchObject({ statement: NEW, conditions: '新条件' });
+    await ok(call(RD, 'PUT', `knowledge/${FAILURE}/approval`, { version: again.version, severity: '高' }));
+    // 发布后的内容就是审定时看到的
+    await publish();
+    expect(await known(FAILURE)).toMatchObject({ statement: again.statement, conditions: again.conditions, reviewedBy: '测试账号' });
+  });
+  it('结构方案写明含有哪些用语；不用审定的和不存在的没有；更正所依据的内容变了的，请人重做', async () => {
+    expect((await shown(STRUCTURE)).body).toMatchObject({ structure: expect.arrayContaining([expect.objectContaining({ presence: 'yes', name: expect.any(String) })]), related: expect.any(Array) });
+    expect((await shown('NONE')).status).toBe(404);
+    await ok(correct());
+    swap(BASICS, OLD, '别人改的');
+    await importLibrary(db, readLibrary(copy.root));
+    expect((await shown()).body.message).toContain('撤回原来的更正');
+  });
+});
+it('更正以后记录又变了的，再次更正不会悄悄覆盖，须先撤回', async () => {
+  await ok(correct());
+  copy.edit(BASICS, (d) => { d.knowledge[1].conditions = '别人改的条件'; });
+  await importLibrary(db, readLibrary(copy.root));
+  const waiting = (await list()).changes;
+  expect((await correct(FAILURE, { statement: '再改' })).body.message).toContain('撤回原来的更正，再重新更正');
+  expect((await list()).changes).toEqual(waiting);
+  await ok(call(LEAD, 'DELETE', `changes/${waiting[0]!.id}`));
+  await ok(correct(FAILURE, { statement: '再改' }));
+  expect((await publish()).status).toBe(200);
+  expect(await known(FAILURE)).toMatchObject({ statement: '再改', conditions: '别人改的条件' });
 });
 
 it('标为已核对仍立即生效，不影响待发布的更正', async () => {
@@ -454,9 +616,10 @@ it('标为已核对仍立即生效，不影响待发布的更正', async () => {
 it('客户的库没有采集环境的表，查看、报告、回复和停用照常；没有审定和发布', async () => {
   const customer = await newDatabase(false);
   const { root } = copy;
-  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')) } });
+  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')) } });
   try {
-    await importLibrary(customer.db, readLibrary(root));
+    const { status, stdout } = spawnSync(process.execPath, [join(REPO, 'packages/wiki-compiler/src/cli.ts'), 'import'], { cwd: root, env: { ...process.env, DATABASE_URL: Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names.at(-1)!}` }).href }, encoding: 'utf8' });
+    expect([status, stdout]).toEqual([0, expect.stringContaining('已导入')]);
     const ask = async (role: Role, method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => (await signedIn(portal, customer.db, role).inject({ method, url: `/api/${path}`, ...(payload ? { payload } : {}) })).statusCode;
     expect(await ask('engineer', 'POST', 'reports', { targetId: FAILURE, description: '示例' })).toBe(200);
     const slot = 'domain=demo-hinge&slot=pin_joint&countries=US';
