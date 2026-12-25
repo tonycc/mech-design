@@ -14,6 +14,9 @@ const SOURCE_REASON: Record<(typeof SOURCE_STATUSES)[number], string> = {
 /** 客户查册叠加后的固定原因；不写客户的备注，第三方工具可以原样返回 */
 export const CUSTOMER_REASONS = ['客户查册失效', '客户查册有效', '客户查册存疑', '查册结论不一致'] as const;
 
+/** 产品方与客户，或客户自己的几条查册结论不一致 */
+export const CHECKS_DISAGREE = { light: 'YELLOW', reason: '查册结论不一致', conflict: true } as const;
+
 type Patent = { parseState: (typeof PARSE_STATES)[number] };
 type Right = { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialRegisterVerified: boolean; statusLight: StatusLight };
 
@@ -26,7 +29,7 @@ export function explainLight(patent: Patent, right: Right, customer?: { statusLi
   const product = productLight(patent, right);
   if (!customer) return product;
   if (right.officialRegisterVerified) {
-    if (customer.statusLight !== right.statusLight) return { light: 'YELLOW', reason: '查册结论不一致', conflict: true };
+    if (customer.statusLight !== right.statusLight) return CHECKS_DISAGREE;
     return product;
   }
   if (customer.statusLight === 'WHITE') return { light: 'WHITE', reason: '客户查册失效' };

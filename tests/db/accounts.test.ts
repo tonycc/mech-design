@@ -94,6 +94,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public'> = {
   'GET /api/catalog': ALL, 'GET /api/knowledge': ALL, 'GET /api/slot': ALL, 'GET /api/structures/:id': ALL, 'GET /api/patents': ALL, 'GET /api/patents/expired': ALL,
   'GET /api/patents/:id': ALL, 'GET /api/families/:id': ALL, 'GET /api/status': ALL, 'GET /api/search': ALL, 'GET /api/failures': ALL,
   'PUT /api/patents/:id/customer-checks/:country': ['rd_lead'], 'DELETE /api/patents/:id/customer-checks/:country': ['rd_lead'],
+  'GET /api/customer-checks/unsettled': ['rd_lead'], 'DELETE /api/customer-checks/unsettled/:id/:country': ['rd_lead'],
   'GET /api/reports': ALL, 'POST /api/reports': ALL, 'GET /api/reports/handling': LEAD, 'PUT /api/reports/:id': LEAD, 'PUT /api/reports/:id/correction': LEAD,
   'PUT /api/knowledge/:id/state': ['rd_lead'],
   'GET /api/accounts': LEAD, 'POST /api/accounts': LEAD, 'PUT /api/accounts/:id/state': LEAD, 'PUT /api/accounts/:id/password': LEAD,

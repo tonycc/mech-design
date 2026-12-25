@@ -6,7 +6,7 @@ import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
-import { deleteCustomerCheck, saveCustomerCheck } from '../db/customer.ts';
+import { deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, saveCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
@@ -159,6 +159,12 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     const { docId, country } = checkKey(r.params);
     return found(await deleteCustomerCheck(db, docId, country));
   });
+  /** 没有生效的查册：专利换了编号等原因对应不上，或结论互相矛盾 */
+  app.get('/api/customer-checks/unsettled', check, () => listUnsettledChecks(db));
+  app.delete('/api/customer-checks/unsettled/:id/:country', check, async (r) => {
+    const { docId, country } = checkKey(r.params);
+    return found(await deleteUnsettledCheck(db, docId, country));
+  });
   app.get('/api/families/:id', view, async (r) => found(await getFamilyHead(db, id(r.params))));
   app.get('/api/status', view, (r) => getStatusMatrix(db, parse(Countries, r.query).countries));
   app.get('/api/search', view, (r) => {
@@ -255,6 +261,7 @@ export interface Api {
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
   patent: NonNullable<Awaited<ReturnType<typeof getPatent>>>;
+  unsettledChecks: Awaited<ReturnType<typeof listUnsettledChecks>>;
   family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;
   status: Awaited<ReturnType<typeof getStatusMatrix>>;
   search: Awaited<ReturnType<typeof searchLibrary>>;

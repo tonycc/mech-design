@@ -1,10 +1,10 @@
-import { explainLight, LIGHT_ORDER } from '@mech-design/shared';
+import { LIGHT_ORDER } from '@mech-design/shared';
 import { and, eq, exists, getTableColumns, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
-import { customerCheckOn, customerLight } from './customer.ts';
-import { customerRegisterChecks, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { loadCustomerChecks } from './customer.ts';
+import { patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 export interface PatentQuery {
@@ -26,14 +26,14 @@ export async function patentsInSlots(tx: Tx, { domain, slots, countries }: Omit<
     .from(member)
     .where(and(eq(member.familyId, patentDocuments.familyId), or(...slots.map((s) => sql`${member.domainSlots} @> ${JSON.stringify({ [domain]: [s] })}::jsonb`))));
   const rows = await tx
-    .select({ patent: patentFields, right: patentRights, customer: customerRegisterChecks.statusLight })
+    .select({ patent: patentFields, right: patentRights })
     .from(patentRights)
     .innerJoin(patentDocuments, eq(patentDocuments.docId, patentRights.docId))
-    .leftJoin(customerRegisterChecks, customerCheckOn)
     .where(and(inArray(patentRights.country, countries), exists(hit)))
     .orderBy(patentRights.country, patentDocuments.docId);
+  const checks = await loadCustomerChecks(tx);
   return rows
-    .map(({ customer, ...r }) => ({ ...r, ...explainLight(r.patent, r.right, customerLight(customer)) }))
+    .map((r) => ({ ...r, ...checks.light(r.patent, r.right) }))
     .sort((a, b) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light]);
 }
 

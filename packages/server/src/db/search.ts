@@ -1,11 +1,11 @@
-import { compactNumber, excerpt, explainLight, LIGHT_ORDER, narrowerTerms, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm, termLabel } from '@mech-design/shared';
+import { compactNumber, excerpt, LIGHT_ORDER, narrowerTerms, normalizeSearch, searchText, type SearchWord, searchWords, type StructureTerm, termLabel } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
-import { customerCheckOn, customerLight } from './customer.ts';
+import { loadCustomerChecks } from './customer.ts';
 import { inUse } from './overrides.ts';
-import { customerRegisterChecks, designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { snapshot } from './snapshot.ts';
 import { describeSources } from './sources.ts';
 
@@ -156,19 +156,19 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       const { description: _d, searchText: _s, ...fields } = getTableColumns(patentDocuments);
       const documents = await tx.select(fields).from(patentDocuments).where(inArray(patentDocuments.familyId, familyIds)).orderBy(patentDocuments.country, patentDocuments.docId);
       const rights = await tx
-        .select({ right: patentRights, customer: customerRegisterChecks.statusLight })
+        .select()
         .from(patentRights)
-        .leftJoin(customerRegisterChecks, customerCheckOn)
         .where(inArray(patentRights.docId, documents.map((d) => d.docId)))
         .orderBy(patentRights.country);
+      const checks = await loadCustomerChecks(tx);
       const rank = (rows: { light: keyof typeof LIGHT_ORDER }[]) => Math.min(...rows.map((r) => LIGHT_ORDER[r.light]));
       const excerpts = await findExcerpts(documents);
       const members = documents.map((patent) => ({
         patent,
         excerpt: excerpts.get(patent.docId) ?? null,
         rights: rights
-          .filter((r) => r.right.docId === patent.docId)
-          .map(({ right, customer }) => ({ right, ...explainLight(patent, right, customerLight(customer)) }))
+          .filter((r) => r.docId === patent.docId)
+          .map((right) => ({ right, ...checks.light(patent, right) }))
           .sort((a, b) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light]),
         hits: hits.get(patent.docId) ?? [],
       }));

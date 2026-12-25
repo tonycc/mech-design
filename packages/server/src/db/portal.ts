@@ -2,10 +2,10 @@ import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, patentVe
 import { and, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
-import { customerCheckOn, customerLight } from './customer.ts';
+import { loadCustomerChecks } from './customer.ts';
 import { disabledOn, inUse, isDisabled } from './overrides.ts';
 import { patentsInSlots } from './patents.ts';
-import { customerRegisterChecks, designKnowledge, domainOverrides, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { designKnowledge, domainOverrides, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
 import { matches } from './search.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 import { describeSources } from './sources.ts';
@@ -117,11 +117,10 @@ export async function getStructure(db: Db, { recordId, countries, on }: Place & 
 }
 
 type Right = typeof patentRights.$inferSelect;
-type CustomerCheck = typeof customerRegisterChecks.$inferSelect;
 /** product 是不计客户查册时的结果，与客户结论不一致时一并列出 */
-const lit = (patent: { parseState: typeof patentDocuments.$inferSelect['parseState'] }, { right, customer }: { right: Right; customer: CustomerCheck | null }) => {
+const lit = (patent: { parseState: typeof patentDocuments.$inferSelect['parseState'] }, right: Right, checks: Awaited<ReturnType<typeof loadCustomerChecks>>) => {
   const { light, reason } = explainLight(patent, right);
-  return { ...right, product: { light, reason }, customer, conflict: false, ...explainLight(patent, right, customer) };
+  return { ...right, product: { light, reason }, ...checks.of(right.docId, right.country), conflict: false, ...checks.light(patent, right) };
 };
 const byLight = <T extends { light: keyof typeof LIGHT_ORDER }>(a: T, b: T) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light];
 
@@ -131,10 +130,10 @@ export async function getPatent(db: Db, docId: string) {
     const [patent] = await tx.select({ ...patentFields, description: patentDocuments.description }).from(patentDocuments).where(eq(patentDocuments.docId, docId));
     if (!patent) return null;
     const members = await tx.select(patentFields).from(patentDocuments).where(eq(patentDocuments.familyId, patent.familyId)).orderBy(patentDocuments.country, patentDocuments.docId);
+    const checks = await loadCustomerChecks(tx);
     const rights = await tx
-      .select({ right: patentRights, customer: customerRegisterChecks })
+      .select()
       .from(patentRights)
-      .leftJoin(customerRegisterChecks, customerCheckOn)
       .where(inArray(patentRights.docId, members.map((m) => m.docId)))
       .orderBy(patentRights.country);
     const { searchText: _s, ...claimFields } = getTableColumns(patentClaims);
@@ -149,9 +148,9 @@ export async function getPatent(db: Db, docId: string) {
         docId: m.docId,
         country: m.country,
         effectivePublication: m.effectivePublication,
-        light: rights.filter((r) => r.right.docId === m.docId).map((r) => lit(m, r)).sort(byLight)[0]?.light ?? null,
+        light: rights.filter((r) => r.docId === m.docId).map((r) => lit(m, r, checks)).sort(byLight)[0]?.light ?? null,
       })),
-      rights: rights.filter((r) => r.right.docId === docId).map((r) => lit(patent, r)).sort(byLight),
+      rights: rights.filter((r) => r.docId === docId).map((r) => lit(patent, r, checks)).sort(byLight),
       claims: claims.map(({ contentHash: _c, ...c }) => ({ ...c, elements: c.elements?.map(element) ?? null })),
     };
   });
@@ -218,14 +217,14 @@ export async function listExpired(db: Db) {
   return snapshot(db, async (tx) => {
     const { description: _x, searchText: _y, ...fields } = getTableColumns(patentDocuments);
     const rows = await tx
-      .select({ patent: fields, right: patentRights, customer: customerRegisterChecks.statusLight })
+      .select({ patent: fields, right: patentRights })
       .from(patentRights)
       .innerJoin(patentDocuments, eq(patentDocuments.docId, patentRights.docId))
-      .leftJoin(customerRegisterChecks, customerCheckOn)
       .where(ne(patentDocuments.patentRightType, 'design'))
       .orderBy(patentDocuments.familyId, patentRights.country);
     // 白灯由叠加后的灯号决定，不在查询里按记录的灯号筛
-    const lit = rows.map(({ customer, ...r }) => ({ ...r, ...explainLight(r.patent, r.right, customerLight(customer)) }));
+    const checks = await loadCustomerChecks(tx);
+    const lit = rows.map((r) => ({ ...r, ...checks.light(r.patent, r.right) }));
     return groupByFamily(tx, lit.filter((r) => r.light === 'WHITE'));
   });
 }
@@ -236,20 +235,15 @@ export async function getStatusMatrix(db: Db, countries: string[]) {
   return snapshot(db, async (tx) => {
     const vocabularies = await vocabulariesOf(tx);
     const documents = await tx.select(patentFields).from(patentDocuments).where(ne(patentDocuments.patentRightType, 'design')).orderBy(patentDocuments.familyId, patentDocuments.country, patentDocuments.docId);
-    const rights = countries.length
-      ? await tx
-          .select({ right: patentRights, customer: customerRegisterChecks.statusLight })
-          .from(patentRights)
-          .leftJoin(customerRegisterChecks, customerCheckOn)
-          .where(inArray(patentRights.country, countries))
-      : [];
+    const rights = countries.length ? await tx.select().from(patentRights).where(inArray(patentRights.country, countries)) : [];
+    const checks = await loadCustomerChecks(tx);
     return vocabularies.flatMap((v) => {
       const patents = documents
         .filter((d) => documents.some((m) => m.familyId === d.familyId && m.domainSlots[v.domainId]?.length))
         .map((d) => ({
           docId: d.docId,
           effectivePublication: d.effectivePublication,
-          lights: Object.fromEntries(rights.filter((r) => r.right.docId === d.docId).map((r) => [r.right.country, explainLight(d, r.right, customerLight(r.customer))])),
+          lights: Object.fromEntries(rights.filter((r) => r.docId === d.docId).map((r) => [r.country, checks.light(d, r)])),
         }));
       return patents.length ? [{ domain: v.domainId, name: v.name, patents }] : [];
     });

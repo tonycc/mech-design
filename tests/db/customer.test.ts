@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync, renameSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { type Api, buildApp, connect, type Db, findPatents, findStructures, hasPgroonga, migrateAll, schema } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, FAMILY } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -188,4 +190,196 @@ it('重新导入知识后，账号、报告的错误和客户查册都原样保�
     expect((await right(KR, 'KR')).conflict).toBe(true);
   });
   expect(await all()).toEqual(before);
+});
+
+describe('专利换编号后', () => {
+  const [US, OLD, EP, EP_OLD] = ['US90000001', 'US9000001B2', 'EP90000003.1', 'EP9000003A1'];
+  /** 导入一份知识库，其中几件专利改用别的编号；edit 另改记录 */
+  const numbered = async (ids: Record<string, string>, edit?: (copy: Copy) => void) => {
+    const copy = new Copy();
+    try {
+      edit?.(copy);
+      for (const [from, to] of Object.entries(ids)) {
+        for (const end of ['.yaml', '.text.json']) {
+          copy.edit(`${FAMILY}/${from}${end}`, (d) => { d.doc_id = to; });
+          renameSync(copy.path(`${FAMILY}/${from}${end}`), copy.path(`${FAMILY}/${to}${end}`));
+        }
+        const knowledge = `${DOMAIN}/records/knowledge/basics.yaml`;
+        copy.write(knowledge, readFileSync(copy.path(knowledge), 'utf8').replaceAll(`${from}#`, `${to}#`));
+        // 同族清单、母案和知识的来源都引用这个编号
+        const { members } = parse(readFileSync(copy.path(`${FAMILY}/family.yaml`), 'utf8')) as { members: string[] };
+        for (const file of [...members.filter((m) => m !== from), 'family']) {
+          const path = `${FAMILY}/${file}.yaml`;
+          copy.write(path, readFileSync(copy.path(path), 'utf8').replaceAll(new RegExp(`(?<![\\w.])${from}(?![\\w])`, 'g'), to));
+        }
+      }
+      await importLibrary(db, readLibrary(copy.root));
+    } finally {
+      copy.dispose();
+    }
+  };
+  const verified = (id: string, light: string) => (copy: Copy) =>
+    void copy.edit(`${FAMILY}/${id}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: light, official_register_verified: true, checked_by: '产品方', checked_on: '2026-12-01' }); });
+  const rows = () => db.select().from(schema.customerRegisterChecks).orderBy(schema.customerRegisterChecks.docId, schema.customerRegisterChecks.country);
+  const add = (docId: string, country: string, change: Partial<typeof schema.customerRegisterChecks.$inferInsert> = {}) =>
+    db.insert(schema.customerRegisterChecks).values({ ...check, statusLight: 'WHITE', docId, country, ...change });
+  const unsettled = async () => (await get('unsettledChecks', 'customer-checks/unsettled')).map((c) => [c.docId, c.country, c.statusLight, c.problem, c.patents.map((p) => p.docId)]);
+  const revoke = (docId: string, country: string) => call('DELETE', `customer-checks/unsettled/${docId}/${country}`, {});
+  const lights = async (docId: string, country: string) => { const r = await right(docId, country); return [r.light, r.reason, r.conflict]; };
+  /** 旧编号同时出现在另一件的公开号里；记录检查会拦下，这里直接改库 */
+  const alsoIn = (docId: string, publication: string) => db.update(schema.patentDocuments).set({ publications: sql`publications || ${JSON.stringify([publication])}::jsonb` }).where(eq(schema.patentDocuments.docId, docId));
+  /** 所有用到灯号的地方 */
+  const everywhere = async (from = '', to = '') => {
+    const query = { domain: 'demo-hinge', countries: ['US', 'KR', 'DE'], on: '2026-12-23' };
+    const strip = ({ rights }: Api['patent']) => rights.map(({ customer, ...r }) => ({ ...r, customer: customer && { ...customer, docId: '' } }));
+    const id = (await db.$count(schema.patentDocuments, eq(schema.patentDocuments.docId, US))) ? US : OLD;
+    const all = [
+      await get('patents', `patents?${slot}&countries=US,KR,DE`), await get('slot', `slot?${slot}&countries=US,KR,DE`), await get('expired', 'patents/expired'), await get('status', 'status?countries=US,KR,DE'),
+      await get('structure', 'structures/ST-DEMO-001?countries=US,KR,DE'), strip(await get('patent', `patents/${id}`)), (await get('patent', `patents/${id}`)).members,
+      await findPatents(db, { ...query, slots: ['pin_joint'] }), await findStructures(db, { ...query, slot: 'pin_joint' }),
+      ...(search ? [(await get('search', 'search?q=leaves')).families.map((f) => f.patents.map((p) => [p.patent.docId, p.rights]))] : []),
+    ];
+    // 知识的来源写着专利编号，换编号时随之改变，与灯号无关
+    const text = JSON.stringify(all, (k, v: unknown) => (k === 'sources' || k === 'contentHash' ? undefined : v));
+    return JSON.parse(from ? text.replaceAll(`"docId":"${from}"`, `"docId":"${to}"`).replaceAll(`["${from}"`, `["${to}"`) : text) as unknown;
+  };
+  beforeEach(() => numbered({ [US]: OLD }));
+  afterEach(() => importLibrary(db, readLibrary(DEMO)).then(() => {}));
+
+  it.each(['WHITE', 'YELLOW', 'RED'] as const)('原来登记的“%s”仍然生效，各处的灯号和清单与换编号前相同，查册记录逐行不变', async (statusLight) => {
+    await put(OLD, 'US', { statusLight });
+    const [before, stored] = [await everywhere(OLD, US), await rows()];
+    expect(JSON.stringify(before)).toContain('客户查册');
+    await importLibrary(db, readLibrary(DEMO));
+    expect(await everywhere()).toEqual(before);
+    expect(await rows()).toEqual(stored);
+    expect(await unsettled()).toEqual([]);
+  });
+  it('产品方已查册的，照旧比较两份结论', async () => {
+    await numbered({ [US]: OLD }, verified(US, 'WHITE'));
+    await put(OLD, 'US', { statusLight: 'RED' });
+    await numbered({}, verified(US, 'WHITE'));
+    expect(await lights(US, 'US')).toEqual(['YELLOW', '查册结论不一致', true]);
+    expect(await expired()).toEqual([]);
+  });
+  it('修改作用在原来那一条上，不多出一条；换回原来的编号仍然生效，可以撤销', async () => {
+    await put(OLD, 'US');
+    await importLibrary(db, readLibrary(DEMO));
+    await put(US, 'US', { statusLight: 'YELLOW', queryRef: 'Q-002' });
+    expect((await rows()).map((r) => [r.docId, r.statusLight, r.queryRef])).toEqual([[OLD, 'YELLOW', 'Q-002']]);
+    expect(await lights(US, 'US')).toEqual(['YELLOW', '客户查册存疑', false]);
+    await numbered({ [US]: OLD });
+    expect(await lights(OLD, 'US')).toEqual(['YELLOW', '客户查册存疑', false]);
+    await importLibrary(db, readLibrary(DEMO));
+    expect((await call('DELETE', `patents/${US}/customer-checks/US`, {})).status).toBe(200);
+    expect(await rows()).toEqual([]);
+    expect(await right(US, 'US')).toMatchObject({ customer: null, reason: '已授权有效' });
+    expect((await call('DELETE', `patents/${US}/customer-checks/US`, {})).status).toBe(404);
+  });
+  it('再次换编号，用公开号登记的仍对得上；用后来又作废的申请号登记的对不上，列出来', async () => {
+    await put(OLD, 'US');
+    await numbered({ [US]: 'US-NEXT' });
+    expect(await lights('US-NEXT', 'US')).toEqual(['WHITE', '客户查册失效', false]);
+    await db.delete(schema.customerRegisterChecks);
+    await put('US-NEXT', 'US');
+    await importLibrary(db, readLibrary(DEMO));
+    expect(await lights(US, 'US')).toEqual(['RED', '已授权有效', false]);
+    expect(await unsettled()).toEqual([['US-NEXT', 'US', 'WHITE', 'removed', []]]);
+  });
+  it('EP 专利按生效国分别对应', async () => {
+    await numbered({ [EP]: EP_OLD });
+    await put(EP_OLD, 'DE');
+    await put(EP_OLD, 'FR', { statusLight: 'YELLOW' });
+    await importLibrary(db, readLibrary(DEMO));
+    const { rights } = await get('patent', `patents/${EP}`);
+    expect(new Set(rights.map((r) => r.country)).size).toBe(rights.length);
+    expect(rights.filter((r) => r.customer).map((r) => [r.country, r.reason]).sort()).toEqual([['DE', '客户查册失效'], ['FR', '客户查册存疑']]);
+    await call('DELETE', `patents/${EP}/customer-checks/DE`, {});
+    expect((await rows()).map((r) => [r.docId, r.country])).toEqual([[EP_OLD, 'FR']]);
+  });
+  it('国家不同的不对应，列出来', async () => {
+    await add(OLD, 'KR');
+    await add(US, 'CN');
+    await importLibrary(db, readLibrary(DEMO));
+    expect(await lights(US, 'US')).toEqual(['RED', '已授权有效', false]);
+    expect(await lights(KR, 'KR')).toEqual(['YELLOW', '疑似失效，未查册', false]);
+    expect(await unsettled()).toEqual([[US, 'CN', 'WHITE', 'no_right', [US]], [OLD, 'KR', 'WHITE', 'no_right', [US]]]);
+  });
+
+  describe('同一件有几条查册', () => {
+    beforeEach(() => importLibrary(db, readLibrary(DEMO)).then(() => {}));
+    it('结论相同的照常生效，不重复列出；修改后只留一条', async () => {
+      await add(OLD, 'US', { checkedOn: '2026-12-21', queryRef: 'Q-OLD' });
+      await add(US, 'US');
+      expect(await expired()).toEqual([[US, 'US', '客户查册失效']]);
+      expect(await right(US, 'US')).toMatchObject({ customer: { docId: US }, others: [{ queryRef: 'Q-OLD' }] });
+      expect(await unsettled()).toEqual([]);
+      await put(US, 'US', { statusLight: 'RED' });
+      expect((await rows()).map((r) => [r.docId, r.statusLight])).toEqual([[US, 'RED']]);
+    });
+    it.each([['WHITE', 'RED'], ['RED', 'WHITE'], ['YELLOW', 'WHITE']] as const)('新编号“%s”、旧编号“%s”：显示黄灯，两条都列出，撤销一条后按另一条', async (now, before) => {
+      await add(US, 'US', { statusLight: now });
+      await add(OLD, 'US', { statusLight: before });
+      expect(await lights(US, 'US')).toEqual(['YELLOW', '查册结论不一致', true]);
+      expect(await expired()).toEqual([]);
+      expect((await get('patents', `patents?${slot}&countries=US`)).families.flatMap((f) => f.patents.map((p) => p.reason))).toEqual(['查册结论不一致']);
+      expect(new Set(await unsettled())).toEqual(new Set([[US, 'US', now, 'disagree', [US]], [OLD, 'US', before, 'disagree', [US]]]));
+      // 两人各撤一条，只有先到的成功，不会两条都没了
+      expect((await Promise.all([revoke(US, 'US'), revoke(OLD, 'US')])).map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(await rows()).toHaveLength(1);
+      expect(await unsettled()).toEqual([]);
+      expect((await right(US, 'US')).conflict).toBe(false);
+    });
+    it('都是旧编号登记的（原来分开的记录并成一件），也不猜；在专利页撤销时一起撤销', async () => {
+      await alsoIn(US, 'US9000001A1');
+      await add(OLD, 'US');
+      await add('US9000001A1', 'US', { statusLight: 'RED' });
+      expect(await lights(US, 'US')).toEqual(['YELLOW', '查册结论不一致', true]);
+      expect((await call('DELETE', `patents/${US}/customer-checks/US`, {})).status).toBe(200);
+      expect(await rows()).toEqual([]);
+      expect(await lights(US, 'US')).toEqual(['RED', '已授权有效', false]);
+    });
+  });
+
+  describe('对应到多件或对应不上', () => {
+    beforeEach(async () => {
+      await numbered({}, verified(KR, 'WHITE'));
+      await alsoIn(KR, OLD);
+    });
+    it('查得“失效”的不带来白灯；在专利页重新登记后，撤销旧的一条', async () => {
+      await add(OLD, 'US');
+      expect(await lights(US, 'US')).toEqual(['RED', '已授权有效', false]);
+      expect((await right(US, 'US')).shared.map((c) => c.docId)).toEqual([OLD]);
+      // 另一件在美国没有法律状态，也算对应到多件
+      expect(await unsettled()).toEqual([[OLD, 'US', 'WHITE', 'several', [KR, US]]]);
+      // 专利页上没有可以撤销的，也不动这一条
+      expect((await call('DELETE', `patents/${US}/customer-checks/US`, {})).status).toBe(404);
+      await put(US, 'US');
+      expect((await rows()).map((r) => r.docId)).toEqual([US, OLD]);
+      expect(await lights(US, 'US')).toEqual(['WHITE', '客户查册失效', false]);
+      expect((await revoke(OLD, 'US')).status).toBe(200);
+      expect((await rows()).map((r) => r.docId)).toEqual([US]);
+    });
+    it.each(['RED', 'YELLOW'] as const)('查得“%s”的，涉及的专利本来是白灯时改显示黄灯', async (statusLight) => {
+      expect(await expired()).toEqual([[KR, 'KR', '已查册失效']]);
+      await add(OLD, 'KR', { statusLight });
+      expect(await lights(KR, 'KR')).toEqual(['YELLOW', '查册结论不一致', true]);
+      expect(await expired()).toEqual([]);
+      await revoke(OLD, 'KR');
+      expect(await expired()).toEqual([[KR, 'KR', '已查册失效']]);
+    });
+    it('专利已移出的列出来，撤销后不再列；专利又回来的重新生效', async () => {
+      await add('US-REMOVED', 'US');
+      expect(await unsettled()).toEqual([['US-REMOVED', 'US', 'WHITE', 'removed', []]]);
+      await numbered({ [US]: 'US-REMOVED' });
+      expect(await lights('US-REMOVED', 'US')).toEqual(['WHITE', '客户查册失效', false]);
+      expect(await unsettled()).toEqual([]);
+      // 没有刷新的页面还列着它
+      expect(await revoke('US-REMOVED', 'US')).toEqual({ status: 409, body: { message: '这条查册已经处理过，请刷新页面' } });
+      await importLibrary(db, readLibrary(DEMO));
+      expect((await revoke('US-REMOVED', 'US')).status).toBe(200);
+      expect(await unsettled()).toEqual([]);
+      expect((await revoke('US-REMOVED', 'US')).status).toBe(404);
+    });
+  });
 });

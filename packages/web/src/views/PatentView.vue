@@ -29,12 +29,13 @@ const openOthers = computed(() => !claim.value || others.value.some((c) => c.cla
 
 type Right = Api['patent']['rights'][number];
 type Group = Right & { countries: string[] };
+type Check = NonNullable<Right['customer']>;
+const checkKey = (c: Check) => [c.statusLight, c.registerName, c.queryRef, c.checkedBy, c.checkedOn, c.note];
 /** 灯号、原因、到期日、备注和两方的查册结论都相同的国家合成一行 */
 const groups = computed(() => {
   const map = new Map<string, Group>();
   for (const r of data.value?.rights ?? []) {
-    const c = r.customer;
-    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn, r.product, c && [c.statusLight, c.registerName, c.queryRef, c.checkedBy, c.checkedOn, c.note]]);
+    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn, r.product, r.customer && checkKey(r.customer), r.others.map(checkKey), r.shared.map(checkKey)]);
     const group = map.get(key);
     if (group) group.countries.push(r.country);
     else map.set(key, { ...r, countries: [r.country] });
@@ -95,9 +96,9 @@ async function revoke(g: Group) {
           </div>
           <p v-if="g.note" class="muted">{{ g.note }}</p>
           <p v-if="g.checkedBy">{{ g.customer ? '产品方查册' : '官方查册' }}：<template v-if="g.customer">{{ g.product.reason }}　</template>{{ g.checkedBy }} {{ g.checkedOn }}</p>
-          <template v-if="g.customer">
-            <p>本公司查册：{{ CHECK_RESULT[g.customer.statusLight] }}　{{ g.customer.registerName }} <span class="mono">{{ g.customer.queryRef }}</span>　{{ g.customer.checkedBy }} {{ g.customer.checkedOn }}</p>
-            <p v-if="g.customer.note" class="muted">{{ g.customer.note }}</p>
+          <template v-for="c in [...(g.customer ? [g.customer] : []), ...g.others, ...g.shared]" :key="c.docId">
+            <p>本公司查册：{{ CHECK_RESULT[c.statusLight] }}　{{ c.registerName }} <span class="mono">{{ c.queryRef }}</span>　{{ c.checkedBy }} {{ c.checkedOn }}<template v-if="g.shared.includes(c)">　<RouterLink v-if="can('check')" to="/kb">对应到多件专利</RouterLink><template v-else>对应到多件专利</template></template></p>
+            <p v-if="c.note" class="muted">{{ c.note }}</p>
           </template>
           <p v-if="g.light === 'WHITE'" class="muted">仅排除本件专利权利，仍须核对同部位其他有效专利</p>
         </div>
