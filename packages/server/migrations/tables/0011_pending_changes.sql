@@ -1,0 +1,2 @@
+ALTER TABLE "error_reports" DROP CONSTRAINT "error_report_status_valid";--> statement-breakpoint
+ALTER TABLE "error_reports" ADD CONSTRAINT "error_report_status_valid" CHECK ("error_reports"."status" in ('open', 'corrected_pending', 'corrected', 'transferred', 'rejected'));

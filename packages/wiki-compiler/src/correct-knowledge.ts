@@ -1,16 +1,17 @@
-// 按报告的错误更正一条设计知识：只改结论和适用条件，检查通过后写入 records/ 并立即发布。
-// 改动先攒着、由平台负责人确认后再发布，由 P1-51 完成
+// 按报告的错误更正一条设计知识：只改结论和适用条件。先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入 records/
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { closeReport, type Db, getOpenReport, type Handler, schema, UserError, withFetchLock } from '@mech-design/server';
-import { type KnowledgeCorrection, type KnowledgeRecord, UNITS } from '@mech-design/shared';
+import { closeReport, type Db, getOpenReport, type Handler, pendingKnowledge, saveCorrection, schema, UserError } from '@mech-design/server';
+import { type ChangeOf, type ChangePayload, type KnowledgeCorrection, type KnowledgeRecord, UNITS } from '@mech-design/shared';
 import { eq } from 'drizzle-orm';
 import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
-import { commitRecords, mustPass } from './commit-records.ts';
+import { withRecords } from './commit-records.ts';
 import { type Changes, readGood } from './family-records.ts';
 import { knowledgeHash } from './content-hash.ts';
+import type { Library } from './library.ts';
+import { mustApply } from './publish-changes.ts';
 import { importLibrary } from './sync-index.ts';
 
 /** 单位的其他写法，按 NFKC 归一以后的样子 */
@@ -44,7 +45,7 @@ export function conflictingValue({ statement, value, unit }: Pick<KnowledgeRecor
 
 /** 没有核对过的不写这两行：改成 null 表示去掉，原来没有的写在核对人后面 */
 const REVIEW_LINES = ['reviewed_on', 'reviewed_hash'] as const;
-type Edits = Partial<Record<'statement' | 'conditions' | 'reviewed_by', string | null>> & Partial<Record<(typeof REVIEW_LINES)[number], string | null>>;
+type Edits = Partial<Record<'statement' | 'conditions' | 'severity' | 'reviewed_by', string | null>> & Partial<Record<(typeof REVIEW_LINES)[number], string | null>>;
 /** 只替换这一条里改动的几个值，其余文字、排版和注释都不动 */
 export function editKnowledge(source: string, recordId: string, changes: Edits, advice = '请直接修改记录，再选“已转去修改记录”'): string {
   const list = parseDocument(source).get('knowledge');
@@ -56,7 +57,8 @@ export function editKnowledge(source: string, recordId: string, changes: Edits, 
   };
   const { reviewed_on: _on, reviewed_hash: _hash, ...values } = changes;
   const spots: { from: number; to: number; text: string }[] = [];
-  const replace = ([from, to]: readonly number[], value: string | null) => spots.push({ from: from!, to: to!, text: JSON.stringify(value) + (source.slice(from, to).endsWith('\n') ? '\n' : '') });
+  // 没有写值的，前后要留空格
+  const replace = ([from, to]: readonly number[], value: string | null) => spots.push({ from: from!, to: to!, text: (source[from! - 1] === ':' ? ' ' : '') + JSON.stringify(value) + (source[to!] === '#' ? ' ' : '') + (source.slice(from, to).endsWith('\n') ? '\n' : '') });
   for (const [key, value] of Object.entries(values)) {
     const range = rangeOf(key);
     if (range) replace(range, value);
@@ -96,47 +98,59 @@ export function editKnowledge(source: string, recordId: string, changes: Edits, 
   return edited;
 }
 
-/** 更正并处理这条报错；没有这条报错时返回 null。检查不通过或发布失败时，文件、门户和报错都不变；还原不了，或不知道有没有发布的，如实说明 */
-export async function correctKnowledge({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<object | null> {
-  return withFetchLock(db, async (alive) => {
+type Texts = Pick<ChangePayload['correction'], 'statement' | 'conditions'>;
+/** 改后的整条。内容变了，以前的核对不再算数 */
+export const corrected = (record: KnowledgeRecord, { statement, conditions }: Texts): KnowledgeRecord => {
+  const { reviewed_on: _on, reviewed_hash: _hash, ...rest } = record;
+  return { ...rest, ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }), reviewed_by: null };
+};
+
+export function applyCorrection(root: string, library: Library, { target, payload: { statement, conditions }, baseHash }: Omit<ChangeOf<'correction'>, 'id'>): Changes {
+  const entry = library.knowledge.find((k) => k.record.record_id === target);
+  if (!entry) throw new UserError(`${target} 已经移除`);
+  if (knowledgeHash(library, entry.record) !== baseHash) throw new UserError('更正以后，记录里的内容又变了');
+  return new Map([[entry.where, editKnowledge(readFileSync(join(root, entry.where), 'utf8'), target, {
+    ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }), reviewed_by: null, reviewed_on: null, reviewed_hash: null,
+  })]]);
+}
+
+/** 记录里的一条设计知识，内容须与门户上的相同；没有时返回 null。文件改过而没有发布的，先发布，请人看过再来 */
+export async function publishedEntry(db: Db, root: string, recordId: string, action: string) {
+  const library = readGood(root);
+  const record = library.knowledge.find((k) => k.record.record_id === recordId)?.record;
+  const [published] = await db.select({ contentHash: schema.designKnowledge.contentHash }).from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, recordId));
+  if (!record || !published) return null;
+  const hash = knowledgeHash(library, record);
+  if (hash === published.contentHash) return { library, record, hash };
+  await importLibrary(db, library);
+  throw new UserError(`记录文件里的这条知识已经改过，刚刚才发布。请刷新页面，核对后再${action}`);
+}
+
+/** 更正并处理这条报错，存为待发布的改动；没有这条报错时返回 null。同一条已有待发布的更正时，以这次为准；voided 表示以前的审定已作废 */
+export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<{ voided: boolean } | null> =>
+  withRecords({ db, root }, async () => {
     const report = await getOpenReport(db, reportId);
     if (!report) return null;
     if (report.targetType !== 'knowledge') throw new UserError('这里只能更正设计知识，其他内容请直接修改记录');
-    const library = readGood(root);
-    const entry = library.knowledge.find((k) => k.record.record_id === report.targetId);
-    const [published] = await db.select({ contentHash: schema.designKnowledge.contentHash }).from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, report.targetId));
-    if (!entry || !published) throw new UserError(`${report.targetId} 已经移除，不能更正`);
-    const { where, record } = entry;
-    const same = (key: 'statement' | 'conditions') => record[key].trim() === input[key];
-
-    const changes: Changes = new Map();
-    if (knowledgeHash(library, record) !== published.contentHash) {
-      // 文件已改而没有发布：要么是上次写好文件后中断了，要么有人直接改了文件
-      if (!(same('statement') && same('conditions') && record.reviewed_by === null && !record.reviewed_on)) {
-        await importLibrary(db, library);
-        throw new UserError('记录文件里的这条知识已经改过，刚刚才发布。请刷新页面，核对后再更正');
-      }
-    } else {
-      if (published.contentHash !== input.contentHash) throw new UserError('这条知识刚刚改过，没有保存。请刷新页面，核对后再更正');
-      if (same('statement') && same('conditions')) throw new UserError('结论和适用条件都没有改动，没有保存');
-      const conflict = same('statement') ? undefined : conflictingValue(record, input.statement);
-      if (conflict) throw new UserError(`这条知识另记有数值 ${record.value}${record.unit === '1' ? '' : ` ${record.unit}`}，结论里不能新写其他数（${conflict}）。请直接修改记录，再选“已转去修改记录”`);
-      changes.set(where, editKnowledge(readFileSync(join(root, where), 'utf8'), report.targetId, {
-        ...(same('statement') ? {} : { statement: input.statement }),
-        ...(same('conditions') ? {} : { conditions: input.conditions }),
-        // 内容变了，以前的核对不再算数
-        reviewed_by: null,
-        reviewed_on: null,
-        reviewed_hash: null,
-      }));
-      mustPass(root, changes);
-    }
-
-    // 发布与处理结果一起生效；先占住这条报错，别人正在处理时不动文件
-    return commitRecords({ db, root, alive }, changes, {
-      settle: (tx) => closeReport(tx, reportId, 'corrected', input.note, handler),
-      settled: async (tx) => (await tx.select({ status: schema.errorReports.status }).from(schema.errorReports).where(eq(schema.errorReports.id, reportId)))[0]?.status === 'corrected',
-      words: { action: '更正', untouched: '记录和报错都没有改动', still: '，报错仍待处理', also: '和这条报错' },
+    const { targetId } = report;
+    const found = await publishedEntry(db, root, targetId, '更正');
+    if (!found) throw new UserError(`${targetId} 已经移除，不能更正`);
+    const { library, record, hash } = found;
+    const { correction } = await pendingKnowledge(db, targetId);
+    if (correction && correction.baseHash !== hash) throw new UserError('上次更正以后，记录里的内容又变了，没有保存。请先在“发布更新”页撤回原来的更正，再重新更正');
+    if ((correction?.payload.hash ?? hash) !== input.contentHash) throw new UserError('这条知识刚刚改过，没有保存。请刷新页面，核对后再更正');
+    /** 与 from 不同的几栏 */
+    const changed = (from: KnowledgeRecord): Texts => ({ ...(from.statement.trim() === input.statement ? {} : { statement: input.statement }), ...(from.conditions.trim() === input.conditions ? {} : { conditions: input.conditions }) });
+    if (!Object.keys(changed(correction ? corrected(record, correction.payload) : record)).length) throw new UserError('结论和适用条件都没有改动，没有保存');
+    const texts = changed(record);
+    if (!Object.keys(texts).length) throw new UserError('与门户上现在的内容相同，没有保存。不用更正的，请在“发布更新”页撤回原来的更正');
+    const conflict = texts.statement === undefined ? undefined : conflictingValue(record, texts.statement);
+    if (conflict) throw new UserError(`这条知识另记有数值 ${record.value}${record.unit === '1' ? '' : ` ${record.unit}`}，结论里不能新写其他数（${conflict}）。请直接修改记录，再选“已转去修改记录”`);
+    const change = { kind: 'correction' as const, target: targetId, title: record.statement, payload: { ...texts, hash: knowledgeHash(library, corrected(record, texts)), reports: [reportId] }, baseHash: hash, ...handler };
+    mustApply(library, [change]);
+    return db.transaction(async (tx) => {
+      const voided = await saveCorrection(tx, change, correction?.id);
+      // 别人刚刚处理了这条报错时抛错，更正也不存
+      return (await closeReport(tx, reportId, 'corrected_pending', input.note, handler)) && { voided };
     });
   });
-}

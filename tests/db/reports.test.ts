@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Api, buildApp, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
-import { correctKnowledge, importLibrary, knowledgeHash, readLibrary } from '@mech-design/wiki-compiler';
+import { correctKnowledge, importLibrary, knowledgeHash, publishChanges, readLibrary, withRecords } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -34,11 +34,13 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   copy = new Copy();
+  await db.delete(collectionSchema.recordsCommits);
+  await db.delete(collectionSchema.recordChanges);
   await db.delete(schema.errorReports);
   await db.delete(schema.domainOverrides);
   await importLibrary(db, readLibrary(copy.root));
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler) });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')) } });
 });
 afterEach(async () => {
   await app.close();
@@ -67,11 +69,17 @@ const queue = () => get('reportsToHandle', 'reports/handling', 'platform_lead');
 const text = (file = BASICS) => readFileSync(copy.path(file), 'utf8');
 const known = async (id: string) => (await db.select().from(schema.designKnowledge)).find((k) => k.recordId === id)!;
 /** 按“处理报错”页打开时看到的内容提交更正 */
-const correct = async (reportId: number, change: object = {}) => {
+const propose = async (reportId: number, change: object = {}) => {
   const { knowledge } = (await queue()).reports.find((r) => r.id === reportId)!.target!;
   return call('platform_lead', 'PUT', `reports/${reportId}/correction`, { statement: knowledge!.statement, conditions: knowledge!.conditions, contentHash: knowledge!.contentHash, note: '已核实', ...change });
 };
-const everything = async () => [text(), await db.select().from(schema.designKnowledge).orderBy(schema.designKnowledge.recordId), await db.select().from(schema.errorReports)];
+const publish = async () => call('platform_lead', 'POST', 'changes/publish', { checksum: (await get('changes', 'changes', 'platform_lead')).checksum });
+/** 更正并发布 */
+const correct = async (reportId: number, change: object = {}) => {
+  const proposed = await propose(reportId, change);
+  return proposed.status === 200 ? publish() : proposed;
+};
+const everything = async () => [text(), await db.select().from(schema.designKnowledge).orderBy(schema.designKnowledge.recordId), await db.select().from(schema.errorReports), await db.select().from(collectionSchema.recordChanges)];
 /** 不成功时，文件、门户和报错都不变 */
 const refused = async (run: () => Promise<{ status: number; body: { message?: string } }>, message: string, status = 400) => {
   const before = await everything();
@@ -138,10 +146,10 @@ describe('处理', () => {
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     const { id } = await report(FAILURE);
     const before = text();
-    const mixed = await Promise.all([correct(id, { statement: '更正后的结论' }), reply(id)]);
+    const mixed = await Promise.all([propose(id, { statement: '更正后的结论' }), reply(id)]);
     expect(mixed.map((r) => r.status).sort()).toEqual([200, 409]);
     const corrected = mixed[0]!.status === 200;
-    expect([text() !== before, (await known(FAILURE)).statement === '更正后的结论', (await get('reports', 'reports'))[0]!.status === 'corrected']).toEqual([corrected, corrected, corrected]);
+    expect([text(), (await get('changes', 'changes', 'platform_lead')).changes.length, (await get('reports', 'reports'))[0]!.status]).toEqual([before, corrected ? 1 : 0, corrected ? 'corrected_pending' : 'rejected']);
     await refused(() => reply(id), '已由测试账号处理', 409);
   });
   it('报告后内容改过的有提示，只是核对过的不算；已移除的也照常列出', async () => {
@@ -195,34 +203,26 @@ describe('专利由公开号改用申请号作编号后', () => {
 });
 
 describe('更正设计知识', () => {
-  it('保存后立即生效：只改那几处文字，清掉核对人，报错标为已更正', async () => {
+  it('发布后生效：只改那几处文字，清掉核对人，报错标为已更正', async () => {
     copy.write(BASICS, text().replace(`statement: "${FAILURE_TEXT}"`, `statement: "${FAILURE_TEXT}"   # 注释`).replace(/reviewed_by: null\n$/, 'reviewed_by: "示例核对人"  # 核对\n'));
     await importLibrary(db, readLibrary(copy.root));
     const { id } = await report(FAILURE);
     const before = text();
-    expect(await correct(id, { statement: '销轴磨损后，页板会下垂' })).toEqual({ status: 200, body: {} });
+    expect(await correct(id, { statement: '销轴磨损后，页板会下垂' })).toEqual({ status: 200, body: { version: expect.any(Number) } });
     expect(text()).toBe(before.replace(FAILURE_TEXT, '销轴磨损后，页板会下垂').replace('"示例核对人"', 'null'));
     expect((await get('knowledge', 'knowledge')).find((k) => k.recordId === FAILURE)).toMatchObject({ statement: '销轴磨损后，页板会下垂', conditions: '虚构示例', reviewedBy: null });
     expect((await get('reports', 'reports'))[0]).toMatchObject({ status: 'corrected', resolutionNote: '已核实', resolvedBy: '测试账号', resolvedOn: TODAY });
   });
-  it('核对日期一起清掉；上次写好文件后中断的，再保存一次就发布', async () => {
+  it('核对日期一起清掉', async () => {
     const library = readLibrary(copy.root);
     const hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === FAILURE)!.record);
     const signed = text().replace(/reviewed_by: null\n$/, `reviewed_by: "示例核对人"\n    reviewed_on: "2026-12-01"\n    reviewed_hash: "${hash}"\n`);
     copy.write(BASICS, signed);
     await importLibrary(db, readLibrary(copy.root));
     expect(await known(FAILURE)).toMatchObject({ reviewedBy: '示例核对人', reviewedOn: '2026-12-01' });
-    const { id } = await report(FAILURE);
-    const { knowledge } = (await queue()).reports[0]!.target!;
-    // 只有文件写好了，门户还是旧的
-    copy.write(BASICS, text().replace(FAILURE_TEXT, '新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
-    expect(await call('platform_lead', 'PUT', `reports/${id}/correction`, { statement: '新结论', conditions: knowledge!.conditions, contentHash: knowledge!.contentHash, note: '示例' })).toEqual({ status: 200, body: {} });
-    expect(await known(FAILURE)).toMatchObject({ statement: '新结论', reviewedBy: null, reviewedOn: null });
-
-    copy.write(BASICS, signed);
-    await importLibrary(db, readLibrary(copy.root));
     const again = await report(FAILURE);
     expect((await correct(again.id, { statement: '又一条新结论' })).status).toBe(200);
+    expect(await known(FAILURE)).toMatchObject({ statement: '又一条新结论', reviewedBy: null, reviewedOn: null });
     expect(text()).toBe(signed.replace(FAILURE_TEXT, '又一条新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
   });
   it('没有改动、结论与数值矛盾、内容刚被改过、不是设计知识时拒绝', async () => {
@@ -245,18 +245,19 @@ describe('更正设计知识', () => {
   });
   it('发布失败时，文件、门户和报错都还原；排除后再保存就成功', async () => {
     const { id } = await report(FAILURE);
+    await propose(id, { statement: '新结论' });
     await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
       create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await refused(() => correct(id, { statement: '新结论' }), '没有发布成功，记录已还原，报错仍待处理');
+      await refused(publish, '没有发布成功，记录已还原，改动仍待发布');
     } finally {
       quiet.mockRestore();
       await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
     }
-    expect((await correct(id, { statement: '新结论' })).status).toBe(200);
+    expect((await publish()).status).toBe(200);
   });
-  /** 更正的事务结束后再出错：提交了却没收到确认，或没有提交成；reachable 为 false 时，之后一直连不上 */
+  /** 发布的事务结束后再出错：提交了却没收到确认，或没有提交成；reachable 为 false 时，之后一直连不上 */
   const interrupt = (commits: boolean, reachable = true) => {
     const original = db.transaction.bind(db);
     let broken = false;
@@ -301,24 +302,29 @@ describe('更正设计知识', () => {
   });
   it('提交时出错、确认没有提交的，还原文件', async () => {
     const { id } = await report(FAILURE);
+    await propose(id, { statement: '新结论' });
     const spy = interrupt(false);
     try {
-      await quietly(() => refused(() => correct(id, { statement: '新结论' }), '没有发布成功，记录已还原'));
+      await quietly(() => refused(publish, '没有发布成功，记录已还原'));
     } finally {
       spy.mockRestore();
     }
   });
   it('连不上数据库、不知道有没有提交的，保留新文件并如实说明', async () => {
     const { id } = await report(FAILURE);
-    const { knowledge } = (await queue()).reports[0]!.target!;
+    await propose(id, { statement: '新结论' });
+    const { checksum } = await get('changes', 'changes', 'platform_lead');
     const spy = interrupt(true, false);
     try {
-      const { result, logged } = await quietly(() => call('platform_lead', 'PUT', `reports/${id}/correction`, { statement: '新结论', conditions: knowledge!.conditions, contentHash: knowledge!.contentHash, note: '示例' }));
-      expect(result).toEqual({ status: 400, body: { message: expect.stringMatching(/不知道这次更正有没有发布。.*basics\.yaml 里已是新内容，没有还原/) } });
+      const { result, logged } = await quietly(() => call('platform_lead', 'POST', 'changes/publish', { checksum }));
+      expect(result).toEqual({ status: 400, body: { message: expect.stringContaining('不知道这次发布有没有生效') } });
       expect(logged).toMatch(/模拟连接中断[^]*模拟仍连不上/);
     } finally {
       spy.mockRestore();
     }
+    // 其实已经生效：恢复连接后，页面和文件都是新内容，下次操作不会还原
+    expect([(await get('reports', 'reports'))[0]!.status, (await known(FAILURE)).statement]).toEqual(['corrected', '新结论']);
+    await withRecords({ db, root: copy.root }, async () => {});
     expect(text()).toContain('新结论');
   });
   it('发布失败后文件也还原不了的，写明是哪个文件，两个错误都记下', async () => {
@@ -336,23 +342,23 @@ describe('更正设计知识', () => {
     });
     try {
       const { result, logged } = await quietly(() => correct(id, { statement: '新结论' }));
-      expect(result.body.message).toContain(`报错仍待处理，但 ${BASICS} 没能还原`);
+      expect(result.body.message).toContain(`改动仍待发布，但 ${BASICS} 没能还原`);
       expect(result.body.message).not.toContain('已还原');
       expect(logged).toMatch(/模拟[^]*写入记录失败/);
     } finally {
       spy.mockRestore();
     }
-    expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, FAILURE_TEXT, 'open']);
+    expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, FAILURE_TEXT, 'corrected_pending']);
+    // 能写了，下次操作先还原
+    rmSync(copy.path(`${BASICS}.part`), { recursive: true });
+    await withRecords({ db, root: copy.root }, async () => {});
+    expect(text()).not.toContain('新结论');
   });
-  it('上次写好文件后中断的，再保存一次就补上；文件被别人改过的，发布后请人重新核对', async () => {
+  it('文件改过而没有发布的，发布后请人重新核对', async () => {
     const { id } = await report(FAILURE);
-    const original = text();
-    copy.write(BASICS, original.replace(FAILURE_TEXT, '别人改的'));
-    expect((await correct(id, { statement: '新结论' })).body.message).toContain('刚刚才发布');
+    copy.write(BASICS, text().replace(FAILURE_TEXT, '别人改的'));
+    expect((await propose(id, { statement: '新结论' })).body.message).toContain('刚刚才发布');
     expect([(await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual(['别人改的', 'open']);
-    copy.write(BASICS, original.replace(FAILURE_TEXT, '新结论'));
-    expect((await correct(id, { statement: '新结论' })).status).toBe(200);
-    expect([(await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual(['新结论', 'corrected']);
   });
 });
 

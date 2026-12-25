@@ -1,3 +1,4 @@
+export * from './approve-knowledge.ts';
 export * from './check.ts';
 export * from './claim-tree-parser.ts';
 export * from './library.ts';
@@ -12,6 +13,7 @@ export * from './patent-number.ts';
 export * from './fetch-family.ts';
 export * from './jobs.ts';
 export * from './legal-status.ts';
+export * from './publish-changes.ts';
 export * from './resolve-term.ts';
 export * from './review.ts';
 export * from './verbatim-claim-auditor.ts';

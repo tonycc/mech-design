@@ -1,6 +1,6 @@
 import { REPORT_STATUSES, REPORT_TARGETS, ROLES, STATUS_LIGHTS } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { type AnyPgColumn, check, date, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 客户自己的数据：导入知识包不读也不写这些表，也不加指向知识表的外键，知识包删掉某件专利后这里照样保留
@@ -80,7 +80,10 @@ export const customerRegisterChecks = pgTable(
     checkedBy: text('checked_by').notNull(),
     checkedOn: date('checked_on').notNull(),
     note: text('note'),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 登记或修改时这件专利的全部公开号，用来判断后来有没有新的公开文本。以前登记的没有记，为空 */
+    publications: jsonb('publications').$type<string[]>(),
+    /** 按数据库的原文读出，不转成日期：核对有没有被别人改过时，毫秒以下也要相同 */
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.docId, t.country] }),

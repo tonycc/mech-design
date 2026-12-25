@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { isReviewed } from '@mech-design/shared/review-state';
+import ApproveKnowledge from '../components/ApproveKnowledge.vue';
 import GapAlert from '../components/GapAlert.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
@@ -37,7 +39,8 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
-      <ReportError :target-id="data.structure.recordId" :label="data.structure.statement" />
+      <p class="muted">{{ isReviewed(data.structure) ? `${data.structure.reviewedBy} 已审定 ${data.structure.reviewedOn}` : '研发负责人未审定' }}</p>
+      <ReportError :target-id="data.structure.recordId" :label="data.structure.statement"><ApproveKnowledge :item="data.structure" /></ReportError>
       <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
       <ScopeBar v-if="choosing" />
       <GapAlert v-if="data.unplaced" :countries="[]" :unplaced="data.unplaced" />

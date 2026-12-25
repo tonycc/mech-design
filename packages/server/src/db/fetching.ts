@@ -73,18 +73,6 @@ export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promi
   }
 }
 
-/** 等别的操作让出抓取锁，每秒试一次，次数用完仍抛出 BusyError */
-export async function waitForFetchLock<T>(db: Db, run: (alive: () => void) => Promise<T>, tries: number): Promise<T> {
-  for (let n = 1; ; n++) {
-    try {
-      return await withFetchLock(db, run);
-    } catch (e) {
-      if (!(e instanceof BusyError) || n >= tries) throw e;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-  }
-}
-
 /** 占住一个任务，让出抓取锁以后别的操作不会把它当作中断。须在占着抓取锁时调用；进程退出后自动放开。锁随连接断开而失效，失效后 alive 抛错 */
 export async function holdJob(db: Db, jobId: number): Promise<{ alive: () => void; release: () => Promise<void> }> {
   const client = await (db as Db & { $client: Pool }).$client.connect();

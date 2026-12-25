@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  attachUploadJob, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError, waitForFetchLock,
+  attachUploadJob, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
 } from '@mech-design/server';
 import { formatFromName, isDocumentKind, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
+import { withRecords } from '../commit-records.ts';
 import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
 import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
 import { type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf } from '../fetch-family.ts';
@@ -67,8 +68,8 @@ export interface UploadResult {
   jobId: number | null;
 }
 
-/** 抓取锁被占用时最多试几次，每次隔一秒。同时上传的几份依次保存 */
-const LOCK_TRIES = 10;
+/** 抓取锁被占用时最多等多久。同时上传的几份依次保存 */
+const WAIT_MS = 10_000;
 
 /** 上传文件或登记非专利出处。同一文件按 SHA-256 去重；非专利登记出处立即发布，其中论文、标准和手册排队拆成单条结论；专利原件排队走专利流程 */
 export async function uploadFile(
@@ -161,7 +162,7 @@ export async function uploadFile(
   }
 
   // 非专利文件或链接：登记出处到 records/knowledge/references.yaml 并立即发布
-  return waitForFetchLock(db, async (alive) => {
+  return withRecords({ db, root }, async (alive) => {
     const library = readGood(root);
     if (!library.vocabularies.has(input.domain)) throw new UserError(`没有品类 ${input.domain}`);
     if (sha256) {
@@ -236,7 +237,7 @@ export async function uploadFile(
       throw new UserError('文件与出处已保存，但未能发布到门户。请排除报错后运行 pnpm records:import');
     }
     return { upload, jobId: upload.jobId };
-  }, LOCK_TRIES);
+  }, WAIT_MS);
 }
 
 export interface IngestUploadResult {

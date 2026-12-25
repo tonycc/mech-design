@@ -30,7 +30,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, ingest_jobs, job_logs, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, record_changes, releases, ingest_jobs, job_logs, model_settings, model_steps restart identity cascade`);
   copy = new Copy();
   model = new DocumentModel();
   await importLibrary(db, readLibrary(copy.root));
@@ -265,7 +265,7 @@ it('同一文件重复上传不再处理；并发上传两份都处理，编号�
   expect(a.upload.refId).not.toBe(b.upload.refId);
   await expect(upload(buildTestPdf([page('Wear limit is 0.2 mm')]), 'again.pdf', '甲册')).rejects.toThrow('已有同一文件');
   expect(await db.select().from(c.ingestJobs)).toHaveLength(2);
-  await Promise.allSettled([runNext(options({ lockTries: 10 })), runNext(options({ lockTries: 10 }))]);
+  await Promise.allSettled([runNext(options({ waitMs: 10_000 })), runNext(options({ waitMs: 10_000 }))]);
   while (await runNext(options())) { /* 还在排队的 */ }
   const ids = [...published(a.upload.refId!), ...published(b.upload.refId!)].map((r) => r.record_id);
   expect(new Set(ids).size).toBe(2);
@@ -300,7 +300,7 @@ it('写入时一直等不到锁：放回队列，下次直接发布', async () =
     if (step === 'terms') await new Promise<void>((taken) => { holding = withFetchLock(db, () => { taken(); return new Promise<void>((r) => { free = r; }); }); });
     return undefined;
   };
-  await expect(runNext(options({ lockTries: 1 }))).rejects.toThrow(BusyError);
+  await expect(runNext(options({ waitMs: 1000 }))).rejects.toThrow(BusyError);
   free();
   await holding;
   expect((await job(jobId!)).state).toBe('queued');

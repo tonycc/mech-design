@@ -37,7 +37,7 @@ const webRoot = mkdtempSync(join(tmpdir(), 'mech-web-'));
 const refuse = () => Promise.reject(new Error('不应调用'));
 /** 打开全部可选功能，免得漏掉路由 */
 const fullApp = (on: Db) => buildApp({
-  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, modelSecret: undefined,
+  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, publisher: { approve: refuse, publish: refuse, withdraw: refuse }, modelSecret: undefined,
 });
 
 beforeAll(async () => {
@@ -93,9 +93,11 @@ const EXPECTED: Record<string, readonly Role[] | 'public'> = {
   'GET /api/session': ALL, 'POST /api/logout': ALL, 'PUT /api/session/password': ALL,
   'GET /api/catalog': ALL, 'GET /api/knowledge': ALL, 'GET /api/slot': ALL, 'GET /api/structures/:id': ALL, 'GET /api/patents': ALL, 'GET /api/patents/expired': ALL,
   'GET /api/patents/:id': ALL, 'GET /api/families/:id': ALL, 'GET /api/status': ALL, 'GET /api/search': ALL, 'GET /api/failures': ALL,
-  'PUT /api/patents/:id/customer-checks/:country': ['rd_lead'], 'DELETE /api/patents/:id/customer-checks/:country': ['rd_lead'],
+  'POST /api/patents/:id/customer-checks/:country': ['rd_lead'], 'PUT /api/customer-checks/:id/:country': ['rd_lead'], 'DELETE /api/customer-checks/:id/:country': ['rd_lead'],
+  'GET /api/customer-checks/unsettled': ['rd_lead'], 'DELETE /api/customer-checks/unsettled/:id/:country': ['rd_lead'],
   'GET /api/reports': ALL, 'POST /api/reports': ALL, 'GET /api/reports/handling': LEAD, 'PUT /api/reports/:id': LEAD, 'PUT /api/reports/:id/correction': LEAD,
-  'PUT /api/knowledge/:id/state': ['rd_lead'],
+  'PUT /api/knowledge/:id/state': ['rd_lead'], 'GET /api/approvals': ['rd_lead'], 'GET /api/approvals/:id': ['rd_lead'], 'PUT /api/knowledge/:id/approval': ['rd_lead'],
+  'GET /api/changes': LEAD, 'POST /api/changes/publish': LEAD, 'DELETE /api/changes/:id': LEAD,
   'GET /api/accounts': LEAD, 'POST /api/accounts': LEAD, 'PUT /api/accounts/:id/state': LEAD, 'PUT /api/accounts/:id/password': LEAD,
   'GET /api/data-sources': LEAD, 'PUT /api/data-sources/:id': LEAD,
   'GET /api/models': LEAD, 'POST /api/models': LEAD, 'PUT /api/models/:id': LEAD, 'DELETE /api/models/:id': LEAD, 'POST /api/models/:id/test': LEAD,
@@ -311,10 +313,10 @@ describe('操作途中登录失效', () => {
     });
   }
   const account = { username: 'late', displayName: '示例', role: 'engineer' as const, password: 'long-enough' };
-  const check = { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: 'Q', checkedBy: '示例查册人', checkedOn: '2026-12-20' };
+  const check = { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: 'Q', checkedBy: '示例查册人', checkedOn: '2026-12-20', publications: ['KR900000002B1'] };
   const targets: [string, Role, Method, string, object, () => Promise<unknown[]>][] = [
     ['新增账号', 'platform_lead', 'POST', 'accounts', account, () => db.select().from(users).where(eq(users.username, 'late'))],
-    ['登记查册', 'rd_lead', 'PUT', 'patents/KR1020900000002/customer-checks/KR', check, () => db.select().from(schema.customerRegisterChecks)],
+    ['登记查册', 'rd_lead', 'POST', 'patents/KR1020900000002/customer-checks/KR', check, () => db.select().from(schema.customerRegisterChecks)],
   ];
   it.each(targets)('%s：内容还没传完时登录失效，返回 401，不写入', async (_name, role, method, path, payload, written) => {
     expect(await slowly((await as(role)).cookie(), method, path, payload, () => db.delete(userSessions))).toBe(401);

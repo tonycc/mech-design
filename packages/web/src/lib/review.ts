@@ -6,6 +6,9 @@ import { catalog } from './state.ts';
 /** 只有产品方环境的平台负责人能处理 */
 export const canReview = computed(() => Boolean(catalog.value?.collection) && can('manage'));
 
+/** 只有产品方环境的研发负责人能审定 */
+export const canApprove = computed(() => Boolean(catalog.value?.collection) && can('approve'));
+
 /** 一次只做一项；失败的原因留在 failure 里。confirm 为空时直接做 */
 export function useAction() {
   const busy = ref(false);

@@ -1,0 +1,1 @@
+ALTER TABLE "customer_register_checks" ADD COLUMN "publications" jsonb;

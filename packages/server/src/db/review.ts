@@ -82,9 +82,6 @@ export async function logHandled(tx: Pick<Tx, 'insert'>, action: ReviewAction, {
   const [row] = await tx.insert(reviewItems).values({ action, target, title, detail: detail ?? null, handledBy: by, handledOn: on }).returning({ id: reviewItems.id });
   return row!.id;
 }
-/** 这一条是不是已经这样处理了；只看有没有处理过，会把别人的处理当成自己的 */
-export const wasHandled = async (tx: Pick<Tx, '$count'>, id: number, action: ReviewAction, target?: string) =>
-  (await tx.$count(reviewItems, and(eq(reviewItems.id, id), eq(reviewItems.action, action), target === undefined ? undefined : eq(reviewItems.target, target)))) > 0;
 
 /** 单条结论没有通过检查时存下来，等人修改或不收录 */
 export async function holdConclusion(db: Pick<Db, 'insert'>, reason: string, input: ConclusionDraft): Promise<number> {

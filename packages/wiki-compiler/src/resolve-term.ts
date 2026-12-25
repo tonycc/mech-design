@@ -1,13 +1,14 @@
-// 处理候选用语：转为正式用语，或并入已有用语。改动写入 records/ 所在的仓库并发布
+// 处理候选用语：转为正式用语，或并入已有用语。先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入 records/
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, schema, UserError, withFetchLock } from '@mech-design/server';
-import { narrowerTerms, normalizeSearch, type PatentRecord, type StructureTerm, type TermDecision } from '@mech-design/shared';
+import { type Db, type Handler, pendingChanges, saveTermChange, schema, UserError } from '@mech-design/server';
+import { type ChangeOf, narrowerTerms, normalizeSearch, type PatentRecord, recordHash, type StructureTerm, type TermDecision } from '@mech-design/shared';
 import { isMap, isSeq, parseDocument, Scalar, type YAMLMap, YAMLSeq } from 'yaml';
-import { checkLibrary } from './check.ts';
-import { type Changes, tryChanges, write } from './family-records.ts';
-import { COMMON, type Library, readLibrary } from './library.ts';
+import { withRecords } from './commit-records.ts';
+import { type Changes, readGood } from './family-records.ts';
+import { COMMON, type Library } from './library.ts';
+import { mustApply } from './publish-changes.ts';
 import { importLibrary } from './sync-index.ts';
 
 const termsFile = (packageId: string) => (packageId === COMMON ? 'common/structure_terms.yaml' : `domains/${packageId}/domain_schema.yaml`);
@@ -153,42 +154,44 @@ function planMerge(root: string, library: Library, candidate: { packageId: strin
   }
 }
 
-/** 全部合格才写入，写入后立即发布 */
-export async function resolveTerm({ db, root }: { db: Db; root: string }, id: string, { into }: TermDecision): Promise<void> {
-  await withFetchLock(db, async (alive) => {
-    const library = readLibrary(root);
-    const existing = checkLibrary(library).filter((i) => i.level === 'error');
-    const list = (issues: typeof existing) => issues.map((e) => `${e.where}  ${e.message}`).join('\n');
-    if (existing.length) throw new UserError(`现有记录有 ${existing.length} 处不合格，请先改好：\n${list(existing)}`);
-    const candidate = findTerm(library, id);
-    const publish = async () => {
-      try {
-        await importLibrary(db, readLibrary(root));
-      } catch (e) {
-        console.error(e);
-        throw new UserError('记录已改好，但没有发布。请排除启动门户的窗口里的报错，再保存一次，或运行 pnpm records:import');
-      }
-    };
-    if (!candidate?.term.candidate) {
-      // 库里还是候选，说明上次改好了记录却没能发布，这次补上
-      const waiting = (await db.select().from(schema.domainVocabularies)).flatMap((v) => v.structureTerms).find((t) => t.id === id && t.candidate);
-      if (!waiting) throw new UserError('这条候选用语已经处理过，请刷新页面');
-      await publish();
-      const same = into === null ? candidate !== undefined : !candidate && findTerm(library, into)?.term.synonyms.includes(waiting.name);
-      if (!same) throw new UserError('这条候选用语上次已按另一种方式处理，现已发布，请刷新页面查看');
-      return;
-    }
+const patentsOf = (library: Library) => library.families.flatMap((f) => f.patents);
+/** 复核对这条用语的疑问，各写明是哪个要件 */
+const doubtsOn = (library: Library, id: string) =>
+  patentsOf(library).flatMap(({ record }) => record.independent_claims.flatMap((c) => c.elements.flatMap((e) => (e.term_doubts ?? []).filter((d) => d.term === id).map((d) => `${record.doc_id} ${e.id} ${d.problem}`))));
+/** 处理时所依据的定义。目标的同义叫法会随其他并入增加，不算 */
+const termBase = (term: StructureTerm, target: StructureTerm | undefined) => recordHash([term, target ? [target.id, target.kind, target.name, target.includes] : null]);
 
-    const changes: Changes = new Map();
-    for (const { where, record } of library.families.flatMap((f) => f.patents)) {
-      if (record.independent_claims.some((c) => c.elements.some((e) => e.term_doubts?.some((d) => d.term === id)))) changes.set(where, dropDoubts(readFileSync(join(root, where), 'utf8'), id));
-    }
-    if (into === null) editTerm(root, changes, candidate.packageId, id, (map) => map.delete('candidate'));
-    else planMerge(root, library, candidate, into, changes);
-    const errors = tryChanges(root, changes);
-    if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${list(errors)}`);
-    alive();
-    write(root, changes);
-    await publish();
-  });
+export function applyTerm(root: string, library: Library, { target: id, payload: { into, doubts }, baseHash }: Omit<ChangeOf<'term'>, 'id'>): Changes {
+  const candidate = findTerm(library, id);
+  const target = into ? findTerm(library, into.id)?.term : undefined;
+  if (!candidate?.term.candidate) throw new UserError(candidate ? '已经是正式用语' : '候选用语已经不在，可能随重新拆解删去了');
+  const changes: Changes = new Map();
+  for (const { where, record } of patentsOf(library)) {
+    if (record.independent_claims.some((c) => c.elements.some((e) => e.term_doubts?.some((d) => d.term === id)))) changes.set(where, dropDoubts(readFileSync(join(root, where), 'utf8'), id));
+  }
+  if (into) planMerge(root, library, candidate, into.id, changes);
+  else editTerm(root, changes, candidate.packageId, id, (map) => map.delete('candidate'));
+  if (termBase(candidate.term, target) !== baseHash) throw new UserError('处理以后，用语的定义又变了');
+  // 处理后疑问就不再显示，没人看过的不能一起删掉
+  const unseen = doubtsOn(library, id).filter((d) => !doubts.includes(d));
+  if (unseen.length) throw new UserError(`处理以后，复核又有新的疑问：${unseen.join('；')}`);
+  return changes;
 }
+
+/** 存为待发布的改动 */
+export const resolveTerm = ({ db, root }: { db: Db; root: string }, id: string, { into }: TermDecision, handler: Handler): Promise<void> =>
+  withRecords({ db, root }, async () => {
+    const library = readGood(root);
+    const term = findTerm(library, id)?.term;
+    if (!term?.candidate) {
+      // 库里还是候选的，说明文件改过却没有发布，补上
+      if ((await db.select().from(schema.domainVocabularies)).some((v) => v.structureTerms.some((t) => t.id === id && t.candidate))) await importLibrary(db, library);
+      throw new UserError('这条候选用语已经处理过，请刷新页面');
+    }
+    if ((await pendingChanges(db)).some((c) => c.kind === 'term' && c.target === id)) throw new UserError(`“${term.name}”已经处理过，正等着发布，请刷新页面`);
+    const target = into === null ? undefined : findTerm(library, into)?.term;
+    if (into !== null && !target) throw new UserError('要并入的用语已不存在，请刷新后重试');
+    const change = { kind: 'term' as const, target: id, title: term.name, payload: { into: target ? { id: target.id, name: target.name } : null, doubts: doubtsOn(library, id) }, baseHash: termBase(term, target), ...handler };
+    mustApply(library, [change]);
+    await saveTermChange(db, change);
+  });

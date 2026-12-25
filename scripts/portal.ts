@@ -8,8 +8,8 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { BusyError, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE } from '@mech-design/server';
-import { checkLibrary, importLibrary, type JobOptions, readLibrary, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { BusyError, collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, SECRET_VARIABLE, UserError } from '@mech-design/server';
+import { addTerms, importRecords, type JobOptions, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { BACKGROUND_KINDS, type BackgroundKind, ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
@@ -84,6 +84,14 @@ async function demoDatabase(url: string): Promise<string> {
   return target.href;
 }
 
+/** 虚构品类另加一条候选用语，用来演示处理和发布 */
+function addDemoTerm(root: string) {
+  const file = 'domains/demo-hinge/records/patents/FAM-DEMO/US90000001.yaml';
+  const changes = new Map<string, string | null>([[file, readFileSync(join(root, file), 'utf8').replace('[pin_joins_leaves, tapered_pin_end]', '[pin_joins_leaves, conical_pin_tip]')]]);
+  addTerms(root, changes, 'demo-hinge', [{ id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', synonyms: [], includes: [], key: true }]);
+  for (const [path, content] of changes) writeFileSync(join(root, path), content!);
+}
+
 /** 导入是整体替换，所以把仓库里的品类和虚构品类放到一起，一次导入。页面上的改动也只写进这份副本，退出时删除 */
 function demoLibrary(): string {
   const merged = mkdtempSync(join(tmpdir(), 'mech-portal-'));
@@ -91,6 +99,7 @@ function demoLibrary(): string {
   for (const from of [ROOT, DEMO_LIBRARY]) {
     for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
   }
+  addDemoTerm(merged);
   return merged;
 }
 
@@ -108,22 +117,29 @@ const { db, close } = connect(url);
 await migrateAll(db, { collection: true });
 
 const libraryRoot = demo ? demoLibrary() : ROOT;
-const library = readLibrary(libraryRoot);
-const errors = checkLibrary(library).filter((i) => i.level === 'error');
-if (errors.length) {
-  console.error(`有 ${errors.length} 处不合格，没有导入：`);
-  for (const e of errors) console.error(`  ${e.where}  ${e.message}`);
+// 演示的副本每次重新生成，上次没有写完的不用还原
+if (demo) await db.delete(collectionSchema.recordsCommits);
+/** 没有导入的原因 */
+let problems: string[] = [];
+try {
+  const { issues, result } = await importRecords({ db, root: libraryRoot });
+  problems = issues.filter((i) => i.level === 'error').map((e) => `${e.where}  ${e.message}`);
+  if (result) console.log(`已导入：专利 ${result.written.patents} 件、设计知识与结构 ${result.written.knowledge} 条`);
+} catch (e) {
+  if (!(e instanceof UserError)) throw e;
+  problems = [e.message];
+}
+if (problems.length) {
+  console.error('没有导入：');
+  for (const p of problems) console.error(`  ${p}`);
   const kept = await db.select({ name: schema.domainVocabularies.name }).from(schema.domainVocabularies);
   // 旧版本导入的内容没有中文名，新版页面打不开
   if (!kept.length || kept.some((v) => !v.name)) {
-    console.error(kept.length ? '库里是旧版本导入的内容，新版门户打不开。请改好以上记录再启动。' : '库里还没有内容，请改好以上记录再启动。');
+    console.error(kept.length ? '库里是旧版本导入的内容，新版门户打不开。请先处理以上问题再启动。' : '库里还没有内容，请先处理以上问题再启动。');
     await close();
     process.exit(1);
   }
   console.error('门户继续显示上次导入的内容。');
-} else {
-  const { written } = await importLibrary(db, library);
-  console.log(`已导入：专利 ${written.patents} 件、设计知识与结构 ${written.knowledge} 条`);
 }
 
 await close();

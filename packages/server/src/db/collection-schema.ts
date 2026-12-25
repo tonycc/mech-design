@@ -1,8 +1,8 @@
 import {
-  BACKGROUND_KINDS, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 产品方采集环境的表，不随产品发布，也不进客户数据库；迁移单独放在 migrations/collection
@@ -202,6 +202,50 @@ export const reviewItems = pgTable(
     // 只有单条结论可以存着等处理，也只有它能修改或不收录
     check('review_open_needs_draft', sql`(${t.action} is not null or (${t.draft} is not null and ${t.reason} is not null)) and (${t.action} not in ('edited', 'dropped') or ${t.draft} is not null)`),
   ],
+);
+
+/**
+ * 每次“发布更新”一行，版本号从 1 起递增。版本由产品方发布时产生，发布人和改动清单也只供内部查看，
+ * 所以不进客户数据库；知识包只带走版本号
+ */
+export const releases = pgTable('releases', {
+  version: integer('version').primaryKey(),
+  publishedBy: text('published_by').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('release_version_positive', sql`${t.version} > 0`)]);
+
+/** 攒着等发布的改动。没有写进 records/，否则会被自动发布带出去；version 为空表示待发布，撤回即删除 */
+export const recordChanges = pgTable(
+  'record_changes',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    kind: text('kind', { enum: CHANGE_KINDS }).notNull(),
+    target: text('target').notNull(),
+    title: text('title').notNull(),
+    payload: jsonb('payload').$type<ChangePayload[ChangeKind]>().notNull(),
+    baseHash: text('base_hash').notNull(),
+    proposedBy: text('proposed_by').notNull(),
+    proposedOn: date('proposed_on').notNull(),
+    version: integer('version').references(() => releases.version),
+  },
+  (t) => [
+    oneOf('record_change_kind_valid', t.kind, CHANGE_KINDS),
+    // 同一条的同一种改动最多一个待发布
+    uniqueIndex('record_changes_pending').on(t.kind, t.target).where(sql`version is null`),
+  ],
+);
+
+/** 一个文件改动前后的内容；null 表示没有这个文件 */
+export interface FileChange { file: string; before: string | null; after: string | null }
+/** 正在写入 records/ 的一次改动，最多一条。写文件前单独存下，与处理结果在同一事务里删掉；所以它还在，就是那次没有生效，文件要还原，见 wiki-compiler 的 commit-records.ts */
+export const recordsCommits = pgTable(
+  'records_commits',
+  {
+    only: boolean('only').primaryKey().default(true),
+    token: uuid('token').notNull().defaultRandom(),
+    files: jsonb('files').$type<FileChange[]>().notNull(),
+  },
+  (t) => [check('records_commit_single', sql`${t.only}`)],
 );
 
 /** 大模型。密钥加密后保存，主密钥只在服务端环境变量里 */

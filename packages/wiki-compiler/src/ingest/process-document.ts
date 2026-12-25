@@ -5,11 +5,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   callModel, type Db, type DocumentPage, finishDocument, getUpload, isProcessed, type Job, listConclusions, listPages, ModelAnswerError, ModelCallError, requireStepModel, rescanPages, reserveConclusionIds, reservedRecordIds,
-  saveConclusions, saveConclusionTerms, savePage, savePages, type UploadedFile, UserError, waitForFetchLock,
+  saveConclusions, saveConclusionTerms, savePage, savePages, type UploadedFile, UserError,
 } from '@mech-design/server';
 import { type DocumentKind, isDocumentKind, type JobStep, type KnowledgeFile, type KnowledgeRecord, type LogLevel, type ModelStep, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
-import { commitRecords } from '../commit-records.ts';
+import { commitRecords, withRecords } from '../commit-records.ts';
 import { type Changes, readGood, tryChanges } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
 import { addTerms } from '../resolve-term.ts';
@@ -31,8 +31,8 @@ export interface DocumentOptions {
   progress: () => Promise<unknown>;
   /** 确认还占着这个任务 */
   alive: () => void;
-  /** 等抓取锁最多试几次，每次隔一秒 */
-  lockTries?: number;
+  /** 写入时最多等抓取锁多少毫秒 */
+  waitMs?: number;
 }
 type File = UploadedFile & { kind: DocumentKind; format: UploadFormat; path: string; refId: string };
 
@@ -250,8 +250,8 @@ export function reasonsOf(errors: { where: string; message: string }[], recordId
 const listErrors = (errors: { where: string; message: string }[]) => errors.map((e) => `${e.where}  ${e.message}`).join('\n');
 
 /** 占着抓取锁重新读取记录、再核对一遍，然后一起写入、发布，把不合格的放进待处理，并标明已处理 */
-async function publish({ db, root, log, alive, lockTries = 60 }: DocumentOptions, file: File): Promise<void> {
-  await waitForFetchLock(db, async (locked) => {
+async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOptions, file: File): Promise<void> {
+  await withRecords({ db, root }, async (locked) => {
     alive();
     if (await isProcessed(db, file.id)) return;
     const library = readGood(root);
@@ -319,13 +319,12 @@ async function publish({ db, root, log, alive, lockTries = 60 }: DocumentOptions
     const drafts = [...held.values()].map(({ row, reason }) => ({ id: row.id, reason, draft: toDraft(file.domainId, row) }));
     const done = await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
       settle: (tx) => finishDocument(tx, file.id, drafts, terms),
-      settled: (tx) => isProcessed(tx, file.id),
       words: { action: '处理', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
     });
     if (done === null) return;
     log('ok', chosen.length ? `已发布 ${chosen.length} 条结论` : '没有可以发布的结论');
     if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
-  }, lockTries);
+  }, waitMs);
 }
 
 /** 写入哪些文件。新增的候选用语以现在的用语表为准，叫法相同的用已有的 */
