@@ -78,8 +78,11 @@ export function compareStructure(
     // 原文写“甲或乙”的，没有甲仍可能符合；别的要件另外要求甲的才算缺少
     const must = new Set(all.filter((e) => !choices.has(e)).flatMap((e) => e.structure_terms));
     const lacks = (t: string) => presences[t] === 'no';
+    // 没有甲，也就没有甲的各种具体零件
+    const kinds = (t: string) => [t, ...(allNarrower(terms).get(t) ?? [])];
+    const musts = (t: string) => kinds(t).some((k) => must.has(k));
     const decided = ([
-      ['missing', (t) => lacks(t) && must.has(t)], ['counsel', (t) => presences[t] === 'unclear'], ['depends', (t) => lacks(t) || presences[t] === undefined],
+      ['missing', (t) => lacks(t) && musts(t)], ['counsel', (t) => presences[t] === 'unclear'], ['depends', (t) => lacks(t) || presences[t] === undefined],
     ] as [Verdict, (term: string) => boolean][])
       .map(([verdict, test]) => ({ verdict, terms: required.filter(test) }))
       .find((r) => r.terms.length) ?? { verdict: 'complete' as const, terms: [] };
@@ -87,7 +90,7 @@ export function compareStructure(
       ...decided,
       claimNo,
       elements: all
-        .filter((e) => e.structure_terms.some((t) => decided.terms.includes(t)) && !(decided.verdict === 'missing' && choices.has(e)))
+        .filter((e) => (decided.verdict === 'missing' ? !choices.has(e) && decided.terms.some((t) => kinds(t).some((k) => e.structure_terms.includes(k))) : e.structure_terms.some((t) => decided.terms.includes(t))))
         .map((e) => ({ id: e.id, feature: e.feature, quote: e.source_clause_quote, choice: choices.has(e) })),
     };
   });

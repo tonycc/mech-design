@@ -103,12 +103,19 @@ describe('对照规则', () => {
     });
     it('另一种可能没有对应用语、两种都没有的，也不判缺少', () => {
       expect(compare(rivet, only(quoted('A', 'a screw or a clip', 'screw'))).verdict).toBe('depends');
+      // 两种都没有，也分不清是不是每种都有对应用语
       expect(compare({ screw: 'no', rivet: 'no' }, only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'))).verdict).toBe('depends');
     });
     it('别的要件另外明确要求甲，或缺少的是别的要件，仍判缺少，只列起决定作用的要件', () => {
       const choice = quoted('A', 'a screw or a rivet', 'screw', 'rivet');
       expect(compare(rivet, only(choice, quoted('B', 'the screw is hollow', 'screw')))).toMatchObject({ verdict: 'missing', claims: [{ elements: [{ id: 'B' }] }] });
       expect(compare({ ...rivet, lid: 'no' }, only(choice, quoted('B', 'a lid', 'lid')))).toMatchObject({ verdict: 'missing', claims: [{ terms: ['lid'], elements: [{ id: 'B' }] }] });
+    });
+    it('别的要件要求甲的一种具体零件，也算明确要求甲', () => {
+      const term = (id: string, ...includes: string[]): StructureTerm => ({ id, kind: '零件', name: id, synonyms: [], includes, key: true });
+      const own = [term('screw', 'hollow'), term('hollow'), term('rivet')];
+      const claims = only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'), quoted('B', 'the hollow screw is locked', 'hollow'));
+      expect(compare(rivet, claims, null, 'elements_done', own)).toMatchObject({ verdict: 'missing', claims: [{ terms: ['screw'], elements: [{ id: 'B' }] }] });
     });
     it('须判断的仍由代理人判断，两种都有的仍是要件齐全', () => {
       const choice = only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'));
@@ -119,11 +126,33 @@ describe('对照规则', () => {
       ['三种拆成三个要件', ['a leaf;', 'a screw,', 'a rivet,', 'or a clip;', 'a lid'], [1, 2, 3]],
       ['中文顿号', ['页板；', '螺钉、', '铆钉、', '或卡扣；', '盖'], [1, 2, 3]],
       ['或字留在前一个的末尾', ['a leaf;', 'a screw or', 'a rivet;', 'a lid'], [1, 2]],
+      ['三种，或字在中间那个的末尾', ['a leaf;', 'a screw,', 'a rivet, or', 'a clip;', 'a lid'], [1, 2, 3]],
+      ['三种，或字在最后一个的中间', ['页板；', '螺钉、', '铆钉或卡扣；', '盖'], [1, 2]],
+      ['用分号隔开', ['the pin being fixed by', 'a screw;', 'a rivet;', 'or a clip;'], [1, 2, 3]],
       ['日文', ['ねじ、または', 'リベットと、', '蓋と'], [0, 1]],
+      ['和/或', ['螺钉，', '和/或铆钉'], [0, 1]],
+      ['and/or', ['a screw,', 'and/or a rivet'], [0, 1]],
+      ['あるいは', ['ねじ、', 'あるいはリベット'], [0, 1]],
+      ['거나', ['나사로 고정되거나', '리벳으로 고정되는'], [0, 1]],
+      ['soit', ['soit une vis,', 'soit un rivet'], [0, 1]],
+      ['oder', ['eine Schraube', 'oder ein Niet'], [0, 1]],
+      ['中文写在最后', ['页板；', '螺钉、', '铆钉中的至少一种'], [1, 2]],
+      ['日文写在最后', ['ねじと、', 'リベットのいずれか'], [0, 1]],
+      ['韩文写在最后', ['나사,', '리벳 중 적어도 하나'], [0, 1]],
+      ['写在最后，几种在同一个里', ['页板、', '螺钉和铆钉中的至少一种'], [1]],
       ['至少一个后面列出几种', ['a leaf;', 'at least one of:', 'a screw;', 'a rivet;', 'and a clip;', 'a lid'], [1, 2, 3, 4]],
       ['几种的最后一个前面写着 and', ['at least one of:', 'a screw;', 'a rivet; and', 'a clip;', 'a lid'], [0, 1, 2, 3]],
+      ['几种写在同一个里就结束', ['the pin having at least one of:', 'a tapered end and a pressed end;', 'a lid;', 'a spring'], [0, 1]],
+      ['选自后面没有冒号', ['所述紧固件选自', '螺钉、', '铆钉、', '和卡扣；', '盖'], [0, 1, 2, 3]],
+      ['the group consisting of', ['selected from the group consisting of', 'a screw,', 'a rivet,', 'and a clip;', 'a lid'], [0, 1, 2, 3]],
       ['总起里的或字不带上后面的要件', ['A method or device comprising:', 'a screw;', 'a rivet'], [0]],
+      ['总起以下列部件结尾', ['一种铰链或合页，包括以下部件：', '页板；', '销轴；', '盖'], [0]],
+      ['consisting of', ['A hinge or joint consisting of:', 'a leaf;', 'a pin'], [0]],
+      ['前面有必需的部件', ['two leaves,', 'a pin joining the leaves,', 'the pin having a tapered end', 'or a pressed end'], [2, 3]],
+      ['日文前面有必需的部件', ['二枚の羽根と、', '軸と、', 'ねじと、', 'またはリベットと、'], [2, 3]],
       ['并列的不算', ['a leaf,', 'a screw,', 'and a rivet for the door orifice'], []],
+      ['只说数量的不算', ['at least one bearing;', 'one or more screws;', '至少一个轴承；', '一个或多个螺钉；', '少なくとも1つの軸受；', '1つ又は複数のねじ；', '적어도 하나의 베어링；', 'mindestens ein Lager;', 'une ou plusieurs vis', '螺钉中的至少一部分', 'ねじの少なくとも一部'], []],
+      ['one or more of 是择一', ['a leaf;', 'one or more of a screw and a rivet'], [1]],
     ])('%s', (_, quotes, expected) => {
       const elements = quotes.map((q, i) => quoted(String(i), q));
       expect([...choicesIn(elements)].map((e) => Number(e.id)).sort()).toEqual(expected);
