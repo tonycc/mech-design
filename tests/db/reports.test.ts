@@ -40,7 +40,7 @@ beforeEach(async () => {
   await db.delete(schema.domainOverrides);
   await importLibrary(db, readLibrary(copy.root));
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')) } });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } });
 });
 afterEach(async () => {
   await app.close();
@@ -217,7 +217,7 @@ describe('更正设计知识', () => {
     const library = readLibrary(copy.root);
     const hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === FAILURE)!.record);
     const signed = text().replace(/reviewed_by: null\n$/, `reviewed_by: "示例核对人"\n    reviewed_on: "2026-12-01"\n    reviewed_hash: "${hash}"\n`);
-    copy.write(BASICS, signed);
+    copy.write(BASICS, signed).pages();
     await importLibrary(db, readLibrary(copy.root));
     expect(await known(FAILURE)).toMatchObject({ reviewedBy: '示例核对人', reviewedOn: '2026-12-01' });
     const again = await report(FAILURE);
@@ -342,7 +342,7 @@ describe('更正设计知识', () => {
     });
     try {
       const { result, logged } = await quietly(() => correct(id, { statement: '新结论' }));
-      expect(result.body.message).toContain(`改动仍待发布，但 ${BASICS} 没能还原`);
+      expect(result.body.message).toMatch(new RegExp(`改动仍待发布，但 ${BASICS}、[^]*没能还原`));
       expect(result.body.message).not.toContain('已还原');
       expect(logged).toMatch(/模拟[^]*写入记录失败/);
     } finally {
@@ -376,7 +376,7 @@ describe('停用设计知识', () => {
     // 先确认这些查询原本都会带出它，下面的检查才有意义
     expect(before.map((r) => r.status)).toEqual(before.map(() => 200));
     const withIt = paths.filter((_, i) => JSON.stringify(before[i]!.body).includes(FAILURE_TEXT));
-    expect(withIt).toEqual(paths.filter((p) => !p.startsWith('patents') && p !== 'catalog'));
+    expect(withIt).toEqual(paths.filter((p) => !p.startsWith('patents?') && p !== 'catalog'));
     expect(directBefore.map((r) => JSON.stringify(r).includes(FAILURE_TEXT))).toEqual([true, true]);
 
     expect(await state(FAILURE, false)).toEqual({ status: 200, body: {} });

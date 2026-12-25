@@ -37,13 +37,21 @@ export function narrowerTerms(term: StructureTerm, terms: StructureTerm[]): Stru
   return [...found];
 }
 
+/** 同一份用语表只算一次：一个部位要拿每种结构对照几百件专利 */
+const narrowerOf = new WeakMap<StructureTerm[], Map<string, string[]>>();
+function allNarrower(terms: StructureTerm[]): Map<string, string[]> {
+  const known = narrowerOf.get(terms) ?? new Map(terms.map((t) => [t.id, narrowerTerms(t, terms).map((n) => n.id)]));
+  narrowerOf.set(terms, known);
+  return known;
+}
+
 /** 有了具体零件就有上位用语；具体零件须判断的，没写明的上位用语也须判断 */
 function withBroaderTerms(structureTerms: Record<string, TermPresence>, terms: StructureTerm[]): Record<string, TermPresence> {
   const result = { ...structureTerms };
-  for (const term of terms) {
-    const parts = narrowerTerms(term, terms).map((t) => structureTerms[t.id]);
-    if (parts.includes('yes')) result[term.id] = 'yes';
-    else if (parts.includes('unclear')) result[term.id] ??= 'unclear';
+  for (const [id, narrower] of allNarrower(terms)) {
+    const parts = narrower.map((n) => structureTerms[n]);
+    if (parts.includes('yes')) result[id] = 'yes';
+    else if (parts.includes('unclear')) result[id] ??= 'unclear';
   }
   return result;
 }

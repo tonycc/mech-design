@@ -13,6 +13,7 @@ import { parse, stringify } from 'yaml';
 import { commitRecords, withRecords } from '../commit-records.ts';
 import { type Changes, readGood, tryChanges } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
+import { staleNote } from '../sync-index.ts';
 import { addTerms } from '../resolve-term.ts';
 import { type Ask, termsOf } from '../split-claims.ts';
 import { callErrorCounter, type SplitTools, wordsFor } from '../split-family.ts';
@@ -570,13 +571,16 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
 
     await reserveConclusionIds(db, chosen.map((c) => ({ id: c.row.id, recordId: c.recordId })));
     const drafts = [...held.values()].map(({ row, reason }) => ({ id: row.id, reason, draft: toDraft(file.domainId, row) }));
+    let stale: string[] = [];
     const done = await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
       settle: (tx) => finishDocument(tx, file.id, drafts, terms),
       words: { action: '处理', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
+      onPublished: (titles) => { stale = titles; },
     });
     if (done === null) return;
     log('ok', chosen.length ? `已发布 ${chosen.length} 条结论` : '没有可以发布的结论');
     if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
+    if (stale.length) log('warn', staleNote(stale));
   }, waitMs);
 }
 

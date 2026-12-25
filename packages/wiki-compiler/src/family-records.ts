@@ -10,6 +10,7 @@ import { parseDocument, stringify } from 'yaml';
 import { checkLibrary } from './check.ts';
 import type { Crawl, Member } from './crawler.ts';
 import { type Family, type Issue, type Library, type PatentFile, readLibrary } from './library.ts';
+import { foldName } from './wiki-files.ts';
 import { chooseEffective, grantStateOf, isFilingOnly, notMember, rightTypeOf } from './patent-number.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 
@@ -335,8 +336,10 @@ export function write(to: string, changes: Changes): void {
       parts.push(`${path}.part`);
       writeFileSync(`${path}.part`, content);
     }
-    // 先写后删
-    for (const [file, content] of [...changes].sort(([, a], [, b]) => Number(a === null) - Number(b === null))) {
+    // 先写后删；只改了大小写的，两个名字可能是同一个文件，先删旧的
+    const wanted = new Set([...changes].flatMap(([file, content]) => (content === null ? [] : foldName(file))));
+    const order = ([file, content]: [string, string | null]) => (content !== null ? 1 : wanted.has(foldName(file)) ? 0 : 2);
+    for (const [file, content] of [...changes].sort((a, b) => order(a) - order(b))) {
       const path = join(to, file);
       const before = read(path);
       if (content === null) rmSync(path, { force: true });
@@ -382,17 +385,16 @@ export const tryChanges = (root: string, changes: Changes): Issue[] =>
 
 /**
  * 全部合格才写入。取到的某一件不合格时，只把它改为解析失败，其余照常写入；crawl.members 随之更新。
- * onWrite 在动文件之前调用，它抛错就不写
+ * store 负责写入
  */
-export function writeFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean, onWrite: () => void): Plan {
+export async function writeFamily(root: string, crawl: Crawl, target: Target, on: string, partial: boolean, store: (changes: Changes) => Promise<void>): Promise<Plan> {
   const cited = citationsIn(readLibrary(root));
   for (;;) {
     const plan = planFamily(root, crawl, target, on, partial, cited);
     if (!plan.changes.size) return plan;
     const errors = tryChanges(root, plan.changes);
     if (!errors.length) {
-      onWrite();
-      write(root, plan.changes);
+      await store(plan.changes);
       return plan;
     }
     const faults = new Map(crawl.members.filter((m) => isUsable(m.outcome)).flatMap((m) => {

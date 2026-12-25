@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, UserError } from '@mech-design/server';
-import { addTerms, importRecords } from '@mech-design/wiki-compiler';
+import { addTerms, importRecords, writePages } from '@mech-design/wiki-compiler';
 import { ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
@@ -101,6 +101,7 @@ function demoLibrary(): string {
     for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
   }
   addDemoTerm(merged);
+  writePages(merged);
   return merged;
 }
 

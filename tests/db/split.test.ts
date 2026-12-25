@@ -46,7 +46,7 @@ beforeEach(async () => {
   site = new Site(sampleApps());
   model = new Model();
 });
-afterEach(() => copy.dispose());
+afterEach(() => copy.disposeFresh());
 
 const DIR = `${DOMAIN}/records/patents/FAM-US16000001`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));

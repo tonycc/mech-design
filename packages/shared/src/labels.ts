@@ -1,0 +1,9 @@
+// 门户和生成的页面共用的叫法
+
+export const LIGHT_NAME = { RED: '红灯', YELLOW: '黄灯', WHITE: '白灯' };
+export const VERDICT_NAME = { complete: '要件齐全', counsel: '代理人判断', depends: '看具体结构', missing: '缺少要件', see_text: '看原文' };
+export const RIGHT_TYPE = { invention: '发明', utility_model: '实用新型', design: '外观设计' };
+export const CLAIM_KIND = { independent: '独立', dependent: '从属', cross_reference: '引用其他主题', to_confirm: '待人工确认', deleted: '已删除' };
+export const KNOWLEDGE_KIND: Record<string, string> = {
+  mechanism: '机理', baseline: '设计基线', material: '材料', tolerance: '公差', failure_mode: '失效模式', design_around: '规避参考', term: '术语',
+};

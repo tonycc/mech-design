@@ -21,6 +21,7 @@ pnpm patents:fetch    # <公开号> 抓取整个家族，写入 records/ 并发�
 pnpm patents:split    # 拆解还没拆的专利，补标没有标完的部位；加公开号或家族编号只拆这些，以前没有通过的也重拆
 pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ 里的真实专利页
 pnpm db:migrate       # 只建知识库的表；采集环境的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
+pnpm wiki:build       # 人改了 records/ 后重新生成 Wiki 页面并发布；--check 只检查，不写入，不需要数据库
 pnpm records:import   # 检查通过后导入数据库
 ```
 
@@ -32,6 +33,7 @@ pnpm records:import   # 检查通过后导入数据库
 - 知识以 `records/` 为唯一依据。`.text.json` 由程序从原件提取，不手工修改。
 - 引文逐字取自该国原文，不用机器翻译。查不到的写 `UNKNOWN`，不写“无”，也不猜。
 - 白灯只能由人查过官方登记簿后填写，程序不得自动改成白灯。
+- `domains/*/wiki/` 和 `common/wiki/` 由程序生成，不手改；专利比对和放行不读它。
 - 查出 0 件时须同时给出未覆盖的国家和部位，不得当作没有风险。
 - 不编造指标、红线或求解器来让检查通过；缺什么就如实报缺。
 - 仓库是公开的。客户数据和名称、红线真实值、专利原件（`raw/`）和评测题不进仓库；本地要用时放 `private/`。
