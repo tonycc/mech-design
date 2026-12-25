@@ -407,7 +407,7 @@ describe('没有通过检查的单条结论', () => {
   };
   it.each(KNOWLEDGE_KINDS)('%s：收下的草稿，填好表单就能写成合格的记录', (kind) => {
     const { record } = ConclusionDraft.parse({ domain: 'demo-hinge', record: { ...base, kind, ...NEEDED[kind] } });
-    const { requiredMeasure, metric: _m, value: _v, unit: _u, ...form } = ConclusionEdit.parse({ statement: '改好的结论', conditions: '示例', sources: ['US90000001#1'], value: null, ...(kind === 'failure_mode' ? { requiredMeasure: '示例措施' } : {}) });
+    const { requiredMeasure, metric: _m, value: _v, unit: _u, version: _version, ...form } = ConclusionEdit.parse({ version: '000000000000', statement: '改好的结论', conditions: '示例', sources: ['US90000001#1'], value: null, ...(kind === 'failure_mode' ? { requiredMeasure: '示例措施' } : {}) });
     const failure = kind === 'failure_mode' ? { severity: null, required_measure: requiredMeasure } : {};
     expect(KnowledgeRecord.safeParse({ ...record, ...form, ...failure, record_id: 'DK-MAN-0001', reviewed_by: null }).error).toBeUndefined();
   });

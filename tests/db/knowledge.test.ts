@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { parse, stringify } from 'yaml';
 import { collectionSchema as c, conclusionVersion, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
 import { type ConclusionDraft, recordHash } from '@mech-design/shared';
-import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext, stalePages } from '@mech-design/wiki-compiler';
 import { failWith } from '../document-model.ts';
 import { type Item, KnowledgeModel } from '../knowledge-model.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
@@ -50,7 +50,8 @@ beforeEach(async () => {
 });
 afterEach(() => copy.dispose());
 
-const publish = () => importLibrary(db, readLibrary(copy.root));
+/** 直接改过文件以后，重新生成页面并发布 */
+const publish = () => importLibrary(db, readLibrary(copy.pages().root));
 const describeIn = (text: string) => copy.edit(`${FAMILY}/US90000001.text.json`, (d) => { d.description = text; });
 async function useModels() {
   const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
@@ -671,6 +672,54 @@ describe('来源消失、恢复、再变', () => {
     taper(true);
     await update();
     expect([await open(), records(), model.asked.length]).toEqual([[], before, asked]);
+  });
+});
+
+describe('Wiki 页面', () => {
+  const [PAGE, SLOT] = [`${DOMAIN}/wiki/sources/${FAM}.md`, `${DOMAIN}/wiki/components/销轴连接.md`];
+  const page = (file = PAGE) => readFileSync(copy.path(file), 'utf8');
+  const stale = () => stalePages(readLibrary(copy.root)).map((p) => p.where);
+  const itemOf = (id: string) => page().split('\n- **').find((x) => x.includes(`[${id}]\n`))!;
+
+  it('提炼发布时一起更新：写明逐字引文、未经人工核对和各国结果，不写校验值；来源变了只加提示，重新提炼后去掉', async () => {
+    await publish();
+    await extract();
+    expect(stale()).toEqual([]);
+    const { record_id: id, source_basis } = find('pin 的磨损');
+    expect(itemOf(id)).toContain('未经人工核对');
+    expect(itemOf(id)).toContain(`  - 引文 [US90000001#description]：\n\n    > ${WEAR}\n`);
+    const around = find('不采用带锥度的销轴端部');
+    expect(around.literal_check).toContain('不能判断');
+    expect(itemOf(around.record_id)).toContain(`字面：${around.literal_check}`);
+    expect(itemOf(around.record_id)).toContain('未经专利代理人审核');
+    expect(page(SLOT)).toContain('leaf 会失效');
+    for (const x of [...Object.values(source_basis.texts), around.source_basis.comparison.hash]) expect(page().split('---').slice(2).join('---')).not.toContain(x);
+    expect(page()).not.toContain('source_basis');
+    // 说明书换了，还没有重新提炼
+    describeIn(`Door hinge. ${GAP} ${SAG}`);
+    await publish();
+    const before = itemOf(id);
+    expect(before).toContain('来源已变；未经人工核对');
+    expect(before).toContain('pin 的磨损来自 dust enters the hole');
+    expect(itemOf(around.record_id)).not.toContain('来源已变');
+    const grit = 'The pin wears because grit enters the hole.';
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: grit }] } : said);
+    describeIn(`Door hinge. ${grit} ${GAP} ${SAG}`);
+    copy.pages();
+    await update();
+    expect(itemOf(id)).toContain(grit);
+    expect([page().includes('来源已变'), stale()]).toEqual([false, []]);
+  });
+
+  it('受影响的页面被人改过：保留原文件，写进任务日志；其余页面照常更新', async () => {
+    await publish();
+    const mine = `${page()}手工加的一行\n`;
+    copy.write(PAGE, mine);
+    const { job } = await extract();
+    expect([page(), stale()]).toEqual([mine, [PAGE]]);
+    expect(page(SLOT)).toContain('leaf 会失效');
+    expect((await getJob(db, job.id))!.logs).toContainEqual(expect.objectContaining({ level: 'warn', message: expect.stringMatching(/1 个页面仍为过期，记录或页面被人改过，没有自动更新/) }));
+    expect(find('pin 的磨损')).toBeDefined();
   });
 });
 
