@@ -166,7 +166,7 @@ const web = await createServer({
     // 默认整个仓库都能读到，包括 private/
     fs: { allow: [WEB, join(ROOT, 'packages/shared/src'), join(ROOT, 'node_modules')] },
   },
-  plugins: [{ name: 'api', configureServer: ({ middlewares }) => void middlewares.use('/api', forward) }],
+  plugins: [{ name: 'api', configureServer: ({ middlewares }) => void middlewares.use('/api', forward).use('/mcp', forward) }],
 });
 
 /** 把页面的请求转给接口。接口每次重启都换端口，所以不用固定地址的代理 */
@@ -177,10 +177,13 @@ function forward(req: IncomingMessage & { originalUrl?: string | undefined }, re
   };
   if (!apiPort) return fail();
   const { method, headers, originalUrl: path } = req;
-  req.pipe(request({ host: '127.0.0.1', port: apiPort, method, headers, path }, (reply) => {
+  const upstream = request({ host: '127.0.0.1', port: apiPort, method, headers, path }, (reply) => {
     res.writeHead(reply.statusCode!, reply.headers);
     reply.on('error', fail).pipe(res);
-  }).on('error', fail));
+  }).on('error', fail);
+  // 对方断开后，接口一侧的长连接也要关掉
+  res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+  req.pipe(upstream);
 }
 
 /** 结束旧的接口，包括还没启动完的，再启动新的 */

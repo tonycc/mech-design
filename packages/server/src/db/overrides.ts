@@ -12,6 +12,13 @@ export const isDisabled = sql<boolean>`exists (select 1 from ${domainOverrides} 
 /** 凡是查询设计知识的地方都要带上它 */
 export const inUse: SQL = not(isDisabled);
 
+/** 停用的全部编号，包括知识包里已经删掉的：过期的页面正文可能还写着它 */
+export async function disabledIds(db: Pick<Db, 'select'>): Promise<Set<string>> {
+  const rows = await db.select({ id: domainOverrides.targetId, record: designKnowledge.recordId, kind: designKnowledge.kind }).from(domainOverrides)
+    .leftJoin(designKnowledge, eq(designKnowledge.recordId, domainOverrides.targetId)).where(eq(domainOverrides.kind, 'knowledge_disabled'));
+  return new Set(rows.filter((r) => r.kind !== 'structure').map((r) => r.id));
+}
+
 export const isKnowledgeDisabled = async (db: Pick<Db, '$count'>, recordId: string) => (await db.$count(designKnowledge, and(eq(designKnowledge.recordId, recordId), isDisabled))) > 0;
 
 /** 谁在哪天做的；取自登录会话和服务端日期，不接受页面传来的 */

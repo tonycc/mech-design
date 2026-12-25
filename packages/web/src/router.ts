@@ -7,6 +7,7 @@ import FamilyView from './views/FamilyView.vue';
 import JobsView from './views/JobsView.vue';
 import JobView from './views/JobView.vue';
 import KnowledgeView from './views/KnowledgeView.vue';
+import McpView from './views/McpView.vue';
 import MethodView from './views/MethodView.vue';
 import ModelsView from './views/ModelsView.vue';
 import PatentsView from './views/PatentsView.vue';
@@ -62,6 +63,8 @@ export const router = createRouter({
     { path: '/jobs/:id(\\d+)', component: JobView, meta: { nav: 'jobs', back: '/jobs', allow: 'manage' } },
     { path: '/method/:kind?', component: MethodView, meta: { title: '处理方法', nav: 'method', allow: 'manage' } },
     { path: '/models', component: ModelsView, meta: { title: '大模型', nav: 'models', allow: 'manage' } },
+    { path: '/mcp/:tab(tools)?', component: McpView, meta: { title: 'MCP 接入', nav: 'mcp' } },
+    { path: '/mcp/:tab(calls)', component: McpView, meta: { title: 'MCP 接入', nav: 'mcp', allow: 'manage' } },
     { path: '/review/:tab(handled)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
     { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },

@@ -31,6 +31,7 @@
     "@mech-design/server": "workspace:*",
     "@mech-design/shared": "workspace:*",
     "@mech-design/wiki-compiler": "workspace:*",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.0.0",
     "drizzle-orm": "^0.45.4",
     "typescript": "~5.9.3",
