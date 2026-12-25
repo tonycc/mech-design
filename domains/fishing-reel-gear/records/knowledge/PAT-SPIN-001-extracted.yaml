@@ -1,0 +1,704 @@
+knowledge:
+  - record_id: DK-MAN-001
+    kind: mechanism
+    statement: 驱动轴由定位结构相对第一轴承（机身）定位，小齿轮由机身可旋转支撑，因此侧盖安装到机身时，可在侧盖保持安装的状态下调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In the present rotation transmission mechanism, the positioning structure positions the drive shaft with respect to the first bearing mounted to the chassis, while the pinion gear is rotatably supported by the chassis. Accordingly, when the lid member is mounted to the chassis, the drive shaft is positioned with respect to the first bearing (i.e., the chassis) by the positioning structure while the pinion gear is rotatably supported by the chassis. By thus constructing the rotation transmission mechanism, a meshing condition between the drive gear and the pinion gear is easily adjustable while the lid member is mounted to the chassis.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 侧盖安装在机身上时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-002
+    kind: mechanism
+    statement: 在卡合部与第一轴承之间设置间隔件，使卡合部通过间隔件与第一轴承卡合，可将驱动轴适当定位在第一轴承上。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The spacer is disposed between the engaging part and the first bearing. The engaging part is engaged with the first bearing through the spacer. In this construction, the drive shaft can be suitably positioned with respect to the first bearing by disposing the spacer between the engaging part and the first bearing.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-003
+    kind: mechanism
+    statement: 因此，在侧盖安装在机身上时，驱动齿轮与小齿轮的啮合条件容易调整。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: Therefore, the meshing condition between the drive gear and the pinion gear is easily adjustable while the lid member is mounted to the chassis.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 侧盖安装在机身上时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-004
+    kind: tolerance
+    statement: 第一轴承容纳孔和第二轴承容纳孔的内径分别大于驱动轴外径，并小于对应内螺纹部的内径。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The inner diameter of the first bearing accommodating hole 25 d is larger than the outer diameter of the drive shaft 10 . Additionally, the inner diameter of the first bearing accommodating hole 25 d is smaller than that of the female threaded part 25 a.
+      - source: US15450987#description
+        text: The inner diameter of the second bearing accommodating hole 27 d is larger than the outer diameter of the drive shaft 10 . Additionally, the inner diameter of the second bearing accommodating hole 27 d is smaller than the inner diameter of the female threaded part 27 a.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 第一凸台与第二凸台
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-005
+    kind: mechanism
+    statement: 摆动机构使卷线轴沿第一轴向移动时，与卷线轴连接的卷线筒沿与卷线轴相同的方向移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: When described in detail, the oscillating mechanism 7 is a mechanism that moves the spool shaft 15 in the first axial direction (e.g., the back-and-forth direction) so as to move the spool 4 coupled to the spool shaft 15 in the same direction as the moving direction of the spool shaft 15 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-006
+    kind: mechanism
+    statement: 摆动机构与小齿轮的转动联动，使卷线筒与转子的转动同步往复移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The oscillating mechanism 7 operates in conjunction with rotation of a pinion gear 12 so as to move the spool 4 back and forth in synchronization with rotation of the rotor 3 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 小齿轮转动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-007
+    kind: mechanism
+    statement: 转子随驱动轴的转动而转动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The rotor 3 is rotated in conjunction with rotation of the drive shaft 10 to be described.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 驱动轴转动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-008
+    kind: mechanism
+    statement: 手柄轴的第一外螺纹部采用右旋螺纹并旋入第一内螺纹部，使手柄轴可从一端侧安装到驱动轴并与驱动轴一体转动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The first male threaded part 9 a is of a right-hand thread type and is screwed into the first female threaded part 10 a .
+      - source: US15450987#description
+        text: The first male threaded part 9 a is provided such that the handle shaft 9 is mounted to the drive shaft 10 from one end side and is unitarily rotatable with the drive shaft 10 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 从驱动轴的一端侧安装手柄轴时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-009
+    kind: mechanism
+    statement: 手柄轴的第二外螺纹部采用左旋螺纹并旋入第二内螺纹部，使手柄轴可从另一端侧安装到驱动轴并与驱动轴一体转动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The second male threaded part 9 b is of a left-hand thread type and is screwed into the second female threaded part 10 b .
+      - source: US15450987#description
+        text: The second male threaded part 9 b is provided such that the handle shaft 9 is mounted to the drive shaft 10 from the other end side and is unitarily rotatable with the drive shaft 10 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 从驱动轴的另一端侧安装手柄轴时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-010
+    kind: mechanism
+    statement: 开关机构使单向离合器在防止反转的激活状态与允许反转的解除状态之间切换。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The switch mechanism 52 switches the one-way clutch 51 between an activation state (a reverse rotation preventing state) and a deactivation state (a reverse rotation allowing state).
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 单向离合器需在反转防止与反转允许之间切换时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-011
+    kind: mechanism
+    statement: 手柄轴的第三外螺纹部旋入管状部件的第三内螺纹部，使手柄组件安装到手柄轴并与手柄轴一体转动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The third male threaded part 9 c is provided such that the handle assembly 5 is mounted to the handle shaft 9 and is unitarily rotatable with the handle shaft 9 .
+      - source: US15450987#description
+        text: When described in detail, the third female threaded part 29 c is provided on the inner peripheral surface of the shaft part 29 a . The third male threaded part 9 c of the handle shaft 9 is screwed into the third female threaded part 29 c.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 将手柄组件安装到手柄轴时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-012
+    kind: mechanism
+    statement: 定位结构通过将驱动轴相对第一轴承定位，使驱动齿轮与小齿轮啮合。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: When described in detail, the positioning structure 40 positions the drive shaft 10 with respect to the first bearing 26 whereby the drive gear 11 and the pinion gear 12 are meshed.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-013
+    kind: mechanism
+    statement: 定位件的凸缘隔着垫圈压向第一轴承内圈，同时第一轴承外圈沿第二轴向抵靠卷线器本体的第一内壁，使驱动轴通过第一轴承相对卷线器本体轴向定位并与小齿轮啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: When described in detail, the brim part 41 b presses the washer 42 toward the first inner race 26 b of the first bearing 26 , while the first outer race 26 a of the first bearing 26 contacts the first inner wall 25 c of the reel body 21 in the second axial direction.
+      - source: US15450987#description
+        text: With the positioning structure 40 thus constructed, the drive shaft 10 is positioned with respect to the reel body 21 through the first bearing 26 , and is meshed with the pinion gear 12 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 第一轴承外圈与卷线器本体第一内壁接触时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-014
+    kind: mechanism
+    statement: 若判定驱动齿轮与小齿轮未处于适当啮合状态，可拆下定位件并改变垫圈厚度和/或垫圈数量后再次判定；因此侧盖保持在卷线器本体上时，仅靠拆装定位结构即可调整两齿轮的啮合状态。
+    applies_to:
+      component_slots:
+        - shim_adjustment
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: When it is herein determined that the drive gear 11 and the pinion gear 12 are not meshed in the appropriate condition, the positioning member 41 is detached from the drive shaft 10 . The thickness of the washer 42 and/or the number of the washers 42 are/is herein changed.
+      - source: US15450987#description
+        text: Then, it is again determined whether or not the drive gear 11 and the pinion gear 12 are meshed in the appropriate condition.
+      - source: US15450987#description
+        text: Thus, in the rotation transmission mechanism 6 having the aforementioned construction, while the lid member 22 is mounted to the reel body 21 , the meshing condition between the drive gear 11 and the pinion gear 12 is easily adjustable by detachment and reattachment of the positioning structure 40 (the positioning member 41 and the washer 42 ).
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 侧盖安装于卷线器本体且判定驱动齿轮与小齿轮啮合不适当时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-015
+    kind: mechanism
+    statement: 由定位结构使驱动轴相对第一轴承定位，因此在第二轴承与驱动齿轮之间不需要设置调整件。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In this construction, the drive shaft 10 is positioned with respect to the first bearing 26 by the positioning structure 40 . Hence, unlike a well-known construction, it is not herein required to dispose an adjustment member between the second bearing 28 and the drive gear 11 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 驱动轴由定位结构相对第一轴承定位时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-016
+    kind: mechanism
+    statement: 在盖件安装到卷线器主体上的状态下，驱动齿轮与小齿轮的啮合条件容易调整。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: Therefore, the meshing condition between the drive gear 11 and the pinion gear 12 is easily adjustable while the lid member 22 is mounted to the reel body 21 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 盖件安装到卷线器主体上时。
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-017
+    kind: mechanism
+    statement: 垫圈采用C形板状时，只需松开旋入驱动轴的定位件即可拆装垫圈，无需将定位件从驱动轴拆下。
+    applies_to:
+      component_slots:
+        - shim_adjustment
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: However, the washer 42 can have a C-shaped plate shape.
+      - source: US15450987#description
+        text: With this construction, the washer 42 is attachable/detachable to/from the drive shaft 10 simply by loosening the positioning member 41 screwed into the drive shaft 10 .
+      - source: US15450987#description
+        text: In other words, the washer 42 is attachable/detachable to/from the drive shaft 10 without detaching the positioning member 41 from the drive shaft 10 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 垫圈为C形板状。
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-018
+    kind: design_around
+    statement: 不将定位件部分设置于第1轴承的轴向外侧。
+    literal_check: 美国的独立权利要求都要求“定位件位于第1轴承轴向外侧”，去掉后字面上缺少该要件；日本、欧洲、韩国、台湾、中国的独立权利要求都没有要求“定位件位于第1轴承轴向外侧”，去掉后不因此缺少要件
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#1
+      - US15450987#7
+      - JP2016099944#1
+      - EP17163454.6#1
+      - KR1020170026074#1
+      - TW106107984#1
+      - CN201710261438.9#1
+    source_quotes:
+      - source: US15450987#1
+        text: a positioning structure mounted to an end of the drive shaft, the positioning structure to position the drive shaft with respect to the first bearing, the positioning structure having a positioning member partially disposed at an axial outer side of the first bearing.
+      - source: US15450987#7
+        text: a positioning structure mounted to an end of the drive shaft, the positioning structure to position the drive shaft along an axial direction of the drive shaft, the positioning structure having a positioning member partially disposed at an axial outer side of the first bearing.
+    source_basis:
+      comparison:
+        family_id: PAT-SPIN-001
+        term: positioner_outboard_of_bearing
+        hash: 16f9423d5580
+    conditions: 只看字面，逐国判断，不得用一国结论套用他国
+    credibility: 由大模型提炼，未经专利代理人审核
+    reviewed_by: null
+  - record_id: DK-MAN-019
+    kind: design_around
+    statement: 不设置从驱动轴端部一侧与第1轴承卡合的卡合部。
+    literal_check: 欧洲、韩国、台湾的独立权利要求都要求“定位件从轴端一侧与第1轴承卡合”，去掉后字面上缺少该要件；美国、日本、中国的独立权利要求都没有要求“定位件从轴端一侧与第1轴承卡合”，去掉后不因此缺少要件
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#1
+      - US15450987#7
+      - JP2016099944#1
+      - EP17163454.6#1
+      - KR1020170026074#1
+      - TW106107984#1
+      - CN201710261438.9#1
+    source_quotes:
+      - source: EP17163454.6#1
+        text: wherein the positioning structure (40) includes a mount part (41a) and an engaging part (41b), the mount part mounted to the end of the drive shaft, the engaging part being on the mount part, the engaging part being arranged to be engaged with the first bearing (26) from a same side as the end of the drive shaft,
+      - source: KR1020170026074#1
+        text: 상기 위치 결정 구조는, 상기 구동축의 단부에 장착되는 장착부와, 상기 장착부에 설치되고, 또한 상기 구동축의 단부 측으로부터 상기 제1 베어링에 계합(係合) 가능하게 구성되는 계합부를 가지는, 스피닝 릴의 회전 전달 기구.
+      - source: TW106107984#1
+        text: 前述定位構造，是具有：被裝設於前述驅動軸的端部的裝設部、及設於前述裝設部且從前述驅動軸的端部側可與前述第1軸承卡合的卡合部，
+    source_basis:
+      comparison:
+        family_id: PAT-SPIN-001
+        term: positioner_abuts_bearing_from_end
+        hash: 75fb78305788
+    conditions: 只看字面，逐国判断，不得用一国结论套用他国
+    credibility: 由大模型提炼，未经专利代理人审核
+    reviewed_by: null
+  - record_id: DK-MAN-020
+    kind: design_around
+    statement: 不采用外周设有外螺纹部、该外螺纹部旋入驱动轴内螺纹部的管状安装部。
+    literal_check: 欧洲的独立权利要求都要求“定位件外螺纹旋入驱动轴内螺纹”，去掉后字面上缺少该要件；美国、日本、韩国、台湾、中国的独立权利要求都没有要求“定位件外螺纹旋入驱动轴内螺纹”，去掉后不因此缺少要件
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#1
+      - US15450987#7
+      - JP2016099944#1
+      - EP17163454.6#1
+      - KR1020170026074#1
+      - TW106107984#1
+      - CN201710261438.9#1
+    source_quotes:
+      - source: EP17163454.6#1
+        text: characterized in that the mount part (41a) is tubular and includes a male threaded part (41c) provided on the outer peripheral surface of the mount part (41a), the male threaded part (41c) being screwed into a female part (10c) of the drive shaft.
+    source_basis:
+      comparison:
+        family_id: PAT-SPIN-001
+        term: positioner_threaded_into_shaft
+        hash: 950abf07aeb6
+    conditions: 只看字面，逐国判断，不得用一国结论套用他国
+    credibility: 由大模型提炼，未经专利代理人审核
+    reviewed_by: null
+  - record_id: DK-MAN-021
+    kind: design_around
+    statement: 不将第1轴承设置于箱体一侧所设置的第1凸起部。
+    literal_check: 中国的独立权利要求都要求“第1轴承设于箱体一侧凸起部”，去掉后字面上缺少该要件；美国、日本、欧洲、韩国、台湾的独立权利要求都没有要求“第1轴承设于箱体一侧凸起部”，去掉后不因此缺少要件
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#1
+      - US15450987#7
+      - JP2016099944#1
+      - EP17163454.6#1
+      - KR1020170026074#1
+      - TW106107984#1
+      - CN201710261438.9#1
+    source_quotes:
+      - source: CN201710261438.9#1
+        text: 所述第1轴承被设置于所述箱体的一侧上所设置的第1凸起部，
+    source_basis:
+      comparison:
+        family_id: PAT-SPIN-001
+        term: bearing_in_chassis_boss
+        hash: 15dfe2f2bb11
+    conditions: 只看字面，逐国判断，不得用一国结论套用他国
+    credibility: 由大模型提炼，未经专利代理人审核
+    reviewed_by: null
+  - record_id: DK-MAN-022
+    kind: design_around
+    statement: 去掉手柄组装体可安装于作为所述驱动轴的轴端的所述第1凸起部侧的结构。
+    literal_check: 中国的独立权利要求都要求“手柄装于该凸起部一侧”，去掉后字面上缺少该要件；美国、日本、欧洲、韩国、台湾的独立权利要求都没有要求“手柄装于该凸起部一侧”，去掉后不因此缺少要件
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#1
+      - US15450987#7
+      - JP2016099944#1
+      - EP17163454.6#1
+      - KR1020170026074#1
+      - TW106107984#1
+      - CN201710261438.9#1
+    source_quotes:
+      - source: CN201710261438.9#1
+        text: 所述纺车式渔线轮的手柄组装体可安装于作为所述驱动轴的轴端的所述第1凸起部侧。
+    source_basis:
+      comparison:
+        family_id: PAT-SPIN-001
+        term: handle_on_boss_side
+        hash: d789c16f442a
+    conditions: 只看字面，逐国判断，不得用一国结论套用他国
+    credibility: 由大模型提炼，未经专利代理人审核
+    reviewed_by: null
+  - record_id: DK-MAN-023
+    kind: failure_mode
+    statement: 调整件位于第二轴承与驱动齿轮之间时，每次重新调整驱动齿轮与小齿轮的啮合都必须拆下并重新组装侧盖和机身，由此引起对工作性下降的担忧。
+    applies_to:
+      component_slots:
+        - shim_adjustment
+      architectures: []
+    severity: null
+    required_measure: 用定位结构将驱动轴相对第一轴承定位，使第二轴承与驱动齿轮之间无需设置调整件，从而在侧盖安装于机身的条件下调整驱动齿轮与小齿轮的啮合。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: Additionally, whenever the meshing condition between the drive gear and the pinion gear is readjusted, it is required, as described above, to disassemble and reassemble the lid member and the chassis. Hence, this also poses a concern about degradation in workability.
+      - source: US15450987#description
+        text: In this construction, the drive shaft is positioned with respect to the first bearing by the positioning structure. Hence, unlike a well-known construction, it is not herein required to dispose an adjustment member between the second bearing and the drive gear. Therefore, the meshing condition between the drive gear and the pinion gear is easily adjustable while the lid member is mounted to the chassis.
+        measure: true
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 调整件设置在第二轴承与驱动齿轮之间时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-024
+    kind: mechanism
+    statement: 定位结构的卡合部可从与驱动轴端部相同的一侧与第一轴承卡合，从而能够以简单结构将驱动轴相对第一轴承定位。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The mount part is mounted to the end of the drive shaft. The engaging part is provided on the mount part. The engaging part can be engaged with the first bearing from the same side as the end of the drive shaft. By thus constructing the positioning structure, the drive shaft can be positioned with respect to the first bearing with a simple construction.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-025
+    kind: mechanism
+    statement: 小齿轮可沿驱动轴轴向布置在驱动齿轮与第一轴承之间；当定位结构将驱动轴相对第一轴承定位时，驱动齿轮能够适当地与小齿轮啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In a rotation transmission mechanism for a spinning reel according to further yet another aspect of the present disclosure, the pinion gear can be disposed between the drive gear and the first bearing in an axial direction of the drive shaft. By thus disposing the rotation transmission mechanism, the drive gear can be suitably meshed with the pinion gear when the drive shaft is positioned with respect to the first bearing by the positioning structure.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 定位结构将驱动轴相对第一轴承定位时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-026
+    kind: mechanism
+    statement: 驱动齿轮可沿驱动轴轴向设置于第一轴承与第二轴承之间。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In a rotation transmission mechanism for a spinning reel according to further still yet another aspect, the drive gear can be disposed between the first bearing and the second bearing in the axial direction of the drive shaft.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-027
+    kind: mechanism
+    statement: 第二轴承与驱动齿轮可由间隙隔开。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The second bearing and the drive gear can be separated by a gap.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-028
+    kind: mechanism
+    statement: 与公知结构不同，无需在第二轴承与驱动齿轮之间设置调整件。
+    applies_to:
+      component_slots:
+        - shim_adjustment
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In this construction, the drive shaft is positioned with respect to the first bearing by the positioning structure. Hence, unlike a well-known construction, it is not herein required to dispose an adjustment member between the second bearing and the drive gear.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 定位结构将驱动轴相对第一轴承定位时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-029
+    kind: tolerance
+    statement: 第一凸台和第二凸台的内螺纹部内径（牙顶或小径）分别大于对应轴承的外圈外径，且大于对应轴承容纳孔的内径。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The inner diameter (i.e., the crest or minor diameter) of the female threaded part 25 a is larger than the outer diameter of the first bearing 26 (a first outer race 26 a to be described). In other words, the inner diameter of the female threaded part 25 a is larger than that of the first bearing accommodating hole 25 d.
+      - source: US15450987#description
+        text: The inner diameter (i.e., the crest or minor diameter) of the female threaded part 27 a is larger than the outer diameter of the second bearing 28 (a second outer race 28 a to be described). In other words, the inner diameter of the female threaded part 27 a is larger than that of the second bearing accommodating hole 27 d.
+      - source: US15450987#description
+        text: The female threaded part 25 a is shaped to enable a waterproof cap 19 to be screwed into the female threaded part 25 a .
+      - source: US15450987#description
+        text: The female threaded part 27 a is shaped to enable the waterproof cap 19 to be screwed into the female threaded part 27 a .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 第一凸台与第二凸台；内螺纹部用于螺合防水盖
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-030
+    kind: tolerance
+    statement: 第一密封孔和第二密封孔的内径分别大于对应内螺纹部的牙根或大径。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: The inner diameter of the first seal hole 25 b is larger than the root or major diameter of the female threaded part 25 a .
+      - source: US15450987#description
+        text: The inner diameter of the second seal hole 27 b is larger than the root or major diameter of the female threaded part 27 a .
+      - source: US15450987#description
+        text: The first seal hole 25 b is provided on the outer side (i.e., an external space side) of the female threaded part 25 a in the second axial direction.
+      - source: US15450987#description
+        text: The second seal hole 27 b is provided on the outer side of the female threaded part 27 a in the second axial direction.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 第一凸台与第二凸台；密封孔位于内螺纹部的外侧
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-031
+    kind: mechanism
+    statement: 在第一轴承外圈与卷线器本体第一内壁接触的状态下，垫圈先置于驱动轴一端的外周，定位件的安装筒部再旋入驱动轴一端；在凸缘与垫圈接触的同时，驱动轴向凸缘移动，直至其一端端面抵靠凸缘，从而在第二轴向上定位。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In this condition, the washer 42 is firstly disposed on the outer peripheral side of the one end of the drive shaft 10 . Next, the positioning member 41 is mounted to the one end of the drive shaft 10 .
+      - source: US15450987#description
+        text: When described in detail, while the first bearing 26 (the first outer race 26 a ) contacts the first inner wall 25 c of the reel body 21 , the washer 42 is disposed on the outer peripheral side of the mount tubular part 41 a of the positioning member 41 and the mount tubular part 41 a (the fourth male threaded part 41 c ) is screwed into the drive shaft 10 (the fourth female threaded part 10 c ).
+      - source: US15450987#description
+        text: Accordingly, while the brim part 41 b of the positioning member 41 contacts the washer 42 , the drive shaft 10 is moved toward the brim part 41 b until the end surface of the one end of the drive shaft 10 contacts the brim part 41 b . Thus, the drive shaft 10 is positioned in the second axial direction.
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 第一轴承外圈与卷线器本体第一内壁接触时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-032
+    kind: mechanism
+    statement: 小齿轮沿第二轴向布置在驱动齿轮与第一轴承之间；当驱动轴由定位结构相对第一轴承定位时，驱动齿轮能够与小齿轮适当啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: In the rotation transmission mechanism 6 for the spinning reel 1 , the pinion gear 12 is disposed between the drive gear 11 and the first bearing 26 in the second axial direction.
+      - source: US15450987#description
+        text: By thus disposing the rotation transmission mechanism 6 , the drive gear 11 can be suitably meshed with the pinion gear 12 when the drive shaft 10 is positioned with respect to the first bearing 26 by the positioning structure 40 .
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 驱动轴由定位结构相对第一轴承定位时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-033
+    kind: failure_mode
+    statement: 在第二轴承与驱动齿轮之间沿第二轴向形成间隙D时，不会对驱动齿轮产生滑动阻力，驱动轴能够顺畅旋转。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    severity: null
+    required_measure: 在第二轴承与驱动齿轮之间沿第二轴向形成间隙D。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15450987#description
+    source_quotes:
+      - source: US15450987#description
+        text: Additionally, in the rotation transmission mechanism 6 having the aforementioned construction, the gap D is produced between the second bearing 28 and the drive gear 11 in the second axial direction. With the gap D, slide resistance is not generated against the drive gear 11 . Hence, the drive shaft 10 can be smoothly rotated.
+      - source: US15450987#description
+        text: Additionally, in the rotation transmission mechanism 6 having the aforementioned construction, the gap D is produced between the second bearing 28 and the drive gear 11 in the second axial direction.
+        measure: true
+    source_basis:
+      texts:
+        US15450987#description: a4aac5a5fb37
+    conditions: 第二轴承与驱动齿轮之间沿第二轴向形成间隙D时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
