@@ -1,0 +1,37 @@
+doc_id: CN201910015212.XA
+family_id: FAM-US15869783
+country: CN
+patent_right_type: invention
+publications:
+  - CN110027360B
+  - CN110027360A
+effective_publication: CN110027360B
+text_language: zh
+parse_state: not_split
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+    - driver_mounting
+source_url: https://patents.google.com/patent/CN110027360B/zh
+raw_file: common/raw/patents/CN110027360B.zh.c608b8b4.html
+rights:
+  - countries:
+      - CN
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 22
+independent_claim_numbers:
+  - 1
+  - 19
+  - 20
+  - 21
+  - 22
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims: []
+split_problem: "拆了 3 次都没有通过：DEPENDENT_CLAIM_POLLUTION 要件 CN-C19-F13 的引文不在权利要求 19 内，而在其他权利要求或说明书里"

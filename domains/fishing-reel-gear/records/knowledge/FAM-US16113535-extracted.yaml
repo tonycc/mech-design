@@ -1,0 +1,1261 @@
+knowledge:
+  - record_id: DK-MAN-034
+    kind: failure_mode
+    statement: 在现有结构中，通过一对可动构件使轴承沿驱动轴轴向移动时，轴承相对卷线器主体和卷线器盖的位置改变，导致轴承外圈与主体/盖开口内周面之间的载荷程度变化，容易影响轴承旋转精度，并可能使驱动轴的旋转性能下降。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    severity: null
+    required_measure: 将轴承设置在驱动轴与卷线器主体之间，使内圈的内周面的至少一部分作为与驱动轴面接触的内轴承面，并使外圈的外周面的至少一部分作为与卷线器主体面接触的外轴承面，从而以高尺寸精度配置轴承并稳定支撑驱动轴而不降低旋转性能。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: However, in the above-described conventional spinning reel, because it is necessary to move the shaft bearings in the axial direction of the drive shaft with respect to the reel body and the reel cover portion as the pair of movable members are rotated, the positions of the shaft bearings change with respect to the reel body and the reel cover portion. Consequently, the degree to which load is applied between the outer races of the shaft bearings and the inner circumferential surfaces of the openings formed on the reel body and the reel cover portion changes, which could easily affect the rotational accuracy of the shaft bearings. Consequently, the rotational performance of the drive shaft may deteriorate, which leaves room for improvement.
+      - source: US16113535#description
+        text: In particular, at least a portion of the inner circumferential surface of the inner race is defined as the inner bearing surface and is in surface contact with the drive shaft, and at least a portion of the outer circumferential surface of the outer race is defined as the outer bearing surface and is in surface contact with the reel body. Accordingly, it is a simple matter to control the dimension of the shaft bearing in the radial direction with respect to the drive shaft and the reel body, and to dispose the shaft bearing between the drive shaft and the reel body with high dimensional accuracy. As a result, it is possible to provide a shaft bearing with excellent rotational accuracy, and to rotatably support the drive shaft stably without degradation of the rotational performance.
+        measure: true
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 通过转动一对可动构件使轴承沿驱动轴轴向移动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-035
+    kind: mechanism
+    statement: 第一内圈部自身具有内轴承面并保持外圈与第一内圈部之间的滚动体时，可更稳定、更准确地旋转支撑驱动轴。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In this embodiment, because the first inner side portion that holds a rolling element between the outer race and the first inner race portion itself has an inner bearing surface, it is possible to rotatably support the drive shaft more stably and accurately.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一内圈部在自身与外圈之间保持滚动体时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-036
+    kind: mechanism
+    statement: 第一外圈部自身具有外轴承面并保持内圈与第一外圈部之间的滚动体时，可更稳定、更准确地旋转支撑驱动轴。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In this embodiment, because the first outer side portion that holds a rolling element between the inner race and the first outer race portion itself has an outer bearing surface, it is possible to rotatably support the drive shaft more stably and accurately.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一外圈部在内圈与自身之间保持滚动体时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-037
+    kind: material
+    statement: 主体部由轻合金模制成型，轻合金例如镁合金或铝合金。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The body portion 10 is a molded part made from a light alloy such as a magnesium alloy or an aluminum alloy, and a housing space 13 for housing various reel component members is formed therein.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-038
+    kind: material
+    statement: 盖部由与主体部相似的轻合金模制成型。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The lid part 11 is a molded piece made from a light alloy similar to that of the body portion 10 and is detachably fixed to the body portion 10 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-039
+    kind: tolerance
+    statement: 支撑筒的内径形成得比第二安装孔的内径略大。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The supporting tube 24 is disposed coaxially with the first axis O 1 , and the internal diameter thereof is formed to be slightly larger than the internal diameter of the second mounting hole 23 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 支撑筒与第一轴线同轴布置
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-040
+    kind: material
+    statement: 驱动轴为例如由冷锻金属制成的筒状件。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: As shown in FIG. 3 and FIG. 4 , the drive shaft 60 is a cylindrical part made from a cold-forged metal, for example, that is disposed coaxially with the first axis O 1 , both ends of which are open in the left-right direction L 1 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-041
+    kind: mechanism
+    statement: 卷线轴插入小齿轮轴内侧，并可沿第二轴线方向相对移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The spool shaft 46 is inserted on the inner side of the pinion shaft 45 so as to be relatively movable in the second axis O 2 direction.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-042
+    kind: mechanism
+    statement: 往复摆动机构使卷线轴沿第二轴线往复移动，线杯被配置为相对卷线器本体沿第二轴线往复移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The spool shaft 46 is configured to move in reciprocating fashion along the second axis O 2 by an oscillation mechanism 66 , described further below. The spool 5 is thereby configured to move in reciprocating fashion along the second axis O 2 with respect to the reel body 2 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-043
+    kind: mechanism
+    statement: 小齿轮具有与驱动齿轮的齿部啮合的斜齿；驱动轴和驱动齿轮旋转时，小齿轮绕第二轴线旋转，并通过小齿轮轴使转子绕第二轴线旋转。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The pinion gear 62 has helical teeth 62 a that mesh with the teeth 61 a of the drive gear 61 and rotates about the second axis O 2 with the rotation of the drive shaft 60 and the drive gear 61 . It thereby is possible to rotate the rotor 4 about the second axis O 2 via the pinion gear 62 and the pinion shaft 45 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 驱动轴和驱动齿轮旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-044
+    kind: mechanism
+    statement: 螺纹轴旋转时，滑块因导向轴限制而不能绕第四轴同转，螺旋槽部与卡合件将旋转力转换为直线力，使滑块沿螺纹轴往复移动，并带动与滑块固定的卷线轴沿第二轴往复移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Thus, because the slider 72 is prevented from corotating about the fourth axis O 4 as the threaded shaft 71 is rotated by the guide shaft, the rotational force of the threaded shaft 71 is converted into a linear force by the groove portion 71 a and the engagement piece 72 a . It is thereby possible for the slider 72 to move in reciprocating fashion along the threaded shaft 71 in the direction of the fourth axis O 4 as the threaded shaft 71 is rotated, and for the spool shaft 46 , which is fixed to the slider 72 , to move in reciprocating fashion in the direction of the second axis O 2 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 螺纹轴旋转且滑块受导向轴限制不能绕第四轴同转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-045
+    kind: mechanism
+    statement: 轴轴承除支撑驱动轴绕第一轴之外，还作为调整件使驱动轴相对卷线器本体沿第一轴方向移动，从而调整驱动轴与驱动齿轮在第一轴方向上的位置。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: As shown in FIG. 4 , in addition to supporting the drive shaft 60 around the first axis O 1 , the shaft bearing 63 functions as an adjustment member that moves the drive shaft 60 relative to the reel body 2 in the first axis O 1 direction (left-right direction L 1 ) and adjusts the positions of the drive shaft 60 and the drive gear 61 in the first axis O 1 direction.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-046
+    kind: mechanism
+    statement: 内圈相对卷线器本体和驱动轴绕第一轴旋转时，内圈侧的第一螺纹部作为调整部使驱动轴相对卷线器本体沿第一轴方向移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In one embodiment, a first threaded portion 83 formed on the inner race 80 side is the adjustment portion, and when the inner race 80 is rotated about the first axis O 1 with respect to the reel body 2 and the drive shaft 60 , the drive shaft 60 is moved relative to the reel body 2 in the first axis O 1 direction.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 内圈相对卷线器本体和驱动轴绕第一轴旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-047
+    kind: material
+    statement: 外圈可由不锈钢形成。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The outer race 81 is formed with a cylindrical shape from, for example, stainless steel, and is fitted on the inner side of the supporting tube 24 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-048
+    kind: material
+    statement: 内圈体可与外圈一样由不锈钢形成。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The inner race body 85 is formed with a cylindrical shape from, for example, stainless steel, in the same manner as the outer race 81 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-049
+    kind: material
+    statement: 套筒可由金属制成。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The collar 86 is made of metal, for example, and comprises a cylindrical collar tube 87 that is fitted on the inner side of the inner race body 85 , and a flange portion 88 that is formed so as to project radially outwards from the right-end portion of the collar tube 87 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-050
+    kind: mechanism
+    statement: 拆下侧盖上的手柄后，可从卷线器主体外侧经安装孔伸入工具，使工具与套筒上的操作槽啮合来旋转套环。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Accordingly, it is possible to access the collar tube 87 from the outside of the reel body 2 through the second mounting hole 23 by removing the handle 3 from the lid part 11 of the reel body 2 .
+      - source: US16113535#description
+        text: It is thereby possible to insert, for example, a tool, not shown, inside the second mounting hole 23 from the outside of the reel body 2 and engage the operation grooves 90 with the tool to rotate the collar 86 about the first axis O 1 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 拆下手柄后
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-051
+    kind: mechanism
+    statement: 套环的法兰部配置在内圈体的右侧，并从右侧与内圈体接触。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The flange portion 88 is disposed on the right side of the inner race body 85 and is in contact with the inner race body 85 from the right side.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-052
+    kind: tolerance
+    statement: 套环的法兰部与驱动轴的法兰部之间沿轴向确保有设定间隙。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: A set gap in the first axis O 1 direction is ensured between the flange portion 88 and the flange portion 68 of the drive shaft 60 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-053
+    kind: mechanism
+    statement: 装配轴承后，轴承外圈与侧盖抵接面之间可能沿轴向存在轻微间隙（游隙）；旋转套环可将整个轴承向左拉出，使外圈从右侧抵接抵接面，从而消除该间隙或将游隙控制到最小。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: At this point, a slight gap (play) in the first axis O 1 direction may exist between the outer race 81 of the shaft bearing 63 and the abutting surface 25 of the lid part 11 .
+      - source: US16113535#description
+        text: As shown by arrow P 1 in FIG. 7 , by rotation of the collar 86 , it is possible to move (pull out) the entire shaft bearing 63 to the left side and to bring the outer race 81 of the shaft bearing 63 in contact with (abutting) the abutting surface 25 of the lid part 11 from the right side, to thereby eliminate the above-described gap (play) that is generated at the time of assembling the shaft bearing 63 , or to control the play to a minimum.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 装配轴承后，外圈与抵接面之间出现轻微间隙时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-054
+    kind: mechanism
+    statement: 调节时限制驱动轴绕轴旋转，并用工具使套环相对于主体和驱动轴旋转；例如可通过握住转子来限制驱动轴旋转。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Then, while the rotation of the drive shaft 60 about the first axis O 1 is restricted, the tool is used to rotate the collar 86 with respect to the reel body 2 and the drive shaft 60 .
+      - source: US16113535#description
+        text: It is possible to restrict the rotation of the drive shaft 60 about the first axis O 1 by, for example, holding the rotor 4 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 调节驱动齿轮与小齿轮啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-055
+    kind: mechanism
+    statement: 轴承外圈抵接后继续同向旋转套环，可在保持轴承相对主体位置的同时使驱动轴向右移动、让驱动齿轮靠近小齿轮；反向旋转则使驱动轴向左移动、让驱动齿轮远离小齿轮。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Thereafter, if the collar 86 is rotated farther in the same direction, it is possible to move the drive shaft 60 to the right side relative to the reel body 2 along the first axis O 1 direction, as shown by arrow P 2 , while maintaining the position of the shaft bearing 63 relative to the reel body 2 .
+      - source: US16113535#description
+        text: It is thereby possible to bring the drive gear 61 close to the pinion gear 62 .
+      - source: US16113535#description
+        text: On the other hand, with rotation of the collar 86 in the opposite direction it is possible to move the drive shaft 60 to the left side relative to the reel body 2 along the first axis O 1 direction, as shown by arrow P 3 , while maintaining the position of the shaft bearing 63 relative to the reel body 2 .
+      - source: US16113535#description
+        text: It is thereby possible to move the drive gear 61 away from the pinion gear 62 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 轴承外圈已与抵接面抵接后
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-056
+    kind: mechanism
+    statement: 套环上的内轴承面与驱动轴外周面面接触，外圈上的外轴承面与侧盖支撑筒面接触，因此容易控制轴承相对驱动轴和主体的径向尺寸，并能以高尺寸精度将轴承配置在驱动轴与侧盖之间，从而获得良好的旋转精度并稳定支撑驱动轴而不降低旋转性能。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In particular, according to the spinning reel 1 of the present embodiment, as shown in FIG. 4 , the inner bearing surface 80 a formed on the collar 86 is in surface contact with the outer circumferential surface of the drive shaft 60 , and the outer bearing surface 81 a formed on the outer race 81 is in surface contact with the supporting tube 24 formed on the lid part 11 of the reel body 2 .
+      - source: US16113535#description
+        text: It is thus a simple matter to control the dimension of the shaft bearing 63 in the radial direction with respect to the drive shaft 60 and the reel body 2 , and to dispose the shaft bearing 63 between the drive shaft 60 and the lid part 11 of the reel body 2 with high dimensional accuracy.
+      - source: US16113535#description
+        text: As a result, it is possible to provide a shaft bearing 63 with excellent rotational accuracy, and to rotatably support the drive shaft 60 stably without degradation of rotational performance.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-057
+    kind: mechanism
+    statement: 套环上同时形成内轴承面和螺纹部，且二者沿轴向并排布置；调节驱动齿轮与小齿轮啮合时可抑制驱动轴轴向位移，使啮合调节不受轴向位移影响。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, since both the inner bearing surface 80 a and the first threaded portion 83 are formed on the collar 86 , and the first threaded portion 83 and the inner bearing surface 80 a are disposed side by side in the first axis O 1 direction, when the meshing between the drive gear 61 and the pinion gear 62 is adjusted, it is possible to suppress axial displacement of the drive shaft 60 , and to adjust the meshing without being affected by axial displacement.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 调节驱动齿轮与小齿轮啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-058
+    kind: mechanism
+    statement: 旋转筒部绕第一轴时，通过轴轴承侧的第一螺纹部与驱动轴侧的第二螺纹部的螺纹配合，可使驱动轴相对于卷线器主体沿第一轴方向移动，从而调节驱动齿轮与小齿轮的啮合。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Additionally, because the first threaded portion 83 on the shaft bearing 63 side and the second threaded portion 89 on the drive shaft 60 side are screwed and connected together, it is possible to move the drive shaft 60 relative to the reel body 2 in the first axis O 1 direction and to adjust the meshing between the drive gear 61 and the pinion gear 62 by rotating the collar 86 about the first axis O 1 , by cooperation between the first threaded portion 83 and the second threaded portion 89 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一实施方式
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-059
+    kind: mechanism
+    statement: 第一螺纹部与第二螺纹部旋合连接，使驱动轴能随筒部的旋转而稳定地小量沿第一轴方向移动，从而便于精细且准确地调节驱动齿轮与小齿轮的啮合。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In particular, because the first threaded portion 83 and the second threaded portion 89 are screwed and connected together, it is a simple matter to stably move the drive shaft 60 in the first axis O 1 direction by a small amount in accordance with a rotation operation of the collar 86 , and it is a simple matter to finely and accurately adjust the meshing between the drive gear 61 and the pinion gear 62 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一实施方式
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-060
+    kind: mechanism
+    statement: 内圈由保持滚动体的内圈主体和形成有第一螺纹部的筒部构成，因此主要由内圈主体与外圈及滚动体一起可旋转地支撑驱动轴，并主要由筒部调节驱动齿轮与小齿轮的啮合，从而兼顾啮合调节和稳定支撑。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, the inner race 80 is configured from the inner race body 85 that holds a plurality of rolling elements 82 between itself and the outer race 81 , and a collar 86 on which a first threaded portion 83 is formed.
+      - source: US16113535#description
+        text: Accordingly, it is possible to rotatably support the drive shaft 60 around the first axis O 1 together with the outer race 81 and the rolling elements 82 mainly by utilizing the inner race body 85 , and to adjust the meshing between the drive gear 61 and the pinion gear 62 primarily by utilizing the collar 86 .
+      - source: US16113535#description
+        text: It is thus possible to provide a shaft bearing 63 with which the meshing between the drive gear 61 and the pinion gear 62 can be adjusted, and the drive shaft 60 can be rotatably supported in a stable manner.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一实施方式
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-061
+    kind: tolerance
+    statement: 在筒管的右端面与形成于第一筒部和第二筒部之间且朝左的台阶面之间，沿第一轴方向确保设定间隙。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: A set gap is ensured in the first axis O 1 direction between the right end surface of the collar tube 103 and a stepped surface 105 that is formed between the first tubular portion 101 and the second tubular portion 102 and that faces the left side.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第二实施方式
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-062
+    kind: mechanism
+    statement: 盘簧以压缩变形状态设置在内圈主体与驱动齿轮之间，其内周部从右侧接触内圈主体、外周部从左侧接触驱动齿轮，利用自身弹性恢复力始终将内圈主体向左推压。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, a disc spring (inner race biasing member) 106 for pressing the inner race body 85 against the collar 86 is attached between the shaft bearing 63 and the drive gear 61 .
+      - source: US16113535#description
+        text: The disc spring 106 is disposed between the inner race body 85 and the drive gear 61 in a state of being compressively deformed in the first axis O 1 direction, and the inner peripheral portion thereof is in contact with the inner race body 85 from the right side while the outer peripheral portion thereof is in contact with the drive gear 61 from the left side.
+      - source: US16113535#description
+        text: As a result, the disc spring 106 constantly biases the inner race body 85 by pressing to the left side by its own elastic restorative force.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第二实施方式
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-063
+    kind: mechanism
+    statement: 驱动轴沿第一轴向左移动时，碟形弹簧的压缩变形略微增加；向右移动时，压缩变形略微释放。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In addition, when the drive shaft 60 moves to the left side along the first axis O 1 direction, the compressive deformation of the disc spring 106 progresses slightly, and when the drive shaft 60 moves to the right side along the first axis O 1 direction, the compressive deformation is slightly relaxed.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 驱动轴沿第一轴向左或向右移动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-064
+    kind: mechanism
+    statement: 旋转套环使驱动轴沿第一轴移动，并使驱动齿轮靠近或离开小齿轮，从而容易且可靠地调整两者的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In this manner, even in the present embodiment, by rotating the collar 86 , it is possible to move the drive shaft 60 relative to the reel body 2 in the first axis O 1 direction, and to cause the drive gear 61 to approach and separate from the pinion gear 62 in the first axis O 1 direction.
+      - source: US16113535#description
+        text: It is thus possible to easily and reliably adjust the meshing between the drive gear 61 and the pinion gear 62 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 旋转套环时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-065
+    kind: mechanism
+    statement: 采用上述结构调整驱动齿轮与小齿轮的啮合时，不会降低驱动轴的旋转性能。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: As described above, even with the spinning reel 100 of the present embodiment, it is possible to easily and reliably adjust the meshing between the drive gear 61 and the pinion gear 62 without degradation of the rotational performance of the drive shaft 60 , in the same manner as in the first embodiment.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 调整驱动齿轮与小齿轮的啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-066
+    kind: mechanism
+    statement: 内圈体与外套圈之间保持多个滚动体并具有内轴承面，因此可更稳定、更精确地可旋转地支撑驱动轴。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, in the present embodiment, because the inner race body 85 , which holds the plurality of rolling elements 82 between itself and the outer race 81 , has the inner bearing surface 80 a , it is possible to rotatably support the drive shaft 60 more stably and precisely.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-067
+    kind: mechanism
+    statement: 设置碟形弹簧可防止沿第一轴并排布置的内圈体与套环各自独立动作。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Additionally, since a disc spring 106 is provided, it is possible to prevent the independent operation of the inner race body 85 and the collar 86 , even if the inner race body 85 and the collar 86 are arranged side by side in the first axis O 1 direction.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 内圈体与套环沿第一轴并排布置时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-068
+    kind: mechanism
+    statement: 第二螺纹部与第一螺纹部协作，使驱动轴沿第一轴相对卷线器主体移动。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The second threaded portion 89 functions as an adjustment target portion that moves the drive shaft 60 relative to the reel body 2 in the first axis O 1 direction in cooperation with the first threaded portion 83 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-069
+    kind: mechanism
+    statement: 从侧盖拆下手柄后，可从卷线器主体外侧经第二安装孔接近法兰部，并将工具插入安装孔与操作槽啮合，使套环绕第一轴旋转。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The inner peripheral portion of the flange portion 114 in which the above-described operation grooves 115 are formed is disposed on the radially inner side of the inner circumferential surface of the second mounting hole 23 . It is thereby possible to access the flange portion 114 from the outside of the reel body 2 through the second mounting hole 23 by removing the handle 3 from the lid part 11 of the reel body 2 . It is thereby possible to insert, for example, a tool inside the second mounting hole 23 from the outside of the reel body 2 and engage the operation grooves 115 with the tool to rotate the collar 112 about the first axis O 1 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 从侧盖拆下手柄后
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-070
+    kind: mechanism
+    statement: 组装时，可先将轴承经第一螺纹部与第二螺纹部旋合预装到支撑筒内侧，再将侧盖装到主体上并使内圈套在驱动轴左端，从而将轴承设置在支撑筒与驱动轴之间。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: For example, when the meshing is adjusted at the time of assembly of the spinning reel 110 , the shaft bearing 63 is attached to the inner side of the supporting tube 24 in advance by screwing the first threaded portion 83 onto the second threaded portion 89 of the supporting tube 24 . The lid part 11 in which the shaft bearing 63 is attached to the supporting tube 24 is then assembled onto the body portion 10 , in which each reel component is assembled in the housing space 13 . At this time, the lid part 11 is assembled onto the body portion 10 such that the inner race 80 is fitted to the left-end portion of the drive shaft 60 . It is thereby possible to set the shaft bearing 63 between the supporting tube 24 of the lid part 11 and the drive shaft 60 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 组装时调整啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-071
+    kind: mechanism
+    statement: 内圈与驱动轴一体连接，使轴轴承与驱动轴沿第一轴方向一体移动。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In the present embodiment, the inner race 80 is fitted so as to be integrally connected to the drive shaft 60 , and the shaft bearing 63 and the drive shaft 60 move integrally in the first axis O 1 direction.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-072
+    kind: mechanism
+    statement: 在限制驱动轴旋转时转动套环，会使整个轴轴承相对卷线器主体沿第一轴方向移动，驱动轴随之移动，从而使驱动齿轮沿第一轴方向靠近或远离小齿轮，简便可靠地调节两者啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Then, while the rotation of the drive shaft 60 about the first axis O 1 is restricted, the tool is used to rotate the collar 112 with respect to the reel body 2 and the drive shaft 60 .
+      - source: US16113535#description
+        text: It is thereby possible to move the entire shaft bearing 63 relative to the reel body 2 along the first axis O 1 direction, and to correspondingly move the drive shaft 60 along the first axis O 1 direction.
+      - source: US16113535#description
+        text: In this manner, in the present embodiment as well, by rotation of the collar 112 , it is possible to move the drive shaft 60 relative to the reel body 2 in the first axis O 1 direction, and to cause the drive gear 61 to approach and move away from the pinion gear 62 in the first axis O 1 direction.
+      - source: US16113535#description
+        text: Accordingly, it is possible to easily and reliably adjust the meshing between the drive gear 61 and the pinion gear 62 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 驱动轴绕第一轴的旋转受限制时，用工具转动套环。
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-073
+    kind: mechanism
+    statement: 套环上同时形成外轴承面和第一螺纹部，并使两者沿第一轴方向并排布置，可在调节驱动齿轮与小齿轮啮合时抑制驱动轴轴向位移，使调节不受轴向位移影响。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, since both the outer bearing surface 81 a and the first threaded portion 83 are formed on the collar 112 and the first threaded portion 83 and the outer bearing surface 81 a are disposed side by side in the first axis O 1 direction, when the meshing between the drive gear 61 and the pinion gear 62 is adjusted, it is possible to suppress axial displacement of the drive shaft 60 , and to adjust the meshing without being affected by axial displacement, in the same manner as in the first embodiment.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 调节驱动齿轮与小齿轮的啮合时。
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-074
+    kind: mechanism
+    statement: 碟簧以沿第一轴方向压缩变形设于外圈体与驱动齿轮之间，外缘从右侧抵外圈体、内缘从左侧抵驱动齿轮，利用自身弹性恢复力始终向左压外圈体，使外圈体压靠套环。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, a disc spring (outer race biasing member) 125 for pressing the outer race body 111 against the collar 112 is attached between the shaft bearing 63 and the drive gear 61 .
+      - source: US16113535#description
+        text: The disc spring 125 is formed with an annular shape that surrounds the drive shaft 60 from the outer side of the circumferential direction and is disposed coaxially with the first axis O 1 between the outer race body 111 and the drive gear 61 .
+      - source: US16113535#description
+        text: The disc spring 125 is disposed between the outer race body 111 and the drive gear 61 while in a state of compressive deformation in the first axis O 1 direction, and the outer peripheral portion thereof is in contact with the outer race body 111 from the right side while the inner peripheral portion thereof is in contact with the drive gear 61 from the left side.
+      - source: US16113535#description
+        text: As a result, the disc spring 125 constantly biases the outer race body 111 by pressing leftwards by its own elastic restoring force.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 碟簧呈环形并同轴设于外圈体与驱动齿轮之间。
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-075
+    kind: tolerance
+    statement: 第一支撑筒上安装第二支撑筒的部分的内径需足够大，使拆下第二支撑筒时能将套环插入第一支撑筒。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The inner diameter of the portion of the first supporting cylinder 121 on which the second supporting cylinder 122 is fitted is of such size that it is possible to insert the collar 112 into the first supporting cylinder 121 when removing the second supporting cylinder 122 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 拆下第二支撑筒时。
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-076
+    kind: tolerance
+    statement: 套环筒右端面与第二支撑筒之间沿第一轴方向须确保设定间隙。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: A set gap is ensured in the first axis O 1 direction between the right end surface of the collar tube 113 and the second supporting cylinder 122 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-077
+    kind: mechanism
+    statement: 碟形弹簧将外圈主体向左偏压并压靠套环，使外圈主体可靠跟随套环的移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In particular, because the outer race body 111 is biased to the left side by the disc spring 125 and presses against the collar 112 , it is possible cause the outer race body 111 to reliably follow the movement of the collar 112 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 外圈主体由碟形弹簧向左偏压并压靠套环时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-078
+    kind: mechanism
+    statement: 轴承沿第一轴线移动时，其外轴承面在第二支撑筒的内周面上滑动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, the shaft bearing 63 moves in the first axis O 1 direction such that the outer bearing surface 81 a slides against the inner circumferential surface of the second supporting cylinder 122 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 轴承沿第一轴线方向移动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-079
+    kind: mechanism
+    statement: 使轴承相对于驱动轴和卷线器主体移动（例如旋转操作或滑动操作），可利用调整部使驱动轴沿第一轴向移动，从而让驱动齿轮在第一轴向上靠近或远离小齿轮，容易且可靠地调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: According to the fishing reel of the present invention, by moving the shaft bearing relative to the drive shaft and the reel body bearing (for example, by a rotation operation or a sliding operation), it is possible to move the drive shaft in the first axial direction (axial direction of the drive shaft) by utilizing the adjustment portion. It is thereby possible to cause the drive gear to approach and move away from the pinion gear in the first axial direction, and to easily and reliably adjust the meshing between the drive gear and the pinion gear.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 使轴承相对于驱动轴和卷线器主体移动时，例如通过旋转操作或滑动操作
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-080
+    kind: mechanism
+    statement: 使内圈内周面的至少一部分作为与驱动轴面接触的内轴承面、外圈外周面的至少一部分作为与卷线器主体面接触的外轴承面，可容易地控制轴承相对驱动轴和卷线器主体的径向尺寸，并以高尺寸精度将轴承配置在二者之间，从而获得优良的旋转精度并稳定支撑驱动轴而不降低旋转性能。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In particular, at least a portion of the inner circumferential surface of the inner race is defined as the inner bearing surface and is in surface contact with the drive shaft, and at least a portion of the outer circumferential surface of the outer race is defined as the outer bearing surface and is in surface contact with the reel body. Accordingly, it is a simple matter to control the dimension of the shaft bearing in the radial direction with respect to the drive shaft and the reel body, and to dispose the shaft bearing between the drive shaft and the reel body with high dimensional accuracy. As a result, it is possible to provide a shaft bearing with excellent rotational accuracy, and to rotatably support the drive shaft stably without degradation of the rotational performance.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 内圈内周面的至少一部分作为与驱动轴面接触的内轴承面，且外圈外周面的至少一部分作为与卷线器主体面接触的外轴承面
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-081
+    kind: mechanism
+    statement: 调整部与内轴承面或外轴承面沿第一轴向并排形成时，在调整驱动齿轮与小齿轮的啮合过程中可抑制驱动轴轴向位移，并可在不受轴向位移影响的情况下调整啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In this case, since the adjustment portion and the inner bearing surface or the outer bearing surface are formed side by side in the first axial direction, when the meshing between the drive gear and the pinion gear is adjusted, it is possible to suppress axial displacement of the drive shaft, and to adjust meshing without being affected by axial displacement.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 调整部与内轴承面或外轴承面沿第一轴向并排形成，且调整驱动齿轮与小齿轮的啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-082
+    kind: mechanism
+    statement: 调整部与设在驱动轴或卷线器主体上的调整对象部通过螺纹啮合或凹凸啮合协同，可使驱动轴沿第一轴向顺畅移动，从而容易且稳定地调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: At least one of the drive shaft and the reel body may include an adjustment target portion that moves the drive shaft relative to the reel body in the first axial direction in cooperation with the adjustment portion.
+      - source: US16113535#description
+        text: In this embodiment, it is possible to join, in mutual cooperation, the adjustment portion of the shaft bearing with the adjustment target portion that is disposed on at least one of the drive shaft and the reel body by, for example, screw engagement, concavo-convex engagement, or the like, and to smoothly move the drive shaft in the first axial direction.
+      - source: US16113535#description
+        text: Therefore, it is possible to easily and stably adjust the meshing between the drive gear and the pinion gear.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 调整对象部设在驱动轴和卷线器主体中的至少一个上
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-083
+    kind: mechanism
+    statement: 调整部由第一螺纹部和旋合在第一螺纹部上的第二螺纹部构成时，使轴轴承相对于驱动轴和卷线器主体绕第一轴旋转，就能使驱动轴相对卷线器主体沿第一轴向移动并调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The adjustment portion may comprise a first threaded portion and a second threaded portion screwed onto the first threaded portion, and the adjustment portion can move the drive shaft relative to the reel body in the first axial direction when the shaft bearing is rotated about the first axis with respect to the drive shaft and the reel body.
+      - source: US16113535#description
+        text: In this embodiment, because the first threaded portion and the second threaded portion are screwed and coupled together, it is possible to move the drive shaft relative to the reel body in the first axial direction and to adjust the meshing between the drive gear and the pinion gear by rotating the shaft bearing about the first axis.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 轴轴承相对于驱动轴和卷线器主体绕第一轴旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-084
+    kind: mechanism
+    statement: 第一螺纹部与第二螺纹部旋合连接，可按轴轴承的旋转操作使驱动轴沿第一轴向产生微小移动量，从而精细、准确地调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In particular, because the first threaded portion and the second threaded portion are screwed and coupled together, it is a simple matter to stably move the drive shaft in the first axial direction by a minute movement amount in accordance with a rotation operation of the shaft bearing, and it is a simple matter to finely and accurately adjust the meshing between the drive gear and the pinion gear.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 通过轴轴承的旋转操作进行调整时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-085
+    kind: mechanism
+    statement: 内圈设置保持滚动体的第一内圈部和带调整部的第二内圈部，可分别利用二者承担驱动轴绕第一轴的旋转支撑以及驱动齿轮与小齿轮的啮合调整。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The inner race can comprise a first inner race portion that holds a rolling element between the outer race and the first inner race portion, and a second inner race portion that includes the adjustment portion.
+      - source: US16113535#description
+        text: In this embodiment, it is possible to rotatably support the drive shaft around the first axis by utilizing the first inner race portion together with the rolling element and the outer race, and to adjust the meshing between the drive gear and the pinion gear by utilizing the second inner race portion.
+      - source: US16113535#description
+        text: In this manner, because the inner race comprises a first inner race portion and a second inner race portion, it is a simple matter to cause the inner race to reliably rotatably support the drive shaft around the first axis, and adjust the meshing between the drive gear and the pinion gear.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 内圈由第一内圈部和第二内圈部构成时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-086
+    kind: mechanism
+    statement: 第二内圈部具有内轴承面时，可将调整部与内轴承面沿第一轴向并排设置，从而在调整驱动齿轮与小齿轮的啮合时有效抑制驱动轴轴向位移。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In this embodiment, because the second inner race portion comprises an inner bearing surface, it is possible, for example, to dispose the adjustment portion and the inner bearing surface side by side in the first axial direction, and to effectively suppress axial displacement of the drive shaft when meshing between the drive gear and the pinion gear is adjusted.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第二内圈部具有内轴承面时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-087
+    kind: mechanism
+    statement: 设置内圈施力构件将第一内圈部或第二内圈部压向另一内圈部，可防止沿第一轴向并排的第一内圈部与第二内圈部各自独立动作。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The shaft bearing can be configured to include an inner race biasing member that presses either the first inner race portion or the second inner race portion against the other inner race portion.
+      - source: US16113535#description
+        text: In this embodiment, because an inner race biasing member is provided, for example, even if the first inner race portion and the second inner race portion were disposed side by side in the first axial direction, it is possible to prevent the independent operation of the first inner race portion and the second inner race portion.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一内圈部与第二内圈部沿第一轴向并排布置时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-088
+    kind: mechanism
+    statement: 外圈包括保持滚动体的第一外圈部和具有调整部的第二外圈部时，可利用第一外圈部与滚动体、内圈共同支撑驱动轴绕第一轴旋转，并利用第二外圈部调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The outer race can comprise a first outer race portion that holds rolling elements between the inner race and the first outer race portion, and a second outer race portion that includes the adjustment portion.
+      - source: US16113535#description
+        text: In this embodiment, it is possible to rotatably support the drive shaft around the first axis by utilizing the first outer race portion together with the rolling element and the inner race, and to adjust meshing between the drive gear and the pinion gear by utilizing the second outer race portion.
+      - source: US16113535#description
+        text: In this manner, because the outer race comprises a first outer race portion and a second outer race portion, it is a simple matter to cause the outer race to reliably rotatably support the drive shaft around the first axis, and adjust the meshing between the drive gear and the pinion gear.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 外圈由第一外圈部和第二外圈部构成时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-089
+    kind: mechanism
+    statement: 第二外圈部具有外轴承面时，可将调整部与外轴承面沿第一轴向并排设置，从而在调整驱动齿轮与小齿轮的啮合时有效抑制驱动轴轴向位移。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: In this embodiment, because the second outer race portion includes the outer bearing surface, it is possible, for example, to dispose the adjustment portion and the outer bearing surface side by side in the first axial direction, and to effectively suppress an axial displacement of the drive shaft when the meshing between the drive gear and the pinion gear is adjusted.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第二外圈部具有外轴承面时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-090
+    kind: mechanism
+    statement: 设置外圈施力构件将第一外圈部或第二外圈部压向另一外圈部，可防止沿第一轴向并排的第一外圈部与第二外圈部各自独立动作。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: The shaft bearing may include an outer race biasing member that presses either the first outer race portion or the second outer race portion against the other outer race portion.
+      - source: US16113535#description
+        text: In this embodiment, because an outer race biasing member is provided, for example, even if the first outer race portion and the second outer race portion were disposed side by side in the first axial direction, it would be possible to prevent the independent operation of the first outer race portion and the second outer race portion.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第一外圈部与第二外圈部沿第一轴向并排布置时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-091
+    kind: mechanism
+    statement: 采用上述卷线器结构，可在不降低驱动轴旋转性能的情况下容易且可靠地调整驱动齿轮与小齿轮的啮合。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: According to the fishing reel of the present invention, it is possible to easily and reliably adjust the meshing between the drive gear and the pinion gear without degradation of the rotational performance of the drive shaft.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-092
+    kind: mechanism
+    statement: 将盘簧从左侧装到驱动轴的第一筒部后，把套环的第一螺纹部旋合到驱动轴第二筒部的第二螺纹部上，可将轴轴承整体装到驱动轴左端部；随着第一螺纹部拧紧，盘簧逐渐被内圈主体与驱动齿轮夹持并压缩变形。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: When attaching the shaft bearing 63 , it is possible to attach the entire shaft bearing 63 to the left-end portion of the drive shaft 60 by screwing the first threaded portion 83 of the collar 86 onto the second threaded portion 89 that is formed on the second tubular portion 102 of the drive shaft 60 , after attaching the disc spring 106 to the first tubular portion 101 of the drive shaft 60 from the left side.
+      - source: US16113535#description
+        text: At this time, the disc spring 106 is gradually sandwiched between the inner race body 85 and the drive gear 61 and subjected to compressive deformation, as the first threaded portion 83 is tightened.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 第二实施方式
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-093
+    kind: failure_mode
+    statement: 轴轴承装配后，外圈与盖部的抵接面之间可能沿第一轴方向产生微小间隙（游隙）。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    severity: null
+    required_measure: 旋转套环使其向左移动，利用盘簧的弹性恢复力使内圈主体、滚动体和外圈向左跟随套环。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: At this stage, there may be a slight gap (play) in the first axis O 1 direction between the outer race 81 of the shaft bearing 63 and the abutting surface 25 of the lid part 11 .
+      - source: US16113535#description
+        text: By rotating the collar 86 , as shown by arrow P 4 in FIG. 10 , it is possible to move (pull out) the collar 86 to the left side.
+        measure: true
+      - source: US16113535#description
+        text: That is, by moving the collar 86 to the left side, it is possible to move the inner race body 85 , the rolling elements 82 and the outer race 81 to the left side so as to follow the collar 86 , by utilizing the elastic restorative force (biasing force) of the disc spring 106 .
+        measure: true
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 轴轴承装配后
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-094
+    kind: tolerance
+    statement: 使轴承外圈从右侧抵接侧盖的抵接面，可消除轴承装配时产生的间隙，或将游隙控制到最小。
+    applies_to:
+      component_slots:
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Accordingly, as shown in FIG. 10 , it is possible to bring the outer race 81 of the shaft bearing 63 in contact with (abutting) the abutting surface 25 of the lid part 11 from the right side, and to eliminate the above-described gap (play) that is generated at the time of assembly of the shaft bearing 63 , or to control the play to a minimum.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 轴轴承装配后、安装手柄前调整驱动齿轮与小齿轮的啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-095
+    kind: mechanism
+    statement: 转动套环可在保持轴承相对卷线器主体位置的同时，使驱动轴沿第一轴相对卷线器主体移动；此时，例如可使驱动轴外圆周面与内圈体的内轴承面滑动接触。
+    applies_to:
+      component_slots:
+        - main_shaft_axial_datum
+        - main_shaft_bearing_support
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: By then rotating the collar 86 , it is possible to move the drive shaft 60 relative to the reel body 2 along the first axis O 1 direction, while maintaining the position of the shaft bearing 63 relative to the reel body 2 . At this time, the drive shaft 60 moves in the first axis O 1 direction, for example, such that the outer circumferential surface thereof comes into sliding contact with the inner bearing surface 80 a of the inner race body 85 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 转动套环时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-096
+    kind: mechanism
+    statement: 按上述方式调整驱动齿轮与小齿轮的啮合，可在不降低驱动轴旋转性能的情况下容易且可靠地完成调整。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: As described above, even with the spinning reel 120 of the present embodiment, it is possible to easily and reliably adjust the meshing between the drive gear 61 and the pinion gear 62 without degradation of rotational performance of the drive shaft 60 , in the same manner as in the third embodiment.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 本实施例的纺车式卷线器按上述方式调整啮合时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-097
+    kind: mechanism
+    statement: 外圈主体与内圈之间保持多个滚动体并具有外轴承面，可更稳定、更准确地可旋转支撑驱动轴。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: Furthermore, in the present embodiment, because the outer race body 111 , which holds the plurality of rolling elements 82 between itself and the inner race 80 , has the outer bearing surface 81 a , it is possible to rotatably support the drive shaft 60 more stably and accurately.
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: 本实施例中
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-098
+    kind: mechanism
+    statement: 旋转套环使其向左移动时，因盘簧向内圈主体向左施力，内圈主体跟随套环向左移动，并利用盘簧的弹性恢复力使滚动体及外圈也跟随套环向左移动。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US16113535#description
+    source_quotes:
+      - source: US16113535#description
+        text: By rotating the collar 86 , as shown by arrow P 4 in FIG. 10 , it is possible to move (pull out) the collar 86 to the left side.
+      - source: US16113535#description
+        text: At this time, because the disc spring 106 is biasing the inner race body 85 toward the left side, the inner race body 85 follows the movement of the collar 86 and moves to the left side.
+      - source: US16113535#description
+        text: That is, by moving the collar 86 to the left side, it is possible to move the inner race body 85 , the rolling elements 82 and the outer race 81 to the left side so as to follow the collar 86 , by utilizing the elastic restorative force (biasing force) of the disc spring 106 .
+    source_basis:
+      texts:
+        US16113535#description: ba323ac656e4
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null

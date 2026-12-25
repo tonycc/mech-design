@@ -1,0 +1,26 @@
+doc_id: GB1815850.1
+family_id: FAM-US16113535
+country: GB
+patent_right_type: invention
+publications:
+  - GB2568801B
+  - GB2568801A
+effective_publication: GB2568801B
+text_language: en
+parse_state: not_fetched
+grant_state: granted
+relations: UNKNOWN
+domain_slots: {}
+source_url: https://patents.google.com/patent/GB2568801B/en
+rights:
+  - countries:
+      - GB
+    public_source_status: INACTIVE_REPORTED
+    official_register_verified: false
+    status_light: YELLOW
+    note: 没有取到（2026-12-25）
+total_claims_count: 0
+independent_claim_numbers: []
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims: []

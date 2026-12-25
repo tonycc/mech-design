@@ -1,0 +1,691 @@
+knowledge:
+  - record_id: DK-MAN-165
+    kind: mechanism
+    statement: 通过增大第一棘轮件的滑动阻力，可以降低自行车自由滑行或滑行时第一棘轮件与第二棘轮件之间棘轮啮合产生的噪声。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: With the bicycle hub according to the first aspect, it is possible to reduce noise caused by ratcheting between the first and second ratchet members during bicycle freewheeling or coasting by increasing a sliding resistance of the first ratchet member.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 自行车自由滑行或滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-166
+    kind: material
+    statement: 摩擦件包含至少一种非金属材料。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The friction member includes at least a non-metallic material.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-167
+    kind: mechanism
+    statement: 塔基支撑体的外周面设有导向部，该导向部在滑行时使第一棘轮件与第二棘轮件沿旋转轴线的轴向相对远离。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The outer peripheral surface of the sprocket support body has a guiding portion configured to move relatively the first ratchet member and the second ratchet member from each other in an axial direction of the rotational axis while coasting.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 自行车滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-168
+    kind: mechanism
+    statement: 导向部相对于塔基支撑体至少沿圆周方向延伸，可在滑行时更好地引导第一棘轮件与第二棘轮件脱离啮合。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with a sixth aspect of the present invention, the bicycle hub according to any of the first to fifth aspects is configured so that the guiding portion extends in at least a circumferential direction with respect to the sprocket support body.
+      - source: US15869783#description
+        text: With the bicycle hub according to the sixth aspect, it is possible to better guide the first ratcheting member to disengage from the second ratcheting member during bicycle coasting or freewheeling.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 自行车滑行或自由轮转动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-169
+    kind: mechanism
+    statement: 导向部包含垂直于旋转轴线轴向的平面，可在滑行时更好地使第一棘轮件与第二棘轮件脱离啮合。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with a seventh aspect of the present invention, the bicycle hub according to the sixth aspect is configured so that the guide portion includes a flat surface formed perpendicular to an axial direction of the rotational axis.
+      - source: US15869783#description
+        text: With the bicycle hub according to the seventh aspect, it is possible to better disengage the first ratcheting member from the second ratcheting member during bicycle coasting or freewheeling.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 自行车滑行或自由轮转动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-170
+    kind: mechanism
+    statement: 导向部包含相对旋转轴线轴向倾斜的斜面，可在滑行时进一步降低噪声。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with an eighth aspect of the present invention, the bicycle hub according to the seventh aspect is configured so that the guide portion includes a slanted surface with respect to the axial direction of the rotational axis.
+      - source: US15869783#description
+        text: With the bicycle hub according to the eighth aspect, it is possible to further minimize the noise during bicycle coasting or freewheeling.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 自行车滑行或自由轮转动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-171
+    kind: mechanism
+    statement: 第一棘齿设在第一棘轮件的轴向端面，第二棘齿设在第二棘轮件与该端面相对的轴向端面，可在轮毂壳驱动时使第一、第二棘轮件牢固啮合。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with a tenth aspect of the present invention, the bicycle hub according to any of the first to ninth aspects is configured so that the at least one first ratchet tooth is disposed on an axial facing surface of the first ratchet member.
+      - source: US15869783#description
+        text: The at least one second ratchet tooth is disposed on an axial facing surface of the second ratchet member that faces the axial facing surface of the first ratchet member.
+      - source: US15869783#description
+        text: With the bicycle hub according to the tenth aspect, it is possible to provide firm engagement between the first and second ratchet members during driving of the hub shell.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 轮毂壳驱动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-172
+    kind: mechanism
+    statement: 设在轮毂壳与第一棘轮件之间的偏置件沿轴向将第一棘轮件偏向第二棘轮件，从而在驱动时保持两棘轮件啮合，并在滑行时保持两者脱离。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with a fifteenth aspect of the present invention, the bicycle hub according to any of the first to fourteenth aspects further comprises a biasing member disposed between the hub shell and the first ratchet member.
+      - source: US15869783#description
+        text: The biasing member biases the first ratchet member in the axial direction toward the second ratchet member.
+      - source: US15869783#description
+        text: With the bicycle hub according to the fifteenth aspect, it is possible to maintain the first and second ratchet members in engagement during driving and disengagement of the first and second ratchet members during coasting.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 驱动和滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-173
+    kind: mechanism
+    statement: 塔基支撑体的止挡部抵靠第二棘轮件，限制第二棘轮件向远离轮毂壳的轴向移动；第一棘轮件位于第二棘轮件与止挡部相反的轴向侧，便于定位第二棘轮件并保持其与轮毂壳啮合。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with a twentieth aspect of the present invention, the bicycle hub according to any of the first to nineteenth aspects is configured so that the sprocket support body includes an abutment that abuts the second ratchet member to restrict axial movement of the second ratchet member away from the hub shell.
+      - source: US15869783#description
+        text: The first ratchet member is disposed on an axial side of the second ratchet member that is opposite to the abutment of the sprocket support body.
+      - source: US15869783#description
+        text: With the bicycle hub according to the twentieth aspect, it is possible to easily position the second ratchet member to maintain engagement with the hub shell.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-174
+    kind: mechanism
+    statement: 第一、第二棘轮件由塔基支撑体外周面支撑并至少部分置于轮毂壳内部空间，可使自行车轮毂在轴向上较为紧凑以适配标准车架。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In accordance with a twenty-first aspect of the present invention, the bicycle hub according to any of the first to twentieth aspects is configured so that the hub shell includes an internal space.
+      - source: US15869783#description
+        text: The outer peripheral surface of the sprocket support body supports the first and second ratchet members.
+      - source: US15869783#description
+        text: The first and second ratchet members are at least partially disposed in the internal space of the hub shell.
+      - source: US15869783#description
+        text: With the bicycle hub according to the twenty-first aspect, it is possible for make the bicycle hub relatively axially compact to fit in a standard frame.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-175
+    kind: mechanism
+    statement: 滑行时，当塔基支撑体停止沿驱动方向旋转而轮壳继续沿驱动方向旋转，第一棘轮件沿第二轴向离开第二棘轮件，两棘轮件分离并形成间隙。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: During coasting, the first ratchet member 26 is moved in the second axial direction D 2 away from the second ratchet member 27 towards the center of the hub shell 16 when the sprocket support body 24 stops rotating in the driving rotational direction and the hub shell 16 continues to rotate in the driving rotational direction. As a result, the first and second ratchet members 26 and 27 become disengaged such that they become separated by a gap, as seen in FIG. 5 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时，塔基支撑体停止沿驱动方向旋转且轮壳继续沿驱动方向旋转
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-176
+    kind: mechanism
+    statement: 滑行期间，摩擦件和附加摩擦件提供摩擦力矩，使第一棘轮件相对于第二棘轮件保持在分离位置。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In other words, in the illustrated embodiment, the functions of the friction member 28 and the additional friction member 30 are to provide frictional torque to maintain the first ratchet member 26 in a disengaged position with respect to the second ratchet member 27 during coasting.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行期间
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-177
+    kind: mechanism
+    statement: 塔基支撑体的抵接部抵接第二棘轮件，限制第二棘轮件沿轴向远离轮毂壳移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The sprocket support body 24 includes an abutment 50 that abuts the second ratchet member 27 to restrict axial movement of the second ratchet member 27 away from the hub shell 16 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-178
+    kind: mechanism
+    statement: 当来自塔基支撑体的推力未传递到轮毂壳时，第二棘轮件可在径向浮动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The second ratchet member 27 is also arranged to float in the radial direction when a thrust force from the sprocket support body 24 is not transmitted to the hub shell 16 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 来自塔基支撑体的推力未传递到轮毂壳时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-179
+    kind: tolerance
+    statement: 第一棘齿与第二棘齿之间设置周向间隙 P，使第一棘轮件能相对轮毂壳和第二棘轮件转动，从而在第一、第二棘齿啮合的接合位置与第一、第二棘齿不接触的分离位置之间轴向移动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: As seen in FIG. 9 , the first ratchet teeth 52 and the second ratchet teeth 62 are dimensioned so that circumferential play P is provided therebetween. In this way, the first ratchet member 26 can rotate relative to the hub shell 16 and the second ratchet member 27 so that the first ratchet member 26 can move axially between an engagement position and a disengagement position. In the engagement position, the second ratchet teeth 62 mates with the first ratchet teeth 52 . In the disengagement position, the second ratchet teeth 62 do not contact the first ratchet teeth 52 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-180
+    kind: material
+    statement: 摩擦件至少包括非金属材料，具体至少包括树脂材料；该树脂最好具有一定弹性、可变形和回弹性能。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The friction member 28 includes at least a non-metallic material. In particular, the friction member 28 includes at least a resin material. For example, preferably, the resin material of the friction member 28 has some elastic, deformable and resilient properties.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-181
+    kind: mechanism
+    statement: 摩擦件的环形悬臂唇部在安装时被径向向外偏转，以确保摩擦件与第一棘轮件良好接触。
+    applies_to:
+      component_slots:
+        - ratchet_biasing
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The friction member 28 of the illustrated embodiment includes an annular cantilever lip portion 28 a . The cantilever lip portion 28 a is deflected radially outward when installed to ensure good contact between the friction member 28 and the first ratchet member 26 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 安装时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-182
+    kind: mechanism
+    statement: 滑行时，摩擦件通过接触摩擦表面向第一棘轮件提供摩擦力矩，使第一棘轮件沿周向微转至分离位置，第一棘轮齿与第二棘轮齿脱离接触。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In particular, the cantilever lip portion 28 a of the friction member 28 contacts the friction surface 70 to provide a frictional torque to the first ratchet member 26 during coasting so that the first ratchet teeth 52 move out of contact with the second ratchet teeth 62 . More particularly, due to the frictional torque provided by the friction member 28 , the first ratchet member 26 rotates slightly in a circumferential direction to a disengaged position.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-183
+    kind: mechanism
+    statement: 第一棘轮件相对塔基支承体的周向微动由第一棘轮件沿导向部的第二表面滑动实现。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The slight circumferential movement of the first ratchet member 26 with respect to the sprocket support body 24 is provided for by the first ratchet member 26 sliding along the second surfaces 46 a of the guiding portions 46 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-184
+    kind: mechanism
+    statement: 滑行扭矩施加到塔基支承体时，附加摩擦件与第一棘轮件之间的摩擦力矩使第一棘轮件沿周向微转并沿导向部的第二表面滑动，从而使第一棘轮齿与第二棘轮齿脱离接触。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: When a coasting torque is applied to the sprocket support body 24 , the first ratchet member 26 rotates slightly in a circumferential direction and slides along the second surfaces 46 a of the guiding portions 46 due to the frictional torque between the additional friction member 30 and the first ratchet member 26 so that the first ratchet teeth 52 move out of contact with the second ratchet teeth 62 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行扭矩施加到塔基支承体时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-185
+    kind: mechanism
+    statement: 滑行时，附加摩擦件与第一棘轮件之间的摩擦力矩使第一棘轮件持续受到朝轮毂壳的轴向力，以将第一棘轮齿与第二棘轮齿分离。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: During coasting, the first ratchet member 26 constantly receives a force in the axial direction D 2 toward the hub shell 16 due to the frictional torque between the additional friction member 30 and the first ratchet member 26 to separate the first ratchet teeth 52 from the second ratchet teeth 62 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-186
+    kind: mechanism
+    statement: 滑行时，轮毂壳、偏压件和第二棘轮件的第二棘轮齿一起相对第一棘轮件旋转，同时第一棘轮件与附加摩擦件之间发生滑动接触。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: As a result, during coasting, the hub shell 16 , the biasing member 34 , the second ratchet teeth 62 of the second ratchet member 27 rotate together relative to the first ratchet member 26 with sliding contact occurring between the first ratchet member 26 and the additional friction member 30 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-187
+    kind: mechanism
+    statement: 驱动时，塔基支承体沿驱动方向旋转，第一棘轮件的第二螺旋花键沿塔基支承体外周的第一螺旋花键的第一表面沿轴向滑动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: However, during driving when the sprocket support body 24 is rotated in the driving direction, the second helical spline 54 of the first ratchet member 26 slides axially along the first surfaces 44 a of the first helical splines 44 on the outer peripheral surface 42 of the sprocket support body 24 in the axial direction D 1 of the bicycle hub 10 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 塔基支承体沿驱动方向旋转时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-188
+    kind: mechanism
+    statement: 驱动扭矩施加到塔基支承体时，第一棘轮件的第一棘轮齿与第二棘轮件的第二棘轮齿啮合，使轮毂壳与塔基支承体一起旋转。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: When the driving torque is applied to the sprocket support body 24 , the first ratchet teeth 52 of the first ratchet member 26 and the second ratchet teeth 62 of the second ratchet member 27 are meshed so that the hub shell 16 rotates with the sprocket support body 24 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 驱动扭矩施加到塔基支承体时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-189
+    kind: mechanism
+    statement: 改型导向部的平面在滑行时使第一棘轮构件与第二棘轮构件沿轴向彼此远离，从而有助于减小滑行时的棘轮声。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The flat surface 146 a and the slanted surface 146 b help to minimize the ratcheting sound during coasting. The flat surface 146 a keeps the first ratchet member 26 and the second ratchet member 27 away from each other in the axial direction of the rotational axis A while coasting.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-190
+    kind: failure_mode
+    statement: 自行车自由轮转动或滑行时，第一、第二棘轮件之间的棘轮啮合会产生噪声。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    severity: null
+    required_measure: 通过提高第一棘轮件的滑动阻力来降低该噪声。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: With the bicycle hub according to the fifth aspect, it is possible to reduce noise caused by ratcheting between the first and second ratchet members during bicycle freewheeling or coasting by increasing a sliding resistance of the first ratchet member.
+      - source: US15869783#description
+        text: With the bicycle hub according to the fifth aspect, it is possible to reduce noise caused by ratcheting between the first and second ratchet members during bicycle freewheeling or coasting by increasing a sliding resistance of the first ratchet member.
+        measure: true
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 自行车自由轮转动或滑行时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-191
+    kind: mechanism
+    statement: 第二棘轮件具有与轮毂壳啮合的轮毂壳接合部；轮毂壳接合部和轮毂壳中的一者包括沿径向延伸的至少一个突起，轮毂壳包括与该至少一个突起啮合的至少一个凹部。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: the second ratchet has a hub shell engagement portion that engages the hub shell.
+      - source: US15869783#description
+        text: One of the hub shell engagement portion and the hub shell includes at least one protrusion extending radially and the other of the hub shell engagement portion.
+      - source: US15869783#description
+        text: The hub shell includes at least one recess that is engaged with the at least one protrusion.
+      - source: US15869783#description
+        text: With the bicycle hub according to the fourteenth aspect, it is possible to provide good engagement between the second ratchet member and the hub shell.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-192
+    kind: material
+    statement: 摩擦件至少包含树脂材料，并沿旋转轴线的径向与第一棘轮件接触；在二者相对滑动时，可实现良好的摩擦阻力。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: the friction member includes at least a resin material that contacts the first ratchet member in the radial direction of the rotational axis.
+      - source: US15869783#description
+        text: it is possible to ensure good frictional resistance between the friction member and the first ratchet member during relative sliding between the friction member and the first ratchet member.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 摩擦件与第一棘轮件沿旋转轴线的径向接触并相对滑动时
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-193
+    kind: failure_mode
+    statement: 滑行时第一、第二棘轮件的棘轮动作会产生声音；利用摩擦件与第一棘轮件之间的摩擦力矩使第一、第二棘轮件分离，可消除或降低该声音。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    severity: null
+    required_measure: 由摩擦件与第一棘轮件之间的摩擦力矩使第一、第二棘轮件分离。
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: In this way, a freewheeling sound caused by ratcheting between the first and second ratchet members 26 and 27 during freewheeling is eliminated or reduced.
+      - source: US15869783#description
+        text: Given this arrangement, during coasting such as the sprocket support body 24 stops rotating in the driving rotational direction and the hub shell 16 continues to rotate in the driving rotational direction, the first and the second ratchet members 26 and 27 disengage due to a frictional torque between the friction member 28 and the first ratchet member 26 . In this way, a freewheeling sound caused by ratcheting between the first and second ratchet members 26 and 27 during freewheeling is eliminated or reduced.
+        measure: true
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 滑行时，塔基支撑体停止沿驱动方向旋转而轮壳继续沿驱动方向旋转
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-194
+    kind: mechanism
+    statement: 第二棘轮件通过轮毂壳啮合部与轮毂壳啮合，将来自第一棘轮件的扭矩经该啮合部传递到轮毂壳。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The second ratchet member 27 also has a hub shell engagement portion 64 that engages the hub shell 16 . The second ratchet member 27 transfers torque to the hub shell 16 applied from the first ratchet member 26 via the hub shell engagement portion 64 .
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-195
+    kind: mechanism
+    statement: 优选地，如所示实施例，轮毂壳啮合部与轮毂壳中的一者具有至少一个沿径向延伸的凸起，另一者具有与凸起啮合的至少一个凹槽；在此构型下，第二棘轮件随轮毂壳转动，并可沿旋转轴线相对轮毂壳轴向滑动。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: Preferably, as in the illustrated embodiment, one of the hub shell engagement portion 64 and the hub shell 16 includes at least one protrusion extending radially and the other of the hub shell engagement portion 64 and the hub shell 16 includes at least one recess that is engaged with the at least one protrusion. In the illustrated embodiment, the hub shell engagement portion 64 is defined by a plurality of protrusions and the hub shell 16 includes a plurality of recesses 16 d shown in FIG. 10 . In this way, the second ratchet member 27 rotates with the hub shell 16 , but can also slide axially with respect to the hub shell 16 along the rotational axis A.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: 优选地，如所示实施例
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-196
+    kind: material
+    statement: 摩擦件可采用例如能够承受径向载荷的弹性体或热塑性材料。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: For example, the friction member 28 can be made of an elastomeric or thermoplastic material capable of withstanding a radial load.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null
+  - record_id: DK-MAN-197
+    kind: material
+    statement: 附加摩擦件可由非金属材料或金属材料制成，例如热塑性材料，或者例如能够承受轴向载荷的材料。
+    applies_to:
+      component_slots:
+        - ratchet_engagement
+      architectures: []
+    symptom_tags: []
+    related_records: []
+    sources:
+      - US15869783#description
+    source_quotes:
+      - source: US15869783#description
+        text: The additional friction member 30 can be made of either a non-metallic material or metallic material. For example, the additional friction member 30 can be made of a thermoplastic material. For example, the additional friction member 30 can be made of a material capable of withstanding an axial load.
+    source_basis:
+      texts:
+        US15869783#description: 926e778aea2a
+    conditions: UNKNOWN（原文没有写明适用条件）
+    credibility: 专利披露，无实测数据；由大模型提炼
+    reviewed_by: null

@@ -1,0 +1,555 @@
+doc_id: US15869783
+family_id: FAM-US15869783
+country: US
+patent_right_type: invention
+publications:
+  - US10780737B2
+  - US20190217662A1
+effective_publication: US10780737B2
+text_language: en
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+    - driver_mounting
+source_url: https://patents.google.com/patent/US10780737B2/en
+raw_file: common/raw/patents/US10780737B2.en.f3053e37.html
+rights:
+  - countries:
+      - US
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    est_expiry: 2038-12-29
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 22
+independent_claim_numbers:
+  - 1
+  - 19
+  - 20
+  - 21
+  - 22
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers:
+  - 3
+  - 4
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: US-C1-F1
+        source_clause_quote: "A bicycle hub comprising:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: US-C1-F2
+        source_clause_quote: a hub axle defining a rotational axis;
+        feature: 轮毂轴界定旋转轴线
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: US-C1-F3
+        source_clause_quote: a hub shell rotatably mounted on the hub axle to rotate around the rotational axis;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: US-C1-F4
+        source_clause_quote: a sprocket support body rotatably mounted on the hub axle to rotate around the rotational axis,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: US-C1-F5
+        source_clause_quote: the sprocket support body having an outer peripheral surface;
+        feature: 链轮支撑体具有外周面
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: US-C1-F6
+        source_clause_quote: a first ratchet member
+        feature: 第一棘轮构件
+        structure_terms:
+          - first_ratchet_member
+      - id: US-C1-F7
+        source_clause_quote: having at least one first ratchet tooth,
+        feature: 具有至少一个第一棘轮齿
+        structure_terms:
+          - first_ratchet_tooth
+      - id: US-C1-F8
+        source_clause_quote: the first ratchet member configured to rotate with the sprocket support body;
+        feature: 第一棘轮构件被配置为与链轮支撑体一起旋转
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: US-C1-F9
+        source_clause_quote: a second ratchet member
+        feature: 第二棘轮构件
+        structure_terms:
+          - second_ratchet_member
+      - id: US-C1-F10
+        source_clause_quote: having at least one second ratchet tooth
+        feature: 具有至少一个第二棘轮齿
+        structure_terms:
+          - second_ratchet_tooth
+      - id: US-C1-F11
+        source_clause_quote: mating with the at least one first ratchet tooth,
+        feature: 与至少一个第一棘轮齿相啮合
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: US-C1-F12
+        source_clause_quote: the second ratchet member being configured to rotate with the hub shell;
+        feature: 第二棘轮构件被配置为与轮毂外壳一起旋转
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: US-C1-F13
+        source_clause_quote: and a friction member configured to rotate with one of the hub shell and the first ratchet member,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: US-C1-F14
+        source_clause_quote: the friction member contacting in a radial direction of the rotational axis a contacted member
+        feature: 摩擦元件沿旋转轴线的径向方向接触被接触元件
+        structure_terms:
+          - friction_element_radially_contacts_contacted_element
+      - id: US-C1-F15
+        source_clause_quote: that is configured to rotate with the other of the hub shell and the first ratchet member,
+        feature: 被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: US-C1-F16
+        source_clause_quote: the friction member providing frictional torque to maintain the first ratchet member in a disengaged position with respect to the second ratchet member during coasting of a bicycle equipped with the bicycle hub,
+        feature: 摩擦元件在装有该轮毂的自行车滑行期间提供摩擦转矩，使第一棘轮构件相对于第二棘轮构件保持脱离位置
+        structure_terms:
+          - friction_element_provides_torque_for_disengagement_during_coasting
+      - id: US-C1-F17
+        source_clause_quote: the friction member being an annular shape,
+        feature: 摩擦元件为环形
+        structure_terms:
+          - friction_element_ring_shape
+      - id: US-C1-F18
+        source_clause_quote: the outer peripheral surface of the sprocket support body having a guiding portion
+        feature: 导向部分设于链轮支撑体的外周面
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: US-C1-F19
+        source_clause_quote: configured to move relatively the first ratchet member and the second ratchet member from each other in an axial direction of the rotational axis while coasting.
+        feature: 被配置为在滑行期间沿旋转轴线的轴向方向使第一棘轮构件与第二棘轮构件相互远离地相对移动
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 19
+    elements:
+      - id: US-C19-F1
+        source_clause_quote: "A bicycle hub comprising:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: US-C19-F2
+        source_clause_quote: a hub axle defining a rotational axis;
+        feature: 轮毂轴界定旋转轴线
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: US-C19-F3
+        source_clause_quote: a hub shell rotatably mounted on the hub axle to rotate around the rotational axis;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: US-C19-F4
+        source_clause_quote: a sprocket support body rotatably mounted on the hub axle to rotate around the rotational axis,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: US-C19-F5
+        source_clause_quote: the sprocket support body having an outer peripheral surface;
+        feature: 链轮支撑体具有外周面
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: US-C19-F6
+        source_clause_quote: a first ratchet member
+        feature: 第一棘轮构件
+        structure_terms:
+          - first_ratchet_member
+      - id: US-C19-F7
+        source_clause_quote: having at least one first ratchet tooth;
+        feature: 具有至少一个第一棘轮齿
+        structure_terms:
+          - first_ratchet_tooth
+      - id: US-C19-F8
+        source_clause_quote: the first ratchet member configured to rotate with the sprocket support body;
+        feature: 第一棘轮构件被配置为与链轮支撑体一起旋转
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: US-C19-F9
+        source_clause_quote: a second ratchet member
+        feature: 第二棘轮构件
+        structure_terms:
+          - second_ratchet_member
+      - id: US-C19-F10
+        source_clause_quote: having at least one second ratchet tooth
+        feature: 具有至少一个第二棘轮齿
+        structure_terms:
+          - second_ratchet_tooth
+      - id: US-C19-F11
+        source_clause_quote: mating with the at least one first ratchet tooth,
+        feature: 与至少一个第一棘轮齿相啮合
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: US-C19-F12
+        source_clause_quote: the second ratchet member being configured to rotate with the hub shell;
+        feature: 第二棘轮构件被配置为与轮毂外壳一起旋转
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: US-C19-F13
+        source_clause_quote: and a friction member configured to rotate with one of the hub shell and the first ratchet member,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: US-C19-F14
+        source_clause_quote: the friction member contacting in a radial direction of the rotational axis a contacted member
+        feature: 摩擦元件沿旋转轴线的径向方向接触被接触元件
+        structure_terms:
+          - friction_element_radially_contacts_contacted_element
+      - id: US-C19-F15
+        source_clause_quote: that is configured to rotate with the other of the hub shell and the first ratchet member,
+        feature: 被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: US-C19-F16
+        source_clause_quote: the friction member providing frictional torque to maintain the first ratchet member in a disengaged position with respect to the second ratchet member during coasting of a bicycle equipped with the bicycle hub,
+        feature: 摩擦元件在装有该轮毂的自行车滑行期间提供摩擦转矩，使第一棘轮构件相对于第二棘轮构件保持脱离位置
+        structure_terms:
+          - friction_element_provides_torque_for_disengagement_during_coasting
+      - id: US-C19-F17
+        source_clause_quote: the friction member including at least a non-metallic material,
+        feature: 摩擦元件包含至少一种非金属材料
+        structure_terms:
+          - friction_element_with_nonmetal_material
+        term_doubts:
+          - term: friction_element_with_nonmetal_material
+            problem: 引文限定的是摩擦元件的材料组成，应标为“材料”而非“零件”
+      - id: US-C19-F18
+        source_clause_quote: the outer peripheral surface of the sprocket support body having a guiding portion
+        feature: 导向部分设于链轮支撑体的外周面
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: US-C19-F19
+        source_clause_quote: configured to move relatively the first ratchet member and the second ratchet member from each other in an axial direction of the rotational axis while coasting.
+        feature: 被配置为在滑行期间沿旋转轴线的轴向方向使第一棘轮构件与第二棘轮构件相互远离地相对移动
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 20
+    elements:
+      - id: US-C20-F1
+        source_clause_quote: "A bicycle hub comprising:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: US-C20-F2
+        source_clause_quote: a hub axle defining a rotational axis;
+        feature: 轮毂轴界定旋转轴线
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: US-C20-F3
+        source_clause_quote: a hub shell rotatably mounted on the hub axle to rotate around the rotational axis;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: US-C20-F4
+        source_clause_quote: a sprocket support body rotatably mounted on the hub axle to rotate around the rotational axis,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: US-C20-F5
+        source_clause_quote: the sprocket support body having an outer peripheral surface;
+        feature: 链轮支撑体具有外周面
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: US-C20-F6
+        source_clause_quote: a first ratchet member
+        feature: 第一棘轮构件
+        structure_terms:
+          - first_ratchet_member
+      - id: US-C20-F7
+        source_clause_quote: having at least one first ratchet tooth,
+        feature: 具有至少一个第一棘轮齿
+        structure_terms:
+          - first_ratchet_tooth
+      - id: US-C20-F8
+        source_clause_quote: the first ratchet member configured to rotate with the sprocket support body;
+        feature: 第一棘轮构件被配置为与链轮支撑体一起旋转
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: US-C20-F9
+        source_clause_quote: a second ratchet member
+        feature: 第二棘轮构件
+        structure_terms:
+          - second_ratchet_member
+      - id: US-C20-F10
+        source_clause_quote: having at least one second ratchet tooth
+        feature: 具有至少一个第二棘轮齿
+        structure_terms:
+          - second_ratchet_tooth
+      - id: US-C20-F11
+        source_clause_quote: mating with the at least one first ratchet tooth,
+        feature: 与至少一个第一棘轮齿相啮合
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: US-C20-F12
+        source_clause_quote: the second ratchet member being configured to rotate with the hub shell;
+        feature: 第二棘轮构件被配置为与轮毂外壳一起旋转
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: US-C20-F13
+        source_clause_quote: and a friction member configured to rotate with one of the hub shell and the first ratchet member,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: US-C20-F14
+        source_clause_quote: the fiction member contacting in a radial direction of the rotational axis a contacted member
+        feature: 摩擦元件沿旋转轴线的径向方向接触被接触元件
+        structure_terms:
+          - friction_element_radially_contacts_contacted_element
+      - id: US-C20-F15
+        source_clause_quote: that is configured to rotate with the other of the hub shell and the first ratchet member,
+        feature: 被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: US-C20-F16
+        source_clause_quote: the friction member providing frictional torque to maintain the first ratchet member in a disengaged position with respect to the second ratchet member during coasting of a bicycle equipped with the bicycle hub,
+        feature: 摩擦元件在装有该轮毂的自行车滑行期间提供摩擦转矩，使第一棘轮构件相对于第二棘轮构件保持脱离位置
+        structure_terms:
+          - friction_element_provides_torque_for_disengagement_during_coasting
+      - id: US-C20-F17
+        source_clause_quote: and a biasing member
+        feature: 偏压元件
+        structure_terms:
+          - biasing_member
+      - id: US-C20-F18
+        source_clause_quote: disposed between the hub shell and the first ratchet member,
+        feature: 偏压元件设于轮毂外壳与第一棘轮构件之间
+        structure_terms:
+          - biasing_member_between_hub_shell_and_first_ratchet_member
+      - id: US-C20-F19
+        source_clause_quote: the biasing member biasing the first ratchet member in an axial direction of the rotational axis,
+        feature: 偏压元件沿旋转轴线的轴向方向偏压第一棘轮构件
+        structure_terms:
+          - biasing_member_biases_first_ratchet_member_axially
+      - id: US-C20-F20
+        source_clause_quote: the outer peripheral surface of the sprocket support body having a guiding portion
+        feature: 导向部分设于链轮支撑体的外周面
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: US-C20-F21
+        source_clause_quote: configured to move relatively the first ratchet member and the second ratchet member from each other in an axial direction of the rotational axis while coasting.
+        feature: 被配置为在滑行期间沿旋转轴线的轴向方向使第一棘轮构件与第二棘轮构件相互远离地相对移动
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 21
+    elements:
+      - id: US-C21-F1
+        source_clause_quote: "A bicycle hub comprising:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: US-C21-F2
+        source_clause_quote: a hub axle defining a rotational axis;
+        feature: 轮毂轴界定旋转轴线
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: US-C21-F3
+        source_clause_quote: a hub shell rotatably mounted on the hub axle to rotate around the rotational axis;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: US-C21-F4
+        source_clause_quote: a sprocket support body rotatably mounted on the hub axle to rotate around the rotational axis,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: US-C21-F5
+        source_clause_quote: the sprocket support body having an outer peripheral surface;
+        feature: 链轮支撑体具有外周面
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: US-C21-F6
+        source_clause_quote: a first ratchet member
+        feature: 第一棘轮构件
+        structure_terms:
+          - first_ratchet_member
+      - id: US-C21-F7
+        source_clause_quote: having at least one first ratchet tooth,
+        feature: 具有至少一个第一棘轮齿
+        structure_terms:
+          - first_ratchet_tooth
+      - id: US-C21-F8
+        source_clause_quote: the first ratchet member configured to rotate with the sprocket support body;
+        feature: 第一棘轮构件被配置为与链轮支撑体一起旋转
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: US-C21-F9
+        source_clause_quote: a second ratchet member
+        feature: 第二棘轮构件
+        structure_terms:
+          - second_ratchet_member
+      - id: US-C21-F10
+        source_clause_quote: having at least one second ratchet tooth
+        feature: 具有至少一个第二棘轮齿
+        structure_terms:
+          - second_ratchet_tooth
+      - id: US-C21-F11
+        source_clause_quote: mating with the at least one first ratchet tooth,
+        feature: 与至少一个第一棘轮齿相啮合
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: US-C21-F12
+        source_clause_quote: the second ratchet member being configured to rotate with the hub shell;
+        feature: 第二棘轮构件被配置为与轮毂外壳一起旋转
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: US-C21-F13
+        source_clause_quote: and a friction member configured to rotate with the huh shell,
+        feature: 摩擦元件被配置为与轮毂外壳一起旋转
+        structure_terms:
+          - friction_element_rotates_with_hub_shell
+      - id: US-C21-F14
+        source_clause_quote: the friction member contacting the first ratchet member in a radial direction of the rotational axis,
+        feature: 摩擦元件沿旋转轴线的径向方向接触第一棘轮构件
+        structure_terms:
+          - friction_element_radially_contacts_first_ratchet_member
+      - id: US-C21-F15
+        source_clause_quote: the friction member providing frictional torque to maintain the first ratchet member in a disengaged position with respect to the second ratchet member during coasting of a bicycle equipped with the bicycle hub,
+        feature: 摩擦元件在装有该轮毂的自行车滑行期间提供摩擦转矩，使第一棘轮构件相对于第二棘轮构件保持脱离位置
+        structure_terms:
+          - friction_element_provides_torque_for_disengagement_during_coasting
+      - id: US-C21-F16
+        source_clause_quote: the outer peripheral surface of the sprocket support body having a guiding portion
+        feature: 导向部分设于链轮支撑体的外周面
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: US-C21-F17
+        source_clause_quote: configured to move relatively the first ratchet member and the second ratchet member from each other in an axial direction of the rotational axis while coasting.
+        feature: 被配置为在滑行期间沿旋转轴线的轴向方向使第一棘轮构件与第二棘轮构件相互远离地相对移动
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 22
+    elements:
+      - id: US-C22-F1
+        source_clause_quote: "A bicycle hub comprising:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: US-C22-F2
+        source_clause_quote: a hub axle defining a rotational axis;
+        feature: 轮毂轴界定旋转轴线
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: US-C22-F3
+        source_clause_quote: a hub shell rotatably mounted on the hub axle to rotate around the rotational axis;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: US-C22-F4
+        source_clause_quote: a sprocket support body rotatably mounted on the hub axle to rotate around the rotational axis,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线旋转
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: US-C22-F5
+        source_clause_quote: the sprocket support body having an outer peripheral surface;
+        feature: 链轮支撑体具有外周面
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: US-C22-F6
+        source_clause_quote: a first ratchet member
+        feature: 第一棘轮构件
+        structure_terms:
+          - first_ratchet_member
+      - id: US-C22-F7
+        source_clause_quote: having at least one first ratchet tooth,
+        feature: 具有至少一个第一棘轮齿
+        structure_terms:
+          - first_ratchet_tooth
+      - id: US-C22-F8
+        source_clause_quote: the first ratchet member configured to rotate with the sprocket support body;
+        feature: 第一棘轮构件被配置为与链轮支撑体一起旋转
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: US-C22-F9
+        source_clause_quote: a second ratchet member
+        feature: 第二棘轮构件
+        structure_terms:
+          - second_ratchet_member
+      - id: US-C22-F10
+        source_clause_quote: having at least one second ratchet tooth
+        feature: 具有至少一个第二棘轮齿
+        structure_terms:
+          - second_ratchet_tooth
+      - id: US-C22-F11
+        source_clause_quote: mating with the at least one first ratchet tooth,
+        feature: 与至少一个第一棘轮齿相啮合
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: US-C22-F12
+        source_clause_quote: the second ratchet member being configured to rotate with the hub shell;
+        feature: 第二棘轮构件被配置为与轮毂外壳一起旋转
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: US-C22-F13
+        source_clause_quote: a friction member configured to rotate with one of the hub shell and the first ratchet member,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: US-C22-F14
+        source_clause_quote: the friction member contacting a friction surface
+        feature: 摩擦元件接触摩擦面
+        structure_terms:
+          - friction_element_contacts_friction_surface
+      - id: US-C22-F15
+        source_clause_quote: provided on a contacted member,
+        feature: 摩擦面设于被接触元件上
+        structure_terms:
+          - friction_surface_on_contacted_element
+      - id: US-C22-F16
+        source_clause_quote: the contacted member being configured to rotate with the other of the hub shell and the first ratchet member,
+        feature: 被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: US-C22-F17
+        source_clause_quote: the friction member providing frictional torque to maintain the first ratchet member in a disengaged position with respect to the second ratchet member during coasting of a bicycle equipped with the bicycle hub;
+        feature: 摩擦元件在装有该轮毂的自行车滑行期间提供摩擦转矩，使第一棘轮构件相对于第二棘轮构件保持脱离位置
+        structure_terms:
+          - friction_element_provides_torque_for_disengagement_during_coasting
+      - id: US-C22-F18
+        source_clause_quote: and an additional friction member configured to rotate with one of the hub shell and the first ratchet member,
+        feature: 附加摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转
+        structure_terms:
+          - additional_friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: US-C22-F19
+        source_clause_quote: the additional friction member contacting an additional friction surface
+        feature: 附加摩擦元件接触附加摩擦面
+        structure_terms:
+          - additional_friction_element_contacts_additional_friction_surface
+      - id: US-C22-F20
+        source_clause_quote: provided on an additional contacted member,
+        feature: 附加摩擦面设于附加被接触元件上
+        structure_terms:
+          - additional_friction_surface_on_additional_contacted_element
+      - id: US-C22-F21
+        source_clause_quote: the additional contacted member being configured to rotate with the other of the hub shell and the first ratchet member,
+        feature: 附加被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转
+        structure_terms:
+          - additional_contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: US-C22-F22
+        source_clause_quote: the additional friction surface being different from the friction surface,
+        feature: 附加摩擦面与摩擦面不同
+        structure_terms:
+          - additional_friction_surface_differs_from_friction_surface
+        term_doubts:
+          - term: additional_friction_surface_differs_from_friction_surface
+            problem: 引文仅说明两者不是同一摩擦面，并未限定其相对位置，标为“位置”不符
+      - id: US-C22-F23
+        source_clause_quote: the outer peripheral surface of the sprocket support body having a guiding portion
+        feature: 导向部分设于链轮支撑体的外周面
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: US-C22-F24
+        source_clause_quote: configured to move relatively the first ratchet member and the second ratchet member from each other in an axial direction of the rotational axis while coasting.
+        feature: 被配置为在滑行期间沿旋转轴线的轴向方向使第一棘轮构件与第二棘轮构件相互远离地相对移动
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting

@@ -1,0 +1,135 @@
+doc_id: CN201811123441.5
+family_id: FAM-US16113535
+country: CN
+patent_right_type: invention
+publications:
+  - CN109566554B
+  - CN109566554A
+effective_publication: CN109566554B
+text_language: zh
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - shim_adjustment
+source_url: https://patents.google.com/patent/CN109566554B/zh
+raw_file: common/raw/patents/CN109566554B.zh.7e5355bf.html
+rights:
+  - countries:
+      - CN
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 12
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: CN-C1-F1
+        source_clause_quote: 一种钓具用卷线器，其具备： 卷线器主体，
+        feature: 钓具用卷线器的卷线器主体。
+        structure_terms:
+          - reel_body
+      - id: CN-C1-F2
+        source_clause_quote: 其具有手柄；
+        feature: 卷线器主体具有手柄。
+        structure_terms:
+          - reel_body_has_handle
+      - id: CN-C1-F3
+        source_clause_quote: 驱动轴，
+        feature: 驱动轴。
+        structure_terms:
+          - drive_shaft
+      - id: CN-C1-F4
+        source_clause_quote: 其绕第一轴线可旋转地支撑于所述卷线器主体
+        feature: 驱动轴绕第一轴线可旋转地支撑于卷线器主体。
+        structure_terms:
+          - drive_shaft_rotatably_supported_on_reel_body
+      - id: CN-C1-F5
+        source_clause_quote: 并且连结于所述手柄；
+        feature: 驱动轴连结于手柄。
+        structure_terms:
+          - drive_shaft_connected_to_handle
+      - id: CN-C1-F6
+        source_clause_quote: 驱动齿轮，
+        feature: 驱动齿轮。
+        structure_terms:
+          - drive_gear
+      - id: CN-C1-F7
+        source_clause_quote: 其形成于所述驱动轴；
+        feature: 驱动齿轮形成于驱动轴。
+        structure_terms:
+          - drive_gear_formed_on_drive_shaft
+      - id: CN-C1-F8
+        source_clause_quote: 小齿轮，
+        feature: 小齿轮。
+        structure_terms:
+          - pinion
+      - id: CN-C1-F9
+        source_clause_quote: 其与所述驱动齿轮啮合
+        feature: 小齿轮与驱动齿轮啮合。
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: CN-C1-F10
+        source_clause_quote: 并且随着所述驱动轴的旋转而绕与所述第一轴线交叉的第二轴线旋转；
+        feature: 小齿轮随着驱动轴的旋转而绕与第一轴线交叉的第二轴线旋转。
+        structure_terms:
+          - pinion_rotates_about_crossing_second_axis_with_drive_shaft
+      - id: CN-C1-F11
+        source_clause_quote: 及 轴承，
+        feature: 轴承。
+        structure_terms:
+          - bearing
+      - id: CN-C1-F12
+        source_clause_quote: 其设置在所述驱动轴与所述卷线器主体之间，
+        feature: 轴承设置在驱动轴与卷线器主体之间。
+        structure_terms:
+          - bearing_between_drive_shaft_and_reel_body
+      - id: CN-C1-F13
+        source_clause_quote: 且将所述驱动轴绕所述第一轴线可旋转地支撑；
+        feature: 轴承将驱动轴绕第一轴线可旋转地支撑。
+        structure_terms:
+          - bearing_rotatably_supports_drive_shaft
+      - id: CN-C1-F14
+        source_clause_quote: 所述轴承具备： 内轮，
+        feature: 轴承具备内轮。
+        structure_terms:
+          - inner_ring
+      - id: CN-C1-F15
+        source_clause_quote: 其在内周面的至少一部分具有与所述驱动轴接触的内侧轴承面；
+        feature: 内轮在内周面的至少一部分具有与驱动轴接触的内侧轴承面。
+        structure_terms:
+          - inner_bearing_surface_contacts_drive_shaft
+      - id: CN-C1-F16
+        source_clause_quote: 及 外轮，
+        feature: 外轮。
+        structure_terms:
+          - outer_ring
+      - id: CN-C1-F17
+        source_clause_quote: 其在外周面的至少一部分具有与所述卷线器主体接触的外侧轴承面；
+        feature: 外轮在外周面的至少一部分具有与卷线器主体接触的外侧轴承面。
+        structure_terms:
+          - outer_bearing_surface_contacts_reel_body
+      - id: CN-C1-F18
+        source_clause_quote: 且 在所述内周面及所述外周面中的至少任一者设置有调整部，
+        feature: 在内周面及外周面中的至少任一者设置有调整部。
+        structure_terms:
+          - adjustment_part
+          - adjustment_part_on_inner_or_outer_periphery
+      - id: CN-C1-F19
+        source_clause_quote: 该调整部在使所述轴承相对于所述驱动轴及所述卷线器主体相对移动时，使所述驱动轴相对于所述卷线器主体沿所述第一轴线方向相对移动，
+        feature: 调整部在使轴承相对于驱动轴及卷线器主体相对移动时，使驱动轴相对于卷线器主体沿第一轴线方向相对移动。
+        structure_terms:
+          - adjustment_part_moves_drive_shaft_axially
+      - id: CN-C1-F20
+        source_clause_quote: 以使驱动齿轮能够在第一轴线方向上接近及远离小齿轮。
+        feature: 使驱动齿轮能够在第一轴线方向上接近及远离小齿轮。
+        structure_terms:
+          - drive_gear_can_move_axially_toward_and_away_from_pinion

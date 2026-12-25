@@ -1,0 +1,124 @@
+doc_id: CN201410166652.2
+family_id: FAM-US14159735
+country: CN
+patent_right_type: invention
+publications:
+  - CN104786733B
+  - CN104786733A
+effective_publication: CN104786733B
+text_language: zh
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - driver_mounting
+source_url: https://patents.google.com/patent/CN104786733B/zh
+raw_file: common/raw/patents/CN104786733B.zh.7d2fbd15.html
+rights:
+  - countries:
+      - CN
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 20
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: CN-C1-F1
+        source_clause_quote: 一种自行车轮毂，其包括： 轮毂轴，
+        feature: 自行车轮毂包括轮毂轴。
+        structure_terms:
+          - bicycle_hub
+          - hub_axle
+      - id: CN-C1-F2
+        source_clause_quote: 该轮毂轴界定旋转轴线；
+        feature: 轮毂轴界定旋转轴线。
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: CN-C1-F3
+        source_clause_quote: 轮毂外壳，
+        feature: 设置轮毂外壳。
+        structure_terms:
+          - hub_shell
+      - id: CN-C1-F4
+        source_clause_quote: 该轮毂外壳可旋转地安装在轮毂轴上以绕所述旋转轴线旋转；
+        feature: 轮毂外壳可旋转地安装在轮毂轴上，以绕所述旋转轴线旋转。
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: CN-C1-F5
+        source_clause_quote: 链轮支撑体，
+        feature: 设置链轮支撑体。
+        structure_terms:
+          - sprocket_support_body
+      - id: CN-C1-F6
+        source_clause_quote: 该链轮支撑体可旋转地安装在轮毂轴上以绕所述旋转轴线旋转，
+        feature: 链轮支撑体可旋转地安装在轮毂轴上，以绕所述旋转轴线旋转。
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: CN-C1-F7
+        source_clause_quote: 链轮支撑体具有外周面，
+        feature: 链轮支撑体具有外周面。
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: CN-C1-F8
+        source_clause_quote: 所述外周面上具有第一螺旋花键；
+        feature: 所述外周面上具有第一螺旋花键。
+        structure_terms:
+          - first_helical_spline_on_outer_surface
+      - id: CN-C1-F9
+        source_clause_quote: 第一棘轮构件，
+        feature: 设置第一棘轮构件。
+        structure_terms:
+          - first_ratchet_member
+      - id: CN-C1-F10
+        source_clause_quote: 该第一棘轮构件具有至少一个第一棘轮齿
+        feature: 第一棘轮构件具有至少一个第一棘轮齿。
+        structure_terms:
+          - first_ratchet_tooth
+      - id: CN-C1-F11
+        source_clause_quote: 和与第一螺旋花键紧密配合的第二螺旋花键；
+        feature: 第一棘轮构件具有第二螺旋花键，第二螺旋花键与第一螺旋花键紧密配合。
+        structure_terms:
+          - second_helical_spline_fits_first_helical_spline
+      - id: CN-C1-F12
+        source_clause_quote: 以及 第二棘轮构件，
+        feature: 设置第二棘轮构件。
+        structure_terms:
+          - second_ratchet_member
+      - id: CN-C1-F13
+        source_clause_quote: 该第二棘轮构件具有至少一个第二棘轮齿
+        feature: 第二棘轮构件具有至少一个第二棘轮齿。
+        structure_terms:
+          - second_ratchet_tooth
+      - id: CN-C1-F14
+        source_clause_quote: 和轮毂外壳接合部分，
+        feature: 第二棘轮构件具有轮毂外壳接合部分。
+        structure_terms:
+          - second_ratchet_member_hub_shell_engaging_portion
+      - id: CN-C1-F15
+        source_clause_quote: 第二棘轮齿与所述至少一个第一棘轮齿紧密配合，
+        feature: 第二棘轮齿与所述至少一个第一棘轮齿紧密配合。
+        structure_terms:
+          - ratchet_teeth_tightly_fit
+      - id: CN-C1-F16
+        source_clause_quote: 轮毂外壳接合部分接合所述轮毂外壳；
+        feature: 轮毂外壳接合部分接合所述轮毂外壳。
+        structure_terms:
+          - engaging_portion_engages_hub_shell
+      - id: CN-C1-F17
+        source_clause_quote: 链轮支撑体的外周面具有导向部分，
+        feature: 链轮支撑体的外周面具有导向部分。
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: CN-C1-F18
+        source_clause_quote: 该导向部分被构造成在惯性滑行期间朝轮毂外壳引导第一棘轮构件。
+        feature: 导向部分被构造成在惯性滑行期间朝轮毂外壳引导第一棘轮构件。
+        structure_terms:
+          - coasting_guide_function

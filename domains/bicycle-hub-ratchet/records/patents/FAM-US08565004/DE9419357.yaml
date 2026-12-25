@@ -1,0 +1,89 @@
+doc_id: DE9419357
+family_id: FAM-US08565004
+country: DE
+patent_right_type: utility_model
+publications:
+  - DE9419357U1
+effective_publication: DE9419357U1
+text_language: de
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - driver_mounting
+source_url: https://patents.google.com/patent/DE9419357U1/de
+raw_file: common/raw/patents/DE9419357U1.de.4d3630bb.html
+rights:
+  - countries:
+      - DE
+    public_source_status: INACTIVE_REPORTED
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源标为 Expired - Lifetime（2026-12-25）
+total_claims_count: 11
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: DE-C1-F1
+        source_clause_quote: Freilaufnabe für ein Zweirad
+        feature: 一种用于两轮车的自由轮花鼓。
+        structure_terms:
+          - freewheel_hub_for_two_wheeler
+      - id: DE-C1-F2
+        source_clause_quote: mit einer Radachse (3),
+        feature: 包括轮轴（3）。
+        structure_terms:
+          - hub_axle
+      - id: DE-C1-F3
+        source_clause_quote: auf der drehbar ein Nabenkörper (1)
+        feature: 轮毂体（1）可转动地设置于轮轴上。
+        structure_terms:
+          - hub_body_rotatable_on_axle
+      - id: DE-C1-F4
+        source_clause_quote: und axial daran anschliessend ein Rotor (2)
+        feature: 转子（2）轴向邻接于轮毂体（1）。
+        structure_terms:
+          - rotor_axially_adjacent_to_hub_body
+      - id: DE-C1-F5
+        source_clause_quote: angeordnet ist,
+        feature: 转子（2）可转动地设置于轮轴上。
+        structure_terms:
+          - rotor_rotatable_on_axle
+      - id: DE-C1-F6
+        source_clause_quote: wobei der Nabenkörper (1) und der Rotor (2) über einen Freilaufmechanismus (15, 16) gekoppelt sind,
+        feature: 轮毂体（1）与转子（2）通过自由轮机构（15、16）联接。
+        structure_terms:
+          - freewheel_mechanism
+          - coupled_via_freewheel_mechanism
+      - id: DE-C1-F7
+        source_clause_quote: welcher nur für eine Drehrichtung eine drehfeste Verbindung zwischen Rotor (2) und Nabenkörper (1) bildet,
+        feature: 该自由轮机构仅在一种旋转方向上在转子（2）与轮毂体（1）之间形成旋转固定连接。
+        structure_terms:
+          - one_way_rotationally_fixed_connection
+      - id: DE-C1-F8
+        source_clause_quote: und wobei der Rotor (2) mit der Radachse (3) über zwei Kugellager (22, 23) in Verbindung steht,
+        feature: 转子（2）通过两个球轴承（22、23）与轮轴（3）连接。
+        structure_terms:
+          - ball_bearing
+          - rotor_axle_connection_via_two_ball_bearings
+      - id: DE-C1-F9
+        source_clause_quote: dadurch gekennzeichnet, dass ein lösbares Sicherungsmittel (5) vorgesehen ist,
+        feature: 其特征在于，设有可释放的固定装置（5）。
+        structure_terms:
+          - releasable_securing_means
+      - id: DE-C1-F10
+        source_clause_quote: mit dem der Rotor (2) gegen den Nabenkörper (1) drängbar ist,
+        feature: 借助该固定装置，转子（2）能够被压向轮毂体（1）。
+        structure_terms:
+          - rotor_can_be_urged_against_hub_body
+      - id: DE-C1-F11
+        source_clause_quote: wobei bei gelöstem Sicherungsmittel (5) der Rotor (2) im wesentlichen ohne Kraftaufwand in axialer Richtung vom Nabenkörper (1) weg abziehbar ist.
+        feature: 在固定装置（5）被释放时，转子（2）能够基本上无需用力地沿轴向从轮毂体（1）拉离。
+        structure_terms:
+          - rotor_axially_removable_without_effort_when_released

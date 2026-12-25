@@ -1,0 +1,173 @@
+doc_id: DE102018216687.0
+family_id: FAM-US16113535
+country: DE
+patent_right_type: invention
+publications:
+  - DE102018216687B4
+  - DE102018216687A1
+effective_publication: DE102018216687B4
+text_language: de
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - shim_adjustment
+source_url: https://patents.google.com/patent/DE102018216687B4/de
+raw_file: common/raw/patents/DE102018216687B4.de.c374aac4.html
+rights:
+  - countries:
+      - DE
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 12
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: DE-C1-F1
+        source_clause_quote: "Angelrolle, umfassend: einen Rollenkörper (2)"
+        feature: 钓具用卷线器包括一个卷线器主体。
+        structure_terms:
+          - reel_body
+      - id: DE-C1-F2
+        source_clause_quote: mit einem Griff (3);
+        feature: 卷线器主体带有手柄。
+        structure_terms:
+          - reel_body_has_handle
+      - id: DE-C1-F3
+        source_clause_quote: eine Antriebswelle (60),
+        feature: 设置驱动轴。
+        structure_terms:
+          - drive_shaft
+      - id: DE-C1-F4
+        source_clause_quote: die an dem Rollenkörper (2) um eine erste Achse (O1) drehbar gelagert
+        feature: 驱动轴以能够绕第一轴线旋转的方式支撑在卷线器主体上。
+        structure_terms:
+          - drive_shaft_rotatably_supported_on_reel_body
+      - id: DE-C1-F5
+        source_clause_quote: und mit dem Griff (3) verbunden ist;
+        feature: 驱动轴与手柄连接。
+        structure_terms:
+          - drive_shaft_connected_to_handle
+      - id: DE-C1-F6
+        source_clause_quote: ein Antriebsrad (61),
+        feature: 设置驱动齿轮。
+        structure_terms:
+          - drive_gear
+      - id: DE-C1-F7
+        source_clause_quote: das auf der Antriebswelle (60) angeordnet ist;
+        feature: 驱动齿轮布置在驱动轴上。
+        structure_terms:
+          - drive_gear_disposed_on_drive_shaft
+        term_doubts:
+          - term: drive_gear_disposed_on_drive_shaft
+            problem: 引文限定驱动齿轮位于驱动轴上，类型应为“位置”而非“连接”
+      - id: DE-C1-F8
+        source_clause_quote: ein Ritzelrad (62),
+        feature: 设置小齿轮。
+        structure_terms:
+          - pinion
+      - id: DE-C1-F9
+        source_clause_quote: das mit dem Antriebsrad (61) in Eingriff steht
+        feature: 小齿轮与驱动齿轮啮合。
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: DE-C1-F10
+        source_clause_quote: und sich um eine zweite Achse (O2) dreht,
+        feature: 小齿轮绕第二轴线旋转。
+        structure_terms:
+          - pinion_rotates_about_second_axis
+      - id: DE-C1-F11
+        source_clause_quote: die orthogonal zur ersten Achse (O1) ist,
+        feature: 第二轴线与第一轴线正交。
+        structure_terms:
+          - second_axis_orthogonal_to_first_axis
+      - id: DE-C1-F12
+        source_clause_quote: wenn sich die Antriebswelle (60) dreht;
+        feature: 驱动轴旋转时，小齿轮绕第二轴线旋转。
+        structure_terms:
+          - pinion_rotates_about_second_axis_when_drive_shaft_rotates
+      - id: DE-C1-F13
+        source_clause_quote: und ein Wellenlager (63)
+        feature: 设置轴承。
+        structure_terms:
+          - bearing
+      - id: DE-C1-F14
+        source_clause_quote: zwischen der Antriebswelle (60) und dem Rollenkörper (2)
+        feature: 轴承位于驱动轴与卷线器主体之间。
+        structure_terms:
+          - bearing_between_drive_shaft_and_reel_body
+      - id: DE-C1-F15
+        source_clause_quote: und das die Antriebswelle (60) so lagert, dass sie sich um die erste Achse (O1) dreht;
+        feature: 轴承支撑驱动轴，使驱动轴绕第一轴线旋转。
+        structure_terms:
+          - bearing_rotatably_supports_drive_shaft
+      - id: DE-C1-F16
+        source_clause_quote: wobei das Wellenlager (63) umfasst einen Innenring (80)
+        feature: 轴承包括内轮。
+        structure_terms:
+          - inner_ring
+      - id: DE-C1-F17
+        source_clause_quote: mit einer inneren Lagerfläche (80a) in Kontakt mit der Antriebswelle (60),
+        feature: 内轮具有内侧轴承面，该内侧轴承面与驱动轴接触。
+        structure_terms:
+          - inner_ring_has_inner_bearing_surface
+          - inner_bearing_surface_touches_drive_shaft
+        term_doubts:
+          - term: inner_ring_has_inner_bearing_surface
+            problem: 内轮具有内侧轴承面描述的是表面归属，不是位置关系
+      - id: DE-C1-F18
+        source_clause_quote: wobei die innere Lagerfläche (80a) auf mindestens einem Teil einer inneren Umfangsfläche des Innenrings (80) angeordnet ist,
+        feature: 内侧轴承面布置在内轮的内周面的至少一部分上。
+        structure_terms:
+          - inner_bearing_surface_on_part_of_inner_periphery
+      - id: DE-C1-F19
+        source_clause_quote: und einen Außenring (81)
+        feature: 轴承包括外轮。
+        structure_terms:
+          - outer_ring
+          - bearing_comprises_outer_ring
+        term_doubts:
+          - term: bearing_comprises_outer_ring
+            problem: 轴承包括外轮描述的是组成关系，不是连接关系
+      - id: DE-C1-F20
+        source_clause_quote: mit einer äußeren Lagerfläche (81a) in Kontakt mit dem Rollenkörper (2),
+        feature: 外轮具有外侧轴承面，该外侧轴承面与卷线器主体接触。
+        structure_terms:
+          - outer_ring_has_outer_bearing_surface
+          - outer_bearing_surface_touches_reel_body
+        term_doubts:
+          - term: outer_ring_has_outer_bearing_surface
+            problem: 外轮具有外侧轴承面描述的是表面归属，不是位置关系
+      - id: DE-C1-F21
+        source_clause_quote: wobei die äußere Lagerfläche (81a) auf mindestens einem Teil einer äußeren Umfangsfläche des Außenringes (81) angeordnet ist,
+        feature: 外侧轴承面布置在外轮的外周面的至少一部分上。
+        structure_terms:
+          - outer_bearing_surface_on_part_of_outer_periphery
+      - id: DE-C1-F22
+        source_clause_quote: einen Einstellabschnitt,
+        feature: 轴承包括调整部。
+        structure_terms:
+          - adjustment_part
+          - bearing_comprises_adjustment_part
+        term_doubts:
+          - term: bearing_comprises_adjustment_part
+            problem: 轴承包括调整部描述的是组成关系，不是连接关系
+      - id: DE-C1-F23
+        source_clause_quote: der auf wenigstens einer der inneren Umfangsfläche und der äußeren Umfangsfläche angeordnet ist
+        feature: 调整部布置在内周面和外周面中的至少一者上。
+        structure_terms:
+          - adjustment_part_on_inner_or_outer_periphery
+      - id: DE-C1-F24
+        source_clause_quote: und konfiguriert ist, um die Antriebswelle (60) relativ zu dem Rollenkörper (2) in eine erste axiale Richtung zu bewegen, wenn sich das Wellenlager (63) relativ zu der Antriebswelle (60) integral mit dem Rollenkörper (2) bewegt oder wenn sich das Wellenlager (63) relativ zu dem Rollenkörper (2) integral mit der Antriebswelle (60) bewegt.
+        feature: 调整部构造成：当轴承相对于驱动轴与卷线器主体一体地移动时，或者当轴承相对于卷线器主体与驱动轴一体地移动时，使驱动轴相对于卷线器主体沿第一轴向方向移动。
+        structure_terms:
+          - adjustment_part_configured_to_move_drive_shaft_in_first_axial_direction

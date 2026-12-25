@@ -1,0 +1,139 @@
+doc_id: US14159735
+family_id: FAM-US14159735
+country: US
+patent_right_type: invention
+publications:
+  - US9199509B2
+  - US20150202919A1
+effective_publication: US9199509B2
+text_language: en
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - driver_mounting
+source_url: https://patents.google.com/patent/US9199509B2/en
+raw_file: common/raw/patents/US9199509B2.en.c2816a1e.html
+rights:
+  - countries:
+      - US
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    est_expiry: 2034-02-15
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 20
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: US-C1-F1
+        source_clause_quote: "A bicycle hub comprising:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: US-C1-F2
+        source_clause_quote: a hub axle
+        feature: 花鼓轴
+        structure_terms:
+          - hub_axle
+      - id: US-C1-F3
+        source_clause_quote: defining a rotational axis;
+        feature: 限定旋转轴线
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: US-C1-F4
+        source_clause_quote: a hub shell
+        feature: 花鼓壳
+        structure_terms:
+          - hub_shell
+      - id: US-C1-F5
+        source_clause_quote: rotatably mounted on the hub axle to rotate around the rotational axis;
+        feature: 花鼓壳可转动地安装于花鼓轴，以绕旋转轴线旋转
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: US-C1-F6
+        source_clause_quote: a sprocket support body
+        feature: 链轮支撑体
+        structure_terms:
+          - sprocket_support_body
+      - id: US-C1-F7
+        source_clause_quote: rotatably mounted on the hub axle to rotate around the rotational axis,
+        feature: 链轮支撑体可转动地安装于花鼓轴，以绕旋转轴线旋转
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: US-C1-F8
+        source_clause_quote: the sprocket support body having an outer peripheral surface
+        feature: 链轮支撑体具有外周面
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: US-C1-F9
+        source_clause_quote: with a first helical spline;
+        feature: 外周面上设有第一螺旋花键
+        structure_terms:
+          - first_helical_spline_on_outer_surface
+      - id: US-C1-F10
+        source_clause_quote: a first ratchet member
+        feature: 第一棘轮构件
+        structure_terms:
+          - first_ratchet_member
+      - id: US-C1-F11
+        source_clause_quote: having at least one first ratchet tooth
+        feature: 第一棘轮构件具有至少一个第一棘轮齿
+        structure_terms:
+          - first_ratchet_tooth
+      - id: US-C1-F12
+        source_clause_quote: and a second helical spline
+        feature: 第一棘轮构件还具有第二螺旋花键
+        structure_terms:
+          - second_helical_spline
+      - id: US-C1-F13
+        source_clause_quote: mating with the first helical spline;
+        feature: 第二螺旋花键与第一螺旋花键相配合
+        structure_terms:
+          - second_helical_spline_mates_first_helical_spline
+      - id: US-C1-F14
+        source_clause_quote: and a second ratchet member
+        feature: 第二棘轮构件
+        structure_terms:
+          - second_ratchet_member
+      - id: US-C1-F15
+        source_clause_quote: having at least one second ratchet tooth
+        feature: 第二棘轮构件具有至少一个第二棘轮齿
+        structure_terms:
+          - second_ratchet_tooth
+      - id: US-C1-F16
+        source_clause_quote: mating with the at least one first ratchet tooth
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: US-C1-F17
+        source_clause_quote: and a hub shell engagement portion
+        feature: 第二棘轮构件具有轮毂外壳接合部分
+        structure_terms:
+          - second_ratchet_member_hub_shell_engaging_portion
+      - id: US-C1-F18
+        source_clause_quote: that engages the hub shell,
+        feature: 该轮毂外壳接合部分与轮毂外壳接合
+        structure_terms:
+          - engaging_portion_engages_hub_shell
+      - id: US-C1-F19
+        source_clause_quote: the outer peripheral surface of the sprocket support body having a guiding portion
+        feature: 链轮支撑体的外周面设有导向部分
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: US-C1-F20
+        source_clause_quote: configured to guide the first ratchet member toward the hub shell while coasting,
+        feature: 导向部分被构造成在惯性滑行期间朝轮毂外壳引导第一棘轮构件
+        structure_terms:
+          - coasting_guide_function
+      - id: US-C1-F21
+        source_clause_quote: the guiding portion arranged to define an obtuse angle with the first helical spline.
+        feature: 导向部分配置成与第一螺旋花键限定钝角
+        structure_terms:
+          - guide_portion_obtuse_angle_with_first_helical_spline

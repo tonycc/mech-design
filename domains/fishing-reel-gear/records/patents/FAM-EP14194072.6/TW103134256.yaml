@@ -1,0 +1,200 @@
+doc_id: TW103134256
+family_id: FAM-EP14194072.6
+country: TW
+patent_right_type: invention
+publications:
+  - TWI638603B
+  - TW201526792A
+effective_publication: TWI638603B
+text_language: zh
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - gear_mesh
+source_url: https://patents.google.com/patent/TWI638603B/zh
+raw_file: raw/patents/TWI638603B.zh.3ca7cf2f.html
+rights:
+  - countries:
+      - TW
+    public_source_status: UNKNOWN
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源没有给出法律状态（2026-12-26）
+total_claims_count: 9
+independent_claim_numbers:
+  - 1
+  - 9
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: TW-C1-F1
+        source_clause_quote: 一種釣魚用捲線器的驅動齒輪，
+        feature: 要求保护一种钓鱼用卷线器的驱动齿轮。
+        structure_terms:
+          - drive_gear
+      - id: TW-C1-F2
+        source_clause_quote: 是設在釣魚用捲線器的驅動軸，
+        feature: 该驱动齿轮设在钓鱼用卷线器的驱动轴。
+        structure_terms:
+          - drive_gear_disposed_on_drive_shaft
+      - id: TW-C1-F3
+        source_clause_quote: 與小齒輪嚙合的驅動齒輪，具備：
+        feature: 该驱动齿轮与小齿轮啮合，并具备其后所列构成。
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: TW-C1-F4
+        source_clause_quote: 設於前述驅動軸的
+        feature: 下述齿轮本体设于前述驱动轴。
+        structure_terms:
+          - gear_body_mounted_on_drive_shaft
+      - id: TW-C1-F5
+        source_clause_quote: 圓板狀的齒輪本體、
+        feature: 齿轮本体呈圆板状。
+        structure_terms:
+          - gear_body
+          - disc_shaped_gear_body
+      - id: TW-C1-F6
+        source_clause_quote: 及在前述齒輪本體的外周側
+        feature: 驱动齿轮齿设在前述齿轮本体的外周侧。
+        structure_terms:
+          - drive_gear_teeth_on_gear_body_outer_peripheral_side
+      - id: TW-C1-F7
+        source_clause_quote: 在圓周方向隔有間隔地設置
+        feature: 驱动齿轮齿沿圆周方向隔有间隔地设置。
+        structure_terms:
+          - drive_gear_teeth_circumferentially_spaced
+      - id: TW-C1-F8
+        source_clause_quote: 並與前述小齒輪嚙合的
+        feature: 驱动齿轮齿与前述小齿轮啮合。
+        structure_terms:
+          - pinion_meshes_with_drive_gear_teeth
+      - id: TW-C1-F9
+        source_clause_quote: 複數驅動齒輪齒、
+        feature: 具备复数个驱动齿轮齿。
+        structure_terms:
+          - drive_gear_teeth
+      - id: TW-C1-F10
+        source_clause_quote: 及設在前述複數驅動齒輪齒的至少一部分
+        feature: 波形调整部设在前述复数驱动齿轮齿的至少一部分。
+        structure_terms:
+          - waveform_regulating_part_on_at_least_part_of_drive_gear_teeth
+      - id: TW-C1-F11
+        source_clause_quote: 使在與前述小齒輪的嚙合發生的振動的波形成為不均一的方式調整的
+        feature: 波形调整部以如下方式调整：使与前述小齿轮啮合时发生的振动波形成为不均一。
+        structure_terms:
+          - make_meshing_vibration_waveform_nonuniform
+      - id: TW-C1-F12
+        source_clause_quote: 波形調整部，
+        feature: 具备波形调整部。
+        structure_terms:
+          - waveform_regulating_part
+      - id: TW-C1-F13
+        source_clause_quote: 前述波形調整部，是在至少1個前述驅動齒輪齒及剩下的前述驅動齒輪齒之間，藉由使壓力角、間距、扭轉角、齒形的形狀、及齒交線的形狀的至少其中任一個相異，
+        feature: 波形调整部是在至少1个前述驱动齿轮齿与其余前述驱动齿轮齿之间，通过使压力角、间距、扭转角、齿形的形状及齿交线的形状中的至少任一个相异。
+        structure_terms:
+          - drive_gear_tooth_feature_differs_from_remainder
+          - tooth_feature_selected_from_group
+        term_doubts:
+          - term: drive_gear_tooth_feature_differs_from_remainder
+            problem: 引文比较至少一个驱动齿轮齿与其余齿的对应参数，用语却将齿的特征与其余齿本身作比较
+          - term: tooth_feature_selected_from_group
+            problem: 将备选参数统归为“形状”不准确，因为齿距表示齿的周向间隔，并非齿本身的形状
+      - id: TW-C1-F14
+        source_clause_quote: 使前述波形成為不均一的方式調整。
+        feature: 以调整使前述波形成为不均一。
+        structure_terms:
+          - make_meshing_vibration_waveform_nonuniform
+  - claim_no: 9
+    elements:
+      - id: TW-C9-F1
+        source_clause_quote: 一種釣魚用捲線器的小齒輪，
+        feature: 要求保护一种钓鱼用卷线器的小齿轮。
+        structure_terms:
+          - pinion
+      - id: TW-C9-F2
+        source_clause_quote: 是釣魚用捲線器的捲筒軸可貫通，
+        feature: 小齿轮能够供钓鱼用卷线器的卷筒轴贯通。
+        structure_terms:
+          - pinion_allows_line_spool_shaft_passage
+        term_doubts:
+          - term: pinion_allows_line_spool_shaft_passage
+            problem: “可贯通”表示小齿轮可供卷筒轴穿过，不要求两者连接，标为“连接”不准确
+      - id: TW-C9-F3
+        source_clause_quote: 與設於驅動軸的驅動齒輪
+        feature: 驱动齿轮设于驱动轴。
+        structure_terms:
+          - drive_gear_disposed_on_drive_shaft
+      - id: TW-C9-F4
+        source_clause_quote: 的驅動齒輪齒嚙合的小齒輪，具備：
+        feature: 小齿轮与驱动齿轮的驱动齿轮齿啮合，并具备其后所列构成。
+        structure_terms:
+          - pinion_meshes_with_drive_gear_teeth
+      - id: TW-C9-F5
+        source_clause_quote: 前述捲筒軸可貫通的
+        feature: 下述齿轮本体能够供前述卷筒轴贯通。
+        structure_terms:
+          - gear_body_configured_to_enable_line_spool_shaft_passage
+        term_doubts:
+          - term: gear_body_configured_to_enable_line_spool_shaft_passage
+            problem: “可贯通”表示齿轮本体可供卷筒轴穿过，不要求两者连接，标为“连接”不准确
+      - id: TW-C9-F6
+        source_clause_quote: 筒狀的齒輪本體、
+        feature: 齿轮本体呈筒状。
+        structure_terms:
+          - gear_body
+          - tubular_gear_body
+      - id: TW-C9-F7
+        source_clause_quote: 及在前述齒輪本體的外周面
+        feature: 小齿轮齿设在前述齿轮本体的外周面。
+        structure_terms:
+          - pinion_gear_teeth_on_gear_body_outer_peripheral_surface
+      - id: TW-C9-F8
+        source_clause_quote: 在圓周方向隔有間隔地設置
+        feature: 小齿轮齿沿圆周方向隔有间隔地设置。
+        structure_terms:
+          - pinion_gear_teeth_circumferentially_spaced
+      - id: TW-C9-F9
+        source_clause_quote: 並與前述驅動齒輪齒嚙合的
+        feature: 小齿轮齿与前述驱动齿轮齿啮合。
+        structure_terms:
+          - drive_gear_teeth_mesh_with_pinion_gear_teeth
+      - id: TW-C9-F10
+        source_clause_quote: 複數小齒輪齒、
+        feature: 具备复数个小齿轮齿。
+        structure_terms:
+          - pinion_gear_teeth
+      - id: TW-C9-F11
+        source_clause_quote: 及 設在前述小齒輪齒的至少一部分
+        feature: 波形调整部设在前述小齿轮齿的至少一部分。
+        structure_terms:
+          - waveform_regulating_part_on_at_least_part_of_pinion_gear_teeth
+      - id: TW-C9-F12
+        source_clause_quote: 使在與前述驅動齒輪的嚙合發生的振動的波形成為不均一的方式調整的
+        feature: 波形调整部以如下方式调整：使与前述驱动齿轮啮合时发生的振动波形成为不均一。
+        structure_terms:
+          - make_meshing_vibration_waveform_nonuniform
+      - id: TW-C9-F13
+        source_clause_quote: 波形調整部，
+        feature: 具备波形调整部。
+        structure_terms:
+          - waveform_regulating_part
+      - id: TW-C9-F14
+        source_clause_quote: 前述波形調整部，是在至少1個前述小齒輪齒及剩下的前述小齒輪齒之間，藉由使壓力角、間距、扭轉角、齒形的形狀、及齒交線的形狀的至少其中任一個相異，
+        feature: 波形调整部是在至少1个前述小齿轮齿与其余前述小齿轮齿之间，通过使压力角、间距、扭转角、齿形的形状及齿交线的形状中的至少任一个相异。
+        structure_terms:
+          - pinion_gear_tooth_feature_differs_from_rest
+          - tooth_feature_selected_from_group
+        term_doubts:
+          - term: pinion_gear_tooth_feature_differs_from_rest
+            problem: 引文比较至少一个小齿轮齿与其余齿的对应参数，用语却将齿的特征与其余齿本身作比较
+          - term: tooth_feature_selected_from_group
+            problem: 将备选参数统归为“形状”不准确，因为齿距表示齿的周向间隔，并非齿本身的形状
+      - id: TW-C9-F15
+        source_clause_quote: 使前述波形不均一。
+        feature: 使前述波形成为不均一。
+        structure_terms:
+          - make_meshing_vibration_waveform_nonuniform

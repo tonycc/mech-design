@@ -1,0 +1,126 @@
+doc_id: TW103113228
+family_id: FAM-US14159735
+country: TW
+patent_right_type: invention
+publications:
+  - TWI614150B
+  - TW201529362A
+effective_publication: TWI614150B
+text_language: zh
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - driver_mounting
+source_url: https://patents.google.com/patent/TWI614150B/zh
+raw_file: common/raw/patents/TWI614150B.zh.7b3b658d.html
+rights:
+  - countries:
+      - TW
+    public_source_status: UNKNOWN
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源没有给出法律状态（2026-12-25）
+total_claims_count: 20
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: TW-C1-F1
+        source_clause_quote: 一種自行車輪轂，包含：
+        feature: 一种自行车轮毂，包含后续构件。
+        structure_terms:
+          - bicycle_hub
+      - id: TW-C1-F2
+        source_clause_quote: 輪轂軸，
+        feature: 轮毂轴。
+        structure_terms:
+          - hub_axle
+      - id: TW-C1-F3
+        source_clause_quote: 其界定旋轉軸線；
+        feature: 轮毂轴界定旋转轴线。
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: TW-C1-F4
+        source_clause_quote: 輪轂殼，
+        feature: 轮毂壳。
+        structure_terms:
+          - hub_shell
+      - id: TW-C1-F5
+        source_clause_quote: 其被可旋轉地安裝在該輪轂軸上以繞該旋轉軸線旋轉；
+        feature: 轮毂壳被可旋转地安装在轮毂轴上，以绕旋转轴线旋转。
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: TW-C1-F6
+        source_clause_quote: 鏈輪支撐體，
+        feature: 链轮支撑体。
+        structure_terms:
+          - sprocket_support_body
+      - id: TW-C1-F7
+        source_clause_quote: 其被可旋轉地安裝在該輪轂軸上以繞該旋轉軸線旋轉，
+        feature: 链轮支撑体被可旋转地安装在轮毂轴上，以绕旋转轴线旋转。
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: TW-C1-F8
+        source_clause_quote: 該鏈輪支撐體具有
+        feature: 链轮支撑体具有某一对象，该对象未在本段引文中写明。
+        structure_terms:
+          - sprocket_support_body
+      - id: TW-C1-F9
+        source_clause_quote: 有第一螺旋花鍵的外周邊表面；
+        feature: 该外周面具有第一螺旋花键。
+        structure_terms:
+          - first_helical_spline_on_outer_surface
+      - id: TW-C1-F10
+        source_clause_quote: 第一棘輪構件，
+        feature: 第一棘轮构件。
+        structure_terms:
+          - first_ratchet_member
+      - id: TW-C1-F11
+        source_clause_quote: 其具有至少一個第一棘輪齒、
+        feature: 第一棘轮构件具有至少一个第一棘轮齿。
+        structure_terms:
+          - first_ratchet_tooth
+      - id: TW-C1-F12
+        source_clause_quote: 及與該第一螺旋花鍵配合的第二螺旋花鍵；
+        feature: 第一棘轮构件还具有第二螺旋花键，该第二螺旋花键与第一螺旋花键配合。
+        structure_terms:
+          - second_helical_spline_mates_first_helical_spline
+          - second_helical_spline
+      - id: TW-C1-F13
+        source_clause_quote: 及第二棘輪構件，
+        feature: 第二棘轮构件。
+        structure_terms:
+          - second_ratchet_member
+      - id: TW-C1-F14
+        source_clause_quote: 其具有與該至少一個第一棘輪齒配合的至少一個第二棘輪齒、
+        feature: 第二棘轮构件具有至少一个第二棘轮齿，该至少一个第二棘轮齿与至少一个第一棘轮齿配合。
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+          - second_ratchet_tooth
+      - id: TW-C1-F15
+        source_clause_quote: 及接合該輪轂殼的輪轂殼接合部份，
+        feature: 第二棘轮构件还具有轮毂壳接合部分，该轮毂壳接合部分接合轮毂壳。
+        structure_terms:
+          - engaging_portion_engages_hub_shell
+          - second_ratchet_member_hub_shell_engaging_portion
+      - id: TW-C1-F16
+        source_clause_quote: 該鏈輪支撐體的該外周邊表面具有引導部份，
+        feature: 链轮支撑体的该外周面具有引导部分。
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: TW-C1-F17
+        source_clause_quote: 該引導部份被建構成在滑行的情況下將該第一棘輪構件朝向該輪轂殼引導，
+        feature: 该引导部分被构造成在滑行情况下将第一棘轮构件朝轮毂壳引导。
+        structure_terms:
+          - coasting_guide_function
+      - id: TW-C1-F18
+        source_clause_quote: 該引導部份被配置成與該第一螺旋花鍵界定一鈍角。
+        feature: 该引导部分被配置成与第一螺旋花键界定一钝角。
+        structure_terms:
+          - guide_portion_obtuse_angle_with_first_helical_spline

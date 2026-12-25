@@ -1,0 +1,192 @@
+doc_id: KR1020180084250
+family_id: FAM-US16113535
+country: KR
+patent_right_type: invention
+publications:
+  - KR102605686B1
+  - KR20190038290A
+effective_publication: KR102605686B1
+text_language: ko
+parse_state: elements_done
+grant_state: granted
+relations: UNKNOWN
+domain_slots:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+source_url: https://patents.google.com/patent/KR102605686B1/ko
+raw_file: common/raw/patents/KR102605686B1.ko.79e86902.html
+rights:
+  - countries:
+      - KR
+    public_source_status: GRANTED_ACTIVE
+    official_register_verified: false
+    status_light: RED
+    note: 公开源标为 Active（2026-12-25）
+total_claims_count: 3
+independent_claim_numbers:
+  - 1
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: KR-C1-F1
+        source_clause_quote: 핸들을 가지는 릴 본체와,
+        feature: 卷线器主体具有手柄。
+        structure_terms:
+          - reel_body_has_handle
+      - id: KR-C1-F2
+        source_clause_quote: 제1 축선 둘레에 회전 가능하게 상기 릴 본체에 지지되는 것과 함께,
+        feature: 驱动轴绕第1轴线可旋转地支撑于卷线器主体。
+        structure_terms:
+          - drive_shaft_rotatably_supported_on_reel_body
+      - id: KR-C1-F3
+        source_clause_quote: 상기 핸들에 연결된 드라이브 축과,
+        feature: 驱动轴连结于手柄。
+        structure_terms:
+          - drive_shaft_connected_to_handle
+      - id: KR-C1-F4
+        source_clause_quote: 상기 드라이브 축에 형성된 드라이브 기어와,
+        feature: 驱动齿轮形成于驱动轴。
+        structure_terms:
+          - drive_gear_formed_on_drive_shaft
+      - id: KR-C1-F5
+        source_clause_quote: 상기 드라이브 기어에 맞물리는 것과 함께,
+        feature: 小齿轮与驱动齿轮啮合。
+        structure_terms:
+          - pinion_meshes_with_drive_gear
+      - id: KR-C1-F6
+        source_clause_quote: 상기 드라이브 축의 회전에 수반하여
+        feature: 小齿轮随驱动轴旋转。
+        structure_terms:
+          - pinion_rotates_with_drive_shaft_rotation
+      - id: KR-C1-F7
+        source_clause_quote: 상기 제1 축선에 교차하는 제2 축선
+        feature: 第2轴线与第1轴线交叉。
+        structure_terms:
+          - second_axis_crosses_first_axis
+      - id: KR-C1-F8
+        source_clause_quote: 둘레에 회전하는 피니언 기어와,
+        feature: 小齿轮绕第2轴线旋转。
+        structure_terms:
+          - pinion_rotates_about_second_axis
+      - id: KR-C1-F9
+        source_clause_quote: 상기 드라이브 축과 상기 릴 본체와의 사이에 설치되고,
+        feature: 轴承设置于驱动轴与卷线器主体之间。
+        structure_terms:
+          - bearing_between_drive_shaft_and_reel_body
+      - id: KR-C1-F10
+        source_clause_quote: 상기 드라이브 축을 상기 제1 축선 둘레에 회전 가능하게 지지하는 베어링을 구비하고, 상기 베어링은,
+        feature: 具备将驱动轴绕第1轴线可旋转地支撑的轴承。
+        structure_terms:
+          - bearing_rotatably_supports_drive_shaft
+      - id: KR-C1-F11
+        source_clause_quote: 내주면(內周面)의 적어도 일부에
+        feature: 内侧轴承面设于内周面的至少一部分。
+        structure_terms:
+          - inner_bearing_surface_on_part_of_inner_periphery
+      - id: KR-C1-F12
+        source_clause_quote: 상기 드라이브 축에 대하여 접촉하는
+        feature: 内侧轴承面接触驱动轴。
+        structure_terms:
+          - inner_bearing_surface_contacts_drive_shaft
+      - id: KR-C1-F13
+        source_clause_quote: 내측 베어링면을 가지는 내륜과,
+        feature: 内轮具有内侧轴承面。
+        structure_terms:
+          - inner_ring_has_inner_bearing_surface
+      - id: KR-C1-F14
+        source_clause_quote: 외주면(外周面)의 적어도 일부에
+        feature: 外侧轴承面设于外周面的至少一部分。
+        structure_terms:
+          - outer_bearing_surface_on_part_of_outer_periphery
+      - id: KR-C1-F15
+        source_clause_quote: 상기 릴 본체에 대하여 접촉하는
+        feature: 外侧轴承面接触卷线器主体。
+        structure_terms:
+          - outer_bearing_surface_contacts_reel_body
+      - id: KR-C1-F16
+        source_clause_quote: 외측 베어링면을 가지는 외륜을 구비하고,
+        feature: 具备具有外侧轴承面的外轮。
+        structure_terms:
+          - outer_ring_has_outer_bearing_surface
+      - id: KR-C1-F17
+        source_clause_quote: 상기 외륜은,
+        feature: 外轮。
+        structure_terms:
+          - outer_ring
+      - id: KR-C1-F18
+        source_clause_quote: 상기 내륜과의 사이에 전동체를 보지하는 제1 외륜부와,
+        feature: 第1外轮部与内轮之间保持滚动体。
+        structure_terms:
+          - first_outer_ring_part_holds_rolling_elements_with_inner_ring
+      - id: KR-C1-F19
+        source_clause_quote: 상기 제1 외륜부와 상기 릴 본체와의 사이에 배치되는 것과 함께,
+        feature: 第2外轮部配置于第1外轮部与卷线器主体之间。
+        structure_terms:
+          - second_outer_ring_part_between_first_outer_ring_part_and_reel_body
+      - id: KR-C1-F20
+        source_clause_quote: 상기 제1 외륜부의 외측에 감합된 제2 외륜부를 구비하고,
+        feature: 具备嵌合于第1外轮部外侧的第2外轮部。
+        structure_terms:
+          - second_outer_ring_part_fitted_outside_first_outer_ring_part
+      - id: KR-C1-F21
+        source_clause_quote: 상기 제2 외륜부의 외주면에는, 상기 외측 베어링면이 형성되어 있는 것과 함께,
+        feature: 外侧轴承面形成于第2外轮部的外周面。
+        structure_terms:
+          - outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery
+        term_doubts:
+          - term: outer_bearing_surface_formed_on_second_outer_ring_part_outer_periphery
+            problem: 引文限定的是外侧轴承面的形成位置，而不是两个零件之间的连接关系
+      - id: KR-C1-F22
+        source_clause_quote: 제1 나사부를 가지는
+        feature: 调整部具有第1螺纹部。
+        structure_terms:
+          - adjustment_part_has_first_threaded_portion
+      - id: KR-C1-F23
+        source_clause_quote: 조정부가 형성되고,
+        feature: 调整部形成于第2外轮部的外周面。
+        structure_terms:
+          - adjustment_part_formed_on_second_outer_ring_part_outer_periphery
+      - id: KR-C1-F24
+        source_clause_quote: 상기 릴 본체에는,
+        feature: 在卷线器主体上。
+        structure_terms:
+          - on_reel_body
+      - id: KR-C1-F25
+        source_clause_quote: 상기 제1 나사부에 나합하는
+        feature: 第2螺纹部与第1螺纹部螺合。
+        structure_terms:
+          - second_threaded_portion_threadedly_engages_first_threaded_portion
+      - id: KR-C1-F26
+        source_clause_quote: 제2 나사부를 가지는
+        feature: 被调整部具有第2螺纹部。
+        structure_terms:
+          - adjusted_part_has_second_threaded_portion
+      - id: KR-C1-F27
+        source_clause_quote: 피조정부가 설치되고,
+        feature: 设置有被调整部。
+        structure_terms:
+          - adjusted_part_installed
+      - id: KR-C1-F28
+        source_clause_quote: 상기 조정부는, 상기 드라이브 축 및 상기 릴 본체에 대하여 상기 제2 외륜부를 상기 제1 축선 둘레에 회전시켰을 때에,
+        feature: 调整部在第2外轮部相对于驱动轴及卷线器主体绕第1轴线旋转时实施调节。
+        structure_terms:
+          - adjustment_part_adjusts_when_second_outer_ring_part_rotates_relative
+        term_doubts:
+          - term: adjustment_part_adjusts_when_second_outer_ring_part_rotates_relative
+            problem: “相对旋转”未指明第2外轮部须相对于驱动轴及卷线器主体绕第1轴线旋转，扩大了调节的触发条件
+      - id: KR-C1-F29
+        source_clause_quote: 상기 제1 나사부와 상기 제2 나사부와의 협동에 의하여, 상기 릴 본체에 대하여 상기 드라이브 축을 상기 제1 축선 방향으로 상대 이동시키는,
+        feature: 通过第1螺纹部与第2螺纹部的协作，使驱动轴相对于卷线器主体沿第1轴线方向相对移动。
+        structure_terms:
+          - first_and_second_threaded_portions_cooperate_to_move_drive_shaft_axially_relative_to_reel_body
+      - id: KR-C1-F30
+        source_clause_quote: 낚시용 릴.
+        feature: 钓鱼用卷线器。
+        structure_terms:
+          - fishing_reel
+        term_doubts:
+          - term: fishing_reel
+            problem: 钓鱼用卷线器是权利要求保护的整机，不是整机中的零件

@@ -1,0 +1,632 @@
+doc_id: DE102018132429.4
+family_id: FAM-US15869783
+country: DE
+patent_right_type: invention
+publications:
+  - DE102018132429A1
+  - DE102018132429A8
+effective_publication: DE102018132429A1
+text_language: de
+parse_state: elements_done
+grant_state: published_only
+relations: UNKNOWN
+domain_slots:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+    - driver_mounting
+source_url: https://patents.google.com/patent/DE102018132429A1/de
+raw_file: common/raw/patents/DE102018132429A1.de.8849e853.html
+rights:
+  - countries:
+      - DE
+    public_source_status: PENDING
+    official_register_verified: false
+    status_light: YELLOW
+    note: 公开源标为 Pending（2026-12-25）
+total_claims_count: 22
+independent_claim_numbers:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+cross_reference_claim_numbers: []
+to_confirm_claim_numbers: []
+independent_claims:
+  - claim_no: 1
+    elements:
+      - id: DE-C1-F1
+        source_clause_quote: "Fahrradnabe, umfassend:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: DE-C1-F2
+        source_clause_quote: eine Nabenachse,
+        feature: 一根轮毂轴，
+        structure_terms:
+          - hub_axle
+      - id: DE-C1-F3
+        source_clause_quote: die eine Drehachse definiert;
+        feature: 该轮毂轴界定一根旋转轴线；
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: DE-C1-F4
+        source_clause_quote: ein Nabengehäuse,
+        feature: 一个轮毂外壳，
+        structure_terms:
+          - hub_shell
+      - id: DE-C1-F5
+        source_clause_quote: das drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线转动；
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: DE-C1-F6
+        source_clause_quote: einen Kettenradstützkörper,
+        feature: 一个链轮支撑体，
+        structure_terms:
+          - sprocket_support_body
+      - id: DE-C1-F7
+        source_clause_quote: der drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线转动，
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: DE-C1-F8
+        source_clause_quote: wobei der Kettenradstützkörper eine Außenumfangsfläche aufweist;
+        feature: 其中链轮支撑体具有外周面；
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: DE-C1-F9
+        source_clause_quote: ein erstes Sperrklinkenelement,
+        feature: 一个第一棘轮构件，
+        structure_terms:
+          - first_ratchet_member
+      - id: DE-C1-F10
+        source_clause_quote: das mindestens einen ersten Sperrzahn aufweist,
+        feature: 第一棘轮构件具有至少一个第一棘轮齿，
+        structure_terms:
+          - first_ratchet_tooth
+      - id: DE-C1-F11
+        source_clause_quote: wobei das erste Sperrklinkenelement eingerichtet ist, um sich mit dem Kettenradstützkörper zu drehen;
+        feature: 其中第一棘轮构件被配置为与链轮支撑体一起旋转；
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: DE-C1-F12
+        source_clause_quote: ein zweites Sperrklinkenelement,
+        feature: 一个第二棘轮构件，
+        structure_terms:
+          - second_ratchet_member
+      - id: DE-C1-F13
+        source_clause_quote: das mindestens einen zweiten Sperrzahn aufweist,
+        feature: 第二棘轮构件具有至少一个第二棘轮齿，
+        structure_terms:
+          - second_ratchet_tooth
+      - id: DE-C1-F14
+        source_clause_quote: der mit dem mindestens einen ersten Sperrzahn zusammenpasst,
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合，
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: DE-C1-F15
+        source_clause_quote: wobei das zweite Sperrklinkenelement eingerichtet ist, um sich mit dem Nabengehäuse zu drehen;
+        feature: 其中第二棘轮构件被配置为与轮毂外壳一起旋转；
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: DE-C1-F16
+        source_clause_quote: und ein Reibelement,
+        feature: 以及一个摩擦元件，
+        structure_terms:
+          - friction_element
+      - id: DE-C1-F17
+        source_clause_quote: das eingerichtet ist, um sich mit einem von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转，
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: DE-C1-F18
+        source_clause_quote: wobei das Reibelement in einer radialen Richtung der Drehachse ein berührtes Element berührt,
+        feature: 其中摩擦元件沿旋转轴线的径向方向接触一个被接触元件，
+        structure_terms:
+          - friction_element_radially_contacts_contacted_element
+      - id: DE-C1-F19
+        source_clause_quote: das eingerichtet ist, um sich mit dem anderen von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 该被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转，
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: DE-C1-F20
+        source_clause_quote: wobei das Reibelement eine Ringform ist,
+        feature: 其中摩擦元件为环形，
+        structure_terms:
+          - friction_element_ring_shape
+      - id: DE-C1-F21
+        source_clause_quote: wobei die Außenumfangsfläche des Kettenradstützkörpers einen Führungsabschnitt aufweist,
+        feature: 其中链轮支撑体的外周面具有导向部分，
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: DE-C1-F22
+        source_clause_quote: der eingerichtet ist, um während des Rollens relativ das erste Sperrklinkenelement und das zweite Sperrklinkenelement in einer axialen Richtung der Drehachse voneinander zu bewegen.
+        feature: 导向部分被配置为在滑行期间使第一棘轮构件和第二棘轮构件沿旋转轴线的轴向方向相互远离地相对移动。
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 2
+    elements:
+      - id: DE-C2-F1
+        source_clause_quote: "Fahrradnabe, umfassend:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: DE-C2-F2
+        source_clause_quote: eine Nabenachse,
+        feature: 一根轮毂轴，
+        structure_terms:
+          - hub_axle
+      - id: DE-C2-F3
+        source_clause_quote: die eine Drehachse definiert;
+        feature: 该轮毂轴界定一根旋转轴线；
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: DE-C2-F4
+        source_clause_quote: ein Nabengehäuse,
+        feature: 一个轮毂外壳，
+        structure_terms:
+          - hub_shell
+      - id: DE-C2-F5
+        source_clause_quote: das drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线转动；
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: DE-C2-F6
+        source_clause_quote: einen Kettenradstützkörper,
+        feature: 一个链轮支撑体，
+        structure_terms:
+          - sprocket_support_body
+      - id: DE-C2-F7
+        source_clause_quote: der drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线转动，
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: DE-C2-F8
+        source_clause_quote: wobei der Kettenradstützkörper eine Außenumfangsfläche aufweist;
+        feature: 其中链轮支撑体具有外周面；
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: DE-C2-F9
+        source_clause_quote: ein erstes Sperrklinkenelement,
+        feature: 一个第一棘轮构件，
+        structure_terms:
+          - first_ratchet_member
+      - id: DE-C2-F10
+        source_clause_quote: das mindestens einen ersten Sperrzahn aufweist,
+        feature: 第一棘轮构件具有至少一个第一棘轮齿，
+        structure_terms:
+          - first_ratchet_tooth
+      - id: DE-C2-F11
+        source_clause_quote: wobei das erste Sperrklinkenelement eingerichtet ist, um sich mit dem Kettenradstützkörper zu drehen;
+        feature: 其中第一棘轮构件被配置为与链轮支撑体一起旋转；
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: DE-C2-F12
+        source_clause_quote: ein zweites Sperrklinkenelement,
+        feature: 一个第二棘轮构件，
+        structure_terms:
+          - second_ratchet_member
+      - id: DE-C2-F13
+        source_clause_quote: das mindestens einen zweiten Sperrzahn aufweist,
+        feature: 第二棘轮构件具有至少一个第二棘轮齿，
+        structure_terms:
+          - second_ratchet_tooth
+      - id: DE-C2-F14
+        source_clause_quote: der mit dem mindestens einen ersten Sperrzahn zusammenpasst,
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合，
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: DE-C2-F15
+        source_clause_quote: wobei das zweite Sperrklinkenelement eingerichtet ist, um sich mit dem Nabengehäuse zu drehen;
+        feature: 其中第二棘轮构件被配置为与轮毂外壳一起旋转；
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: DE-C2-F16
+        source_clause_quote: und ein Reibelement,
+        feature: 以及一个摩擦元件，
+        structure_terms:
+          - friction_element
+      - id: DE-C2-F17
+        source_clause_quote: das eingerichtet ist, um sich mit einem von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转，
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: DE-C2-F18
+        source_clause_quote: wobei das Reibelement in einer radialen Richtung der Drehachse ein berührtes Element berührt,
+        feature: 其中摩擦元件沿旋转轴线的径向方向接触一个被接触元件，
+        structure_terms:
+          - friction_element_radially_contacts_contacted_element
+      - id: DE-C2-F19
+        source_clause_quote: das eingerichtet ist, um sich mit dem anderen von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 该被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转，
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: DE-C2-F20
+        source_clause_quote: wobei das Reibelement mindestens ein nichtmetallisches Material umfasst,
+        feature: 其中摩擦元件包括至少一种非金属材料，
+        structure_terms:
+          - friction_element_with_nonmetal_material
+        term_doubts:
+          - term: friction_element_with_nonmetal_material
+            problem: 此处限定的是摩擦元件的材料组成，类型应为“材料”而非“零件”
+      - id: DE-C2-F21
+        source_clause_quote: wobei die Außenumfangsfläche des Kettenradstützkörpers einen Führungsabschnitt aufweist,
+        feature: 其中链轮支撑体的外周面具有导向部分，
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: DE-C2-F22
+        source_clause_quote: der eingerichtet ist, um relativ das erste Sperrklinkenelement und das zweite Sperrklinkenelement in einer axialen Richtung der Drehachse während des Rollens voneinander zu bewegen.
+        feature: 导向部分被配置为在滑行期间使第一棘轮构件和第二棘轮构件沿旋转轴线的轴向方向相互远离地相对移动。
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 3
+    elements:
+      - id: DE-C3-F1
+        source_clause_quote: "Fahrradnabe, umfassend:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: DE-C3-F2
+        source_clause_quote: eine Nabenachse,
+        feature: 一根轮毂轴，
+        structure_terms:
+          - hub_axle
+      - id: DE-C3-F3
+        source_clause_quote: die eine Drehachse definiert;
+        feature: 该轮毂轴界定一根旋转轴线；
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: DE-C3-F4
+        source_clause_quote: ein Nabengehäuse,
+        feature: 一个轮毂外壳，
+        structure_terms:
+          - hub_shell
+      - id: DE-C3-F5
+        source_clause_quote: das drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线转动；
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: DE-C3-F6
+        source_clause_quote: einen Kettenradstützkörper,
+        feature: 一个链轮支撑体，
+        structure_terms:
+          - sprocket_support_body
+      - id: DE-C3-F7
+        source_clause_quote: der drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线转动，
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: DE-C3-F8
+        source_clause_quote: wobei der Kettenradstützkörper eine Außenumfangsfläche aufweist;
+        feature: 其中链轮支撑体具有外周面；
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: DE-C3-F9
+        source_clause_quote: ein erstes Sperrklinkenelement,
+        feature: 一个第一棘轮构件，
+        structure_terms:
+          - first_ratchet_member
+      - id: DE-C3-F10
+        source_clause_quote: das mindestens einen ersten Sperrzahn aufweist,
+        feature: 第一棘轮构件具有至少一个第一棘轮齿，
+        structure_terms:
+          - first_ratchet_tooth
+      - id: DE-C3-F11
+        source_clause_quote: wobei das erste Sperrklinkenelement eingerichtet ist, um sich mit dem Kettenradstützkörper zu drehen;
+        feature: 其中第一棘轮构件被配置为与链轮支撑体一起旋转；
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: DE-C3-F12
+        source_clause_quote: ein zweites Sperrklinkenelement,
+        feature: 一个第二棘轮构件，
+        structure_terms:
+          - second_ratchet_member
+      - id: DE-C3-F13
+        source_clause_quote: das mindestens einen zweiten Sperrzahn aufweist,
+        feature: 第二棘轮构件具有至少一个第二棘轮齿，
+        structure_terms:
+          - second_ratchet_tooth
+      - id: DE-C3-F14
+        source_clause_quote: der mit dem mindestens einen ersten Sperrzahn zusammenpasst,
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合，
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: DE-C3-F15
+        source_clause_quote: wobei das zweite Sperrklinkenelement eingerichtet ist, um sich mit dem Nabengehäuse zu drehen;
+        feature: 其中第二棘轮构件被配置为与轮毂外壳一起旋转；
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: DE-C3-F16
+        source_clause_quote: und ein Reibelement,
+        feature: 以及一个摩擦元件，
+        structure_terms:
+          - friction_element
+      - id: DE-C3-F17
+        source_clause_quote: das eingerichtet ist, um sich mit einem von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转，
+        structure_terms:
+          - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: DE-C3-F18
+        source_clause_quote: wobei das Reibelement in einer radialen Richtung der Drehachse ein berührtes Element berührt,
+        feature: 其中摩擦元件沿旋转轴线的径向方向接触一个被接触元件，
+        structure_terms:
+          - friction_element_radially_contacts_contacted_element
+      - id: DE-C3-F19
+        source_clause_quote: das eingerichtet ist, um sich mit dem anderen von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 该被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转，
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: DE-C3-F20
+        source_clause_quote: und ein Vorspannelement,
+        feature: 以及一个预紧元件，
+        structure_terms:
+          - biasing_element
+      - id: DE-C3-F21
+        source_clause_quote: das zwischen dem Nabengehäuse und dem ersten Sperrklinkenelement angeordnet ist,
+        feature: 预紧元件设于轮毂外壳与第一棘轮构件之间，
+        structure_terms:
+          - biasing_element_between_hub_shell_and_first_ratchet_member
+      - id: DE-C3-F22
+        source_clause_quote: wobei das Vorspannelement das erste Sperrklinkenelement in einer axialen Richtung der Drehachse vorspannt;
+        feature: 其中预紧元件沿旋转轴线的轴向方向预紧第一棘轮构件；
+        structure_terms:
+          - biasing_element_preloads_first_ratchet_member_axially
+      - id: DE-C3-F23
+        source_clause_quote: wobei die Außenumfangsfläche des Kettenradstützkörpers einen Führungsabschnitt aufweist,
+        feature: 其中链轮支撑体的外周面具有导向部分，
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: DE-C3-F24
+        source_clause_quote: der eingerichtet ist, um während des Rollens relativ das erste Sperrklinkenelement und das zweite Sperrklinkenelement in einer axialen Richtung der Drehachse voneinander zu bewegen.
+        feature: 导向部分被配置为在滑行期间使第一棘轮构件和第二棘轮构件沿旋转轴线的轴向方向相互远离地相对移动。
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 4
+    elements:
+      - id: DE-C4-F1
+        source_clause_quote: "Fahrradnabe, umfassend:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: DE-C4-F2
+        source_clause_quote: eine Nabenachse,
+        feature: 一根轮毂轴，
+        structure_terms:
+          - hub_axle
+      - id: DE-C4-F3
+        source_clause_quote: die eine Drehachse definiert;
+        feature: 该轮毂轴界定一根旋转轴线；
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: DE-C4-F4
+        source_clause_quote: ein Nabengehäuse,
+        feature: 一个轮毂外壳，
+        structure_terms:
+          - hub_shell
+      - id: DE-C4-F5
+        source_clause_quote: das drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线转动；
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: DE-C4-F6
+        source_clause_quote: einen Kettenradstützkörper,
+        feature: 一个链轮支撑体，
+        structure_terms:
+          - sprocket_support_body
+      - id: DE-C4-F7
+        source_clause_quote: der drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线转动，
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: DE-C4-F8
+        source_clause_quote: wobei der Kettenradstützkörper eine Außenumfangsfläche aufweist;
+        feature: 其中链轮支撑体具有外周面；
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: DE-C4-F9
+        source_clause_quote: ein erstes Sperrklinkenelement,
+        feature: 一个第一棘轮构件，
+        structure_terms:
+          - first_ratchet_member
+      - id: DE-C4-F10
+        source_clause_quote: das mindestens einen ersten Sperrzahn aufweist,
+        feature: 第一棘轮构件具有至少一个第一棘轮齿，
+        structure_terms:
+          - first_ratchet_tooth
+      - id: DE-C4-F11
+        source_clause_quote: wobei das erste Sperrklinkenelement eingerichtet ist, um sich mit dem Kettenradstützkörper zu drehen;
+        feature: 其中第一棘轮构件被配置为与链轮支撑体一起旋转；
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: DE-C4-F12
+        source_clause_quote: ein zweites Sperrklinkenelement,
+        feature: 一个第二棘轮构件，
+        structure_terms:
+          - second_ratchet_member
+      - id: DE-C4-F13
+        source_clause_quote: das mindestens einen zweiten Sperrzahn aufweist,
+        feature: 第二棘轮构件具有至少一个第二棘轮齿，
+        structure_terms:
+          - second_ratchet_tooth
+      - id: DE-C4-F14
+        source_clause_quote: der mit dem mindestens einen ersten Sperrzahn zusammenpasst,
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合，
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: DE-C4-F15
+        source_clause_quote: wobei das zweite Sperrklinkenelement eingerichtet ist, um sich mit dem Nabengehäuse zu drehen;
+        feature: 其中第二棘轮构件被配置为与轮毂外壳一起旋转；
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: DE-C4-F16
+        source_clause_quote: und ein Reibelement,
+        feature: 以及一个摩擦元件，
+        structure_terms:
+          - friction_element
+      - id: DE-C4-F17
+        source_clause_quote: das eingerichtet ist, um sich mit dem Nabengehäuse zu drehen,
+        feature: 摩擦元件被配置为与轮毂外壳一起旋转，
+        structure_terms:
+          - friction_element_rotates_with_hub_shell
+      - id: DE-C4-F18
+        source_clause_quote: wobei das Reibelement das erste Sperrklinkenelement in einer radialen Richtung der Drehachse berührt,
+        feature: 其中摩擦元件沿旋转轴线的径向方向接触第一棘轮构件，
+        structure_terms:
+          - friction_element_radially_contacts_first_ratchet_member
+      - id: DE-C4-F19
+        source_clause_quote: wobei die Außenumfangsfläche des Kettenradstützkörpers einen Führungsabschnitt aufweist,
+        feature: 其中链轮支撑体的外周面具有导向部分，
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: DE-C4-F20
+        source_clause_quote: der eingerichtet ist, um während des Rollens relativ das erste Sperrklinkenelement und das zweite Sperrklinkenelement in einer axialen Richtung der Drehachse voneinander zu bewegen.
+        feature: 导向部分被配置为在滑行期间使第一棘轮构件和第二棘轮构件沿旋转轴线的轴向方向相互远离地相对移动。
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting
+  - claim_no: 5
+    elements:
+      - id: DE-C5-F1
+        source_clause_quote: "Fahrradnabe, umfassend:"
+        feature: 自行车轮毂，包括：
+        structure_terms:
+          - bicycle_hub
+      - id: DE-C5-F2
+        source_clause_quote: eine Nabenachse,
+        feature: 一根轮毂轴，
+        structure_terms:
+          - hub_axle
+      - id: DE-C5-F3
+        source_clause_quote: die eine Drehachse definiert;
+        feature: 该轮毂轴界定一根旋转轴线；
+        structure_terms:
+          - hub_axle_defines_rotation_axis
+      - id: DE-C5-F4
+        source_clause_quote: ein Nabengehäuse,
+        feature: 一个轮毂外壳，
+        structure_terms:
+          - hub_shell
+      - id: DE-C5-F5
+        source_clause_quote: das drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen;
+        feature: 轮毂外壳可转动地装于轮毂轴，以绕旋转轴线转动；
+        structure_terms:
+          - hub_shell_rotatable_on_axle_about_axis
+      - id: DE-C5-F6
+        source_clause_quote: einen Kettenradstützkörper,
+        feature: 一个链轮支撑体，
+        structure_terms:
+          - sprocket_support_body
+      - id: DE-C5-F7
+        source_clause_quote: der drehbar an der Nabenachse angebracht ist, um sich um die Drehachse zu drehen,
+        feature: 链轮支撑体可转动地装于轮毂轴，以绕旋转轴线转动，
+        structure_terms:
+          - driver_body_rotatable_on_axle_about_axis
+      - id: DE-C5-F8
+        source_clause_quote: wobei der Kettenradstützkörper eine Außenumfangsfläche aufweist;
+        feature: 其中链轮支撑体具有外周面；
+        structure_terms:
+          - driver_body_outer_peripheral_surface
+      - id: DE-C5-F9
+        source_clause_quote: ein erstes Sperrklinkenelement,
+        feature: 一个第一棘轮构件，
+        structure_terms:
+          - first_ratchet_member
+      - id: DE-C5-F10
+        source_clause_quote: das mindestens einen ersten Sperrzahn aufweist,
+        feature: 第一棘轮构件具有至少一个第一棘轮齿，
+        structure_terms:
+          - first_ratchet_tooth
+      - id: DE-C5-F11
+        source_clause_quote: wobei das erste Sperrklinkenelement eingerichtet ist, um sich mit dem Kettenradstützkörper zu drehen;
+        feature: 其中第一棘轮构件被配置为与链轮支撑体一起旋转；
+        structure_terms:
+          - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
+      - id: DE-C5-F12
+        source_clause_quote: ein zweites Sperrklinkenelement,
+        feature: 一个第二棘轮构件，
+        structure_terms:
+          - second_ratchet_member
+      - id: DE-C5-F13
+        source_clause_quote: das mindestens einen zweiten Sperrzahn aufweist,
+        feature: 第二棘轮构件具有至少一个第二棘轮齿，
+        structure_terms:
+          - second_ratchet_tooth
+      - id: DE-C5-F14
+        source_clause_quote: der mit dem mindestens einen ersten Sperrzahn zusammenpasst,
+        feature: 第二棘轮齿与至少一个第一棘轮齿相配合，
+        structure_terms:
+          - second_ratchet_tooth_mates_first_ratchet_tooth
+      - id: DE-C5-F15
+        source_clause_quote: wobei das zweite Sperrklinkenelement eingerichtet ist, um sich mit dem Nabengehäuse zu drehen;
+        feature: 其中第二棘轮构件被配置为与轮毂外壳一起旋转；
+        structure_terms:
+          - second_ratchet_member_configured_to_rotate_with_hub_shell
+      - id: DE-C5-F16
+        source_clause_quote: ein Reibelement,
+        feature: 一个摩擦元件，
+        structure_terms:
+          - friction_element
+      - id: DE-C5-F17
+        source_clause_quote: das eingerichtet ist, um sich mit dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 摩擦元件被配置为与轮毂外壳和第一棘轮构件一起旋转，
+        structure_terms:
+          - friction_element_rotates_with_hub_shell_and_first_ratchet_member
+      - id: DE-C5-F18
+        source_clause_quote: wobei das Reibelement eine an einem berührten Element vorgesehene Reibfläche
+        feature: 一个摩擦面设于被接触元件上。
+        structure_terms:
+          - friction_surface_on_contacted_element
+      - id: DE-C5-F19
+        source_clause_quote: berührt,
+        feature: 摩擦元件接触该摩擦面。
+        structure_terms:
+          - friction_element_contacts_friction_surface
+      - id: DE-C5-F20
+        source_clause_quote: wobei das berührte Element eingerichtet ist, um sich mit dem anderen von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen;
+        feature: 其中被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转；
+        structure_terms:
+          - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: DE-C5-F21
+        source_clause_quote: und ein zusätzliches Reibelement,
+        feature: 以及一个附加摩擦元件，
+        structure_terms:
+          - additional_friction_element
+      - id: DE-C5-F22
+        source_clause_quote: das eingerichtet ist, um sich mit einem von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 附加摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转，
+        structure_terms:
+          - additional_friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
+      - id: DE-C5-F23
+        source_clause_quote: wobei das zusätzliche Reibelement eine zusätzliche Reibfläche berührt,
+        feature: 其中附加摩擦元件接触附加摩擦面，
+        structure_terms:
+          - additional_friction_element_contacts_additional_friction_surface
+      - id: DE-C5-F24
+        source_clause_quote: die an einem zusätzlichen berührten Element vorgesehen ist,
+        feature: 附加摩擦面设于附加被接触元件上，
+        structure_terms:
+          - additional_friction_surface_on_additional_contacted_element
+      - id: DE-C5-F25
+        source_clause_quote: wobei das zusätzliche berührte Element eingerichtet ist, um sich mit dem anderen von dem Nabengehäuse und dem ersten Sperrklinkenelement zu drehen,
+        feature: 其中附加被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转，
+        structure_terms:
+          - additional_contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
+      - id: DE-C5-F26
+        source_clause_quote: wobei sich die zusätzliche Reibfläche von der Reibfläche unterscheidet.
+        feature: 其中附加摩擦面不同于摩擦面。
+        structure_terms:
+          - additional_friction_surface_differs_from_friction_surface
+        term_doubts:
+          - term: additional_friction_surface_differs_from_friction_surface
+            problem: 引文只限定附加摩擦面不同于前述摩擦面，未限定两者的相对位置，故“位置”类型不符
+      - id: DE-C5-F27
+        source_clause_quote: wobei die Außenumfangsfläche des Kettenradstützkörpers einen Führungsabschnitt aufweist,
+        feature: 其中链轮支撑体的外周面具有导向部分，
+        structure_terms:
+          - guide_portion_on_outer_surface
+      - id: DE-C5-F28
+        source_clause_quote: der eingerichtet ist, um während des Rollens relativ das erste Sperrklinkenelement und das zweite Sperrklinkenelement in einer axialen Richtung der Drehachse voneinander zu bewegen.
+        feature: 导向部分被配置为在滑行期间使第一棘轮构件和第二棘轮构件沿旋转轴线的轴向方向相互远离地相对移动。
+        structure_terms:
+          - guide_moves_ratchets_relative_axially_during_coasting

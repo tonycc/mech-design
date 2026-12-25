@@ -1,0 +1,108 @@
+# 验证用的第二个品类：检验换品类不改 packages/，不随产品发布
+name: "自行车花鼓棘轮"
+component_slots:
+  - {id: ratchet_engagement, name: "棘轮啮合与分离"}
+  - {id: ratchet_biasing, name: "棘轮复位与保持"}
+  - {id: driver_mounting, name: "塔基安装与支撑"}
+
+structure_terms:
+  - {id: hub_axle, kind: "零件", name: "花鼓轴", synonyms: ["轮毂轴"], key: true}
+  - {id: hub_shell_on_axle, kind: "连接", name: "花鼓壳可转动地装于花鼓轴", synonyms: [], key: true}
+  - {id: driver_body_on_axle, kind: "连接", name: "塔基可转动地装于花鼓轴", synonyms: ["链轮支撑体可转动地装于花鼓轴"], key: true}
+  - {id: face_ratchet_pair, kind: "连接", name: "两个棘轮件以棘齿相互啮合", short_name: "棘齿啮合", synonyms: [], key: true}
+  - {id: ratchet_on_driver_helical_spline, kind: "连接", name: "第1棘轮件以螺旋花键与塔基配合", short_name: "螺旋花键配合", synonyms: [], key: true}
+  - {id: bicycle_hub, kind: 零件, name: 自行车轮毂, key: true, candidate: true}
+  - {id: hub_axle_defines_rotation_axis, kind: 位置, name: 轮毂轴界定旋转轴线, key: true, candidate: true}
+  - {id: hub_shell, kind: 零件, name: 轮毂外壳, key: true, candidate: true}
+  - {id: sprocket_support_body, kind: 零件, name: 链轮支撑体, key: true, candidate: true}
+  - {id: driver_body_outer_peripheral_surface, kind: 形状, name: 链轮支撑体外周面, key: true, candidate: true}
+  - {id: first_helical_spline_on_outer_surface, kind: 位置, name: 第一螺旋花键设于链轮支撑体外周面, key: true, candidate: true}
+  - {id: first_ratchet_member, kind: 零件, name: 第一棘轮构件, key: true, candidate: true}
+  - {id: first_ratchet_tooth, kind: 形状, name: 第一棘轮齿, key: true, candidate: true}
+  - {id: second_ratchet_member, kind: 零件, name: 第二棘轮构件, key: true, candidate: true}
+  - {id: second_ratchet_tooth, kind: 形状, name: 第二棘轮齿, key: true, candidate: true}
+  - {id: engaging_portion_engages_hub_shell, kind: 连接, name: 轮毂外壳接合部分与轮毂外壳接合, key: true, candidate: true}
+  - {id: guide_portion_on_outer_surface, kind: 位置, name: 导向部分设于链轮支撑体外周面, key: true, candidate: true}
+  - {id: coasting_guide_function, kind: 功能, name: 在惯性滑行期间朝轮毂外壳引导第一棘轮构件, key: true, candidate: true}
+  - {id: hub_shell_rotatable_on_axle_about_axis, kind: 连接, name: 花鼓壳绕旋转轴线可转动地装于花鼓轴, key: true, candidate: true}
+  - {id: driver_body_rotatable_on_axle_about_axis, kind: 连接, name: 塔基绕旋转轴线可转动地装于花鼓轴, key: true, candidate: true}
+  - {id: second_helical_spline_fits_first_helical_spline, kind: 连接, name: 第一棘轮构件的第二螺旋花键与第一螺旋花键紧密配合, key: true, candidate: true}
+  - {id: second_ratchet_member_hub_shell_engaging_portion, kind: 零件, name: 第二棘轮构件的轮毂外壳接合部分, key: true, candidate: true}
+  - {id: ratchet_teeth_tightly_fit, kind: 连接, name: 第二棘轮齿与至少一个第一棘轮齿紧密配合, key: true, candidate: true}
+  - {id: second_helical_spline, kind: 形状, name: 第二螺旋花键, key: true, candidate: true}
+  - {id: second_helical_spline_mates_first_helical_spline, kind: 连接, name: 第二螺旋花键与第一螺旋花键相配合, key: true, candidate: true}
+  - {id: second_ratchet_tooth_mates_first_ratchet_tooth, kind: 连接, name: 第二棘轮齿与第一棘轮齿相配合, key: true, candidate: true}
+  - {id: multiple_axial_splines_on_outer_surface, kind: 形状, name: 外周面具有多个轴向延伸的花键, key: true, candidate: true}
+  - {id: splines_nonrotatably_engage_bicycle_sprocket, kind: 功能, name: 用于与自行车链轮不可旋转地接合, key: true, candidate: true}
+  - {id: first_ratchet_rotates_with_driver_via_engagement_mechanism, kind: 功能, name: 经由与链轮支撑体之间的接合机构而与链轮支撑体一起旋转, key: true, candidate: true}
+  - {id: second_ratchet_radially_outside_first_ratchet, kind: 位置, name: 第二棘轮构件相对于旋转轴线沿径向设置在第一棘轮构件外侧, key: true, candidate: true}
+  - {id: guide_portion_differs_from_engagement_mechanism, kind: 位置, name: 链轮支撑体外周面设有不同于接合机构的引导部分, key: true, candidate: true}
+  - {id: guide_moves_ratchets_apart_while_coasting, kind: 功能, name: 在滑行情况下使第一棘轮构件及第二棘轮构件沿远离彼此的方向相对移动, key: true, candidate: true}
+  - {id: guide_portion_obtuse_angle_with_first_helical_spline, kind: 位置, name: 导向部分与第一螺旋花键限定钝角, key: true, candidate: true}
+  - {id: first_ratchet_member_configured_to_rotate_with_sprocket_support_body, kind: 功能, name: 第一棘轮构件被配置为与链轮支撑体一起旋转, key: true, candidate: true}
+  - {id: second_ratchet_member_configured_to_rotate_with_hub_shell, kind: 功能, name: 第二棘轮构件被配置为与轮毂外壳一起旋转, key: true, candidate: true}
+  - {id: friction_element, kind: 零件, name: 摩擦元件, key: true, candidate: true}
+  - {id: friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member, kind: 功能, name: 摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转, key: true, candidate: true}
+  - {id: friction_element_radially_contacts_contacted_element, kind: 连接, name: 摩擦元件沿旋转轴线的径向方向接触被接触元件, key: true, candidate: true}
+  - {id: contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member, kind: 功能, name: 被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转, key: true, candidate: true}
+  - {id: friction_element_ring_shape, kind: 形状, name: 摩擦元件为环形, key: true, candidate: true}
+  - {id: friction_element_with_nonmetal_material, kind: 零件, name: 含至少一种非金属材料的摩擦元件, key: true, candidate: true}
+  - {id: biasing_element, kind: 零件, name: 预紧元件, key: true, candidate: true}
+  - {id: biasing_element_between_hub_shell_and_first_ratchet_member, kind: 位置, name: 预紧元件设于轮毂外壳与第一棘轮构件之间, key: true, candidate: true}
+  - {id: biasing_element_preloads_first_ratchet_member_axially, kind: 功能, name: 预紧元件沿旋转轴线的轴向方向预紧第一棘轮构件, key: true, candidate: true}
+  - {id: friction_element_rotates_with_hub_shell, kind: 功能, name: 摩擦元件被配置为与轮毂外壳一起旋转, key: true, candidate: true}
+  - {id: friction_element_radially_contacts_first_ratchet_member, kind: 连接, name: 摩擦元件沿旋转轴线的径向方向接触第一棘轮构件, key: true, candidate: true}
+  - {id: friction_element_rotates_with_hub_shell_and_first_ratchet_member, kind: 功能, name: 摩擦元件被配置为与轮毂外壳和第一棘轮构件一起旋转, key: true, candidate: true}
+  - {id: additional_friction_element, kind: 零件, name: 附加摩擦元件, key: true, candidate: true}
+  - {id: additional_friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member, kind: 功能, name: 附加摩擦元件被配置为与轮毂外壳和第一棘轮构件中的一个一起旋转, key: true, candidate: true}
+  - {id: additional_friction_element_contacts_additional_friction_surface, kind: 连接, name: 附加摩擦元件接触附加摩擦面, key: true, candidate: true}
+  - {id: additional_friction_surface_on_additional_contacted_element, kind: 位置, name: 附加摩擦面设于附加被接触元件上, key: true, candidate: true}
+  - {id: additional_contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member, kind: 功能, name: 附加被接触元件被配置为与轮毂外壳和第一棘轮构件中的另一个一起旋转, key: true, candidate: true}
+  - {id: additional_friction_surface_differs_from_friction_surface, kind: 位置, name: 附加摩擦面与摩擦面不同, key: true, candidate: true}
+  - {id: guide_moves_ratchets_relative_axially_during_coasting, kind: 功能, name: 导向部分在滑行期间沿旋转轴线的轴向方向使第一和第二棘轮构件相互远离地相对移动, key: true, candidate: true}
+  - {id: friction_surface_on_contacted_element, kind: 位置, name: 摩擦面设于被接触元件上, key: true, candidate: true}
+  - {id: friction_element_contacts_friction_surface, kind: 连接, name: 摩擦元件接触摩擦面, key: true, candidate: true}
+  - {id: friction_element_provides_torque_for_disengagement_during_coasting, kind: 功能, name: 摩擦元件在装有该轮毂的自行车滑行期间提供摩擦转矩，使第一棘轮构件相对于第二棘轮构件保持脱离位置, key: true, candidate: true}
+  - {id: biasing_member, kind: 零件, name: 偏压元件, key: true, candidate: true}
+  - {id: biasing_member_between_hub_shell_and_first_ratchet_member, kind: 位置, name: 偏压元件设于轮毂外壳与第一棘轮构件之间, key: true, candidate: true}
+  - {id: biasing_member_biases_first_ratchet_member_axially, kind: 功能, name: 偏压元件沿旋转轴线的轴向方向偏压第一棘轮构件, key: true, candidate: true}
+  - {id: freewheel_hub_for_two_wheeler, kind: 零件, name: 两轮车用自由轮花鼓, key: true, candidate: true}
+  - {id: hub_body_rotatable_on_axle, kind: 连接, name: 轮毂体可转动地装于轮轴, key: true, candidate: true}
+  - {id: rotor_rotatable_on_axle, kind: 连接, name: 转子可转动地装于轮轴, key: true, candidate: true}
+  - {id: rotor_axially_adjacent_to_hub_body, kind: 位置, name: 转子轴向邻接于轮毂体, key: true, candidate: true}
+  - {id: freewheel_mechanism, kind: 零件, name: 自由轮机构, key: true, candidate: true}
+  - {id: coupled_via_freewheel_mechanism, kind: 连接, name: 轮毂体与转子通过自由轮机构联接, key: true, candidate: true}
+  - {id: one_way_rotationally_fixed_connection, kind: 连接, name: 仅对一个旋转方向成立的旋转固定连接, key: true, candidate: true}
+  - {id: ball_bearing, kind: 零件, name: 球轴承, key: true, candidate: true}
+  - {id: rotor_axle_connection_via_two_ball_bearings, kind: 连接, name: 转子通过两个球轴承与轮轴连接, key: true, candidate: true}
+  - {id: releasable_securing_means, kind: 零件, name: 可释放固定装置, key: true, candidate: true}
+  - {id: rotor_can_be_urged_against_hub_body, kind: 功能, name: 转子能够借助固定装置压向轮毂体, key: true, candidate: true}
+  - {id: rotor_axially_removable_without_effort_when_released, kind: 功能, name: 固定装置释放后转子能够基本无需用力地沿轴向从轮毂体拉离, key: true, candidate: true}
+  - {id: bicycle_freewheel_hub, kind: 零件, name: 自行车用自由轮花鼓, key: true, candidate: true}
+  - {id: sprocket_body_carries_sprockets, kind: 功能, name: 用于承载链轮, key: true, candidate: true}
+  - {id: sprocket_body_mounted_on_axle, kind: 连接, name: 链轮支撑体安装于轴, key: true, candidate: true}
+  - {id: inner_roller_bearing, kind: 零件, name: 内滚子轴承, key: true, candidate: true}
+  - {id: outer_roller_bearing, kind: 零件, name: 外滚子轴承, key: true, candidate: true}
+  - {id: clutch, kind: 零件, name: 离合器, key: true, candidate: true}
+  - {id: clutch_between_hub_shell_and_sprocket_body, kind: 位置, name: 离合器设于花鼓壳与链轮支撑体之间, key: true, candidate: true}
+  - {id: couples_sprocket_body_to_hub_shell_in_first_direction, kind: 功能, name: 在第一旋转方向上将链轮支撑体联接到花鼓壳, key: true, candidate: true}
+  - {id: allows_free_movement_in_second_direction, kind: 功能, name: 在第二旋转方向允许自由运动, key: true, candidate: true}
+  - {id: releasable_locking_means, kind: 零件, name: 可释放锁定装置, key: true, candidate: true}
+  - {id: urges_sprocket_body_against_hub_shell_in_operating_position, kind: 功能, name: 在工作位置将链轮支撑体压向花鼓壳, key: true, candidate: true}
+  - {id: first_spacer_tube, kind: 零件, name: 第一间隔管, key: true, candidate: true}
+  - {id: first_spacer_tube_between_inner_and_outer_roller_bearings, kind: 位置, name: 第一间隔管设于内滚子轴承与外滚子轴承之间, key: true, candidate: true}
+  - {id: second_spacer_tube, kind: 零件, name: 第二间隔管, key: true, candidate: true}
+  - {id: second_spacer_tube_on_clutch_side_of_inner_roller_bearing, kind: 位置, name: 第二间隔管设于内滚子轴承的离合器侧, key: true, candidate: true}
+  - {id: sprocket_body_freely_displaceable_along_axle_when_unlocked, kind: 功能, name: 锁定装置未锁定时链轮支撑体能够沿轴自由移离花鼓壳, key: true, candidate: true}
+  - {id: sprocket_body_removable_from_axle, kind: 功能, name: 链轮支撑体能够从轴上拆下, key: true, candidate: true}
+  - {id: axle_has_cylindrical_section, kind: 形状, name: 轴具有圆柱形段, key: true, candidate: true}
+  - {id: cylindrical_section_constant_diameter, kind: 尺寸关系, name: 圆柱形段的直径恒定, key: true, candidate: true}
+  - {id: roller_bearings_pressed_into_sprocket_body, kind: 连接, name: 滚子轴承紧密压入链轮支撑体, key: true, candidate: true}
+  - {id: roller_bearings_around_axle_cylindrical_section_in_operating_position, kind: 位置, name: 滚子轴承在工作位置围绕轴的圆柱形段设置, key: true, candidate: true}
+  - {id: axle_outer_diameter_in_cylindrical_section_smaller_than_roller_bearing_inner_diameter, kind: 尺寸关系, name: 轴在圆柱形段处的外径小于滚子轴承的内径, key: true, candidate: true}
+  - {id: roller_bearings_freely_displaceable_along_cylindrical_section_when_unlocked, kind: 功能, name: 锁定装置未锁定时允许滚子轴承沿圆柱形段自由移位以拆下链轮支撑体, key: true, candidate: true}
+
+# 故障现象：专利家族和失效模式共用这套标签
+symptom_tags:
+  - {id: coasting_noise, name: "滑行时噪声大"}
+  - {id: ratchet_tooth_wear, name: "棘齿磨损"}
