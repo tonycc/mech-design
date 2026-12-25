@@ -101,6 +101,21 @@ function readSpots(ctx: AuditContext, page: Passage, language: string | undefine
   return { style, spots };
 }
 
+/** 数前面是这些词的，说的是数量，不是零件 */
+const NOT_PARTS = /^(?:of|is|are|be|to|and|or|at|by|as|in|on|for|from|than|about|over|under|with|above|below|between|exceeds?|equals?|approximately|step|claims?|figs?|figures?|tables?|examples?|[为為是约約至到达達于於第过過超和与與及或在取用以即共每有은는이가을를의에로와과])$/iu;
+/** 说明书里至少两次紧跟在同一个零件名后面的整数，如 pin 12、销(12)，是附图标号 */
+export function isFigureLabel(value: string, text: string): boolean {
+  if (!/^\d{1,4}$/.test(value)) return false;
+  const seen = new Set<string>();
+  for (const [, latin, other] of text.normalize('NFKC').matchAll(new RegExp(`(?:([A-Za-z]{3,})|([\\p{Script=Han}\\p{Script=Katakana}\\p{Script=Hangul}ー]))\\s*\\(?${value}(?![\\d%°]|[.,]\\d)`, 'gu'))) {
+    const name = (latin ?? other)!.toLowerCase();
+    if (NOT_PARTS.test(name)) continue;
+    if (seen.has(name)) return true;
+    seen.add(name);
+  }
+  return false;
+}
+
 const show = (value: number, unit: string) => `${value}${unit === '1' ? '' : ` ${unit}`}`;
 const list = (all: string[]) => [...new Set(all)].join('、');
 
@@ -246,7 +261,11 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
     }
     if (missing.length) problems.push(halves.length && where === '引文里' ? `${name}里的 ${list(missing)} 不在引文里；引文须把单位抄全，如“${list(halves)}”` : `${name}里的 ${list(missing)} 不在${where}`);
     if (foreign.length) final.push(`单位 ${list(foreign)} 不在允许的单位表内`);
-    if (bare.length) final.push(`有数值没有单位：${name}里的 ${list(bare)}`);
+    // 附图标号去掉就能用，退回重写；真的没有单位的，重写也补不出来
+    const labels = ctx.patent ? bare.filter((n) => from.some((s) => isFigureLabel(n, s.page.text))) : [];
+    if (labels.length) problems.push(`${name}里的 ${list(labels)} 像是附图标号：是标号的去掉，只写零件名称；是数量的照原样保留，不要删掉`);
+    const others = bare.filter((n) => !labels.includes(n));
+    if (others.length) final.push(`有数值没有单位：${name}里的 ${list(others)}`);
   };
   if (usable) {
     verify('结论', statement, main, '引文里');

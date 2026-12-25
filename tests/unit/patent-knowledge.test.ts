@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
-import { checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
+import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, isFigureLabel, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 
 let copy: Copy;
@@ -184,4 +184,34 @@ it('按句切开，拼起来就是全文，不在小数处断开', () => {
   expect(sentencesOf(text).map((s) => s.text).join('')).toBe(text);
   expect(sentencesOf(text).map((s) => s.text.trim())).toContain('The gap is 0.5 mm.');
   expect(sentencesOf(text).map((s) => s.text)).toContain('销轴磨损。');
+});
+
+describe('附图标号', () => {
+  const text = 'The pin 12 passes through the sleeve 14 . The pin 12 is pressed into the leaf 16 , and the leaf 16 stays level. The preload is 5 here. The hardness is 60, and a hardness of 60 is kept.';
+  const check = (more: object) => auditConclusion(readClaimed({ kind: 'mechanism', quotes: [{ page: 1, text: 'The pin 12 is pressed into the leaf 16 , and the leaf 16 stays level. The preload is 5 here.' }], ...more }, 'en'), {
+    patent: { language: 'en' }, format: 'txt', kind: 'paper', refId: 'US90000001', pages: new Map([[1, { no: 1, heading: null, firstLine: null, text, scanned: false }]]), slots: [], symptoms: [],
+  } as unknown as AuditContext);
+
+  it('结论和适用条件带着标号的退回重写，不直接进入待处理；去掉标号就通过', () => {
+    const { problems, final } = check({ statement: '销12压入页板16后，页板保持水平', conditions: '销12已压入' });
+    expect(final).toEqual([]);
+    expect(problems).toEqual([expect.stringMatching(/结论里的 12、16 像是附图标号/), expect.stringMatching(/适用条件里的 12 像是附图标号/)]);
+    expect(check({ statement: '销压入页板后，页板保持水平', conditions: '销已压入' })).toMatchObject({ problems: [], final: [] });
+  });
+
+  it('原文没有写单位的数量不当作标号，仍直接进入待处理', () => {
+    const { problems, final } = check({ statement: '销12的预紧量为 5', conditions: '' });
+    expect(final).toEqual(['有数值没有单位：结论里的 5']);
+    expect(problems.join()).not.toContain('5');
+  });
+
+  it('只认反复紧跟在同一个零件名后面的整数', () => {
+    expect(['12', '16'].map((n) => isFigureLabel(n, text))).toEqual([true, true]);
+    expect(['14', '5', '60', '1.2'].map((n) => isFigureLabel(n, text))).toEqual([false, false, false, false]);
+    expect(isFigureLabel('12', '销12穿过套筒，销(12)压入页板')).toBe(true);
+    expect(isFigureLabel('12', 'ピン12は葉板に圧入される。ピン12の端部')).toBe(true);
+    expect(isFigureLabel('60', '硬度为60，淬火后硬度为60；厚度约60')).toBe(false);
+    expect(isFigureLabel('60', '경도는 60 이고, 표면 경도는 60')).toBe(false);
+    expect(isFigureLabel('12', 'gap 12.5 mm, gap 12.5 mm, gap 120, gap 120')).toBe(false);
+  });
 });
