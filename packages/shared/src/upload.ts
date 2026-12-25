@@ -13,6 +13,14 @@ export const UPLOAD_KIND_NAME: Record<UploadKind, string> = {
   patent: '专利原件',
 };
 
+/** 由任务拆成单条结论的；厂商资料只保存 */
+export const DOCUMENT_KINDS = ['paper', 'standard', 'handbook'] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+export const isDocumentKind = (kind: UploadKind): kind is DocumentKind => (DOCUMENT_KINDS as readonly string[]).includes(kind);
+/** 上传文件里的一页（HTML、TXT 为一段）：ready 有可用的文字；to_scan 等待识别；unclear 识别不清，不从中提炼；blank 空白页 */
+export const PAGE_STATES = ['ready', 'to_scan', 'unclear', 'blank'] as const;
+export type PageState = (typeof PAGE_STATES)[number];
+
 export const UPLOAD_FORMATS = ['pdf', 'html', 'txt'] as const;
 export type UploadFormat = (typeof UPLOAD_FORMATS)[number];
 export const UPLOAD_MAX_BYTES = 30 * 1024 * 1024;

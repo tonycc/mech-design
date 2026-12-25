@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  attachUploadJob, clearUnplaced, type Db, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError, withFetchLock,
+  attachUploadJob, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError, waitForFetchLock,
 } from '@mech-design/server';
-import { formatFromName, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
+import { formatFromName, isDocumentKind, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
 import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
 import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
@@ -67,7 +67,10 @@ export interface UploadResult {
   jobId: number | null;
 }
 
-/** 上传文件或登记非专利出处。同一文件按 SHA-256 去重；非专利登记出处立即发布；专利原件排队走专利流程 */
+/** 抓取锁被占用时最多试几次，每次隔一秒。同时上传的几份依次保存 */
+const LOCK_TRIES = 10;
+
+/** 上传文件或登记非专利出处。同一文件按 SHA-256 去重；非专利登记出处立即发布，其中论文、标准和手册排队拆成单条结论；专利原件排队走专利流程 */
 export async function uploadFile(
   { db, root, runsJobs }: { db: Db; root: string; runsJobs: boolean },
   input: UploadCreate,
@@ -158,7 +161,7 @@ export async function uploadFile(
   }
 
   // 非专利文件或链接：登记出处到 records/knowledge/references.yaml 并立即发布
-  return withFetchLock(db, async (alive) => {
+  return waitForFetchLock(db, async (alive) => {
     const library = readGood(root);
     if (!library.vocabularies.has(input.domain)) throw new UserError(`没有品类 ${input.domain}`);
     if (sha256) {
@@ -198,20 +201,23 @@ export async function uploadFile(
     try {
       write(root, changes);
       wroteRef = true;
-      upload = await insertUpload(db, {
-        refId,
-        domainId: input.domain,
-        kind: input.kind,
-        fileName: input.fileName ?? null,
-        format,
-        path: rawRel,
-        sha256,
-        publication: null,
-        title: input.title!,
-        authorOrPublisher: input.authorOrPublisher!,
-        edition: input.edition!,
-        url: input.url || null,
-        jobId: null,
+      upload = await db.transaction(async (tx) => {
+        const created = await insertUpload(tx, {
+          refId,
+          domainId: input.domain,
+          kind: input.kind,
+          fileName: input.fileName ?? null,
+          format,
+          path: rawRel,
+          sha256,
+          publication: null,
+          title: input.title!,
+          authorOrPublisher: input.authorOrPublisher!,
+          edition: input.edition!,
+          url: input.url || null,
+          jobId: null,
+        });
+        return runsJobs && rawRel && isDocumentKind(input.kind) ? { ...created, jobId: await enqueueDocument(tx, { id: created.id, refId }) } : created;
       });
     } catch (e) {
       if (wroteRef) {
@@ -229,8 +235,8 @@ export async function uploadFile(
       console.error(e);
       throw new UserError('文件与出处已保存，但未能发布到门户。请排除报错后运行 pnpm records:import');
     }
-    return { upload, jobId: null };
-  });
+    return { upload, jobId: upload.jobId };
+  }, LOCK_TRIES);
 }
 
 export interface IngestUploadResult {

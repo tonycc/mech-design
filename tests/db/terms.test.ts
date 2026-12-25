@@ -80,6 +80,7 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
   expect(candidates).toEqual([{
     id: 'conical_pin_tip', name: '圆锥销尖', domain: '合页（虚构示例）',
     sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', doubts: [] }],
+    documents: [],
     targets: ['two_leaves', 'pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end'].map((id) => ({ id, name: expect.any(String) })),
   }]);
   expect(domains.flatMap((d) => d.terms).map((t) => t.id)).not.toContain('conical_pin_tip');

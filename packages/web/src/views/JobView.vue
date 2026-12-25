@@ -25,6 +25,16 @@ const steps = computed(() => {
     .map((name, i) => ({ name, state: i < at ? 'ok' : i > at ? 'later' : state === 'failed' ? 'bad' : 'on', logs: logs.filter((l) => l.step === name) }))
     .filter((s, i) => (s.name === 'place' || state === 'done' ? s.logs.length || (i === at) : true));
 });
+type Result = NonNullable<Api['job']['document']>;
+type Conclusion = Result['conclusions'][number];
+/** 处理到第几页 */
+const progress = computed(() => {
+  const d = data.value?.document;
+  if (!d || data.value!.state === 'done') return '';
+  if (d.toScan) return `已识别 ${d.scans - d.toScan} / ${d.scans} ${d.unit}`;
+  return d.ready ? `已拆 ${d.split} / ${d.ready} ${d.unit}` : '';
+});
+const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => q.where))].join('、');
 const TONE = { ok: 'success', on: 'info', bad: 'danger', later: 'neutral' } as const;
 const label = (s: { name: JobStep; state: keyof typeof TONE }) => (s.state === 'on' ? JOB_STATE[data.value!.state] : { ok: '完成', bad: '失败', later: '未开始' }[s.state]);
 </script>
@@ -39,6 +49,8 @@ const label = (s: { name: JobStep; state: keyof typeof TONE }) => (s.state === '
         <span>{{ JOB_KIND[data.kind] }}</span>
         <span class="tabular">{{ timeText(data.finishedAt ?? data.startedAt) }}</span>
         <RouterLink v-if="data.familyId && data.title" :to="`/family/${encodeURIComponent(data.familyId)}`">{{ data.title }}</RouterLink>
+        <span v-else-if="data.title">{{ data.title }}</span>
+        <span v-if="progress" class="tabular">{{ progress }}</span>
         <div v-if="data.state === 'failed'" class="actions">
           <ElButton :disabled="busy" @click="close(data.id, data.request)">关闭</ElButton>
           <ElButton type="primary" :loading="busy" @click="retry(data.id)">重试</ElButton>
@@ -50,6 +62,29 @@ const label = (s: { name: JobStep; state: keyof typeof TONE }) => (s.state === '
         <ul v-if="s.logs.length" class="logs">
           <li v-for="l in s.logs" :key="l.id" :class="l.level"><span class="tabular muted">{{ timeText(l.loggedAt) }}</span><span class="message"><b v-if="l.level !== 'ok'">{{ LOG_LEVEL[l.level] }}</b>{{ l.message }}</span></li>
         </ul>
+      </section>
+      <section v-if="data.document?.unclear.length" class="content-panel content-panel--flush">
+        <div class="panel-header"><h2 class="panel-title">识别不清的页 {{ data.document.unclear.length }}</h2></div>
+        <ul class="logs"><li v-for="p in data.document.unclear" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ p.problem }}</span></li></ul>
+      </section>
+      <section v-if="data.document?.conclusions.length" class="content-panel content-panel--flush">
+        <div class="panel-header"><h2 class="panel-title">结论 {{ data.document.conclusions.length }}</h2></div>
+        <ElTable :data="data.document.conclusions" row-key="id" class="data-table">
+          <ElTableColumn label="原文" min-width="300">
+            <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span class="muted">{{ quoted(row) }}</span><span v-for="(q, i) in row.quotes" :key="i" class="original" :lang="row.language ?? undefined">{{ q.text }}</span></div></template>
+          </ElTableColumn>
+          <ElTableColumn label="结论" min-width="300">
+            <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span>{{ row.statement || '没有写明结论' }}</span><span v-if="row.reason" class="message muted">{{ row.reason }}</span></div></template>
+          </ElTableColumn>
+          <ElTableColumn label="状态" width="130">
+            <template #default="{ row }: { row: Conclusion }">
+              <RouterLink v-if="row.recordId" :to="{ path: '/knowledge', query: { at: row.recordId } }" class="mono">{{ row.recordId }}</RouterLink>
+              <StatusTag v-else-if="row.dropped" tone="neutral">不收录</StatusTag>
+              <RouterLink v-else-if="row.reviewItemId" :to="{ path: '/review', query: { at: `conclusion-${row.reviewItemId}` } }"><StatusTag tone="warning">待处理</StatusTag></RouterLink>
+              <StatusTag v-else tone="neutral">未发布</StatusTag>
+            </template>
+          </ElTableColumn>
+        </ElTable>
       </section>
     </template>
   </div>

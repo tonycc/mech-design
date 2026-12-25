@@ -20,9 +20,9 @@ const UNIT = [...UNITS.filter((u) => u !== '1'), ...Object.keys(UNIT_ALIASES)].s
 /** “第 2 级”这类序号不算；不认识的单位照原文留着，不当作没有单位 */
 const QUANTITY = new RegExp(`(?<![\\d.]|第\\s*)(?:(?<![\\w%])(-))?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*\\.\\d+|\\d+)(?:\\s*(?:(${UNIT})(?![A-Za-z\\d/·*^])|([A-Za-zμΩ°%‰][^\\s,，。；;、）)]*)))?`, 'gu');
 
-interface Quantity { value: number; unit: string; text: string }
+export interface Quantity { value: number; unit: string; text: string }
 /** 文字里的数量；没有写单位的记为 1 */
-const quantities = (text: string): Quantity[] =>
+export const quantities = (text: string): Quantity[] =>
   [...text.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').matchAll(QUANTITY)].map(([whole, sign, digits, known, other]) => ({
     value: Number((sign ?? '') + digits!.replaceAll(',', '')),
     unit: known ? (UNIT_ALIASES[known] ?? known) : (other ?? '1'),

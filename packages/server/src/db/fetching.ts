@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { type Db, UserError } from './client.ts';
 import { dataSources, fetchAttempts, pendingFetches, rawFiles, unplacedFamilies } from './collection-schema.ts';
-import { requeueInterrupted } from './jobs.ts';
+import { JOB_LOCK, requeueInterrupted } from './jobs.ts';
 
 export type FetchSource = Pick<typeof dataSources.$inferSelect, 'id' | 'name' | 'url' | 'intervalSeconds' | 'retries'>;
 
@@ -71,6 +71,40 @@ export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promi
     if (!lost) client.off('error', onError);
     client.release(lost);
   }
+}
+
+/** 等别的操作让出抓取锁，每秒试一次，次数用完仍抛出 BusyError */
+export async function waitForFetchLock<T>(db: Db, run: (alive: () => void) => Promise<T>, tries: number): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await withFetchLock(db, run);
+    } catch (e) {
+      if (!(e instanceof BusyError) || n >= tries) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
+
+/** 占住一个任务，让出抓取锁以后别的操作不会把它当作中断。须在占着抓取锁时调用；进程退出后自动放开。锁随连接断开而失效，失效后 alive 抛错 */
+export async function holdJob(db: Db, jobId: number): Promise<{ alive: () => void; release: () => Promise<void> }> {
+  const client = await (db as Db & { $client: Pool }).$client.connect();
+  let lost = false;
+  const onError = () => { lost = true; };
+  client.on('error', onError);
+  const release = async () => {
+    if (!lost) await client.query('select pg_advisory_unlock($1, $2)', [JOB_LOCK, jobId]).catch(onError);
+    if (!lost) client.off('error', onError);
+    client.release(lost);
+  };
+  try {
+    const { rows } = await client.query<{ ok: boolean }>('select pg_try_advisory_lock($1, $2) as ok', [JOB_LOCK, jobId]);
+    if (!rows[0]!.ok) throw new BusyError('这个任务正在别处运行');
+  } catch (e) {
+    if (e instanceof BusyError) client.off('error', onError);
+    client.release(!(e instanceof BusyError));
+    throw e;
+  }
+  return { alive: () => { if (lost) throw new UserError('数据库连接断开，操作已中止，请在数据库恢复后再试'); }, release };
 }
 
 const MINUTE = 60;

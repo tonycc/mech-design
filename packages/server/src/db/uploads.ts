@@ -11,7 +11,7 @@ export type NewUploadedFile = typeof uploadedFiles.$inferInsert;
 
 const LIST_LIMIT = 200;
 
-/** 上传记录列表，带上关联专利任务的状态 */
+/** 上传记录列表，带上关联任务的状态 */
 export const listUploads = (db: Db) =>
   db
     .select({
@@ -31,6 +31,7 @@ export const listUploads = (db: Db) =>
       jobState: ingestJobs.state,
       jobStep: ingestJobs.step,
       jobProblem: ingestJobs.problem,
+      processedAt: uploadedFiles.processedAt,
       uploadedAt: uploadedFiles.uploadedAt,
     })
     .from(uploadedFiles)

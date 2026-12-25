@@ -1,6 +1,7 @@
 import type { StructureTerm } from '@mech-design/shared';
-import { eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from './client.ts';
+import { documentConclusions, uploadedFiles } from './collection-schema.ts';
 import { vocabulariesOf } from './portal.ts';
 import { patentClaims, patentDocuments } from './schema.ts';
 import { snapshot } from './snapshot.ts';
@@ -21,6 +22,12 @@ export async function listTerms(db: Db) {
           .where(isNotNull(patentClaims.elements))
           .orderBy(patentClaims.docId, patentClaims.claimNo)
       : [];
+    // 设计知识的记录格式没有用语一栏，文档的对应关系只存在采集库
+    const cited = waiting.length
+      ? await tx.select({ refId: uploadedFiles.refId, recordId: documentConclusions.recordId, quotes: documentConclusions.quotes, terms: documentConclusions.terms })
+          .from(documentConclusions).innerJoin(uploadedFiles, eq(uploadedFiles.id, documentConclusions.uploadId))
+          .where(and(isNotNull(documentConclusions.recordId), isNotNull(uploadedFiles.processedAt))).orderBy(documentConclusions.id)
+      : [];
     const option = ({ id, name }: StructureTerm) => ({ id, name });
     return {
       candidates: waiting.map(({ domain, term }) => ({
@@ -29,6 +36,7 @@ export async function listTerms(db: Db) {
         sources: claims.filter((c) => c.elements!.some((e) => e.structure_terms.includes(term.id))).map(({ elements, ...c }) => ({
           ...c, doubts: elements!.flatMap((e) => (e.term_doubts ?? []).filter((d) => d.term === term.id).map((d) => d.problem)),
         })),
+        documents: cited.filter((c) => c.terms?.some((t) => t.id === term.id)).map((c) => ({ recordId: c.recordId!, label: `${c.refId} ${[...new Set(c.quotes.map((q) => q.where))].join('、')}` })),
         /** 只能并入同一品类或通用的正式用语 */
         targets: formal.filter((d) => d.id === domain.id || d.id === COMMON).flatMap((d) => d.terms.map(option)),
       })),

@@ -123,6 +123,8 @@ function read<S extends z.ZodType>(schema: S, answer: string): z.output<S> {
   return result.data;
 }
 
+export { read as readAnswer, termsOf };
+
 /** 回答不能用时带着原因再问一次；check 返回问题 */
 async function askTwice<S extends z.ZodType>(ask: Ask, step: ModelStep, system: string, prompt: string, schema: S, check: (answer: z.output<S>) => string | undefined): Promise<z.output<S>> {
   let last = '';

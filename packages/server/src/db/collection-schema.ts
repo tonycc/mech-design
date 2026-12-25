@@ -1,8 +1,8 @@
 import {
-  BACKGROUND_KINDS, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 产品方采集环境的表，不随产品发布，也不进客户数据库；迁移单独放在 migrations/collection
@@ -35,7 +35,7 @@ export const ingestJobs = pgTable(
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     kind: text('kind', { enum: JOB_KINDS }).notNull(),
-    /** 手动抓取的为输入的专利号，其余为家族编号 */
+    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，其余为家族编号 */
     request: text('request').notNull(),
     /** 抓取或上传时指明的品类、部位、上传记录与检索式，重试时照用 */
     place: jsonb('place').$type<{ domain?: string; slots?: string[]; uploadId?: number; query?: string }>().notNull().default({}),
@@ -255,6 +255,8 @@ export const uploadedFiles = pgTable(
     edition: text('edition'),
     url: text('url'),
     jobId: integer('job_id').references(() => ingestJobs.id),
+    /** 论文、标准、手册拆出的结论已经发布或进入待处理的时间；与它们在同一个事务里写入 */
+    processedAt: timestamp('processed_at', { withTimezone: true }),
     uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -263,4 +265,49 @@ export const uploadedFiles = pgTable(
     index('uploaded_files_domain').on(t.domainId),
     index('uploaded_files_publication').on(t.publication),
   ],
+);
+
+/** 论文、标准、手册逐页的文字，供核对引文；仓库是公开的，全文只留在这里。HTML 和 TXT 没有页码，按章节和行切成几段 */
+export const documentPages = pgTable(
+  'document_pages',
+  {
+    uploadId: integer('upload_id').notNull().references(() => uploadedFiles.id),
+    /** PDF 是文件的第几页，不是印在纸上的页码；其他格式是第几段 */
+    no: integer('no').notNull(),
+    /** HTML 所在章节的标题 */
+    heading: text('heading'),
+    /** HTML 和 TXT：这一段从全文第几行开始 */
+    firstLine: integer('first_line'),
+    state: text('state', { enum: PAGE_STATES }).notNull(),
+    text: text('text').notNull(),
+    /** 文字由模型从图片识别 */
+    scanned: boolean('scanned').notNull().default(false),
+    /** 为什么识别不清 */
+    problem: text('problem'),
+    /** 已经拆成单条结论，重试时不再拆 */
+    split: boolean('split').notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.uploadId, t.no] }), oneOf('document_page_state_valid', t.state, PAGE_STATES)],
+);
+
+/** 从文档拆出的单条结论，连同所依据的原文。发布的写入 records/，没有通过检查的另进 review_items */
+export const documentConclusions = pgTable(
+  'document_conclusions',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    uploadId: integer('upload_id').notNull().references(() => uploadedFiles.id),
+    /** 引文开头所在的页；模型没有写明的为空 */
+    pageNo: integer('page_no'),
+    record: jsonb('record').$type<ConclusionDraft['record']>().notNull(),
+    quotes: jsonb('quotes').$type<{ page: number; where: string; text: string }[]>().notNull(),
+    language: text('language'),
+    /** 没有通过检查的原因 */
+    reason: text('reason'),
+    /** 对应的标准用语；为空表示还没有对应 */
+    terms: jsonb('terms').$type<Pick<StructureTerm, 'id' | 'kind' | 'name'>[]>(),
+    /** 写文件以前预定，发布后就是它的编号 */
+    recordId: text('record_id'),
+    reviewItemId: integer('review_item_id').references(() => reviewItems.id),
+  },
+  (t) => [index('document_conclusions_upload').on(t.uploadId)],
 );

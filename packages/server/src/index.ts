@@ -1,6 +1,7 @@
 export * from './db/accounts.ts';
 export * from './db/client.ts';
 export * from './db/data-sources.ts';
+export * from './db/documents.ts';
 export * from './db/fetching.ts';
 export * from './db/jobs.ts';
 export * as collectionSchema from './db/collection-schema.ts';
