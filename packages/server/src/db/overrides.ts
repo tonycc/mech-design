@@ -12,6 +12,8 @@ export const isDisabled = sql<boolean>`exists (select 1 from ${domainOverrides} 
 /** 凡是查询设计知识的地方都要带上它 */
 export const inUse: SQL = not(isDisabled);
 
+export const isKnowledgeDisabled = async (db: Pick<Db, '$count'>, recordId: string) => (await db.$count(designKnowledge, and(eq(designKnowledge.recordId, recordId), isDisabled))) > 0;
+
 /** 谁在哪天做的；取自登录会话和服务端日期，不接受页面传来的 */
 export interface Handler {
   by: string;

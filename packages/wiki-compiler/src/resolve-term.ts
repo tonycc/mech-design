@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, schema, UserError, withFetchLock } from '@mech-design/server';
-import { narrowerTerms, normalizeSearch, type StructureTerm, type TermDecision } from '@mech-design/shared';
+import { narrowerTerms, normalizeSearch, type PatentRecord, type StructureTerm, type TermDecision } from '@mech-design/shared';
 import { isMap, isSeq, parseDocument, Scalar, type YAMLMap, YAMLSeq } from 'yaml';
 import { checkLibrary } from './check.ts';
 import { type Changes, tryChanges, write } from './family-records.ts';
@@ -37,6 +37,17 @@ export function addTerms(root: string, changes: Changes, packageId: string, term
   const list = doc.get('structure_terms') as YAMLSeq;
   for (const { id, kind, name, key } of terms) list.add(doc.createNode({ id, kind, name, key, candidate: true }, { flow: true }));
   changes.set(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+}
+
+/** 一件专利换掉或去掉要件后，只有旧要件用过、现在全库都没有用到的候选用语，一并从用语表删去 */
+export function dropUnusedTerms(root: string, library: Library, changes: Changes, before: PatentRecord, after: PatentRecord['independent_claims']): void {
+  const termsOf = (claims: PatentRecord['independent_claims']) => claims.flatMap((c) => c.elements.flatMap((e) => e.structure_terms));
+  const others = library.families.flatMap((f) => f.patents).filter((p) => p.record.doc_id !== before.doc_id).flatMap((p) => termsOf(p.record.independent_claims));
+  const used = new Set([...termsOf(after), ...others, ...library.knowledge.flatMap((k) => Object.keys(k.record.structure_terms ?? {}))]);
+  for (const id of new Set(termsOf(before.independent_claims))) {
+    const found = used.has(id) ? undefined : findTerm(library, id);
+    if (found?.term.candidate) editTerm(root, changes, found.packageId, id, (_, list, index) => list.delete(index));
+  }
 }
 
 /** 把一件专利里的用语编号换掉，只动写用语的那几处，其余排版和注释不变 */

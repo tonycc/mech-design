@@ -1,4 +1,4 @@
-import type { BackgroundKind, DataSourceSettings, JobKind, JobState, LogLevel, ReportStatus, ReportTarget, Verdict } from '@mech-design/shared';
+import type { BackgroundKind, DataSourceSettings, JobKind, JobState, LogLevel, ReportStatus, ReportTarget, ReviewAction, Verdict } from '@mech-design/shared';
 
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -24,10 +24,13 @@ export { ISO_COUNTRIES as ALL_COUNTRIES } from '@mech-design/shared/country-code
 export const SOURCE_STATE: Record<DataSourceSettings['state'], string> = { enabled: '启用', disabled: '停用' };
 export const SOURCE_TONE: Record<DataSourceSettings['state'], Tone> = { enabled: 'success', disabled: 'neutral' };
 
-export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员' };
+export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员', split: '重新拆解' };
 export const BACKGROUND: Record<BackgroundKind, string> = { retry: '自动重试', schedule: '定期任务', publish: '发布已关闭任务的内容' };
 export const JOB_STATE: Record<JobState, string> = { queued: '排队中', running: '运行中', done: '完成', needs_slots: '没有写入', failed: '失败', closed: '已关闭' };
 export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'info', done: 'success', needs_slots: 'warning', failed: 'danger', closed: 'neutral' };
+export const REVIEW_ACTION: Record<ReviewAction, string> = {
+  reviewed: '标为已核对', returned: '退回重拆', resplit: '重新拆解', refetch: '重新抓取', kinds: '确认类型', slots: '选定部位', edited: '修改', dropped: '不收录',
+};
 export const REPORT_STATUS: Record<ReportStatus, string> = { open: '待处理', corrected: '已更正', transferred: '已转去修改记录', rejected: '不是错误' };
 export const REPORT_TONE: Record<ReportStatus, Tone> = { open: 'warning', corrected: 'success', transferred: 'success', rejected: 'neutral' };
 export const REPORT_TARGET: Record<ReportTarget, string> = { patent: '专利', knowledge: '设计知识', structure: '结构方案' };

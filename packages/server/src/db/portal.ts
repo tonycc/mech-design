@@ -1,4 +1,4 @@
-import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, searchWords, termLabel, type TermPresence } from '@mech-design/shared';
+import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, patentVersion, searchWords, termLabel, type TermPresence } from '@mech-design/shared';
 import { and, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { checkCountries, findGaps } from './coverage.ts';
@@ -18,7 +18,7 @@ export interface Place {
   on: string;
 }
 
-const { searchText: _k, contentHash: _h, ...knowledgeFields } = getTableColumns(designKnowledge);
+const { searchText: _k, ...knowledgeFields } = getTableColumns(designKnowledge);
 const { searchText: _p, description: _d, ...patentFields } = getTableColumns(patentDocuments);
 
 /** 品类排在前面，通用部分最后 */
@@ -137,12 +137,14 @@ export async function getPatent(db: Db, docId: string) {
       .leftJoin(customerRegisterChecks, customerCheckOn)
       .where(inArray(patentRights.docId, members.map((m) => m.docId)))
       .orderBy(patentRights.country);
-    const { searchText: _s, contentHash: _c, ...claimFields } = getTableColumns(patentClaims);
+    const { searchText: _s, ...claimFields } = getTableColumns(patentClaims);
     const claims = await tx.select(claimFields).from(patentClaims).where(eq(patentClaims.docId, docId)).orderBy(patentClaims.claimNo);
     const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
     const element = (e: ClaimElement) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, species: e.covered_mechanical_species ?? [], terms: e.structure_terms.map((t) => names.get(t) ?? t) });
     return {
       patent,
+      /** 处理时带回来，核对看到的是不是现在的内容 */
+      version: patentVersion(patent, claims),
       members: members.map((m) => ({
         docId: m.docId,
         country: m.country,
@@ -150,7 +152,7 @@ export async function getPatent(db: Db, docId: string) {
         light: rights.filter((r) => r.right.docId === m.docId).map((r) => lit(m, r)).sort(byLight)[0]?.light ?? null,
       })),
       rights: rights.filter((r) => r.right.docId === docId).map((r) => lit(patent, r)).sort(byLight),
-      claims: claims.map((c) => ({ ...c, elements: c.elements?.map(element) ?? null })),
+      claims: claims.map(({ contentHash: _c, ...c }) => ({ ...c, elements: c.elements?.map(element) ?? null })),
     };
   });
 }

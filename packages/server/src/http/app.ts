@@ -1,6 +1,6 @@
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, ReportCreate, ReportReply, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckInput, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
 } from '@mech-design/shared';
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
+import { listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
@@ -35,13 +36,24 @@ const Kinds = z.object({ kinds: z.string().default('').transform((s) => s.split(
 const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm 和 correctKnowledge 等改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
+/** 处理时要改动 records/ 并发布的操作，由启动方传入。没有这一条时返回 null */
+export interface Reviewer {
+  markReviewed: (docId: string, version: string, handler: Handler) => Promise<object | null>;
+  splitAgain: (docId: string, version: string, handler: Handler) => Promise<object | null>;
+  confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => Promise<object | null>;
+  markKnowledgeReviewed: (recordId: string, version: string, handler: Handler) => Promise<object | null>;
+  editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => Promise<object | null>;
+  dropConclusion: (id: number, handler: Handler) => Promise<object | null>;
+}
+
+/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer 和 correctKnowledge 等改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
   runsJobs?: boolean;
   resolveTerm?: (termId: string, decision: TermDecision) => Promise<void>;
+  reviewer?: Reviewer;
   uploadFile?: (input: UploadCreate) => Promise<{ upload: UploadedFile; jobId: number | null }>;
   importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
   createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
@@ -191,6 +203,23 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
         return {};
       });
     }
+    app.get('/api/review', manage, () => listReview(db));
+    app.post('/api/patents/:id/refetch', manage, async (r) => {
+      mustRun();
+      return found(await refetchPatent(db, id(r.params), handler(r)));
+    });
+    app.put('/api/unplaced/:id/slots', manage, async (r) => {
+      mustRun();
+      return placeFamily(db, id(r.params), parse(ChooseSlots, r.body).slots, handler(r));
+    });
+    if (reviewer) {
+      app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
+      app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
+      app.put('/api/patents/:id/claim-kinds', manage, async (r) => found(await reviewer.confirmKinds(id(r.params), parse(ConfirmKinds, r.body), handler(r))));
+      app.put('/api/knowledge/:id/review', manage, async (r) => found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
+      app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), handler(r))));
+      app.put('/api/conclusions/:id', manage, async (r) => found(await reviewer.editConclusion(parse(RowId, id(r.params)), parse(ConclusionEdit, r.body), handler(r))));
+    }
     app.get('/api/uploads', manage, () => listUploads(db));
     app.get('/api/manual-sources', manage, () => listManualSources(db));
     if (uploadFile) {
@@ -238,6 +267,8 @@ export interface Api {
   job: NonNullable<Awaited<ReturnType<typeof getJob>>>;
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
+  review: Awaited<ReturnType<typeof listReview>>;
+  familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
   uploads: Awaited<ReturnType<typeof listUploads>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;
   uploadCreated: { upload: UploadedFile; jobId: number | null };

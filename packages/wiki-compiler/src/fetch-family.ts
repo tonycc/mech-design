@@ -63,6 +63,7 @@ export function newlyFetched(plan: Plan, family: Family | undefined): string[] {
   const before = new Set((family?.patents ?? []).filter(isWaiting).map((p) => p.record.effective_publication));
   return [...plan.records].filter(([, r]) => isWaiting(r) && !before.has(r.record.effective_publication)).map(([id]) => id);
 }
+const LANGUAGES = ['en', 'zh'];
 /** 逐件标注新家族的部位，标出一处就够写入；其余的在拆解时补标 */
 export async function placeNewFamily(
   { db, split, onPlace }: { db: Db; split?: SplitTools | undefined; onPlace?: (() => void) | undefined },
@@ -71,10 +72,10 @@ export async function placeNewFamily(
   records: Plan['records'],
   title: string,
   alive: () => void,
-): Promise<{ docId: string; slots: string[] } | { title: string; reason: string }> {
+): Promise<{ docId: string; slots: string[] } | { title: string; reason: string; claim: { text: string; language: string } | null }> {
   const waiting = [...records].filter(([, r]) => isWaiting(r));
   onPlace?.();
-  if (!waiting.length) return { title, reason: '没有可供标注的权利要求' };
+  if (!waiting.length) return { title, reason: '没有可供标注的权利要求', claim: null };
   const again = '家族还没有写入。排除问题后重试，不会重新抓取；也可以重新运行抓取命令，用 --slots 直接指明部位';
   let problem = '';
   try {
@@ -97,7 +98,10 @@ export async function placeNewFamily(
   }
   // 有的没有标完，不能说标不出
   if (problem) throw new UserError(`标注部位没有完成：${problem}\n${again}`);
-  return { title, reason: '整个家族都标不出部位' };
+  // 选部位的人先看中文或英文的
+  const [, { record, text }] = waiting.sort(([, a], [, b]) => LANGUAGES.indexOf(b.record.text_language) - LANGUAGES.indexOf(a.record.text_language))[0]!;
+  const claim = text!.claims.find((c) => c.kind === 'independent') ?? text!.claims[0]!;
+  return { title, reason: '整个家族都标不出部位', claim: { text: claim.text, language: record.text_language } };
 }
 /** 顺带比对公开源的法律状态 */
 async function checkStatuses(db: Db, crawl: Crawl, plan: Plan): Promise<void> {
@@ -150,7 +154,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
     if (!split) throw new UserError('新家族没有指明部位');
     const found = await placeNewFamily({ db, split, onPlace }, library, packageId, planFamily(root, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId, alive);
     if ('reason' in found) {
-      await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason });
+      await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason, claim: found.claim });
       return { state: 'unplaced', familyId, crawl, notes: [...notes, found.reason], fetched: [] };
     }
     target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);

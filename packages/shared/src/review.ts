@@ -1,0 +1,66 @@
+import { z } from 'zod';
+import { recordHash, stripBlank } from './hash.ts';
+import { KnowledgeRecord } from './knowledge.ts';
+import { CONFIRMED_KINDS, type PatentRecord, type PatentText } from './patent.ts';
+
+export * from './review-state.ts';
+
+/** 全部权利要求原文的校验值，人确认的类型以它为依据 */
+export const claimsHash = (claims: PatentText['claims']) => recordHash(claims.map((c) => [c.claim_no, stripBlank(c.text)]));
+
+/** 把人确认的类型叠加到程序解析的结果上。检查、拆解、发布都用叠加后的；.text.json 本身不改 */
+export function withConfirmedKinds(record: Pick<PatentRecord, 'confirmed_claim_kinds'>, text: PatentText): PatentText {
+  if (!record.confirmed_claim_kinds) return text;
+  const confirmed = new Map(record.confirmed_claim_kinds.map((c) => [c.claim_no, c.kind]));
+  return { ...text, claims: text.claims.map((c) => ({ ...c, kind: confirmed.get(c.claim_no) ?? c.kind })) };
+}
+
+/** 专利页所见内容的校验值。处理时带回来核对，免得把没看过的内容标成已核对；标准用语的变更不算 */
+export const patentVersion = (patent: { effectivePublication: string; parseState: string; splitProblem: string | null }, claims: { claimNo: number; kind: string; contentHash: string }[]) =>
+  recordHash([patent.effectivePublication, patent.parseState, patent.splitProblem, claims.map((c) => [c.claimNo, c.kind, c.contentHash])]);
+
+const version = z.string('缺少内容校验值，请刷新页面').regex(/^[0-9a-f]{12}$/, '缺少内容校验值，请刷新页面');
+export const ReviewVersion = z.strictObject({ version });
+export const ConfirmKinds = z.strictObject({
+  version,
+  kinds: z.array(z.strictObject({ claimNo: z.int('权利要求编号不正确').positive('权利要求编号不正确'), /** to_confirm 是撤销以前的确认 */ kind: z.enum([...CONFIRMED_KINDS, 'to_confirm'], '请选择类型') })).min(1, '请选择类型')
+    .refine((list) => new Set(list.map((k) => k.claimNo)).size === list.length, '同一条权利要求只能选一种类型'),
+});
+export type ConfirmKinds = z.infer<typeof ConfirmKinds>;
+export const ChooseSlots = z.strictObject({ slots: z.array(z.string().min(1), '请选择部位').min(1, '请选择部位').max(100, '部位过多') });
+
+/** 修改表单能填的字段，换成能通过检查的值 */
+const FILLED = { record_id: 'x', statement: 'x', conditions: 'x', sources: ['x'], reviewed_by: null };
+const FILLED_FAILURE = { severity: null, required_measure: 'x' };
+/**
+ * 没有通过检查的单条结论，由处理文档和提炼设计知识的步骤写入。字段与设计知识记录相同，缺什么就不写；
+ * 修改表单里填不了的必填项（如失效模式的适用范围）必须带上，否则怎么改都存不了；严重度由研发负责人审定时填，不收。
+ * domain 是所属品类，quote 是所依据的原文，供处理时对照
+ */
+export const ConclusionDraft = z.strictObject({
+  domain: z.string().min(1),
+  quote: z.strictObject({ text: z.string().min(1), where: z.string().min(1), language: z.string().min(1).optional() }).optional(),
+  record: z.strictObject({
+    ...KnowledgeRecord.shape,
+    /** 单位可能不在允许的单位表内，所以不限 */
+    unit: z.string(), sources: z.array(z.string()), statement: z.string(), conditions: z.string(), credibility: z.string().min(1),
+  }).omit({ record_id: true, severity: true, reviewed_by: true, reviewed_on: true, reviewed_hash: true }).partial().required({ kind: true, statement: true, credibility: true }),
+}).superRefine(({ record }, ctx) => {
+  const { metric: _m, value: _v, unit: _u, ...kept } = record;
+  const { error } = KnowledgeRecord.safeParse({ ...kept, ...FILLED, ...(record.kind === 'failure_mode' ? FILLED_FAILURE : {}) });
+  for (const { message, path } of error?.issues ?? []) ctx.addIssue({ code: 'custom', path: ['record', ...path], message });
+});
+export type ConclusionDraft = z.infer<typeof ConclusionDraft>;
+
+const optional = (max: number) => z.string().trim().max(max, `最多 ${max} 个字`).optional().transform((x) => x || undefined);
+/** 修改单条结论；其余字段沿用原来的，保存时按设计知识的规则检查 */
+export const ConclusionEdit = z.strictObject({
+  statement: z.string('请填写结论').trim().min(1, '请填写结论').max(2000, '结论最多 2000 个字'),
+  conditions: z.string('请填写适用条件').trim().min(1, '请填写适用条件').max(1000, '适用条件最多 1000 个字'),
+  metric: optional(100),
+  value: z.number('数值须为数字').nullable(),
+  unit: optional(20),
+  sources: z.array(z.string().trim().min(1).max(300)).min(1, '请填写来源').max(50, '来源过多'),
+  requiredMeasure: optional(1000),
+});
+export type ConclusionEdit = z.infer<typeof ConclusionEdit>;

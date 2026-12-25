@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, ChatDotSquare, Collection, Connection, Cpu, Coin, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Timer, Upload, User, Warning } from '@element-plus/icons-vue';
+import { ArrowDown, Bell, ChatDotSquare, Collection, Connection, Cpu, Coin, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Timer, Upload, User, Warning } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -27,7 +27,7 @@ const collects = computed(() => Boolean(catalog.value?.collection) && can('manag
 const groups = computed(() => [
   ...(collects.value ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),
   { name: '知识库', items: [{ key: 'kb', name: '目录', icon: Collection }, { key: 'knowledge', name: '设计知识', icon: Opportunity }] },
-  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'upload', name: '上传与导入', icon: Upload }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
+  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'upload', name: '上传与导入', icon: Upload }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'review', name: '待处理', icon: Bell }, { key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
   ...(can('manage') ? [{ name: '维护与发布', items: [{ key: 'reports', name: '处理报错', icon: Warning }] }] : []),
   { name: '系统', items: [...(collects.value ? [{ key: 'models', name: '大模型', icon: ChatDotSquare }] : []), { key: '', name: 'MCP 接入', icon: Connection }, ...(can('manage') ? [{ key: 'accounts', name: '账号', icon: User }] : [])] },
   { name: '设计项目', items: [{ key: '', name: '智能体设计', icon: Cpu }, { key: '', name: '独立审查', icon: Finished }, { key: '', name: '样机实测', icon: Lock }] },

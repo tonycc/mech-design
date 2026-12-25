@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { isReviewed } from '@mech-design/shared/review-state';
 import { ElMessageBox } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import ClaimKind from '../components/ClaimKind.vue';
 import CustomerCheckDialog from '../components/CustomerCheckDialog.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
+import PatentReview from '../components/PatentReview.vue';
 import ReportError from '../components/ReportError.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
@@ -68,8 +71,8 @@ async function revoke(g: Group) {
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
-      <p class="muted">{{ data.patent.assigneeOrAuthor }}</p>
-      <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication" />
+      <div class="line"><span class="muted">{{ data.patent.assigneeOrAuthor }}</span><span v-if="isReviewed(data.patent)" class="muted">{{ data.patent.reviewedBy }} 已核对 {{ data.patent.reviewedOn }}</span><StatusTag v-else tone="warning">未经人工核对</StatusTag></div>
+      <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication"><PatentReview :data="data" /></ReportError>
       <div class="status-tabs">
         <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
           <span v-if="m.light" class="dot" :class="`dot--${m.light}`" />{{ countryName(m.country) }} <span class="mono">{{ m.effectivePublication }}</span>
@@ -103,11 +106,12 @@ async function revoke(g: Group) {
       </section>
 
       <template v-if="claim">
+        <ElAlert v-if="data.patent.parseState !== 'elements_done'" type="warning" :closable="false" :title="data.patent.splitProblem ? '重新拆解没有通过，以下是原来的结果，不参与比对' : '等待重新拆解，以下是原来的结果，不参与比对'" :description="data.patent.splitProblem ?? undefined" />
         <div v-if="split.length > 1" class="status-tabs">
           <RouterLink v-for="c in split" :key="c.claimNo" class="status-tab" :class="{ active: c === claim }" replace :to="`/patent/${encodeURIComponent(id)}/${c.claimNo}`">权利要求 {{ c.claimNo }}</RouterLink>
         </div>
         <section class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">权利要求 {{ claim.claimNo }}</h2><StatusTag v-if="data.patent.sameModelReview" tone="warning">同模型复核</StatusTag><span v-if="claim.scopeDifferenceNote" class="muted">{{ claim.scopeDifferenceNote }}</span></div>
+          <div class="panel-header"><h2 class="panel-title">权利要求 {{ claim.claimNo }}</h2><ClaimKind v-if="claim.kindConfirmed" :key="claim.claimNo" :data="data" :claim="claim" /><StatusTag v-if="data.patent.sameModelReview" tone="warning">同模型复核</StatusTag><span v-if="claim.scopeDifferenceNote" class="muted">{{ claim.scopeDifferenceNote }}</span></div>
           <div v-for="e in claim.elements" :key="e.id" class="pair">
             <div class="original" :lang="data.patent.textLanguage">{{ e.quote }}</div>
             <div>{{ e.feature }}<ul v-if="e.species.length"><li v-for="s in e.species" :key="s">{{ s }}</li></ul><div><span v-for="t in e.terms" :key="t" class="term-tag">{{ t }}</span></div></div>
@@ -120,7 +124,7 @@ async function revoke(g: Group) {
 
       <details v-if="others.length" :key="`${id}-${asked}`" class="content-panel content-panel--flush fold" :open="openOthers">
         <summary>{{ claim ? '其他权利要求' : '权利要求原文' }}</summary>
-        <div v-for="c in others" :key="c.claimNo" class="claim"><span>{{ c.claimNo }}　{{ CLAIM_KIND[c.kind] }}</span><span class="original" :lang="data.patent.textLanguage">{{ c.text }}</span></div>
+        <div v-for="c in others" :key="c.claimNo" class="claim"><div class="kind"><span>{{ c.claimNo }}　{{ CLAIM_KIND[c.kind] }}</span><ClaimKind v-if="c.kindConfirmed" :data="data" :claim="c" /></div><span class="original" :lang="data.patent.textLanguage">{{ c.text }}</span></div>
       </details>
       <details v-if="data.patent.description" :key="id" class="content-panel content-panel--flush fold">
         <summary>说明书原文{{ data.patent.descriptionComplete ? '' : '（不全）' }}</summary>
@@ -141,6 +145,7 @@ details summary { cursor: pointer; }
 .pair > div { padding: 14px 16px; }
 .pair > div + div { border-left: 1px solid var(--color-border); }
 .claim { display: grid; grid-template-columns: 130px 1fr; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--color-border); }
+.kind { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 4px 10px; }
 .description { max-width: 85ch; padding: 0 16px 16px; white-space: pre-wrap; }
 @media (max-width: 820px) {
   .pair, .claim { grid-template-columns: 1fr; }

@@ -4,13 +4,14 @@ import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, 
 import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
-import { errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
+import { readReview } from './review.ts';
+import { domainVocabularies, errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 type Row = typeof ingestJobs.$inferSelect;
 export type Job = Row & { /** 这个时间以后取到的原件直接用 */ since: Date };
 const OPEN = sql`state in ('queued', 'running', 'failed')`;
-const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : 'fetch');
+const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : 'fetch');
 /** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
 const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
 
@@ -61,6 +62,15 @@ export async function enqueueFetch(db: Db, request: string, place: Row['place'])
   return (await enqueueManualJob(db, 'fetch', request, place)).updatedPlace;
 }
 
+/** 平台负责人点名要做的：重试没取全的，或重新拆解一件。失败或接连中断而停下的重新开始；已在排队的沿用；正在运行的返回 false */
+export async function requestJob(db: Db | Tx, kind: 'retry' | 'split', request: string, familyId: string, targets: string[] = []): Promise<boolean> {
+  const values = { ...fresh(kind, request, {}), familyId, targets, state: 'queued' as const };
+  const [row] = await db.insert(ingestJobs).values(values).onConflictDoUpdate({
+    target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} <> 'running'`,
+  }).returning({ id: ingestJobs.id });
+  return Boolean(row);
+}
+
 /** 立即开始一个任务。须占着抓取锁，这时不会有别的任务在运行 */
 export async function beginJob(db: Db, kind: JobKind, request: string, place: Row['place'] = {}): Promise<Job> {
   const values = { ...fresh(kind, request, place), state: 'running' as const };
@@ -82,7 +92,7 @@ export async function claimJob(db: Db): Promise<Job | undefined> {
   const ready = await sourcesReady(db);
   const [next] = await db.select({ id: ingestJobs.id }).from(ingestJobs)
     .where(and(eq(ingestJobs.state, 'queued'), ready ? undefined : sql`(${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.step} not in ('fetch', 'check'))`))
-    .orderBy(sql`array_position(array['upload', 'fetch', 'retry', 'status', 'members'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
+    .orderBy(sql`array_position(array['upload', 'fetch', 'split', 'retry', 'status', 'members'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
   if (!next) return undefined;
   await db.update(ingestJobs).set({ state: 'running', runs: sql`${ingestJobs.runs} + 1`, problem: null, finishedAt: null }).where(eq(ingestJobs.id, next.id));
   return readJob(db, next.id);
@@ -201,6 +211,19 @@ export const getTodo = (db: Db, on: string) =>
       .where(and(isNotNull(legalStatusChecks.changedFrom), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
     const coverage = await tx.select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot, validUntil: patentCoverage.validUntil }).from(patentCoverage)
       .where(sql`${patentCoverage.validUntil} <= ${on}::date + ${COVERAGE_NOTICE_DAYS}::int`).orderBy(asc(patentCoverage.validUntil), asc(patentCoverage.domainId), asc(patentCoverage.country), asc(patentCoverage.componentSlot));
+    const { missing, kinds, split, slots, conclusions } = await readReview(tx);
+    const one = (kind: string, id: string | number, p: { country: string; publication: string; title: string }, reason: string) => ({ key: `${kind}-${id}`, country: p.country as string | null, name: `${p.publication} ${p.title}`, reason });
+    const review = [
+      ...missing.map((p) => one('missing', p.docId, p, p.reason)),
+      ...kinds.map((p) => one('kinds', p.docId, p, `权利要求 ${p.claims.map((c) => c.claimNo).join('、')} 的类型待确认`)),
+      ...split.map((p) => one('split', p.docId, p, p.splitProblem ?? '还没有拆解')),
+      ...slots.map((u) => ({ key: `slots-${u.familyId}`, country: null, name: `${u.request} ${u.title}`, reason: u.reason })),
+      ...conclusions.map((c) => ({ key: `conclusion-${c.id}`, country: null, name: c.title, reason: c.reason })),
+    ];
+    const terms = (await tx.select().from(domainVocabularies).orderBy(asc(domainVocabularies.domainId))).flatMap((v) => {
+      const names = v.structureTerms.filter((t) => t.candidate).map((t) => t.name);
+      return names.length ? [{ domain: v.domainId, names }] : [];
+    });
     const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
-    return { background, jobs, statuses, coverage, reports };
+    return { background, jobs, review, terms, statuses, coverage, reports };
   });

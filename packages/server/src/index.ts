@@ -10,6 +10,7 @@ export * from './db/overrides.ts';
 export * from './db/patents.ts';
 export * from './db/reports.ts';
 export * as schema from './db/schema.ts';
+export * from './db/review.ts';
 export * from './db/search.ts';
 export * from './db/structures.ts';
 export * from './db/portal.ts';

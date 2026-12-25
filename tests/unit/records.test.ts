@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { claimContentHash, textHash } from '@mech-design/shared';
-import { checkLibrary, languageProblem, mentionedClaims, readLibrary } from '@mech-design/wiki-compiler';
+import { claimContentHash, claimsHash, ConclusionDraft, ConclusionEdit, KNOWLEDGE_KINDS, KnowledgeRecord, textHash } from '@mech-design/shared';
+import { checkLibrary, knowledgeHash, languageProblem, mentionedClaims, patentHash, readLibrary } from '@mech-design/wiki-compiler';
 import { stringify } from 'yaml';
 import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
 
@@ -32,6 +32,15 @@ const STANDARD = { ref_id: 'STD-DEMO', kind: 'standard', title: '虚构标准', 
 const claim = (d: any, no: number) => d.claims.find((c: any) => c.claim_no === no);
 const setText = (c: any, text: string) => Object.assign(c, { text, hash: textHash(text) });
 
+/** 人确认了权利要求 5 的类型，编号清单也照此改好 */
+const confirmFive = (d: any, kind = 'independent', hash = claimsHash(readLibrary(DEMO).families[0]!.patents.find((p) => p.record.doc_id === 'US90000001')!.text!.claims)) => {
+  d.confirmed_claim_kinds = [{ claim_no: 5, kind, hash, confirmed_by: '示例', confirmed_on: '2026-12-01' }];
+  d.to_confirm_claim_numbers = [];
+  if (kind === 'independent') d.independent_claim_numbers.push(5);
+};
+/** 退回重拆：上一次的要件留着 */
+const returned = (d: any) => Object.assign(d, { parse_state: 'not_split', elements_outdated: true });
+
 const cases: [name: string, file: string, change: Edit, message: string, also?: [file: string, change: Edit]][] = [
   ['已拆解却写了没有通过的原因', US, (d) => { d.split_problem = '漏拆'; }, '只有未拆解的才写'],
   ['没有原文却标部位待补', US, (d) => { d.parse_state = 'failed'; d.independent_claims = []; d.slots_pending = true; }, '没有原文的不标部位待补'],
@@ -47,6 +56,23 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['漏报待确认', US, (d) => { d.to_confirm_claim_numbers = []; }, '待人工确认的编号应为 [5]'],
   ['已删除的也计入总数', `${FAMILY}/KR1020900000002.yaml`, (d) => { d.total_claims_count = 3; }, '权利要求总数应为 2'],
   ['未拆解却写了要件', US, (d) => { d.parse_state = 'not_split'; }, '已拆解的权利要求应为 []'],
+  ['已拆解却标着上一次的结果', US, (d) => { d.elements_outdated = true; }, '只有未拆解、保留着上一次结果的才标'],
+  ['没有上一次的结果却标着有', US, (d) => { returned(d).independent_claims = []; }, '只有未拆解、保留着上一次结果的才标'],
+  ['保留的上一次拆解混入从属权利要求', US, (d) => { returned(d).independent_claims[1].claim_no = 2; }, '保留的上一次拆解只能是独立权利要求 [1, 3]，记录写的是 [1, 2]'],
+  ['保留的上一次拆解重复', US, (d) => { returned(d).independent_claims[1].claim_no = 1; }, '记录写的是 [1, 1]'],
+  ['保留的上一次拆解引文有错字', US, (d) => { element(returned(d)).source_clause_quote += ' x'; }, '引文在原文中找不到'],
+  ['未拆解却写了核对人', US, (d) => { Object.assign(returned(d), { reviewed_by: '示例', reviewed_on: '2026-12-01' }); }, '只有已拆解的才写核对人和日期'],
+  ['未拆解却写了核对时的校验值', US, (d) => { returned(d).reviewed_hash = '0123456789ab'; }, '只有已拆解的才写核对人和日期'],
+  ['核对时的校验值格式不对', US, (d) => { d.reviewed_hash = 'x'; }, 'reviewed_hash'],
+  ['核对日期不是日期', US, (d) => { d.reviewed_on = '昨天'; }, 'reviewed_on'],
+  ['设计知识的核对日期不是日期', KNOWLEDGE, (d) => { d.knowledge[0].reviewed_on = '昨天'; }, 'reviewed_on'],
+  ['确认了类型却没有改编号清单', US, (d) => { confirmFive(d); d.independent_claim_numbers = [1, 3]; }, '独立权利要求编号应为 [1, 3, 5]'],
+  ['确认为独立却没有重新拆解', US, confirmFive, '已拆解的权利要求应为 [1, 3, 5]'],
+  ['确认为已删除却仍计入总数', US, (d) => { confirmFive(d, 'deleted'); }, '权利要求总数应为 4'],
+  ['确认类型时的原文已变', US, (d) => { confirmFive(d, 'dependent', '0123456789ab'); }, '权利要求 5 的类型是对照以前的原文确认的'],
+  ['确认类型的权利要求不存在', US, (d) => { confirmFive(d, 'dependent'); d.confirmed_claim_kinds[0].claim_no = 9; }, '人工确认了类型的权利要求 9 不存在'],
+  ['同一条确认了两次类型', US, (d) => { confirmFive(d, 'dependent'); d.confirmed_claim_kinds.push(d.confirmed_claim_kinds[0]); }, '权利要求 5 的类型确认重复'],
+  ['把类型确认成待确认', US, (d) => { confirmFive(d, 'to_confirm'); }, 'confirmed_claim_kinds.0.kind'],
   ['要件编号重复', US, (d) => { element(d, 0, 1).id = 'US-C1-F1'; }, '要件编号 US-C1-F1 重复'],
   ['疑问指向没用到的用语', US, (d) => { element(d).term_doubts = [{ term: 'pin_cap', problem: '名称不够准确' }]; }, '没有用到有疑问的用语 pin_cap'],
   ['标准用语不存在', US, (d) => { element(d).structure_terms = ['no_such_term']; }, '标准用语 no_such_term 不存在'],
@@ -153,6 +179,33 @@ describe('不合格的记录会被拦下', () => {
   it.each(cases)('%s', (_name, file, change, message, also) => {
     if (also) copy.edit(...also);
     expect(errors(copy.edit(file, change).root).join('\n')).toContain(message);
+  });
+  it('退回后保留上一次的结果、确认类型、写明核对人和日期的都合格', () => {
+    expect(errors(copy.edit(US, returned).root)).toEqual([]);
+    copy.edit(US, (d) => { d.parse_state = 'elements_done'; delete d.elements_outdated; confirmFive(d, 'dependent'); Object.assign(d, { reviewed_by: '示例', reviewed_on: '2026-12-01' }); });
+    expect(errors(copy.root)).toEqual([]);
+    // 只有核对人的不报错，页面上仍算没有核对
+    copy.edit(US, (d) => { delete d.reviewed_on; });
+    expect(errors(copy.root)).toEqual([]);
+  });
+  it('核对后内容改过，或没有校验值的，只提示、不拦下；只改标准用语的不提示', () => {
+    const notes = () => checkLibrary(readLibrary(copy.root)).map((i) => `${i.level} ${i.message}`);
+    const patentOf = () => readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US90000001')!;
+    const signed = { reviewed_by: '示例', reviewed_on: '2026-12-01' };
+    copy.edit(US, (d) => { Object.assign(d, signed); }).edit(KNOWLEDGE, (d) => { Object.assign(d.knowledge[1], signed); });
+    expect(notes()).toEqual([expect.stringMatching(/^warning 写了核对人和日期，没有核对时的校验值/), expect.stringMatching(/^warning DK-DEMO-002 写了核对人和日期，没有核对时的校验值/)]);
+    const library = readLibrary(copy.root);
+    const knowledge = library.knowledge.find((k) => k.record.record_id === 'DK-DEMO-002')!.record;
+    copy.edit(US, (d) => { d.reviewed_hash = patentHash(patentOf()); }).edit(KNOWLEDGE, (d) => { d.knowledge[1].reviewed_hash = knowledgeHash(library, knowledge); });
+    expect(notes()).toEqual([]);
+    copy.edit(US, (d) => { element(d, 0, 1).structure_terms.pop(); });
+    expect(notes()).toEqual([]);
+    copy.edit(US, (d) => { element(d).feature = '改过的说明'; }).edit(KNOWLEDGE, (d) => { d.knowledge[1].conditions = '改过'; });
+    expect(notes()).toEqual([expect.stringMatching(/^warning 核对后内容改过/), expect.stringMatching(/^warning DK-DEMO-002 核对后内容改过/)]);
+  });
+  it('须审定的设计知识，提示由研发负责人审定，不说在门户核对', () => {
+    copy.edit(KNOWLEDGE, (d) => { Object.assign(d.knowledge[0], { reviewed_by: '示例', reviewed_on: '2026-12-01' }); });
+    expect(checkLibrary(readLibrary(copy.root)).map((i) => i.message)).toEqual(['DK-DEMO-001 写了核对人和日期，没有核对时的校验值，按未经人工核对显示，须由研发负责人审定']);
   });
   it('结构引用另一品类的记录', () => {
     mkdirSync(copy.path('domains/demo-two/records/knowledge'), { recursive: true });
@@ -343,4 +396,28 @@ it('语种不符能认出来，牌号和少量外文不影响', () => {
   expect(languageProblem('ピンはステンレス鋼製である', 'zh-CN')).toBe('不像中文');
   expect(languageProblem('销轴连接两片页板', 'ja')).toBe('不像日文');
   expect(languageProblem('', 'ko')).toBeUndefined();
+});
+
+describe('没有通过检查的单条结论', () => {
+  const base = { statement: '示例结论', credibility: '示例' };
+  /** 表单里填不了、必须由草稿带来的 */
+  const NEEDED: Partial<Record<(typeof KNOWLEDGE_KINDS)[number], object>> = {
+    failure_mode: { applies_to: { component_slots: ['pin_joint'] } },
+    structure: { applies_to: { component_slots: ['pin_joint'] }, structure_terms: { two_leaves: 'yes' } },
+  };
+  it.each(KNOWLEDGE_KINDS)('%s：收下的草稿，填好表单就能写成合格的记录', (kind) => {
+    const { record } = ConclusionDraft.parse({ domain: 'demo-hinge', record: { ...base, kind, ...NEEDED[kind] } });
+    const { requiredMeasure, metric: _m, value: _v, unit: _u, ...form } = ConclusionEdit.parse({ statement: '改好的结论', conditions: '示例', sources: ['US90000001#1'], value: null, ...(kind === 'failure_mode' ? { requiredMeasure: '示例措施' } : {}) });
+    const failure = kind === 'failure_mode' ? { severity: null, required_measure: requiredMeasure } : {};
+    expect(KnowledgeRecord.safeParse({ ...record, ...form, ...failure, record_id: 'DK-MAN-0001', reviewed_by: null }).error).toBeUndefined();
+  });
+  it.each(Object.keys(NEEDED))('%s 缺了表单里填不了的必填项，不收', (kind) => {
+    expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind } }).success).toBe(false);
+  });
+  it('表单里去不掉的多余字段，也不收', () => {
+    expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind: 'structure', ...NEEDED.structure, required_measure: '示例措施' } }).success).toBe(false);
+  });
+  it('不收严重度', () => {
+    expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind: 'failure_mode', ...NEEDED.failure_mode, severity: 'high' } }).success).toBe(false);
+  });
 });

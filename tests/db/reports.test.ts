@@ -3,8 +3,8 @@ import { mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
-import type { Role } from '@mech-design/shared';
-import { correctKnowledge, importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { claimsHash, type Role } from '@mech-design/shared';
+import { correctKnowledge, importLibrary, knowledgeHash, readLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -57,6 +57,11 @@ const get = async <K extends keyof Api>(_kind: K, path: string, role: Role = 'en
 const report = async (targetId: string, description = '示例：写得不对') => {
   expect(await call('engineer', 'POST', 'reports', { targetId, description })).toEqual({ status: 200, body: {} });
   return (await get('reports', 'reports'))[0]!;
+};
+/** 人确认第 5 条是从属 */
+const confirmFive = (d: any) => {
+  const { claims } = JSON.parse(text(`${FAMILY}/${US}.text.json`));
+  Object.assign(d, { to_confirm_claim_numbers: [], confirmed_claim_kinds: [{ claim_no: 5, kind: 'dependent', hash: claimsHash(claims), confirmed_by: '示例', confirmed_on: TODAY }] });
 };
 const queue = () => get('reportsToHandle', 'reports/handling', 'platform_lead');
 const text = (file = BASICS) => readFileSync(copy.path(file), 'utf8');
@@ -144,7 +149,14 @@ describe('处理', () => {
     await report(FAILURE);
     const state = async () => Object.fromEntries((await queue()).reports.map((r) => [r.targetId, r.target ? r.changed : null]));
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
-    copy.edit(BASICS, (d) => { d.knowledge[1].reviewed_by = '示例'; });
+    copy.edit(BASICS, (d) => { Object.assign(d.knowledge[1], { reviewed_by: '示例', reviewed_on: TODAY }); }).edit(`${FAMILY}/${US}.yaml`, confirmFive);
+    // 确认了权利要求的类型，算内容改过；核对专利不算
+    await importLibrary(db, readLibrary(copy.root));
+    expect(await state()).toEqual({ [US]: true, [FAILURE]: false });
+    await db.delete(schema.errorReports);
+    await report(US);
+    await report(FAILURE);
+    copy.edit(`${FAMILY}/${US}.yaml`, (d) => { Object.assign(d, { reviewed_by: '示例', reviewed_on: TODAY }); });
     await importLibrary(db, readLibrary(copy.root));
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
     // 只改要件对应的标准用语，权利要求的校验值不变，也要认得出来
@@ -192,6 +204,26 @@ describe('更正设计知识', () => {
     expect(text()).toBe(before.replace(FAILURE_TEXT, '销轴磨损后，页板会下垂').replace('"示例核对人"', 'null'));
     expect((await get('knowledge', 'knowledge')).find((k) => k.recordId === FAILURE)).toMatchObject({ statement: '销轴磨损后，页板会下垂', conditions: '虚构示例', reviewedBy: null });
     expect((await get('reports', 'reports'))[0]).toMatchObject({ status: 'corrected', resolutionNote: '已核实', resolvedBy: '测试账号', resolvedOn: TODAY });
+  });
+  it('核对日期一起清掉；上次写好文件后中断的，再保存一次就发布', async () => {
+    const library = readLibrary(copy.root);
+    const hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === FAILURE)!.record);
+    const signed = text().replace(/reviewed_by: null\n$/, `reviewed_by: "示例核对人"\n    reviewed_on: "2026-12-01"\n    reviewed_hash: "${hash}"\n`);
+    copy.write(BASICS, signed);
+    await importLibrary(db, readLibrary(copy.root));
+    expect(await known(FAILURE)).toMatchObject({ reviewedBy: '示例核对人', reviewedOn: '2026-12-01' });
+    const { id } = await report(FAILURE);
+    const { knowledge } = (await queue()).reports[0]!.target!;
+    // 只有文件写好了，门户还是旧的
+    copy.write(BASICS, text().replace(FAILURE_TEXT, '新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
+    expect(await call('platform_lead', 'PUT', `reports/${id}/correction`, { statement: '新结论', conditions: knowledge!.conditions, contentHash: knowledge!.contentHash, note: '示例' })).toEqual({ status: 200, body: {} });
+    expect(await known(FAILURE)).toMatchObject({ statement: '新结论', reviewedBy: null, reviewedOn: null });
+
+    copy.write(BASICS, signed);
+    await importLibrary(db, readLibrary(copy.root));
+    const again = await report(FAILURE);
+    expect((await correct(again.id, { statement: '又一条新结论' })).status).toBe(200);
+    expect(text()).toBe(signed.replace(FAILURE_TEXT, '又一条新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
   });
   it('没有改动、结论与数值矛盾、内容刚被改过、不是设计知识时拒绝', async () => {
     const { id } = await report(BASELINE);

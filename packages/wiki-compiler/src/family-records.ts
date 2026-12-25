@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { UserError } from '@mech-design/server';
-import { OTHER_STATES, type PatentRecord, type PatentText, type RightRecord } from '@mech-design/shared';
+import { claimsHash, OTHER_STATES, type PatentRecord, type PatentText, type RightRecord, withConfirmedKinds } from '@mech-design/shared';
 import { parseDocument, stringify } from 'yaml';
 import { checkLibrary } from './check.ts';
 import type { Crawl, Member } from './crawler.ts';
@@ -92,11 +92,29 @@ export function rightsOf(m: Member, on: string): RightRecord[] {
   }];
 }
 
-const numbers = (text: PatentText | undefined, kind: string) => text?.claims.filter((c) => c.kind === kind).map((c) => c.claim_no) ?? [];
+/** 由全文得出的条数和各类编号，类型以人确认的为准 */
+export function countClaims(text: PatentText | undefined, record: Pick<PatentRecord, 'confirmed_claim_kinds'>) {
+  const claims = text ? withConfirmedKinds(record, text).claims : [];
+  const numbers = (kind: string) => claims.filter((c) => c.kind === kind).map((c) => c.claim_no);
+  return {
+    total_claims_count: claims.filter((c) => c.kind !== 'deleted').length,
+    independent_claim_numbers: numbers('independent'),
+    cross_reference_claim_numbers: numbers('cross_reference'),
+    to_confirm_claim_numbers: numbers('to_confirm'),
+  };
+}
+
+/** 换了文本或重新解析后，仍然有效的人工确认；原文变了的失效，重新列入待处理 */
+function keptKinds(old: PatentRecord | undefined, text: PatentText | undefined): Pick<PatentRecord, 'confirmed_claim_kinds'> {
+  const hash = text && claimsHash(text.claims);
+  const kept = old?.confirmed_claim_kinds?.filter((c) => c.hash === hash);
+  return kept?.length ? { confirmed_claim_kinds: kept } : {};
+}
 
 function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string): PatentRecord {
   const base = target.packageId === 'common' ? 'common/' : `domains/${target.packageId}/`;
   const raw = m.page?.rawFile;
+  const confirmed = keptKinds(old, m.text);
   const kept = old && (old.effective_publication === m.effective && old.parse_state !== 'not_fetched' || old.rights.some((r) => r.official_register_verified)) ? old.rights : undefined;
   return {
     doc_id: m.docId,
@@ -114,10 +132,8 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
     ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
     ...(old?.evidence_anchors ? { evidence_anchors: old.evidence_anchors } : {}),
     rights: kept ?? rightsOf(m, on),
-    total_claims_count: m.text?.claims.filter((c) => c.kind !== 'deleted').length ?? 0,
-    independent_claim_numbers: numbers(m.text, 'independent'),
-    cross_reference_claim_numbers: numbers(m.text, 'cross_reference'),
-    to_confirm_claim_numbers: numbers(m.text, 'to_confirm'),
+    ...countClaims(m.text, confirmed),
+    ...confirmed,
     independent_claims: [],
     ...(old?.scope_vs_us ? { scope_vs_us: old.scope_vs_us } : {}),
   };
@@ -245,7 +261,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的要件仍然有效
-      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
+      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
       else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
     }
     files.set(m, join(dir, docId));

@@ -44,6 +44,10 @@ export const patentDocuments = pgTable(
     /** 自动拆解没有通过的原因 */
     splitProblem: text('split_problem'),
     sameModelReview: boolean('same_model_review').notNull().default(false),
+    reviewedBy: text('reviewed_by'),
+    reviewedOn: date('reviewed_on'),
+    /** 还没取全、会自动再取的公开号；本来就没有公开文本的为空 */
+    awaiting: text('awaiting'),
     grantState: text('grant_state', { enum: GRANT_STATES }).notNull(),
     relations: jsonb('relations').$type<PatentRecord['relations']>().notNull(),
     domainSlots: jsonb('domain_slots').$type<Record<string, string[]>>().notNull(),
@@ -95,6 +99,8 @@ export const patentClaims = pgTable(
     docId: text('doc_id').notNull().references(() => patentDocuments.docId),
     claimNo: integer('claim_no').notNull(),
     kind: text('kind', { enum: CLAIM_KINDS }).notNull(),
+    /** 程序判断不了，类型由人确认 */
+    kindConfirmed: boolean('kind_confirmed').notNull().default(false),
     refersTo: jsonb('refers_to').$type<number[]>().notNull(),
     text: text('text').notNull(),
     elements: jsonb('elements').$type<ClaimElement[]>(),
@@ -152,6 +158,8 @@ export const designKnowledge = pgTable(
     conditions: text('conditions').notNull(),
     credibility: text('credibility').notNull(),
     reviewedBy: text('reviewed_by'),
+    reviewedOn: date('reviewed_on'),
+    /** 不含核对人和日期 */
     contentHash: text('content_hash').notNull(),
     searchText: searchColumn(),
   },
