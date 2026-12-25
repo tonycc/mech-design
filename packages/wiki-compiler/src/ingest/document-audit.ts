@@ -4,7 +4,7 @@ import {
   ConclusionDraft, type DocumentKind, describeError, KnowledgeRecord, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
 } from '@mech-design/shared';
 import { locate, pageName, type Passage, whereOf } from './document-pages.ts';
-import { type DecimalStyle, decimalStyle, equationNumbers, glosses, isDimensionless, isListed, type Measure, measures, usesComma } from './measures.ts';
+import { type DecimalStyle, decimalStyle, equationNumbers, glosses, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
 
 /** 从文档能得出的类型。结构方案和规避参考不从文档生成 */
 export const CONCLUSION_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'term'] as const;
@@ -155,8 +155,6 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   const clean = have.filter((h) => !h.unclear);
   const vague = (all: Measure[]) => list(all.filter((h) => h.unclear).map((h) => `“${h.text}”${h.unclear}`));
   const inOwn = measures(statement, { own: true });
-  // 原文写明是比值或系数的，本来就没有单位
-  if (!unit && value !== undefined && clean.some((h) => h.value === value) && !clean.some((h) => h.value === value && h.unit !== '1') && main.some((s) => isDimensionless(value, s.text, { style: s.style }))) unit = '1';
   /** 已经说过的数，不再重复 */
   const handled = new Set<number>();
   if (value === undefined) {
@@ -198,17 +196,20 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   const verify = (name: string, own: string, from: Source[], where: string) => {
     const found = measures(own, { own: true });
     // 括注的英制须与原文成对：公制和英制都是原文那一处的
-    const paired = from.flatMap((s) => glosses(s.page.text, readSpots(ctx, s.page, claimed.language).spots).filter((g) => [...g.metric, ...g.other].every((m) => s.have.includes(m))));
+    const pairs = glosses(own, found);
+    const paired = !pairs.length ? [] : from.flatMap((s) => glosses(s.page.text, readSpots(ctx, s.page, claimed.language).spots).filter((g) => [...g.metric, ...g.other].every((m) => s.have.includes(m))));
     const same = (a: Measure[], b: Measure[]) => a.length === b.length && a.every((m, i) => m.value === b[i]!.value && m.unit === b[i]!.unit);
     const glossed = new Set<Measure>();
-    for (const g of glosses(own, found)) {
+    for (const g of pairs) {
       if (paired.some((p) => same(p.metric, g.metric) && same(p.other, g.other))) g.other.forEach((m) => glossed.add(m));
       else if (paired.length) {
         problems.push(`${name}里括注的 ${list(g.other.map((m) => m.text))} 与原文不成对`);
         g.other.forEach((m) => glossed.add(m));
       }
     }
-    const lost = equationNumbers(own).filter((n) => !from.some((s) => new RegExp(`(?<![\\d.])${n.replaceAll('.', '\\.')}(?![\\d.]*\\d)`, 'i').test(s.page.text.normalize('NFKC'))));
+    const cited = equationNumbers(own);
+    const numbered = new Set(cited.length ? from.flatMap((s) => [...knownEquations(s.page.text)]) : []);
+    const lost = cited.filter((n) => !numbered.has(n));
     if (lost.length) problems.push(`${name}里的公式编号 ${list(lost)} 在所引的页里找不到`);
     const [all, missing, foreign, bare] = [from.flatMap((s) => s.have), [] as string[], [] as string[], [] as string[]];
     for (const q of found) {
@@ -222,7 +223,11 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       if (!matches.length && vague(all)) final.push(`原文的数值写法分不清：${vague(all)}`);
       else if (!matches.length || (q.unit !== '1' && !matches.some((h) => h.unit === q.unit))) missing.push(q.text.endsWith(q.unit) || q.unit === '1' ? q.text : show(q.value, q.unit));
       else if (q.unit !== '1') continue;
-      else if (q.symbol && matches.some((h) => h.symbol === q.symbol)) continue;
+      else if (q.symbol || matches.every((h) => h.symbol)) {
+        // 公式里的一项，系数和符号都要与原文相同
+        const alike = q.symbol && (matches.some((h) => h.symbol === q.symbol) || from.some((s) => s.have.some((h) => h.value === q.value && !h.symbol && lostSubscript(q.symbol!, s.page.text.slice(h.at, h.at + 40)))));
+        if (!alike) problems.push(`${name}里的 ${q.text} 与原文的公式不同，原文是 ${list(matches.map((h) => h.text))}`);
+      }
       else if (matches.every((h) => isListed(h.unit))) problems.push(`${name}里的 ${q.text} 漏了单位`);
       else if (matches.every((h) => h.unit !== '1')) foreign.push(...matches.map((h) => h.unit));
       else if (!q.counted && !from.some((s) => isDimensionless(q.value, s.text, { style: s.style }))) bare.push(q.text);

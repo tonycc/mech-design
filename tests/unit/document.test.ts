@@ -392,10 +392,42 @@ it('比值和系数认复数，句子换行后仍算同一句；短行多半是�
   expect(plainCheck(quote, '接触比一般取 1.2 至 1.6')).toBe('');
   const two = 'These gears have contact ratios greater\nthan 2 in all cases.';
   expect(plainCheck(two, '接触比大于 2', { metric: '接触比', value: 2, unit: '1' })).toBe('');
-  // 模型没有填单位的，按没有量纲处理
-  expect(auditConclusion(readClaimed({ kind: 'term', statement: '接触比大于 2', metric: '接触比', value: 2, conditions: '', quotes: [{ page: 1, text: two }] }, 'en'), { ...ctx, pages: new Map([[1, { no: 1, heading: null, firstLine: null, text: two, scanned: false }]]) })).toMatchObject({ record: { unit: '1' }, problems: [], final: [] });
+  expect(plainCheck('The ratio is\n1.6 here.', '比值为 1.6')).toBe('');
+  // 没有填单位的不替它补
+  expect(plainCheck(two, '接触比大于 2', { metric: '接触比', value: 2 })).toContain('没有单位');
   expect(plainCheck('Gear ratio\nmax load 5', '最大载荷为 5')).toContain('有数值没有单位');
   expect(plainCheck('The contact ratios vary. The load is 5 here.', '载荷为 5')).toContain('有数值没有单位');
+});
+it.each<[string, string, string, object?]>([
+  ['单位留空，旁边只是提到效率', 'Efficiency drops when the load exceeds 5.', '载荷超过 5 时效率下降', { metric: '载荷', value: 5 }],
+  ['factors 作“因素”讲', 'Several factors limit the pressure to 5 here.', '压力不超过 5'],
+  ['复数的效率说的是别的数', 'Efficiencies fall as speeds exceed 5 here.', '速度超过 5 时效率下降'],
+  ['长表头的下一行', 'Contact ratio   Face width   Speed\nmax load 5', '最大载荷为 5'],
+  ['编号只在别的数里出现', 'By eq. (53), the shaft is 54 mm long.', '按式(54)，轴长 54 mm'],
+  ['编号只对上一半', 'Use eq. (5-3) here.', '按式(3)计算'],
+  ['函数名写错', 'The radius is r_c=1.1 A sin ψ here.', '半径为 r_c=1.1 A cos ψ'],
+  ['自变量写错', 'The radius is r_c=1.1 A sin ψ here.', '半径为 r_c=1.1 A sin φ'],
+  ['后一个因子写错', 'The width is b=2.25 m_n cos β here.', '宽度为 b=2.25 m_n sin β'],
+  ['丢了公式里的符号', 'For this gear ratio the depth is h=2.25 m_n here.', '齿高为 2.25'],
+  ['旁边有比值，符号仍须相同', 'For this gear ratio the radius is r_c=1.1 A sin ψ here.', '半径为 r_c=1.1 B sin ψ'],
+  ['括注的不是英制', 'Harden to 1.2 mm (60 HRC) here.', '淬硬层 1.2 mm（60 HRC）'],
+  ['括注的是另一种量', 'It runs at 900 rpm (75 kW) here.', '转速为 900 rpm（75 kW）'],
+  ['括注配到公差上', 'Hold the oil at 149 ± 5 °C (300 °F) here.', '油温允许偏差 5 °C（300 °F）'],
+])('放宽以后仍要拦下：%s', (_, quote, statement, more = {}) => {
+  expect(plainCheck(quote, statement, more)).not.toBe('');
+});
+it('引文截到公式符号以前的不通过', () => {
+  expect(plainCheck('x', '齿高为 2.25', { quotes: [{ page: 1, text: 'the depth is h=2.25' }] }, 'en', 'For this gear ratio the depth is h=2.25 m_n here.')).toContain('中间截断');
+});
+it.each<[string, string, string, object?]>([
+  ['带公差的，括注配标称值', 'Hold the oil at 149 ± 5 °C (300 °F) here.', '油温保持在 149 °C（300 °F）'],
+  ['equation 后面换行的是数值', 'The wear limit is not given by the equation\n0.2 mm is the maximum.', '磨损不超过 0.2 mm', { metric: '磨损', value: 0.2, unit: 'mm' }],
+  ['下标加了花括号', 'The depth is h=2.25 m_n here.', '齿高为 h=2.25 m_{n}'],
+  ['原文丢了下标标记', 'The depth is h=2.25 m n here.', '齿高为 h=2.25 m_n'],
+  ['公式行末尾标的编号', 'r_c=1.1 A sin ψ (56)\nis the radius.', '半径按式(56)确定'],
+  ['扭矩括注', 'Tighten to 35 N·m (26 ft·lbf) here.', '拧紧到 35 N·m（26 ft·lbf）'],
+])('写法不同的照常通过：%s', (_, quote, statement, more = {}) => {
+  expect(plainCheck(quote, statement, more)).toBe('');
 });
 it('公式编号不当作数值；所引的页里没有的编号不通过', () => {
   const quote = 'The factor enters the denominator of the stress equation (eq. (53)).';

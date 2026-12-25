@@ -15,7 +15,7 @@ export interface Measure {
   needs: number;
   /** 后面跟着“次”“个”等，是个数或编号 */
   counted: boolean;
-  /** 是公式里的系数，后面乘的是这个符号，不是单位 */
+  /** 是公式里的系数，后面乘的是这一项符号，不是单位 */
   symbol?: string;
   /** 分不清是多少的原因 */
   unclear?: string;
@@ -120,11 +120,17 @@ function read(token: string, style: DecimalStyle): { digits: string } | { unclea
 }
 
 const EQUATION = String.raw`\(\d+(?:[.-]\d+)*[a-z]?\)`;
-/** 公式编号：式(53)、equation (53)、eqs. (53) and (54) */
-const EQUATIONS = new RegExp(`(?:式|方程|(?<![A-Za-z])(?:Eqs?\\.?|Equations?|Formula[es]?|Gl\\.|Gleichung(?:en)?))\\s*${EQUATION}(?:\\s*(?:[-,、和与及至到]|and|or|to|und|bis)\\s*${EQUATION})*|(?<![A-Za-z])Equations?\\s+\\d+(?:[.-]\\d+)*(?![\\d.]*\\d)`, 'gi');
+/** 公式编号：式(53)、equation (53)、eqs. (53) and (54)。不带括号的只认同一行、后面不跟单位的整数 */
+const EQUATIONS = new RegExp(
+  `(?:式|方程|(?<![A-Za-z])(?:Eqs?\\.?|Equations?|Formula[es]?|Gl\\.|Gleichung(?:en)?))\\s*${EQUATION}(?:\\s*(?:[-,、和与及至到]|and|or|to|und|bis)\\s*${EQUATION})*`
+  + `|(?<![A-Za-z])Equations?[ \\t]+\\d+(?![\\d.,]*\\d)(?!\\s*(?:${[...listed, ...OTHERS].map((u) => u.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|')})(?![A-Za-z]))`, 'gi');
+/** 写在公式那一行末尾的编号：r_c=1.1 A sin ψ (56) */
+const NUMBERED = new RegExp(`[=≤≥<>≈][^\\n]*(${EQUATION})[ \\t]*$`, 'gm');
+const numbersIn = (all: string[]) => all.flatMap((s) => [...s.matchAll(/\d+(?:[.-]\d+)*[a-z]?/gi)].map((n) => n[0].toLowerCase()));
 /** 文字里提到的公式编号 */
-export const equationNumbers = (source: string): string[] =>
-  [...normalize(source).text.matchAll(EQUATIONS)].flatMap((m) => [...m[0].matchAll(/\d+(?:[.-]\d+)*[a-z]?/gi)].map((n) => n[0]));
+export const equationNumbers = (source: string): string[] => numbersIn([...normalize(source).text.matchAll(EQUATIONS)].map((m) => m[0]));
+/** 原文里有的公式编号，包括公式行末尾标的 */
+export const knownEquations = (source: string): Set<string> => new Set([...equationNumbers(source), ...numbersIn([...normalize(source).text.matchAll(NUMBERED)].map((m) => m[1]!))]);
 
 /** 标准号、图表号、章节号、公式编号和日期，不是数量 */
 const CODES = [
@@ -151,12 +157,26 @@ const HYPHEN_INCH = /^(?:\s?[·*×]\s?|-)(in)(?![A-Za-z\d^])/;
 const INCH_FIRST = /^(?:\s?[·*×]\s?|-)(lbf?|oz)(?![A-Za-z\d^])/;
 /** 分开写的负指数或除号：m s^-1、N m/rad */
 const DIVIDED = new RegExp(`^(?:[ \\u202f]?[·*]?[ \\u202f]?(${LATIN}+)\\^-(\\d)|/(${LATIN}+(?:\\^?\\d)?))(?![A-Za-z\\d])`);
-/** 数后面乘的是公式里的符号：带下标的（2.25 m_n），或等号后面、三角和对数函数前面的单个字母（=1.1 A sin ψ） */
-function symbolAt(text: string, at: number, start: number): string | undefined {
-  const named = /^[A-Za-zμΩ]{1,2}_(?:\{[^}\n]{1,8}\}|\w{1,4})/.exec(text.slice(start, start + 20));
-  if (named) return named[0];
-  const single = /^([A-Za-z])\s*(?:sin|cos|tan|cot|log|ln|exp)(?![a-z])/.exec(text.slice(start, start + 20));
-  return single && !listed.has(single[1]!) && /[=≤≥<>≈][^;。；\n]*$/.test(text.slice(Math.max(0, at - 60), at)) ? single[1] : undefined;
+const NAME = String.raw`[A-Za-zμΩα-ωΑ-Ω]{1,2}_(?:\{[^{}\n]{1,8}\}|[A-Za-z\d]{1,4})`;
+const LETTER = String.raw`[A-Za-zμΩα-ωΑ-Ω](?![A-Za-zα-ω_])`;
+const CALL = String.raw`(?:sin|cos|tan|cot|log|ln|exp)(?![a-z])(?:\^-?\d)?(?:\s*\(?\s*(?:${NAME}|${LETTER})\s*\)?)?`;
+/** 公式里乘在一起的一整项：A sin ψ、m_n cos β */
+const TERM = new RegExp(`^(?:${NAME}|${LETTER})(?:\\^-?\\d)?(?:[ \\t]*[·*/]?[ \\t]*(?:${CALL}|${NAME}|${LETTER})(?:\\^-?\\d)?)*`);
+const SYMBOL = new RegExp(`^${NAME}`);
+const CALLED = /^([A-Za-z])\s*(?:sin|cos|tan|cot|log|ln|exp)(?![a-z])/;
+/** 数后面乘的是公式里的符号：带下标的（2.25 m_n），或等号后面、三角和对数函数前面的单个字母（=1.1 A sin ψ）。返回整项 */
+function termAt(text: string, at: number, start: number): string | undefined {
+  const rest = text.slice(start, start + 80);
+  const single = CALLED.exec(rest);
+  if (!SYMBOL.test(rest) && !(single && !listed.has(single[1]!) && /[=≤≥<>≈][^;。；\n]*$/.test(text.slice(Math.max(0, at - 60), at)))) return undefined;
+  return TERM.exec(rest)?.[0].trimEnd();
+}
+/** 只是空格、括号和乘号写法不同的算同一项 */
+const sameTerm = (term: string) => term.replace(/[\s{}()·*]/g, '');
+/** 原文提取时丢了下标标记的：结论写 2.25 m_n，原文是 2.25 m n */
+export function lostSubscript(symbol: string, source: string): boolean {
+  const [, name, sub] = /^([^_]+)_([^_]+)$/.exec(symbol) ?? [];
+  return Boolean(name && sub) && new RegExp(`^[+-]?[\\d.,]+\\s*${name}\\s?${sub}(?![A-Za-z\\d])`).test(normalize(source).text);
 }
 
 /** 单位后面还连着别的单位时，合起来才是完整的单位；不在表内的照实写出，不能只取前一半 */
@@ -253,8 +273,8 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     const gap = /^(?:[ \t]*\n[ \t]*|[ \t\u202f]{0,2})/.exec(text.slice(end))![0];
     const start = end + gap.length;
     const chinese = [...Object.keys(UNIT_ALIASES).filter((u) => /\p{Script=Han}/u.test(u)), ...CHINESE].sort((a, b) => b.length - a.length).find((u) => text.startsWith(u, start));
-    const symbol = chinese || gap.includes('\n') ? undefined : symbolAt(text, i, start);
-    let token = symbol ? undefined : chinese ?? stickAt(TOKEN, start)?.[0];
+    const term = chinese || gap.includes('\n') ? undefined : termAt(text, i, start);
+    let token = term ? undefined : chinese ?? stickAt(TOKEN, start)?.[0];
     if (token && !chinese && !unitOf(token).sure) {
       // “5 mm.The next” 这样少了空格的，取前面认得的一段
       const cut = token.split('.')[0]!;
@@ -280,9 +300,10 @@ export function measures(source: string, { style = 'point', own = false }: Optio
         }
       }
     }
+    if (term) end = start + term.length;
     // “温度 - 20 degC” 里的横线可能是负号
     if (!negative && unit === 'degC' && /(?:^|[^\d\s)%])\s*-\s+$/.test(text.slice(Math.max(done, i - 6), i))) unclear ??= '分不清前面的横线是不是负号';
-    found.push({ value: Number(`${negative ? '-' : ''}${digits}`), unit, at, digits: digitsEnd, end, needs: end, counted: unit === '1' && COUNTED.test(text.slice(end)), ...(symbol ? { symbol } : {}), ...(unclear ? { unclear } : {}) });
+    found.push({ value: Number(`${negative ? '-' : ''}${digits}`), unit, at, digits: digitsEnd, end, needs: end, counted: unit === '1' && COUNTED.test(text.slice(end)), ...(term ? { symbol: sameTerm(term) } : {}), ...(unclear ? { unclear } : {}) });
     i = done = Math.max(end, i + 1);
   }
   let joined = false;
@@ -297,21 +318,31 @@ export function measures(source: string, { style = 'point', own = false }: Optio
   return found.map(({ digits, ...f }) => ({ ...f, text: text.slice(f.at, f.end), at: from[f.at]!, end: to[f.end - 1]!, needs: to[f.needs - 1]! }));
 }
 
+/** 公制与英制的对应单位，只认这些配对 */
+const LENGTHS = ['in', 'inch', 'inches', 'ft', 'mil', 'mils', 'thou'];
+const TORQUES = ['ft·lbf', 'ft·lb', 'lbf·ft', 'lb·ft', 'in·lbf', 'in·lb', 'lbf·in', 'lb·in', 'in·oz', 'oz·in'];
+const IMPERIAL: Record<string, string[]> = {
+  degC: ['°F', 'F'], mm: LENGTHS, um: LENGTHS, m: LENGTHS, mm2: ['in2'], mm3: ['in3'], MPa: ['psi', 'ksi'], GPa: ['psi', 'ksi'], N: ['lbf', 'lb', 'lbs'], kN: ['lbf', 'lb', 'lbs'],
+  'N·m': TORQUES, 'N·mm': TORQUES, 'N/mm': ['lbf/in', 'lb/in'], g: ['oz', 'lb', 'lbs'], kg: ['oz', 'lb', 'lbs'], W: ['hp'], 'm/s': ['ft/s', 'ft/min', 'mph'],
+};
 /** 公制后面括注的英制，如 121 °C (250 °F)、71 到 149 °C（160 到 300 °F）。原文先写英制的也算一对 */
 export interface Gloss { metric: Measure[]; other: Measure[] }
 export function glosses(source: string, all: Measure[]): Gloss[] {
-  const blank = (from: number, to: number) => !source.slice(from, to).trim();
-  const linked = (run: Measure[]) => run.every((m, i) => !i || [JOINED, LISTED].some((r) => r.test(normalize(source.slice(run[i - 1]!.end, m.at)).text)));
+  const between = (a: Measure, b: Measure) => normalize(source.slice(a.end, b.at)).text;
+  const linked = (a: Measure, b: Measure) => a.unit === b.unit && (JOINED.test(between(a, b)) || LISTED.test(between(a, b)));
   return [...source.matchAll(/[(（]([^()（）]*)[)）]/g)].flatMap((m) => {
     const [open, close] = [m.index + 1, m.index + m[0].length - 1];
     const inside = all.filter((x) => x.at >= open && x.end <= close);
-    const before = all.filter((x) => x.end <= m.index).slice(-inside.length);
-    const [first, last, near] = [inside[0], inside.at(-1), before.at(-1)];
-    if (!first || !last || !near || before.length !== inside.length || !blank(open, first.at) || !/^\s*\.?\s*$/.test(source.slice(last.end, close)) || !blank(near.end, m.index)) return [];
-    if (!linked(inside) || !linked(before) || [...inside, ...before].some((x) => x.unclear || x.unit === '1')) return [];
-    const metric = [before, inside].find((run) => run.every((x) => isListed(x.unit)));
-    const other = [before, inside].find((run) => run.every((x) => !isListed(x.unit)));
-    return metric && other ? [{ metric, other }] : [];
+    if (!inside.length || source.slice(open, inside[0]!.at).trim() || !/^\s*\.?\s*$/.test(source.slice(inside.at(-1)!.end, close)) || inside.some((x, i) => i > 0 && !linked(inside[i - 1]!, x))) return [];
+    let at = all.findLastIndex((x) => x.end <= m.index);
+    if (at < 0 || source.slice(all[at]!.end, m.index).trim()) return [];
+    let before = [all[at]!];
+    while (at > 0 && linked(all[at - 1]!, before[0]!)) before.unshift(all[--at]!);
+    // 带公差的，括注的是标称值
+    if (inside.length === 1 && before.length === 2 && /^\s*(?:±|\+\/-)\s*$/.test(between(before[0]!, before[1]!))) before = [before[0]!];
+    if (before.length !== inside.length || [...inside, ...before].some((x) => x.unclear)) return [];
+    const [near, far] = [before[0]!.unit, inside[0]!.unit].map(plain) as [string, string];
+    return IMPERIAL[near]?.includes(far) ? [{ metric: before, other: inside }] : IMPERIAL[far]?.includes(near) ? [{ metric: inside, other: before }] : [];
   });
 }
 
@@ -332,17 +363,16 @@ export function decimalStyle(page: string, language?: string | null, elsewhere =
 }
 
 /** 原文里没有单位、本来就没有量纲的说法 */
-const DIMENSIONLESS = /比(?!较|如|起)|系数|係数|因数|因子|倍|齿数|歯数|个数|件数|次数|圈数|级数|效率|\b(?:ratios?|coefficients?|factors?|efficienc(?:y|ies)|number of|times|teeth)\b/iu;
-/** 一句话排成两行的接起来：上一行以介词、系动词或等号结尾，或够长而下一行以小写字母开头。短行多半是表格 */
-const unwrap = (s: string) => s.replace(/(?<=(?:(?<![A-Za-z])(?:of|is|are|was|were|be|to|than|from|between|and|or|about|by)|=)[ \t]*)\n/gi, ' ').replace(/(?<=[^\n]{25})\n(?=[a-z])/g, ' ');
+const DIMENSIONLESS = /比(?!较|如|起)|系数|係数|因数|因子|倍|齿数|歯数|个数|件数|次数|圈数|级数|效率|\b(?:ratio|coefficient|factor|efficiency|number of|times|teeth)\b/iu;
+/** 复数也常作“因素”讲，换行的又可能是表格，所以只认紧接着数值的：contact ratios of 1.2 to 1.6、ratio greater\nthan 2 */
+const RATIO_OF = /\b(?:ratios?|coefficients?|factors?|efficienc(?:y|ies)) (?:(?:is|are|was|were) )?(?:of|is|are|from|between|above|below|over|under|up to|at least|equal to|exceeding|(?:greater|less|higher|lower|larger|smaller) than) (?:[\d.,]+ ?(?:to|and|or|-|~) ?)?$/i;
 /** 在这个数旁边写明了它是比值、系数或个数；只看同一个分句 */
-export function isDimensionless(value: number, original: string, options: Options): boolean {
-  const source = unwrap(original);
+export function isDimensionless(value: number, source: string, options: Options): boolean {
   return measures(source, options).some((q) => {
-    if (q.value !== value || q.unit !== '1' || q.unclear) return false;
+    if (q.value !== value || q.unit !== '1' || q.unclear || q.symbol) return false;
     if (q.counted) return true;
     const before = source.slice(Math.max(0, q.at - 60), q.at).split(/[;。；,，\n]|\.\s/).at(-1)!;
     const after = source.slice(q.end, q.end + 20).split(/[;。；,，\n]|\.\s/)[0]!;
-    return DIMENSIONLESS.test(before) || DIMENSIONLESS.test(after);
+    return DIMENSIONLESS.test(before) || DIMENSIONLESS.test(after) || RATIO_OF.test(normalize(source.slice(Math.max(0, q.at - 60), q.at)).text.replace(/\s+/g, ' '));
   });
 }
