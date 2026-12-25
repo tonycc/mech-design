@@ -159,6 +159,9 @@ function extendUnit(token: string, after: string): { token: string; length: numb
   return length ? { token: whole, length } : undefined;
 }
 
+/** 归一后只有一个字符、换行后仍认得准的写法。second 也是“第二”，sec. 也是“节”；“% Elongation” 是下一行的名称 */
+const WRAPPED = /^(?:%(?!\s*[A-Z])|(?:percent|hours?|hrs?|seconds)(?![A-Za-z])|小时)/;
+
 /** 连接两个数的写法：范围、公差和并列；后一个数写了单位，前一个是同样的单位 */
 const JOINED = /^\s*(?:[-~〜±、]|\+\/-|(?:,\s*)?(?:to|and|or|through|bis|und|oder|à|et|ou)(?![A-Za-z])|[至到和与或及])\s*$/iu;
 /** 并列时前面几个之间的逗号；单独的逗号隔开的可能是两件事 */
@@ -246,7 +249,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       if (!sure && glued && upper) { i = done = start + /^\w*(?:[-./]\w+)*/.exec(text.slice(start))![0].length; continue; }
       // 后面还有字的 in 是介词
       const preposition = token === 'in' && /^\s+[A-Za-z]/.test(text.slice(start + 2));
-      const isUnit = wrapped ? listed.has(name) && name.length > 1
+      const isUnit = wrapped ? listed.has(name) && (name.length > 1 || WRAPPED.test(text.slice(start)))
         : sure || (token === 'in' && !preposition) || /^[′″'"]/.test(token) && glued || (!/^[′″'"]/.test(token) && (glued || (own && !/^[A-Z][A-Z\d-]+$/.test(token))));
       if (isUnit) {
         unit = name;
