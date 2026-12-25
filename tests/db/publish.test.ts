@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
 import { approveKnowledge, correctKnowledge, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, resolveTerm, reviewer, runNext } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
@@ -184,10 +184,11 @@ it('三种改动一起发布，同时生效，版本加一；账号、报错、�
 describe('有一项不行就全部不发布，并指明是哪一项；撤回后其余的能发布', () => {
   it('更正所依据的内容变了', async () => {
     await ok(correct());
+    await ok(approve());
     await ok(merge());
     swap(BASICS, OLD, '别人改的');
     const message = await refusedToPublish(`更正“${OLD}”（${FAILURE}）：更正以后，记录里的内容又变了`);
-    expect(message).not.toContain('圆锥销尖');
+    expect(message).not.toMatch(/圆锥销尖|审定/);
     await ok(call(LEAD, 'DELETE', `changes/${(await list()).changes[0]!.id}`));
     expect((await publish()).status).toBe(200);
     expect([(await known(FAILURE)).statement, (await reports())[0]!.status]).toEqual(['别人改的', 'open']);
@@ -217,12 +218,10 @@ describe('有一项不行就全部不发布，并指明是哪一项；撤回后�
     await refusedToPublish(/又有新的疑问.*引文没有限定圆锥/);
   });
   it('重做后通不过检查的，指明从哪一项起不合格、错在哪里', async () => {
-    await ok(correct());
     await ok(merge('pin_cap', null));
     await ok(merge());
-    // 提出以后，别的用语占用了同一个叫法
-    swap(SCHEMA, 'name: "两片页板", synonyms: ["两片合页板"]', 'name: "两片页板", synonyms: ["两片合页板"], short_name: "销尖"');
-    copy.edit(SCHEMA, (d) => { d.structure_terms.find((t: any) => t.id === 'pin_joins_leaves').name = '圆锥销'; });
+    await ok(correct());
+    // 前两项合格，最后一项能重做，但结论是空的
     await db.update(c.recordChanges).set({ payload: { statement: '', hash: '000000000000', reports: [1] } }).where(eq(c.recordChanges.kind, 'correction'));
     const message = await refusedToPublish(new RegExp(`更正“${OLD}”（${FAILURE}）：改动后有 \\d+ 处不合格：\\n${BASICS}`));
     expect(message).not.toContain('用语“');
@@ -331,6 +330,28 @@ describe('更正与审定的先后', () => {
     expect((await call(LEAD, 'DELETE', `changes/${term}`)).status).toBe(404);
     expect((await get('terms', 'terms')).candidates.map((x) => x.id)).toEqual(['conical_pin_tip', 'pin_cap']);
     expect(await portal()).toEqual(before);
+  });
+  it('再次更正时，原来的更正恰好被撤回的，不存', async () => {
+    await ok(correct());
+    const { id } = (await list()).changes[0]!;
+    await ok(call('engineer', 'POST', 'reports', { targetId: FAILURE, description: '示例' }));
+    const report = (await get('reportsToHandle', 'reports/handling')).reports[0]!;
+    const original = db.transaction.bind(db);
+    let withdrawn = false;
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
+      if (!withdrawn && !config) {
+        withdrawn = true;
+        await withdrawChange(db, id);
+      }
+      return original(run, config);
+    });
+    try {
+      const input = { statement: NEW, conditions: '新条件', contentHash: report.target!.pending!.contentHash, note: '示例' };
+      await expect(correctKnowledge({ db, root: copy.root }, report.id, input, { by: '示例', on: TODAY })).rejects.toThrow('原来的更正刚刚撤回');
+    } finally {
+      spy.mockRestore();
+    }
+    expect([(await list()).changes, (await reports()).map((r) => r.status)]).toEqual([[], ['open', 'open']]);
   });
   it('已经发布的不能撤回', async () => {
     await ok(merge());

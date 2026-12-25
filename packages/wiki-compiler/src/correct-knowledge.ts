@@ -150,7 +150,7 @@ export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportI
     const change = { kind: 'correction' as const, target: targetId, title: record.statement, payload: { ...texts, hash: knowledgeHash(library, corrected(record, texts)), reports: [reportId] }, baseHash: hash, ...handler };
     mustApply(library, [change]);
     return db.transaction(async (tx) => {
-      const voided = await saveCorrection(tx, change);
+      const voided = await saveCorrection(tx, change, correction?.id);
       // 别人刚刚处理了这条报错时抛错，更正也不存
       return (await closeReport(tx, reportId, 'corrected_pending', input.note, handler)) && { voided };
     });

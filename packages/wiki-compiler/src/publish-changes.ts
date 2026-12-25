@@ -27,6 +27,8 @@ export function replay(root: string, list: Proposed[]): { changes: Changes; prob
     const problems: { change: Proposed; message: string }[] = [];
     const steps: { change: Proposed; upTo: Changes }[] = [];
     for (const change of list) {
+      // 更正不行的，针对它的审定随它一起撤回，不另列
+      if (change.kind === 'approval' && problems.some((p) => p.change.kind === 'correction' && p.change.target === change.target)) continue;
       try {
         const own = applyOne(copy, readLibrary(copy), change);
         write(copy, own);

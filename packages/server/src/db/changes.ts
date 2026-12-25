@@ -58,9 +58,10 @@ async function insertChange({ by, on, ...change }: NewChange<ChangeKind>, tx: Tx
   if (!rowCount) throw new UserError(`“${change.title}”已经处理过，正等着发布，请刷新页面`);
 }
 
-/** 存下更正，替换同一条以前的更正，并接过它处理的报错；以前的审定不是针对现在的内容，作废。返回是否有审定作废 */
-export async function saveCorrection(tx: Tx, change: NewChange<'correction'>): Promise<boolean> {
+/** 存下更正，替换同一条以前的更正，并接过它处理的报错；以前的审定不是针对现在的内容，作废。correctionId 是更正时所看的更正，期间撤回的不存。返回是否有审定作废 */
+export async function saveCorrection(tx: Tx, change: NewChange<'correction'>, correctionId: number | undefined): Promise<boolean> {
   await lockChanges(tx);
+  if ((await pendingKnowledge(tx, change.target)).correction?.id !== correctionId) throw new UserError('原来的更正刚刚撤回，没有保存。请刷新页面，核对后再更正');
   const replaced = (await tx.delete(recordChanges).where(and(isPending, inArray(recordChanges.kind, ['correction', 'approval']), eq(recordChanges.target, change.target))).returning(fields)) as RecordChange[];
   const reports = replaced.flatMap((c) => (c.kind === 'correction' ? c.payload.reports : []));
   await insertChange({ ...change, payload: { ...change.payload, reports: [...reports, ...change.payload.reports] } }, tx);
