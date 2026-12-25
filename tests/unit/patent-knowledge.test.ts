@@ -54,7 +54,7 @@ describe('去掉一个要件后各国的结果', () => {
     });
     const first = () => results('tapered_pin_end')[0];
     for (const quote of [
-      'the pin is tapered or pressed', 'at least one\nof a tapered pin and a pressed pin', 'one of a taper and a press fit', 'an end selected from the group consisting of a taper and a press fit', '带锥度或者压入的销轴', '锥度、压入中的任一种', '锥度和压入中的至少一个', 'テーパまたは圧入', 'テーパ又は圧入', 'テーパ若しくは圧入',
+      'the pin is tapered or pressed', 'at least one\nof a tapered pin and a pressed pin', 'one of a taper and a press fit', 'one of the group consisting of a taper and a press fit', 'one of the following: a taper, a press fit', 'one of the screw and the rivet', 'one of the screws and rivets', 'an end selected from the group consisting of a taper and a press fit', '带锥度或者压入的销轴', '锥度、压入中的任一种', '锥度和压入中的至少一个', 'テーパまたは圧入', 'テーパ又は圧入', 'テーパ若しくは圧入',
       'テーパと圧入の少なくとも１つ', '테이퍼 또는 압입', '테이퍼 및 압입 중 적어도 하나', 'verjüngt oder eingepresst', 'conique ou emmanché',
     ]) {
       us(quote);
@@ -69,6 +69,9 @@ describe('去掉一个要件后各国的结果', () => {
       us(quote);
       expect([quote, first()]).toEqual([quote, 'US1 has']);
     }
+    // 两种可能拆成了相邻的两个要件
+    us('the pin having a tapered end', ['or a pressed end']);
+    expect(first()).toBe('US1 unknown');
     us('the pin is tapered or pressed', ['the tapered pin']);
     expect(first()).toBe('US1 has');
     expect(compared('tapered_pin_end').quotes.map((q) => q.text)).toContain('the tapered pin');

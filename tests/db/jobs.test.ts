@@ -471,6 +471,17 @@ it('查找家族新成员：自动抓取、发布并拆解', async () => {
   expect([record('CN202310000009.9').parse_state, await published('CN202310000009.9')]).toEqual(['elements_done', 'elements_done']);
 });
 
+it('记录文件写坏时抓取任务标为失败并说明，不停在运行中', async () => {
+  const file = `${DOMAIN}/records/knowledge/basics.yaml`;
+  copy.write(file, 'knowledge: [');
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  expect(await fetchNow(options(), 'US10000001B2', placed).then((r) => r.state, (e: Error) => e.message)).toMatch(/failed|不合格|basics\.yaml/);
+  await enqueueFetch(db, 'US10000001B2', placed);
+  expect(await runNext(options())).toMatchObject({ state: 'failed' });
+  quiet.mockRestore();
+  expect((await only()).state).toBe('failed');
+});
+
 describe('发布后提炼设计知识', () => {
   const extractions = () => db.$count(c.ingestJobs, eq(c.ingestJobs.kind, 'knowledge'));
   const splitAgain = (id: string) => reviewer({ db, root: copy.root, runsJobs: true }).splitAgain(id, patentHash(readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === id)!), { by: '测试账号', on: '2026-12-20' });

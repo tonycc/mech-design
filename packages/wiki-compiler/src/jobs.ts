@@ -43,7 +43,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   let step = job.step;
   let { targets } = job;
   /** 这次开始以前就有的家族。续跑时分不出来，看有没有发布过 */
-  const before = new Set(resumed ? [] : readLibrary(root).families.map((f) => f.record.family_id));
+  let before = new Set<string>();
   /** 这次有拆好的 */
   let extracting = step === 'publish_split';
   let written = resumed || job.kind === 'fetch' || job.kind === 'upload';
@@ -98,6 +98,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     }
     if (step === 'fetch' || step === 'place') {
       let familyId = job.request;
+      if (!resumed) before = new Set(readLibrary(root).families.map((f) => f.record.family_id));
       if (step === 'place') enter('fetch');
       if (job.kind === 'upload') {
         const uploadId = job.place.uploadId;
