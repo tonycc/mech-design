@@ -182,7 +182,7 @@ export const reviewItems = pgTable(
   'review_items',
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-    /** 处理的是哪一条：专利编号、家族编号或设计知识编号；单条结论处理前为空 */
+    /** 处理的是哪一条：专利编号、家族编号或设计知识编号；单条结论处理前为空，或是修改时预定的编号 */
     target: text('target'),
     title: text('title').notNull(),
     /** 为什么要处理 */

@@ -1,5 +1,5 @@
 {
-  "id": "785a2b73-646c-4983-929c-871af86040a7",
+  "id": "b50a5f1c-dd58-4cfd-b0ee-d9c1b3e585df",
   "prevId": "868d2b59-8d98-44c4-a2de-b4010adfd107",
   "version": "7",
   "dialect": "postgresql",
@@ -282,6 +282,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "kind_confirmed": {
+          "name": "kind_confirmed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "refers_to": {
           "name": "refers_to",

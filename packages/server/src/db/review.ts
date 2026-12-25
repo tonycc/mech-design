@@ -82,8 +82,9 @@ export async function logHandled(tx: Pick<Tx, 'insert'>, action: ReviewAction, {
   const [row] = await tx.insert(reviewItems).values({ action, target, title, detail: detail ?? null, handledBy: by, handledOn: on }).returning({ id: reviewItems.id });
   return row!.id;
 }
-/** 这一条有没有处理过 */
-export const wasHandled = async (tx: Pick<Tx, '$count'>, id: number) => (await tx.$count(reviewItems, and(eq(reviewItems.id, id), isNotNull(reviewItems.action)))) > 0;
+/** 这一条是不是已经这样处理了；只看有没有处理过，会把别人的处理当成自己的 */
+export const wasHandled = async (tx: Pick<Tx, '$count'>, id: number, action: ReviewAction, target?: string) =>
+  (await tx.$count(reviewItems, and(eq(reviewItems.id, id), eq(reviewItems.action, action), target === undefined ? undefined : eq(reviewItems.target, target)))) > 0;
 
 /** 单条结论没有通过检查时存下来，等人修改或不收录 */
 export async function holdConclusion(db: Pick<Db, 'insert'>, reason: string, input: ConclusionDraft): Promise<number> {
@@ -91,26 +92,23 @@ export async function holdConclusion(db: Pick<Db, 'insert'>, reason: string, inp
   const [row] = await db.insert(reviewItems).values({ title: draft.record.statement || '没有写明结论', reason, draft }).returning({ id: reviewItems.id });
   return row!.id;
 }
-/** 还没处理的单条结论；处理过的说明原因，没有的返回 null */
-export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promise<{ title: string; draft: ConclusionDraft } | null> {
+/** 还没处理的单条结论；处理过的说明原因，没有的返回 null。recordId 是上次修改时预定的编号 */
+export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promise<{ title: string; draft: ConclusionDraft; recordId: string | null } | null> {
   const [row] = await tx.select().from(reviewItems).where(eq(reviewItems.id, id));
   if (!row?.draft) return null;
   if (row.action) throw new UserError('这一条已经处理过，请刷新页面');
-  return { title: row.title, draft: row.draft };
+  return { title: row.title, draft: row.draft, recordId: row.target };
 }
+/** 写文件以前先存下预定的编号：中途退出时，下次才认得出文件里的那一条 */
+export const reserveRecordId = (db: Pick<Db, 'update'>, id: number, recordId: string) => db.update(reviewItems).set({ target: recordId }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
+/** 预定了还没有用上的编号，别的记录不能占用 */
+export const reservedRecordIds = async (db: Pick<Db, 'select'>) => (await db.select({ id: reviewItems.target }).from(reviewItems).where(and(isNull(reviewItems.action), isNotNull(reviewItems.target)))).map((r) => r.id!);
 /** 同时处理的，只有先到的一个算数 */
-export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited' | 'dropped'; target?: string; title?: string }, { by, on }: Handler): Promise<number> {
+export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited'; target: string; title: string } | { action: 'dropped'; target: null }, { by, on }: Handler): Promise<number> {
   const { rowCount } = await tx.update(reviewItems).set({ ...change, handledBy: by, handledOn: on }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
   if (!rowCount) throw new UserError('这一条已经处理过，请刷新页面');
   return id;
 }
-/** 不收录：只用于还没发布的单条结论，专利不能这样隐藏 */
-export const dropConclusion = (db: Db, id: number, handler: Handler) =>
-  db.transaction(async (tx) => {
-    if (!(await openConclusion(tx, id))) return null;
-    await closeConclusion(tx, id, { action: 'dropped' }, handler);
-    return {};
-  });
 
 const oneAtATime = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:review'))`);
 

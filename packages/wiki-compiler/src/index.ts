@@ -5,6 +5,7 @@ export * from './original-text.ts';
 export * from './patent-page.ts';
 export * from './sync-index.ts';
 export * from './commit-records.ts';
+export * from './content-hash.ts';
 export * from './correct-knowledge.ts';
 export * from './crawler.ts';
 export * from './patent-number.ts';

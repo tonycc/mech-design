@@ -7,7 +7,7 @@ import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } f
 import { type Changes, joinSlots, readGood, rewrite, tryChanges, write } from './family-records.ts';
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
-import { addTerms } from './resolve-term.ts';
+import { addTerms, dropUnusedTerms } from './resolve-term.ts';
 import { type Ask, type Outcome, type Spoil, splitPatent, type Words } from './split-claims.ts';
 
 export interface SplitTools {
@@ -79,7 +79,7 @@ export function storeOutcome(root: string, docId: string, outcome: Outcome, same
     const changes: Changes = new Map();
     const { split_problem: oldProblem, slots_pending: pending, ...stored } = record;
     // 拆成的换掉上一次的结果，核对也随之作废；没有拆成的，上一次的结果照旧保留
-    const { elements_outdated: _old, same_model_review: _same, reviewed_by: _by, reviewed_on: _on, ...fresh } = stored;
+    const { elements_outdated: _old, same_model_review: _same, reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...fresh } = stored;
     const rest = claims ? fresh : stored;
     const kept = problem ?? (claims ? undefined : oldProblem);
     changes.set(where, rewrite(join(root, where), record, {
@@ -90,6 +90,7 @@ export function storeOutcome(root: string, docId: string, outcome: Outcome, same
       domain_slots: slots?.length ? joinSlots(record.domain_slots, { [packageId]: slots }) : record.domain_slots,
     }));
     if (terms.length) addTerms(root, changes, owner, terms);
+    if (claims) dropUnusedTerms(root, library, changes, record, claims);
     return changes;
   };
   let changes = plan(outcome);

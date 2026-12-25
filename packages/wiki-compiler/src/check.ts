@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
+import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
@@ -42,9 +43,11 @@ export function checkLibrary(library: Library): Issue[] {
       uniqueDoc(patent.record.doc_id, patent.where);
       for (const p of patent.record.publications) uniquePublication(p, patent.where);
       checkPatent(library, family, patent, error, warn);
+      const unreviewed = reviewProblem(patent.record, patentHash(patent));
+      if (unreviewed) warn(patent.where, unreviewed);
     }
   }
-  checkKnowledge(library, error);
+  checkKnowledge(library, error, warn);
   return issues;
 }
 
@@ -279,7 +282,7 @@ function checkOriginalText(where: string, record: PatentRecord, text: PatentText
   }
 }
 
-function checkKnowledge(library: Library, error: Report) {
+function checkKnowledge(library: Library, error: Report, warn: Report) {
   const docs = new Map(library.families.flatMap((f) => f.patents).map((p) => [p.record.doc_id, withConfirmedKinds(p.record, p.text)]));
   const references = new Map<string, string>();
   for (const { where, record } of library.references) {
@@ -306,6 +309,8 @@ function checkKnowledge(library: Library, error: Report) {
     if (first !== undefined) error(where, `记录编号 ${record.record_id} 重复，另一处在 ${first}`);
     if (docs.has(record.record_id)) error(where, `记录编号 ${record.record_id} 与专利编号相同，报告错误时分不清是哪一条`);
     seen.set(record.record_id, where);
+    const unreviewed = reviewProblem(record, knowledgeHash(library, record));
+    if (unreviewed) warn(where, `${record.record_id} ${unreviewed}`);
     for (const source of record.sources) {
       const [, id = '', anchor = ''] = /^([^#]+)#([^#]+)$/.exec(source) ?? [];
       if (references.has(id)) continue;

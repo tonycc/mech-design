@@ -2,9 +2,9 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, UserError, withFetchLock } from '@mech-design/server';
+import { type Db, reservedRecordIds, UserError, withFetchLock } from '@mech-design/server';
 import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds } from '@mech-design/shared';
-import { parse, stringify } from 'yaml';
+import { parse, parseDocument, stringify, type YAMLSeq } from 'yaml';
 import { type Changes, readGood, tryChanges, write } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
 import { cleanNumber } from '../patent-number.ts';
@@ -12,10 +12,11 @@ import { importLibrary } from '../sync-index.ts';
 
 const packageDir = (domain: string) => (domain === COMMON ? COMMON : `domains/${domain}`);
 
-export function nextRecordId(library: Library): string {
+/** reserved 是待处理的结论预定的编号 */
+export function nextRecordId(library: Library, reserved: string[]): string {
   let max = 0;
-  for (const { record } of library.knowledge) {
-    const m = /^DK-MAN-(\d+)$/.exec(record.record_id);
+  for (const id of [...library.knowledge.map((k) => k.record.record_id), ...reserved]) {
+    const m = /^DK-MAN-(\d+)$/.exec(id);
     if (m) max = Math.max(max, Number(m[1]));
   }
   return `DK-MAN-${String(max + 1).padStart(3, '0')}`;
@@ -28,6 +29,17 @@ export function appendKnowledge(root: string, domain: string, record: KnowledgeR
   const existing = existsSync(full) ? (parse(readFileSync(full, 'utf8')) as Partial<KnowledgeFile> | null) : null;
   const content = { ...(existing?.references?.length ? { references: existing.references } : {}), knowledge: [...(existing?.knowledge ?? []), record] };
   return new Map([[rel, stringify(content, { lineWidth: 0 })]]);
+}
+
+/** 换掉已有的一条，record 为 null 时删去；其余内容和注释保留。没有别的内容时删去文件 */
+export function replaceKnowledge(root: string, where: string, recordId: string, record: KnowledgeRecord | null): Changes {
+  const doc = parseDocument(readFileSync(join(root, where), 'utf8'));
+  const list = doc.get('knowledge') as YAMLSeq;
+  const index = (doc.toJS() as KnowledgeFile).knowledge.findIndex((k) => k.record_id === recordId);
+  if (record) list.items[index] = doc.createNode(record);
+  else list.delete(index);
+  const empty = !list.items.length && !(doc.toJS() as Partial<KnowledgeFile>).references?.length;
+  return new Map([[where, empty ? null : doc.toString({ lineWidth: 0, flowCollectionPadding: false })]]);
 }
 
 /** 解析并校验手工录入的来源编号与位置 */
@@ -86,7 +98,7 @@ export async function createManualKnowledge(
     }
 
     const source = resolveSource(library, input.sourceRef, input.sourceAnchor);
-    const recordId = nextRecordId(library);
+    const recordId = nextRecordId(library, await reservedRecordIds(db));
     const hasValue = input.value !== undefined && input.value !== null;
 
     const record: KnowledgeRecord = {

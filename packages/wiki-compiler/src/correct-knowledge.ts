@@ -10,7 +10,8 @@ import { eq } from 'drizzle-orm';
 import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
 import { commitRecords, mustPass } from './commit-records.ts';
 import { type Changes, readGood } from './family-records.ts';
-import { importLibrary, knowledgeHash } from './sync-index.ts';
+import { knowledgeHash } from './content-hash.ts';
+import { importLibrary } from './sync-index.ts';
 
 /** 单位的其他写法，按 NFKC 归一以后的样子 */
 const UNIT_ALIASES: Record<string, string> = { 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY' };
@@ -28,6 +29,12 @@ const quantities = (text: string): Quantity[] =>
     text: whole.trim(),
   }));
 
+/** 结论里有与这个单位相同的数，却没有一个等于这个数值时，返回这些数 */
+export function mismatchedValues(statement: string, value: number, unit: string): string[] {
+  const same = quantities(statement).filter((q) => q.unit === unit);
+  return same.some((q) => q.value === value) ? [] : same.map((q) => q.text);
+}
+
 /** 带数值的知识，数值另记一栏，不在这里改。返回新结论里新出现、又与该数值和单位不都相同的数；原来写着的可以保留或删掉 */
 export function conflictingValue({ statement, value, unit }: Pick<KnowledgeRecord, 'statement' | 'value' | 'unit'>, corrected: string): string | undefined {
   if (value === undefined || !unit) return undefined;
@@ -35,7 +42,9 @@ export function conflictingValue({ statement, value, unit }: Pick<KnowledgeRecor
   return quantities(corrected).find((q) => !allowed.some((a) => a.value === q.value && a.unit === q.unit))?.text;
 }
 
-type Edits = Partial<Record<'statement' | 'conditions' | 'reviewed_by', string | null>> & { /** null 表示去掉这一行；原来没有的，写在核对人后面 */ reviewed_on?: string | null };
+/** 没有核对过的不写这两行：改成 null 表示去掉，原来没有的写在核对人后面 */
+const REVIEW_LINES = ['reviewed_on', 'reviewed_hash'] as const;
+type Edits = Partial<Record<'statement' | 'conditions' | 'reviewed_by', string | null>> & Partial<Record<(typeof REVIEW_LINES)[number], string | null>>;
 /** 只替换这一条里改动的几个值，其余文字、排版和注释都不动 */
 export function editKnowledge(source: string, recordId: string, changes: Edits, advice = '请直接修改记录，再选“已转去修改记录”'): string {
   const list = parseDocument(source).get('knowledge');
@@ -45,31 +54,35 @@ export function editKnowledge(source: string, recordId: string, changes: Edits, 
     const node = isMap(record) ? record.get(key, true) : undefined;
     return isScalar(node) && node.range ? node.range : undefined;
   };
-  const { reviewed_on: on, ...values } = changes;
+  const { reviewed_on: _on, reviewed_hash: _hash, ...values } = changes;
   const spots: { from: number; to: number; text: string }[] = [];
   const replace = ([from, to]: readonly number[], value: string | null) => spots.push({ from: from!, to: to!, text: JSON.stringify(value) + (source.slice(from, to).endsWith('\n') ? '\n' : '') });
   for (const [key, value] of Object.entries(values)) {
     const range = rangeOf(key);
     if (range) replace(range, value);
   }
-  const [by, old] = [rangeOf('reviewed_by'), rangeOf('reviewed_on')];
+  const by = rangeOf('reviewed_by');
   const flow = isMap(record) && record.flow;
   const lineEnd = (at: number) => (source.indexOf('\n', at) < 0 ? source.length : source.indexOf('\n', at));
-  if (on && old) replace(old, on);
-  else if (on && by) {
+  const added: string[] = [];
+  for (const key of REVIEW_LINES) {
+    const [value, old] = [changes[key], rangeOf(key)];
+    if (value && old) replace(old, value);
+    else if (value) added.push(`${key}: ${JSON.stringify(value)}`);
+    // 连同前面的逗号或换行一起去掉
+    else if (value === null && old) spots.push({ from: source.lastIndexOf(flow ? ',' : '\n', old[0]), to: flow ? old[1] : lineEnd(old[1]), text: '' });
+  }
+  if (added.length && by) {
     const at = flow ? by[1] : lineEnd(by[1]);
     const start = source.lastIndexOf('\n', by[0]) + 1;
     // 与核对人对齐；核对人写在“- ”后面的，列数相同
     const indent = ' '.repeat(source.slice(start, by[0]).search(/reviewed_by|"reviewed_by"|'reviewed_by'/));
-    spots.push({ from: at, to: at, text: `${flow ? ', ' : `\n${indent}`}reviewed_on: ${JSON.stringify(on)}` });
-  } else if (on === null && old) {
-    // 连同前面的逗号或换行一起去掉
-    spots.push({ from: source.lastIndexOf(flow ? ',' : '\n', old[0]), to: flow ? old[1] : lineEnd(old[1]), text: '' });
+    spots.push({ from: at, to: at, text: added.map((line) => `${flow ? ', ' : `\n${indent}`}${line}`).join('') });
   }
   const expected = parse(source);
   if (index >= 0) {
     Object.assign(expected.knowledge[index], changes);
-    if (on === null) delete expected.knowledge[index].reviewed_on;
+    for (const key of REVIEW_LINES) if (changes[key] === null) delete expected.knowledge[index][key];
   }
   const edited = spots.sort((a, b) => b.from - a.from).reduce((out, { from, to, text }) => out.slice(0, from) + text + out.slice(to), source);
   // 用了锚点等特殊写法时，可能没改成，或连带改了别的记录
@@ -114,6 +127,7 @@ export async function correctKnowledge({ db, root }: { db: Db; root: string }, r
         // 内容变了，以前的核对不再算数
         reviewed_by: null,
         reviewed_on: null,
+        reviewed_hash: null,
       }));
       mustPass(root, changes);
     }

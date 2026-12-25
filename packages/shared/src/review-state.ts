@@ -1,6 +1,6 @@
 // 页面也要用，所以不引入校验库和 node 的模块
 
-/** 核对人和日期齐全才算经人核对；只有其中一项的，仍是“未经人工核对” */
+/** 导入时已去掉不算数的核对：不齐全，或核对后内容改过 */
 export const isReviewed = (x: { reviewedBy: string | null; reviewedOn: string | null }) => Boolean(x.reviewedBy && x.reviewedOn);
 
 /** 会参与程序判定，须由研发负责人审定。平台负责人核对过引文不等于审定，所以不能标为已核对 */

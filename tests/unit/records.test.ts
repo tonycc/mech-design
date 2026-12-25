@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { claimContentHash, claimsHash, textHash } from '@mech-design/shared';
-import { checkLibrary, languageProblem, mentionedClaims, readLibrary } from '@mech-design/wiki-compiler';
+import { claimContentHash, claimsHash, ConclusionDraft, ConclusionEdit, KNOWLEDGE_KINDS, KnowledgeRecord, textHash } from '@mech-design/shared';
+import { checkLibrary, knowledgeHash, languageProblem, mentionedClaims, patentHash, readLibrary } from '@mech-design/wiki-compiler';
 import { stringify } from 'yaml';
 import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
 
@@ -62,6 +62,8 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['保留的上一次拆解重复', US, (d) => { returned(d).independent_claims[1].claim_no = 1; }, '记录写的是 [1, 1]'],
   ['保留的上一次拆解引文有错字', US, (d) => { element(returned(d)).source_clause_quote += ' x'; }, '引文在原文中找不到'],
   ['未拆解却写了核对人', US, (d) => { Object.assign(returned(d), { reviewed_by: '示例', reviewed_on: '2026-12-01' }); }, '只有已拆解的才写核对人和日期'],
+  ['未拆解却写了核对时的校验值', US, (d) => { returned(d).reviewed_hash = '0123456789ab'; }, '只有已拆解的才写核对人和日期'],
+  ['核对时的校验值格式不对', US, (d) => { d.reviewed_hash = 'x'; }, 'reviewed_hash'],
   ['核对日期不是日期', US, (d) => { d.reviewed_on = '昨天'; }, 'reviewed_on'],
   ['设计知识的核对日期不是日期', KNOWLEDGE, (d) => { d.knowledge[0].reviewed_on = '昨天'; }, 'reviewed_on'],
   ['确认了类型却没有改编号清单', US, (d) => { confirmFive(d); d.independent_claim_numbers = [1, 3]; }, '独立权利要求编号应为 [1, 3, 5]'],
@@ -185,6 +187,21 @@ describe('不合格的记录会被拦下', () => {
     // 只有核对人的不报错，页面上仍算没有核对
     copy.edit(US, (d) => { delete d.reviewed_on; });
     expect(errors(copy.root)).toEqual([]);
+  });
+  it('核对后内容改过，或没有校验值的，只提示、不拦下；只改标准用语的不提示', () => {
+    const notes = () => checkLibrary(readLibrary(copy.root)).map((i) => `${i.level} ${i.message}`);
+    const patentOf = () => readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US90000001')!;
+    const signed = { reviewed_by: '示例', reviewed_on: '2026-12-01' };
+    copy.edit(US, (d) => { Object.assign(d, signed); }).edit(KNOWLEDGE, (d) => { Object.assign(d.knowledge[1], signed); });
+    expect(notes()).toEqual([expect.stringMatching(/^warning 写了核对人和日期，没有核对时的校验值/), expect.stringMatching(/^warning DK-DEMO-002 写了核对人和日期，没有核对时的校验值/)]);
+    const library = readLibrary(copy.root);
+    const knowledge = library.knowledge.find((k) => k.record.record_id === 'DK-DEMO-002')!.record;
+    copy.edit(US, (d) => { d.reviewed_hash = patentHash(patentOf()); }).edit(KNOWLEDGE, (d) => { d.knowledge[1].reviewed_hash = knowledgeHash(library, knowledge); });
+    expect(notes()).toEqual([]);
+    copy.edit(US, (d) => { element(d, 0, 1).structure_terms.pop(); });
+    expect(notes()).toEqual([]);
+    copy.edit(US, (d) => { element(d).feature = '改过的说明'; }).edit(KNOWLEDGE, (d) => { d.knowledge[1].conditions = '改过'; });
+    expect(notes()).toEqual([expect.stringMatching(/^warning 核对后内容改过/), expect.stringMatching(/^warning DK-DEMO-002 核对后内容改过/)]);
   });
   it('结构引用另一品类的记录', () => {
     mkdirSync(copy.path('domains/demo-two/records/knowledge'), { recursive: true });
@@ -375,4 +392,25 @@ it('语种不符能认出来，牌号和少量外文不影响', () => {
   expect(languageProblem('ピンはステンレス鋼製である', 'zh-CN')).toBe('不像中文');
   expect(languageProblem('销轴连接两片页板', 'ja')).toBe('不像日文');
   expect(languageProblem('', 'ko')).toBeUndefined();
+});
+
+describe('没有通过检查的单条结论', () => {
+  const base = { statement: '示例结论', credibility: '示例' };
+  /** 表单里填不了、必须由草稿带来的 */
+  const NEEDED: Partial<Record<(typeof KNOWLEDGE_KINDS)[number], object>> = {
+    failure_mode: { applies_to: { component_slots: ['pin_joint'] } },
+    structure: { applies_to: { component_slots: ['pin_joint'] }, structure_terms: { two_leaves: 'yes' } },
+  };
+  it.each(KNOWLEDGE_KINDS)('%s：收下的草稿，填好表单就能写成合格的记录', (kind) => {
+    const { record } = ConclusionDraft.parse({ domain: 'demo-hinge', record: { ...base, kind, ...NEEDED[kind] } });
+    const { requiredMeasure, metric: _m, value: _v, unit: _u, ...form } = ConclusionEdit.parse({ statement: '改好的结论', conditions: '示例', sources: ['US90000001#1'], value: null, ...(kind === 'failure_mode' ? { requiredMeasure: '示例措施' } : {}) });
+    const failure = kind === 'failure_mode' ? { severity: null, required_measure: requiredMeasure } : {};
+    expect(KnowledgeRecord.safeParse({ ...record, ...form, ...failure, record_id: 'DK-MAN-0001', reviewed_by: null }).error).toBeUndefined();
+  });
+  it.each(Object.keys(NEEDED))('%s 缺了表单里填不了的必填项，不收', (kind) => {
+    expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind } }).success).toBe(false);
+  });
+  it('不收严重度', () => {
+    expect(ConclusionDraft.safeParse({ domain: 'demo-hinge', record: { ...base, kind: 'failure_mode', ...NEEDED.failure_mode, severity: 'high' } }).success).toBe(false);
+  });
 });

@@ -261,7 +261,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的要件仍然有效
-      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
+      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
       else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
     }
     files.set(m, join(dir, docId));

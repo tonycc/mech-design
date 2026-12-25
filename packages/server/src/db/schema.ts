@@ -99,6 +99,8 @@ export const patentClaims = pgTable(
     docId: text('doc_id').notNull().references(() => patentDocuments.docId),
     claimNo: integer('claim_no').notNull(),
     kind: text('kind', { enum: CLAIM_KINDS }).notNull(),
+    /** 程序判断不了，类型由人确认 */
+    kindConfirmed: boolean('kind_confirmed').notNull().default(false),
     refersTo: jsonb('refers_to').$type<number[]>().notNull(),
     text: text('text').notNull(),
     elements: jsonb('elements').$type<ClaimElement[]>(),

@@ -93,9 +93,10 @@ export const PatentRecord = z.strictObject({
   split_problem: nonEmpty.optional(),
   /** 已退回，或独立权利要求有变，等着重新拆解；其间 independent_claims 保留上一次的结果，只供对照，不参与比对 */
   elements_outdated: z.literal(true).optional(),
-  /** 经人与原文核对过。两项齐全才算，见 isReviewed；重拆、换文本或改类型时由程序去掉 */
+  /** 经人与原文核对过。reviewed_hash 是所核对内容的校验值，三项齐全且与现在的内容相符才算；重拆、换文本或改类型时由程序去掉 */
   reviewed_by: nonEmpty.optional(),
   reviewed_on: isoDate.optional(),
+  reviewed_hash: z.string().regex(/^[0-9a-f]{12}$/).optional(),
   /** 拆解与复核用的是同一个模型 */
   same_model_review: z.literal(true).optional(),
   /** 标注部位没有完成，须再标一次；确实标不出的不写 */
@@ -149,7 +150,7 @@ export const PatentRecord = z.strictObject({
   if (p.split_problem && p.parse_state !== 'not_split') ctx.addIssue({ code: 'custom', path: ['split_problem'], message: '只有未拆解的才写没有通过的原因' });
   if (p.slots_pending && (p.parse_state === 'not_fetched' || p.parse_state === 'failed')) ctx.addIssue({ code: 'custom', path: ['slots_pending'], message: '没有原文的不标部位待补' });
   if (p.elements_outdated && (p.parse_state !== 'not_split' || !p.independent_claims.length)) ctx.addIssue({ code: 'custom', path: ['elements_outdated'], message: '只有未拆解、保留着上一次结果的才标 elements_outdated' });
-  if ((p.reviewed_by || p.reviewed_on) && p.parse_state !== 'elements_done') ctx.addIssue({ code: 'custom', path: ['reviewed_by'], message: '只有已拆解的才写核对人和日期' });
+  if ((p.reviewed_by || p.reviewed_on || p.reviewed_hash) && p.parse_state !== 'elements_done') ctx.addIssue({ code: 'custom', path: ['reviewed_by'], message: '只有已拆解的才写核对人和日期' });
   if (p.same_model_review && p.parse_state !== 'elements_done' && !p.elements_outdated) ctx.addIssue({ code: 'custom', path: ['same_model_review'], message: '只有已拆解的才标同模型复核' });
 });
 export type PatentRecord = z.infer<typeof PatentRecord>;

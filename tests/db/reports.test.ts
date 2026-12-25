@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
-import { correctKnowledge, importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { correctKnowledge, importLibrary, knowledgeHash, readLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -206,14 +206,16 @@ describe('更正设计知识', () => {
     expect((await get('reports', 'reports'))[0]).toMatchObject({ status: 'corrected', resolutionNote: '已核实', resolvedBy: '测试账号', resolvedOn: TODAY });
   });
   it('核对日期一起清掉；上次写好文件后中断的，再保存一次就发布', async () => {
-    const signed = text().replace(/reviewed_by: null\n$/, 'reviewed_by: "示例核对人"\n    reviewed_on: "2026-12-01"\n');
+    const library = readLibrary(copy.root);
+    const hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === FAILURE)!.record);
+    const signed = text().replace(/reviewed_by: null\n$/, `reviewed_by: "示例核对人"\n    reviewed_on: "2026-12-01"\n    reviewed_hash: "${hash}"\n`);
     copy.write(BASICS, signed);
     await importLibrary(db, readLibrary(copy.root));
     expect(await known(FAILURE)).toMatchObject({ reviewedBy: '示例核对人', reviewedOn: '2026-12-01' });
     const { id } = await report(FAILURE);
     const { knowledge } = (await queue()).reports[0]!.target!;
     // 只有文件写好了，门户还是旧的
-    copy.write(BASICS, text().replace(FAILURE_TEXT, '新结论').replace(/reviewed_by: "示例核对人"\n.*\n$/, 'reviewed_by: null\n'));
+    copy.write(BASICS, text().replace(FAILURE_TEXT, '新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
     expect(await call('platform_lead', 'PUT', `reports/${id}/correction`, { statement: '新结论', conditions: knowledge!.conditions, contentHash: knowledge!.contentHash, note: '示例' })).toEqual({ status: 200, body: {} });
     expect(await known(FAILURE)).toMatchObject({ statement: '新结论', reviewedBy: null, reviewedOn: null });
 
@@ -221,7 +223,7 @@ describe('更正设计知识', () => {
     await importLibrary(db, readLibrary(copy.root));
     const again = await report(FAILURE);
     expect((await correct(again.id, { statement: '又一条新结论' })).status).toBe(200);
-    expect(text()).toBe(signed.replace(FAILURE_TEXT, '又一条新结论').replace(/reviewed_by: "示例核对人"\n.*\n$/, 'reviewed_by: null\n'));
+    expect(text()).toBe(signed.replace(FAILURE_TEXT, '又一条新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
   });
   it('没有改动、结论与数值矛盾、内容刚被改过、不是设计知识时拒绝', async () => {
     const { id } = await report(BASELINE);

@@ -16,7 +16,7 @@ import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
-import { dropConclusion, listReview, placeFamily, refetchPatent } from '../db/review.ts';
+import { listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
@@ -43,6 +43,7 @@ export interface Reviewer {
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => Promise<object | null>;
   markKnowledgeReviewed: (recordId: string, version: string, handler: Handler) => Promise<object | null>;
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => Promise<object | null>;
+  dropConclusion: (id: number, handler: Handler) => Promise<object | null>;
 }
 
 /** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer 和 correctKnowledge 等改动 records/ 并发布，由启动方传入；modelSecret 用来加密大模型的密钥 */
@@ -211,12 +212,12 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       mustRun();
       return placeFamily(db, id(r.params), parse(ChooseSlots, r.body).slots, handler(r));
     });
-    app.post('/api/conclusions/:id/drop', manage, async (r) => found(await dropConclusion(db, parse(RowId, id(r.params)), handler(r))));
     if (reviewer) {
       app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/patents/:id/claim-kinds', manage, async (r) => found(await reviewer.confirmKinds(id(r.params), parse(ConfirmKinds, r.body), handler(r))));
       app.put('/api/knowledge/:id/review', manage, async (r) => found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
+      app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), handler(r))));
       app.put('/api/conclusions/:id', manage, async (r) => found(await reviewer.editConclusion(parse(RowId, id(r.params)), parse(ConclusionEdit, r.body), handler(r))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
