@@ -2,6 +2,7 @@
 
 import { recordHash, type ReportCreate, type ReportStatus, type ReportTarget } from '@mech-design/shared';
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { type Handler, isDisabled } from './overrides.ts';
 import { findRenamed } from './renamed.ts';
@@ -107,19 +108,21 @@ export const listReports = (db: Db) =>
     return rows.map(({ targetType, ...r }) => ({ ...r, targetId: (targetType === 'patent' && renamed.get(r.targetId)) || r.targetId }));
   });
 
-/** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除 */
-export const listReportsToHandle = (db: Db) =>
+/** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除。collection 为 true 时另附待发布的更正，客户数据库没有这张表 */
+export const listReportsToHandle = (db: Db, collection = false) =>
   snapshot(db, async (tx) => {
     const rows = await tx.select({ ...shown, targetType: errorReports.targetType, domainId: errorReports.domainId, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));
     const targets = await findTargets(tx, [...new Set(rows.map((r) => r.targetId))]);
+    const corrections = collection ? (await pendingChanges(tx)).filter((c) => c.kind === 'correction') : [];
     return rows.map(({ targetHash, ...r }) => {
       const target = targets.get(r.targetId);
+      const pending = corrections.find((c) => c.target === target?.id)?.payload;
       return {
         ...r,
         targetId: target?.id ?? r.targetId,
         /** 报告之后内容又改过 */
         changed: r.status === 'open' && target !== undefined && target.hash !== targetHash,
-        target: target ? { label: target.label, disabled: target.disabled, knowledge: target.knowledge } : null,
+        target: target ? { label: target.label, disabled: target.disabled, knowledge: target.knowledge, /** 待发布的更正，再改时以它为准 */ pending: pending && target.knowledge ? { statement: pending.statement ?? target.knowledge.statement, conditions: pending.conditions ?? target.knowledge.conditions, contentHash: pending.hash } : null } : null,
       };
     });
   });

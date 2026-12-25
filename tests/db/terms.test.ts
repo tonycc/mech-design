@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
-import { importLibrary, readLibrary, resolveTerm } from '@mech-design/wiki-compiler';
+import { type Api, buildApp, collectionSchema, connect, type Db, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
+import { importLibrary, publishChanges, readLibrary, resolveTerm } from '@mech-design/wiki-compiler';
 import { write } from '../../packages/wiki-compiler/src/family-records.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
@@ -43,12 +43,13 @@ const US_TERMS = '[pin_joins_leaves, tapered_pin_end]';
 
 beforeEach(async () => {
   copy = new Copy();
+  await db.delete(collectionSchema.recordChanges);
   // 录入：新叫法登记为候选，要件引用它。直接改文字，好核对其余排版不变
   swap(SCHEMA, 'symptom_tags:\n', `${CANDIDATE}symptom_tags:\n`);
   swap(US, US_TERMS, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释');
   await importLibrary(db, readLibrary(copy.root));
   const { root } = copy;
-  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision) => resolveTerm({ db, root }, id, decision) }), db);
+  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')) } }), db);
 });
 afterEach(async () => {
   await app.close();
@@ -60,19 +61,26 @@ const get = async <K extends keyof Api>(_kind: K, path: string, query: Record<st
   expect([r.statusCode, r.json().message]).toEqual([200, undefined]);
   return r.json();
 };
-const decide = async (id: string, into: string | null, sameScope = true) => {
-  const r = await app.inject({ method: 'PUT', url: `/api/terms/${id}`, payload: { into, sameScope } });
+const send = async (method: 'PUT' | 'POST', path: string, payload: object) => {
+  const r = await app.inject({ method, url: `/api/${path}`, payload });
   return { status: r.statusCode, message: r.json().message as string | undefined };
+};
+const propose = (id: string, into: string | null, sameScope = true) => send('PUT', `terms/${id}`, { into, sameScope });
+const publish = async () => send('POST', 'changes/publish', { checksum: (await get('changes', 'changes')).checksum });
+/** 处理并发布 */
+const decide = async (id: string, into: string | null, sameScope = true) => {
+  const proposed = await propose(id, into, sameScope);
+  return proposed.status === 200 ? publish() : proposed;
 };
 const shown = async () => (await get('patent', 'patents/US90000001')).claims.flatMap((c) => c.elements ?? []).flatMap((e) => e.terms);
 const files = () => [SCHEMA, COMMON_TERMS, US].map(text);
-/** 不成功时，文件和门户都不变 */
+/** 不成功时，文件、门户和待发布的改动都不变 */
 const refused = async (id: string, into: string | null, message: string, sameScope = true) => {
-  const before = [files(), await get('terms', 'terms')];
-  const result = await decide(id, into, sameScope);
+  const before = [files(), await get('terms', 'terms'), await get('changes', 'changes')];
+  const result = await propose(id, into, sameScope);
   expect(result.status).toBe(400);
   expect(result.message).toContain(message);
-  expect([files(), await get('terms', 'terms')]).toEqual(before);
+  expect([files(), await get('terms', 'terms'), await get('changes', 'changes')]).toEqual(before);
 };
 
 it('候选用语直接发布：专利照常可查，列表里有它和来源，名称标明候选', async () => {
@@ -184,29 +192,28 @@ it('隔着几层包含也算对方所含的零件，不能并入；跨到别的�
   await refused('conical_pin_tip', 'tapered_pin_end', '所含的零件');
 });
 
-it('记录改好却没能发布，且锁的连接断开时，如实说明；再保存一次就补上', async () => {
-  await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin
-    perform pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid();
-    perform pg_sleep(0.3); raise exception '模拟导入失败'; end $$;
+it('发布失败时文件、门户和待发布的处理都不变；再发布一次就成功', async () => {
+  const before = files();
+  expect((await propose('conical_pin_tip', 'tapered_pin_end')).status).toBe(200);
+  await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
     create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    expect((await decide('conical_pin_tip', 'tapered_pin_end')).message).toContain('记录已改好，但没有发布');
+    expect((await publish()).message).toContain('没有发布成功，记录已还原，改动仍待发布');
   } finally {
     quiet.mockRestore();
     await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
   }
-  expect(text(US)).toContain('tapered_pin_end');
-  expect((await get('terms', 'terms')).candidates).toHaveLength(1);
-  expect(await decide('conical_pin_tip', 'tapered_pin_end')).toEqual({ status: 200, message: undefined });
-  expect((await get('terms', 'terms')).candidates).toEqual([]);
+  expect([files(), await shown()]).toEqual([before, expect.arrayContaining(['圆锥销尖（候选）'])]);
+  expect(await publish()).toEqual({ status: 200, message: undefined });
+  expect(await shown()).toContain('带锥度的销轴端部');
   await refused('conical_pin_tip', 'tapered_pin_end', '已经处理过');
 });
 
-it('上次没能发布，这次选了另一种处理方式时，补发布并说明，不当作成功', async () => {
+it('文件里已经处理过、只是没有发布的，补发布并请人刷新', async () => {
   swap(SCHEMA, ', candidate: true', '');
-  const result = await decide('conical_pin_tip', 'tapered_pin_end');
-  expect([result.status, result.message]).toEqual([400, expect.stringContaining('上次已按另一种方式处理')]);
+  const result = await propose('conical_pin_tip', 'tapered_pin_end');
+  expect([result.status, result.message]).toEqual([400, expect.stringContaining('已经处理过')]);
   expect((await get('terms', 'terms')).candidates).toEqual([]);
   expect(await shown()).toContain('圆锥销尖');
 });

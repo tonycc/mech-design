@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus';
 import { reactive, ref } from 'vue';
 import { type Api, saveApi } from '../lib/api.ts';
 import { REPORT_STATUS } from '../lib/labels.ts';
@@ -6,7 +7,9 @@ import { REPORT_STATUS } from '../lib/labels.ts';
 const props = defineProps<{ report: Api['reportsToHandle']['reports'][number]; canCorrect: boolean }>();
 defineEmits<{ close: [] }>();
 
-const knowledge = props.canCorrect ? props.report.target?.knowledge : null;
+const target = props.canCorrect ? props.report.target : null;
+/** 已有待发布的更正时，接着它改 */
+const knowledge = target?.knowledge ? { ...target.knowledge, ...target.pending } : null;
 const results = [...(knowledge ? ['corrected' as const] : []), 'transferred' as const, 'rejected' as const];
 const form = reactive({ result: null as (typeof results)[number] | null, statement: knowledge?.statement ?? '', conditions: knowledge?.conditions ?? '', note: '' });
 const visible = ref(true);
@@ -31,8 +34,10 @@ async function save() {
   if (Object.keys(errors.value).length) return;
   saving.value = true;
   try {
-    if (correcting) await saveApi('PUT', `reports/${props.report.id}/correction`, { statement, conditions, note, contentHash: knowledge.contentHash });
-    else await saveApi('PUT', `reports/${props.report.id}`, { result, note });
+    if (correcting) {
+      const { voided } = await saveApi<Api['corrected']>('PUT', `reports/${props.report.id}/correction`, { statement, conditions, note, contentHash: knowledge.contentHash });
+      if (voided) ElMessage.warning('这条知识待发布的审定已作废，须由研发负责人重新审定');
+    } else await saveApi('PUT', `reports/${props.report.id}`, { result, note });
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;
@@ -52,6 +57,7 @@ async function save() {
         <ElRadioGroup v-model="form.result" @change="errors = {}"><ElRadio v-for="r in results" :key="r" :value="r">{{ r === 'corrected' ? '更正' : REPORT_STATUS[r] }}</ElRadio></ElRadioGroup>
       </ElFormItem>
       <template v-if="form.result === 'corrected' && knowledge">
+        <ElAlert v-if="report.target?.pending" type="info" :closable="false" title="已有待发布的更正，保存后以这次为准" class="gap" />
         <ElFormItem label="结论" :error="errors.statement"><ElInput v-model="form.statement" type="textarea" :rows="4" maxlength="2000" /></ElFormItem>
         <ElFormItem v-if="knowledge.value !== null" label="数值">{{ knowledge.value }} {{ knowledge.unit === '1' ? '' : knowledge.unit }}</ElFormItem>
         <ElFormItem label="适用条件" :error="errors.conditions"><ElInput v-model="form.conditions" type="textarea" :rows="2" maxlength="2000" /></ElFormItem>

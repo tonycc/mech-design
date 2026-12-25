@@ -37,7 +37,7 @@ const webRoot = mkdtempSync(join(tmpdir(), 'mech-web-'));
 const refuse = () => Promise.reject(new Error('不应调用'));
 /** 打开全部可选功能，免得漏掉路由 */
 const fullApp = (on: Db) => buildApp({
-  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, modelSecret: undefined,
+  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, publisher: { approve: refuse, publish: refuse, withdraw: refuse }, modelSecret: undefined,
 });
 
 beforeAll(async () => {
@@ -96,7 +96,8 @@ const EXPECTED: Record<string, readonly Role[] | 'public'> = {
   'POST /api/patents/:id/customer-checks/:country': ['rd_lead'], 'PUT /api/customer-checks/:id/:country': ['rd_lead'], 'DELETE /api/customer-checks/:id/:country': ['rd_lead'],
   'GET /api/customer-checks/unsettled': ['rd_lead'], 'DELETE /api/customer-checks/unsettled/:id/:country': ['rd_lead'],
   'GET /api/reports': ALL, 'POST /api/reports': ALL, 'GET /api/reports/handling': LEAD, 'PUT /api/reports/:id': LEAD, 'PUT /api/reports/:id/correction': LEAD,
-  'PUT /api/knowledge/:id/state': ['rd_lead'],
+  'PUT /api/knowledge/:id/state': ['rd_lead'], 'GET /api/approvals': ['rd_lead'], 'GET /api/approvals/:id': ['rd_lead'], 'PUT /api/knowledge/:id/approval': ['rd_lead'],
+  'GET /api/changes': LEAD, 'POST /api/changes/publish': LEAD, 'DELETE /api/changes/:id': LEAD,
   'GET /api/accounts': LEAD, 'POST /api/accounts': LEAD, 'PUT /api/accounts/:id/state': LEAD, 'PUT /api/accounts/:id/password': LEAD,
   'GET /api/data-sources': LEAD, 'PUT /api/data-sources/:id': LEAD,
   'GET /api/models': LEAD, 'POST /api/models': LEAD, 'PUT /api/models/:id': LEAD, 'DELETE /api/models/:id': LEAD, 'POST /api/models/:id/test': LEAD,

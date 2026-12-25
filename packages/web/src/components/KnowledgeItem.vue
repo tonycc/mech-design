@@ -2,6 +2,7 @@
 import { isReviewed, requiresApproval } from '@mech-design/shared/review-state';
 import { computed } from 'vue';
 import type { Api } from '../lib/api.ts';
+import ApproveKnowledge from './ApproveKnowledge.vue';
 import DisableKnowledge, { type Disabled } from './DisableKnowledge.vue';
 import KnowledgeReview from './KnowledgeReview.vue';
 import MarkedText from './MarkedText.vue';
@@ -21,7 +22,7 @@ const patentLink = (docId: string, claimNo: number | null) => `/patent/${encodeU
     </p>
     <p v-if="item.literalCheck"><MarkedText :text="item.literalCheck" :words="words" /></p>
     <p v-if="item.requiredMeasure">{{ item.requiredMeasure.startsWith('说明') ? '须' : '须说明：' }}<MarkedText :text="item.requiredMeasure" :words="words" /></p>
-    <p class="muted">{{ item.conditions }}<br />{{ item.credibility }}{{ reviewed ? `；${item.reviewedBy} 已核对 ${item.reviewedOn}` : requiresApproval(item.kind) ? '；研发负责人未审定' : '' }}{{ item.severity ? `，严重度${item.severity}` : '' }}</p>
+    <p class="muted">{{ item.conditions }}<br />{{ item.credibility }}{{ reviewed ? `；${item.reviewedBy} ${requiresApproval(item.kind) ? '已审定' : '已核对'} ${item.reviewedOn}` : requiresApproval(item.kind) ? '；研发负责人未审定' : '' }}{{ item.severity ? `，严重度${item.severity}` : '' }}</p>
     <div class="sources">
       <template v-for="l in item.links" :key="l.label">
         <RouterLink v-if="l.docId" :to="patentLink(l.docId, l.claimNo)">{{ l.label }}</RouterLink>
@@ -29,7 +30,7 @@ const patentLink = (docId: string, claimNo: number | null) => `/patent/${encodeU
       </template>
     </div>
     <slot />
-    <ReportError class="report" :target-id="item.recordId" :label="item.statement"><KnowledgeReview :item="item" /><DisableKnowledge :record-id="item.recordId" :label="item.statement" :disabled="item.disabled" /></ReportError>
+    <ReportError class="report" :target-id="item.recordId" :label="item.statement"><KnowledgeReview :item="item" /><ApproveKnowledge :item="item" /><DisableKnowledge :record-id="item.recordId" :label="item.statement" :disabled="item.disabled" /></ReportError>
   </article>
 </template>
 

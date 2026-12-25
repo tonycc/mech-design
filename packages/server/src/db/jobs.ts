@@ -2,6 +2,7 @@
 
 import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
 import { readReview } from './review.ts';
@@ -220,10 +221,12 @@ export const getTodo = (db: Db, on: string) =>
       ...slots.map((u) => ({ key: `slots-${u.familyId}`, country: null, name: `${u.request} ${u.title}`, reason: u.reason })),
       ...conclusions.map((c) => ({ key: `conclusion-${c.id}`, country: null, name: c.title, reason: c.reason })),
     ];
+    const changes = (await pendingChanges(tx)).map(({ id, kind, target, title }) => ({ id, kind, target, title }));
+    const handled = changes.filter((c) => c.kind === 'term').map((c) => c.target);
     const terms = (await tx.select().from(domainVocabularies).orderBy(asc(domainVocabularies.domainId))).flatMap((v) => {
-      const names = v.structureTerms.filter((t) => t.candidate).map((t) => t.name);
+      const names = v.structureTerms.filter((t) => t.candidate && !handled.includes(t.id)).map((t) => t.name);
       return names.length ? [{ domain: v.domainId, names }] : [];
     });
     const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
-    return { background, jobs, review, terms, statuses, coverage, reports };
+    return { background, jobs, review, terms, statuses, coverage, reports, changes };
   });

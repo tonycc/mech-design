@@ -2,9 +2,10 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Db, reservedRecordIds, UserError, withFetchLock } from '@mech-design/server';
+import { type Db, reservedRecordIds, UserError } from '@mech-design/server';
 import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds } from '@mech-design/shared';
 import { parse, parseDocument, stringify, type YAMLSeq } from 'yaml';
+import { withRecords } from '../commit-records.ts';
 import { type Changes, readGood, tryChanges, write } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
 import { cleanNumber } from '../patent-number.ts';
@@ -84,7 +85,7 @@ export async function createManualKnowledge(
   { db, root }: { db: Db; root: string },
   input: ManualKnowledgeCreate,
 ): Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }> {
-  return withFetchLock(db, async (alive) => {
+  return withRecords({ db, root }, async (alive) => {
     const library = readGood(root);
     const vocabulary = library.vocabularies.get(input.domain);
     if (!vocabulary) throw new UserError(`没有品类 ${input.domain}`);

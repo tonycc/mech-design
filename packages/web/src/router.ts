@@ -11,6 +11,7 @@ import MethodView from './views/MethodView.vue';
 import ModelsView from './views/ModelsView.vue';
 import PatentsView from './views/PatentsView.vue';
 import PatentView from './views/PatentView.vue';
+import PublishView from './views/PublishView.vue';
 import ReviewView from './views/ReviewView.vue';
 import ReportsView from './views/ReportsView.vue';
 import SchedulesView from './views/SchedulesView.vue';
@@ -64,6 +65,7 @@ export const router = createRouter({
     { path: '/review/:tab(handled)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
     { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },
+    { path: '/publish', component: PublishView, meta: { title: '发布更新', nav: 'publish', allow: 'manage' } },
     { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },
     { path: '/:rest(.*)*', redirect: '/' },
   ],
