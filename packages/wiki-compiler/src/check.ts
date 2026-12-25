@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, requiresApproval, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
+import { foldName } from './wiki-files.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
 
@@ -59,9 +60,15 @@ function checkSlots(library: Library, error: Report) {
     if (domains.has(name)) error(packageId, `品类名称“${name}”重复`);
     domains.add(name);
     const seen = new Set<string>();
+    const names = new Map<string, string>();
     for (const slot of componentSlots) {
       if (seen.has(slot.id)) error(packageId, `功能部位 ${slot.id} 重复`);
       if (seen.has(slot.name)) error(packageId, `功能部位的名称“${slot.name}”重复`);
+      const fold = foldName(slot.name);
+      const same = names.get(fold);
+      // 名称用作页面的文件名
+      if (same && same !== slot.name) error(packageId, `功能部位的名称“${slot.name}”与“${same}”只差大小写或写法，请区分开`);
+      names.set(fold, slot.name);
       seen.add(slot.id).add(slot.name);
     }
   }

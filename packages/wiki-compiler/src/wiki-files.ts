@@ -16,11 +16,13 @@ export interface PageRef {
 export const slugOf = ({ kind, packageId, id }: Pick<PageRef, 'kind' | 'packageId' | 'id'>) => wikiSlug(kind, packageId, id);
 const wikiOf = (packageId: string) => `${packageId === COMMON ? COMMON : `domains/${packageId}`}/wiki`;
 
+/** 有的文件系统不分大小写和字符的组合方式，这样算相同的是同一个文件 */
+export const foldName = (s: string) => s.normalize('NFC').toLowerCase();
+
 /** 部位页用中文名作文件名；名称不能作文件名，或不分大小写时与别的部位相同的，改用编号 */
 function slotFiles(slots: { id: string; name: string }[]): Map<string, string> {
-  const fold = (s: string) => s.normalize('NFC').toLowerCase();
-  const taken = slots.flatMap((s) => [...new Set([fold(s.id), fold(s.name)])]);
-  const usable = (name: string) => /^[\p{L}\p{N}][\p{L}\p{N} _（）()·-]{0,59}$/u.test(name) && name === name.trim() && taken.filter((t) => t === fold(name)).length === 1;
+  const taken = slots.flatMap((s) => [...new Set([foldName(s.id), foldName(s.name)])]);
+  const usable = (name: string) => /^[\p{L}\p{N}][\p{L}\p{N} _（）()·-]{0,59}$/u.test(name) && name === name.trim() && taken.filter((t) => t === foldName(name)).length === 1;
   return new Map(slots.map(({ id, name }) => [id, usable(name.normalize('NFC')) ? name.normalize('NFC') : id]));
 }
 

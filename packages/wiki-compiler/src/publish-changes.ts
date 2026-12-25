@@ -9,7 +9,7 @@ import { applyCorrection } from './correct-knowledge.ts';
 import { type Changes, inCopy, readGood, tryChanges, write } from './family-records.ts';
 import { type Issue, type Library, readLibrary } from './library.ts';
 import { applyTerm } from './resolve-term.ts';
-import { importPages } from './sync-index.ts';
+import { importPages, StalePages } from './sync-index.ts';
 import { stalePages } from './weaver-linter.ts';
 
 type Proposed<K extends ChangeKind = ChangeKind> = { [X in K]: Omit<ChangeOf<X>, 'id'> }[K];
@@ -71,13 +71,18 @@ export const publishChanges = ({ db, root }: { db: Db; root: string }, checksum:
     if (stale.length) {
       // 记录可能是刚在文件里改的，让页面也列出来
       await importPages(db, library);
-      throw new UserError(`有 ${stale.length} 个页面已过期，没有发布。请先重新生成：${stale.slice(0, 10).map((p) => p.title).join('、')}${stale.length > 10 ? ' 等' : ''}`);
+      throw new StalePages(stale.map((p) => p.title));
     }
     const { changes, problems } = replay(root, pending);
     if (problems.length) throw new UserError(`没有发布，知识库内容不变。请撤回以下改动，需要的重新提出：\n${problems.map(({ change, message }) => `${APPLY[change.kind].name}“${change.title}”（${change.target}）：${message}`).join('\n')}`);
     const { version } = (await commitRecords({ db, root, alive }, changes, {
+      // 从开头查过到写完文件，其间可能有人保存了记录
+      noStale: true,
       settle: (tx) => releaseChanges(tx, checksum, handler),
       words: { action: '发布', untouched: '记录、门户和待发布的改动都没有变', still: '，改动仍待发布' },
+    }).catch(async (e: unknown) => {
+      if (e instanceof StalePages) await Promise.resolve().then(() => importPages(db, readGood(root))).catch(console.error);
+      throw e;
     }))!;
     return { version };
   });

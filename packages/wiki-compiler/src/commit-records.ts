@@ -1,18 +1,19 @@
 // 改 records/ 都从这里进：先还原上次没有生效的改动，再往下做。人工处理时，写文件、发布和处理结果一起生效，不成功就还原
 
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { BusyError, collectionSchema, type Db, describeError, UserError, withFetchLock } from '@mech-design/server';
 import { eq, sql } from 'drizzle-orm';
 import { checkLibrary } from './check.ts';
 import { type Changes, readGood, tryChanges, write } from './family-records.ts';
 import { readLibrary } from './library.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
-import { importLibrary } from './sync-index.ts';
+import { importLibrary, StalePages } from './sync-index.ts';
 import { pageChanges, withPages } from './weaver-linter.ts';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Place = { db: Db; root: string };
+type Held = Place & { alive: () => void };
 interface Commit<T> {
   /** 在动文件以前做的：记下处理结果、排上任务等。返回 null 表示没有这一条，不再往下做 */
   settle: (tx: Tx) => Promise<T | null>;
@@ -27,14 +28,19 @@ const KEPT = 'private/before-publish';
 /** 文件没能还原，须人处理 */
 class NotRestored extends UserError {}
 
-const contentOf = (root: string, file: string) => (existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : null);
+/** 文件名逐字相同才算有：有的文件系统不分大小写，改名后按旧名也能读到新文件 */
+const contentOf = (root: string, file: string) => {
+  const path = join(root, file);
+  return existsSync(path) && readdirSync(dirname(path)).some((n) => n.normalize('NFC') === basename(file).normalize('NFC')) ? readFileSync(path, 'utf8') : null;
+};
 
-/** 删去空目录，连同因此变空的上级 */
+/** 删去空目录，连同因此变空的上级。只剩访达留下的 .DS_Store 也算空 */
 function removeEmpty(root: string, dir: string): void {
   if (dir === '.') return;
   const path = join(root, dir);
   if (existsSync(path)) {
-    if (readdirSync(path).length) return;
+    if (readdirSync(path).some((n) => n !== '.DS_Store')) return;
+    rmSync(join(path, '.DS_Store'), { force: true });
     rmdirSync(path);
   }
   removeEmpty(root, dirname(dir));
@@ -107,20 +113,9 @@ export function mustPass(root: string, changes: Changes): void {
   if (errors.length) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
 }
 
-/** 单独存下各文件改动前的内容，写到一半中断的由下一次 withRecords 还原 */
-async function journal(db: Db, root: string, changes: Changes): Promise<string> {
-  const files = [...changes].map(([file, after]) => ({ file, before: contentOf(root, file), after }));
-  const [open] = await db.insert(recordsCommits).values({ files }).returning();
-  return open!.token;
-}
-
-/** 写入记录和因此变化的页面，以后再发布。写到一半中断的，下次读取或改动记录前还原。须在 withRecords 里调用，changes 须已通过检查 */
-export async function writeRecords({ db, root, alive }: Place & { alive: () => void }, changes: Changes): Promise<void> {
-  const all = withPages(root, changes);
-  const token = await journal(db, root, all);
-  alive();
-  write(root, all);
-  await db.delete(recordsCommits).where(eq(recordsCommits.token, token));
+/** 写入记录和因此变化的页面，以后再发布；人改过的页面不动，仍为过期。须在 withRecords 里调用，changes 须已通过检查 */
+export async function writeRecords(place: Held, changes: Changes): Promise<void> {
+  await commit(place, changes, { settle: async () => ({}), words: { action: '写入', untouched: '记录没有改动' } }, '写入', async () => {});
 }
 
 /** 重新生成过期的页面并发布，返回有几页 */
@@ -133,32 +128,50 @@ export const rebuildPages = (place: Place): Promise<{ pages: number }> =>
     return { pages: changes.size };
   });
 
-/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起重新生成。还原不了，或不知道有没有生效的，如实说明 */
-export async function commitRecords<T>({ db, root, alive }: Place & { alive: () => void }, changes: Changes, { settle, words }: Commit<T>): Promise<T | null> {
+/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起写入，随后发布。noStale 用于生成版本：写入期间有页面过期的，不发布 */
+export const commitRecords = <T>(place: Held, changes: Changes, options: Commit<T> & { noStale?: boolean; onPublished?: (stale: string[]) => void }): Promise<T | null> =>
+  commit(place, changes, options, '发布', async (tx) => {
+    const { stale } = await importLibrary(tx, readLibrary(place.root), { noStale: options.noStale });
+    options.onPublished?.(stale);
+  });
+
+/** 上次的内容还没有还原，不能再写 */
+export const isBlocked = async (db: Db): Promise<boolean> => (await db.$count(recordsCommits)) > 0;
+
+/**
+ * 写文件，并与 settle、publish 同成同败。各文件改动前的内容另用一个连接先存下，在同一事务里删掉：
+ * 出错的当场还原，进程中断的由下一次 withRecords 还原。事务一直占着 LOCK，抓取锁断开后别的进程也要等它有结果。
+ * 还原不了，或不知道有没有生效的，如实说明
+ */
+async function commit<T>({ db, root, alive }: Held, changes: Changes, { settle, words }: Commit<T>, verb: '发布' | '写入', publish: (tx: Tx) => Promise<void>): Promise<T | null> {
   const { action, untouched, still = '' } = words;
+  let opened = false;
   let written: { result: T } | undefined;
   try {
     const all = withPages(root, changes);
     return await db.transaction(async (tx) => {
       await tx.execute(LOCK);
+      const [left] = await tx.select().from(recordsCommits);
+      if (left) throw new UserError(`没有${verb}：上次没有生效的内容还没有还原（${left.files.map((f) => f.file).join('、')}），请先处理好`);
       const result = await settle(tx);
       if (result === null) return null;
       alive();
-      // 另用一个连接，立即存下
-      const token = await journal(db, root, all);
-      const { rowCount } = await tx.delete(recordsCommits).where(eq(recordsCommits.token, token));
+      opened = true;
+      const files = [...all].map(([file, after]) => ({ file, before: contentOf(root, file), after }));
+      const [open] = await db.insert(recordsCommits).values({ files }).returning();
+      const { rowCount } = await tx.delete(recordsCommits).where(eq(recordsCommits.token, open!.token));
       if (!rowCount) throw new Error('没有记下正在写入的改动');
       alive();
       write(root, all);
       written = { result };
-      await importLibrary(tx, readLibrary(root));
+      alive();
+      await publish(tx);
       return result;
     });
   } catch (e) {
-    // 还没有动文件，或 write 自己已经还原
-    if (!written && e instanceof UserError) throw e;
-    console.error(describeError(e));
-    if (!written) throw new UserError(`没有发布成功，${untouched}。请排除启动门户的窗口里的报错后再试`);
+    if (!opened && e instanceof UserError) throw e;
+    if (!(e instanceof UserError)) console.error(describeError(e));
+    if (!opened) throw new UserError(`没有${verb}成功，${untouched}。请排除启动门户的窗口里的报错后再试`);
     let restored: string[] | null;
     try {
       alive();
@@ -166,11 +179,16 @@ export async function commitRecords<T>({ db, root, alive }: Place & { alive: () 
       // 锁断开过的，可能是别人还原的，不能当成已经生效
       alive();
     } catch (failure) {
-      if (failure instanceof NotRestored) throw new UserError(`没有发布成功${still}，但 ${failure.message}`);
+      if (failure instanceof NotRestored) throw new UserError(`没有${verb}成功${still}，但 ${failure.message}`);
+      // 还没有写就停下的，说原来的原因
+      if (!written && e instanceof UserError) throw e;
       console.error(describeError(failure));
       throw new UserError(`数据库连接中断，不知道这次${action}有没有生效。恢复后请刷新页面，以页面显示的为准；没有生效的，下次操作前会自动还原记录`);
     }
-    if (!restored) return written.result;
-    throw new UserError(`没有发布成功，记录已还原${still}。请排除启动门户的窗口里的报错后再试`);
+    if (written && !restored) return written.result;
+    if (e instanceof StalePages) throw e;
+    if (e instanceof UserError) throw new UserError(`没有${verb}成功，记录已还原${still}。${e.message}`);
+    if (!written) throw new UserError(`没有${verb}成功，${untouched}。请排除启动门户的窗口里的报错后再试`);
+    throw new UserError(`没有${verb}成功，记录已还原${still}。请排除启动门户的窗口里的报错后再试`);
   }
 }

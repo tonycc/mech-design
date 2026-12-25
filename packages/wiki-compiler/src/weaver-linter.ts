@@ -2,8 +2,7 @@
 // 页面供人和智能体阅读，专利比对和放行只读记录，不读这里。
 // 内容只由记录决定：不写生成时间，不看当天日期，不用随 Node 版本变化的地区名称和排序
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
 import {
   CLAIM_KIND, compareStructure, type CoverageRecord, explainLight, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
   withConfirmedKinds,
@@ -432,22 +431,25 @@ export function writePages(root: string): number {
 }
 
 /**
- * 改动记录时，连同因此变化的页面一起写。只比改动前后渲染的结果：这次没有影响到的页面不动，
- * 所以人直接改了文件而过期的，不会被后面的自动发布悄悄盖过去
+ * 改动记录时，连同因此变化的页面一起写。只比改动前后渲染的结果，这次没有影响到的页面不动。
+ * 影响到的页面，文件与改动前渲染的不同，就是人改过它或它引用的记录：保留原文件，仍为过期，等人点“重新生成”
  */
 export function withPages(root: string, changes: Changes): Changes {
   if (!changes.size) return changes;
-  const before = renderPages(readLibrary(root));
+  const library = readLibrary(root);
+  const files = new Map(library.pages.map((p) => [p.where, p.content]));
+  const before = renderPages(library);
   const after = inCopy(root, (copy) => {
     write(copy, changes);
     return renderPages(readLibrary(copy));
   });
   const all: Changes = new Map(changes);
   for (const where of new Set([...before.keys(), ...after.keys()])) {
-    const next = after.get(where)?.content ?? null;
-    if (next === (before.get(where)?.content ?? null)) continue;
-    const path = join(root, where);
-    if (next !== (existsSync(path) ? readFileSync(path, 'utf8') : null)) all.set(where, next);
+    const [last, next] = [before.get(where)?.content ?? null, after.get(where)?.content ?? null];
+    const now = files.get(where) ?? null;
+    if (next === last || next === now) continue;
+    // 缺失的没有内容可保留，直接补上
+    if (now === null || now === last) all.set(where, next);
   }
   return all;
 }

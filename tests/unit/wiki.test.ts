@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, w
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkLibrary, expandRights, inspectPages, readHeader, readLibrary, renderPages, stalePages, withPages, writePages } from '@mech-design/wiki-compiler';
+import { write } from '../../packages/wiki-compiler/src/family-records.ts';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
 
 let copy: Copy;
@@ -114,11 +115,26 @@ describe('wiki/ 里的文件', () => {
     copy.write(`${DOMAIN}/wiki/components/a.txt`, '');
     expect(errors()).toHaveLength(2);
   });
-  it('部位名称不能作文件名，或不分大小写时重名的，改用编号', () => {
-    copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'a1', name: '轴/孔' }, { id: 'a2', name: 'Pin' }, { id: 'a3', name: 'PIN' }); });
-    expect(readdirSync(copy.pages().path(`${DOMAIN}/wiki/components`)).sort()).toEqual(['a1.md', 'a2.md', 'a3.md', '销轴连接.md']);
+  it('部位名称不能作文件名，或与别的部位的编号相同的，改用编号', () => {
+    copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'a1', name: '轴/孔' }, { id: 'a2', name: 'Pin' }, { id: 'a3', name: 'A4' }, { id: 'a4', name: '页板' }); });
+    expect(readdirSync(copy.pages().path(`${DOMAIN}/wiki/components`)).sort()).toEqual(['Pin.md', 'a1.md', 'a3.md', '页板.md', '销轴连接.md'].sort());
     expect(stale()).toEqual([]);
   });
+});
+
+it('两个部位的名称只差大小写时报错', () => {
+  copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'a2', name: 'Pin' }, { id: 'a3', name: 'PIN' }); });
+  expect(errors()).toEqual(['功能部位的名称“PIN”与“Pin”只差大小写或写法，请区分开']);
+});
+it('部位名称只改大小写：重新生成一次就好，只留新文件；程序改动时也一样', () => {
+  const names = () => readdirSync(copy.path(`${DOMAIN}/wiki/components`)).sort();
+  copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'ring', name: 'O 形圈' }); }).pages();
+  copy.edit(SCHEMA, (d) => { d.component_slots[1].name = 'o 形圈'; });
+  expect(writePages(copy.root)).toBeGreaterThan(0);
+  expect([names(), stale()]).toEqual([['o 形圈.md', '销轴连接.md'], []]);
+  const changes = withPages(copy.root, new Map([[SCHEMA, text(SCHEMA).replace('o 形圈', 'O 形圈')]]));
+  write(copy.root, changes);
+  expect([names(), stale()]).toEqual([['O 形圈.md', '销轴连接.md'], []]);
 });
 
 describe('内容', () => {
@@ -171,4 +187,14 @@ it('程序改记录时只带上受影响的页面，人改文件造成的过期�
   const all = withPages(copy.root, new Map([[file, text(file).replace(/feature: .*/, 'feature: 新的译述')]]));
   expect([...all.keys()]).toEqual(expect.arrayContaining([file, `${DOMAIN}/wiki/sources/FAM-OTHER.md`, `${DOMAIN}/wiki/components/限位.md`]));
   expect([all.has(SOURCE), all.has(SLOT)]).toEqual([false, false]);
+});
+it('受影响的页面被人手工改过：保留原文件，仍为过期；缺失的补上', () => {
+  const mine = `${text(SLOT)}手工加的一行\n`;
+  copy.write(SLOT, mine).remove(STATUS);
+  const all = withPages(copy.root, new Map([[US, text(US).replace('feature: "两片页板"', 'feature: "新的译述"')]]));
+  expect([...all.keys()].sort()).toEqual([STATUS, SOURCE, US].sort());
+  write(copy.root, all);
+  expect([text(SLOT), stale()]).toEqual([mine, [SLOT]]);
+  copy.pages();
+  expect([text(SLOT).includes('手工加的一行'), text(SLOT).includes('US90000001'), stale()]).toEqual([false, true, []]);
 });

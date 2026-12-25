@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
-import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runBackground, runNext, stalePages } from '@mech-design/wiki-compiler';
+import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runBackground, runNext, stalePages, withRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, REPO } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -312,6 +312,42 @@ it('一个家族重试出错时推迟再试，不影响其他家族', async () =
   expect([pending!.publication, pending!.failures, pending!.nextTryAt > new Date()]).toEqual(['JP7000001B2', 2, true]);
 });
 
+it('一个家族写文件失败，不影响后面的家族写入', async () => {
+  await useModels();
+  const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US19000001B2'], status: 'Active' }]);
+  const both = { ...options(), tools: { sleep: async () => {}, fetch: ((u: string) => (/CN333|US19000/.test(u) ? other : site).fetch(u)) as typeof fetch } };
+  site.broken.set('JP7000001B2', down);
+  other.broken.set('CN333000001B', down);
+  await fetchNow(both, 'US10000001B2', placed);
+  await fetchNow(both, 'US19000001B2', placed);
+  other.broken.clear();
+  site.broken.clear();
+  // 第一次写入时提交失败，之后照常
+  await db.execute(sql.raw(`create sequence nth_write; create function fail_write() returns trigger language plpgsql as $$ begin
+    if nextval('nth_write') = 1 then raise exception '模拟失败'; end if; return old; end $$;
+    create constraint trigger fail_write after delete on records_commits deferrable initially deferred for each row execute function fail_write()`));
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const results = await retryNow(both);
+    expect(results).toMatchObject([{ state: 'failed', problem: expect.stringContaining('没有写入成功，记录已还原') }, { state: 'done' }]);
+  } finally {
+    quiet.mockRestore();
+    await db.execute(sql.raw('drop trigger fail_write on records_commits; drop function fail_write(); drop sequence nth_write'));
+  }
+  expect([await published('CN209900000001.0'), await db.$count(c.recordsCommits)]).toEqual(['elements_done', 0]);
+  expect(await retryNow(both)).toMatchObject([{ state: 'done' }]);
+});
+
+it('人改过的页面：任务照常写入和发布，不盖掉它，日志里说明', async () => {
+  await useModels();
+  const page = `${DOMAIN}/wiki/legal_status.md`;
+  const mine = `${readFileSync(copy.path(page), 'utf8')}手工加的一行\n`;
+  copy.write(page, mine);
+  expect((await fetchNow(options(), 'US10000001B2', placed)).state).toBe('done');
+  expect([readFileSync(copy.path(page), 'utf8'), stalePages(readLibrary(copy.root)).map((p) => p.where)]).toEqual([mine, [page]]);
+  expect((await db.select().from(c.jobLogs)).filter((l) => l.level === 'warn').map((l) => l.message)).toContain('1 个页面仍为过期，记录或页面被人改过，没有自动更新。请在“发布更新”页重新生成：各国法律状态');
+});
+
 it('定期任务到时间才排队，错过几次只补一次；数据源恢复后才开始', async () => {
   await enqueueScheduled(db, copy.root);
   expect(await db.$count(c.ingestJobs)).toBe(0);
@@ -458,33 +494,31 @@ it('修改定期任务：从现在起算；旧版本、不合格的和停用后�
 it.each([['写入抓取结果', 'family.yaml'], ['写入拆解结果', 'elements_done']])('%s时进程被强行结束：记录和页面还原，任务继续后结果不丢', async (_, mark) => {
   await useModels();
   await enqueueFetch(db, 'US10000001B2', placed);
-  // 只让子进程在写好文件、还没确认时停住
-  await db.execute(sql.raw(`create function hold_write() returns trigger language plpgsql as $$ begin
-    if current_setting('application_name') = 'doomed' and old.files::text like '%${mark}%' then perform pg_sleep(5); end if; return old; end $$;
-    create trigger hold_write before delete on records_commits for each row execute function hold_write()`));
+  // 写到这个文件时结束自己，其余文件还没有换好
   const child = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
     import { connect } from '@mech-design/server';
     import { runNext } from '@mech-design/wiki-compiler';
     import { Model } from '${REPO}tests/model.ts';
     import { sampleApps, Site } from '${REPO}tests/patent-site.ts';
-    await runNext({ db: connect().db, root: process.argv[1], tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: new Model().fetch } } });`;
-  try {
-    const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
-    const ended = new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); });
-    try {
-      await vi.waitFor(async () => {
-        const [open] = await db.select().from(c.recordsCommits);
-        expect(open!.files.some((f) => f.after?.includes(mark) || f.file.endsWith(mark))).toBe(true);
-        for (const f of open!.files) expect(readFileSync(copy.path(f.file), 'utf8')).toBe(f.after);
-      }, { timeout: 20_000, interval: 20 });
-    } finally {
-      doomed.kill('SIGKILL');
-    }
-    expect(await ended).toBe('SIGKILL');
-    await vi.waitFor(async () => expect(await runNext(options())).toMatchObject({ state: 'done' }), { timeout: 20_000 });
-  } finally {
-    await db.execute(sql.raw('drop trigger hold_write on records_commits; drop function hold_write()'));
-  }
+    const [root, mark] = process.argv.slice(1);
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      rename(from, to);
+      if (to.startsWith(root) && to.endsWith('.yaml') && (to.endsWith(mark) || fs.readFileSync(to, 'utf8').includes(mark))) process.kill(process.pid, 'SIGKILL');
+    };
+    syncBuiltinESMExports();
+    await runNext({ db: connect().db, root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: new Model().fetch } } });`;
+  const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root, mark], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href }, stdio: 'ignore' });
+  expect(await new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); })).toBe('SIGKILL');
+  expect([await db.$count(c.recordsCommits), existsSync(copy.path(DIR))]).toEqual([1, true]);
+  // 访达打开过目录
+  writeFileSync(copy.path(`${DIR}/.DS_Store`), '');
+  // 先只还原，确认没有留下写了一半的
+  await vi.waitFor(() => withRecords({ db, root: copy.root }, async () => {}), { timeout: 10_000 });
+  expect([existsSync(copy.path(DIR)), stalePages(readLibrary(copy.root))]).toEqual([mark !== 'family.yaml', []]);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
   const { patents } = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!;
   for (const { record: r } of patents) expect([r.doc_id, r.parse_state, await published(r.doc_id)]).toEqual([r.doc_id, 'elements_done', 'elements_done']);
   expect([stalePages(readLibrary(copy.root)), await db.$count(c.recordsCommits), (await only()).state]).toEqual([[], 0, 'done']);

@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, resolveTerm, reviewer, runNext, stalePages, withdraw, withRecords } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, resolveTerm, reviewer, runNext, stalePages, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -685,6 +685,110 @@ describe('过期的页面', () => {
     expect([await staleSlugs(), await ok(rebuild()), files()]).toEqual([[], { pages: 0 }, before]);
     expect((await db.select().from(schema.wikiPages)).map((p) => p.body).join()).not.toContain('客户登记簿');
   });
+  it('发布过程中有人保存了别的记录：不生成版本，记录还原，那处改动保留', async () => {
+    await ok(merge());
+    const { checksum } = await list();
+    const before = files();
+    const original = db.transaction.bind(db);
+    let nth = 0;
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
+      // 第一个事务是占到锁后的还原检查；第二个开始时，过期已经查过
+      if (!config && ++nth === 2) byHand(OLD, '别人改的');
+      return original(run, config);
+    });
+    try {
+      await expect(publishChanges({ db, root: copy.root }, checksum, { by: '示例', on: TODAY })).rejects.toThrow('个页面已过期，没有发布');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(files()).toEqual([before[0]!.replace(OLD, '别人改的'), ...before.slice(1)]);
+    expect(await list()).toMatchObject({ version: 0, changes: [{ kind: 'term' }], stalePages: [{ title: '销轴连接' }, { title: '合页（虚构示例）' }] });
+    await ok(rebuild());
+    expect((await publish()).body).toEqual({ version: 1 });
+  });
+
+  const writeBasics = (alive: () => void, to = NEW) => writeRecords({ db, root: copy.root, alive }, new Map([[BASICS, text().replace(OLD, to)]]));
+  /** 写入期间断开占着抓取锁的连接 */
+  const CUT = `perform pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and granted and pid <> pg_backend_pid() and database = (select oid from pg_database where datname = current_database());`;
+  const during = async (when: 'before' | 'commit', body: string, run: () => Promise<void>) => {
+    await db.execute(sql.raw(`create sequence nth_write; create function on_write() returns trigger language plpgsql as $$ begin ${body} return old; end $$;
+      create ${when === 'commit' ? 'constraint trigger on_write after' : 'trigger on_write before'} delete on records_commits ${when === 'commit' ? 'deferrable initially deferred' : ''} for each row execute function on_write()`));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run();
+    } finally {
+      log.mockRestore();
+      await db.execute(sql.raw('drop trigger if exists on_write on records_commits; drop function if exists on_write(); drop sequence nth_write'));
+    }
+  };
+  it('写文件以前抓取锁断开：不写，也不当作成功', async () => {
+    const before = files();
+    await during('before', `${CUT} perform pg_sleep(0.5);`, async () => {
+      await expect(withRecords({ db, root: copy.root }, writeBasics)).rejects.toThrow('数据库连接断开，操作已中止');
+    });
+    await withRecords({ db, root: copy.root }, async () => {});
+    expect([files(), await db.$count(c.recordsCommits)]).toEqual([before, 0]);
+  });
+  it('写好文件后抓取锁断开：别的进程要等它有结果，不会把已经写入的还原', async () => {
+    const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names[0]!}` }).href;
+    const other = connect(url);
+    try {
+      await during('commit', `${CUT} perform pg_sleep(1.5);`, async () => {
+        const writing = withRecords({ db, root: copy.root }, writeBasics);
+        await vi.waitFor(() => expect(text()).toContain(NEW), { timeout: 10_000, interval: 10 });
+        const { result } = await withRecords({ db: other.db, root: copy.root }, async () => ({ result: text() }), 10_000);
+        await writing;
+        expect(result).toContain(NEW);
+      });
+    } finally {
+      await other.close();
+    }
+    expect([text().includes(NEW), stalePages(readLibrary(copy.root)), await db.$count(c.recordsCommits)]).toEqual([true, [], 0]);
+  });
+  it('部位名称只改大小写：重新生成失败时换回旧文件，再点一次就好', async () => {
+    const names = () => readdirSync(copy.path(`${DOMAIN}/wiki/components`)).sort();
+    copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'ring', name: 'O 形圈' }); }).pages();
+    copy.edit(SCHEMA, (d) => { d.component_slots[1].name = 'o 形圈'; });
+    const old = text(`${DOMAIN}/wiki/components/O 形圈.md`);
+    await during('commit', `if nextval('nth_write') % 2 = 1 then raise exception '模拟失败'; end if;`, async () => {
+      expect((await rebuild()).body.message).toContain('没有发布成功，记录已还原');
+      expect([names(), text(`${DOMAIN}/wiki/components/O 形圈.md`)]).toEqual([['O 形圈.md', '销轴连接.md'], old]);
+    });
+    await ok(rebuild());
+    expect([names(), await staleSlugs()]).toEqual([['o 形圈.md', '销轴连接.md'], []]);
+  });
+  it('写不进文件的，不挡住同一次运行里后面的写入', async () => {
+    const dir = copy.path(`${DOMAIN}/records/knowledge`);
+    const before = files();
+    await withRecords({ db, root: copy.root }, async (alive) => {
+      let nth = 0;
+      // 第二次在写文件以前调用，之后就是还原
+      await expect(writeBasics(() => { alive(); chmodSync(dir, ++nth === 2 ? 0o555 : 0o755); })).rejects.toThrow('写入记录失败，已还原');
+      expect([files(), await db.$count(c.recordsCommits)]).toEqual([before, 0]);
+      await writeBasics(alive);
+    });
+    expect(text()).toContain(NEW);
+  });
+  it('写入没有生效的当场还原，接着能写下一个；还原不了的停下说明，后面的也不写', async () => {
+    const before = files();
+    await withRecords({ db, root: copy.root }, async (alive) => {
+      await during('commit', `if nextval('nth_write') % 2 = 1 then raise exception '模拟失败'; end if;`, async () => {
+        await expect(writeBasics(alive)).rejects.toThrow('没有写入成功，记录已还原');
+        expect([files(), await db.$count(c.recordsCommits)]).toEqual([before, 0]);
+        // 写好文件后有人改了同一个文件
+        const edited = () => { alive(); if (text().includes(NEW)) copy.write(BASICS, text().replace(NEW, '别人改的')); };
+        await expect(writeBasics(edited)).rejects.toThrow(/没有写入成功，但 .*没能还原：[^]*有人改过/);
+      });
+      const left = files();
+      await expect(writeBasics(alive)).rejects.toThrow('上次没有生效的内容还没有还原');
+      expect(files()).toEqual(left);
+    });
+    copy.write(BASICS, text(`private/before-publish/${BASICS}`));
+    await importRecords({ db, root: copy.root });
+    expect(files()).toEqual(before);
+    await withRecords({ db, root: copy.root }, writeBasics);
+    expect(text()).toContain(NEW);
+  });
   it('任务写入记录时被强行结束：记录和页面一起还原', async () => {
     const before = files();
     const CHILD = `
@@ -693,26 +797,16 @@ describe('过期的页面', () => {
       import { readFileSync } from 'node:fs';
       const [root] = process.argv.slice(1);
       const place = { db: connect().db, root };
-      const text = readFileSync(root + '/${BASICS}', 'utf8').replace('${OLD}', '${NEW}');
-      await withRecords(place, (alive) => writeRecords({ ...place, alive }, new Map([['${BASICS}', text]])));`;
-    await db.execute(sql.raw(`create function hold_write() returns trigger language plpgsql as $$ begin
-      if current_setting('application_name') = 'doomed' then perform pg_sleep(5); end if; return old; end $$;
-      create trigger hold_write before delete on records_commits for each row execute function hold_write()`));
-    try {
-      const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names[0]!}` }).href;
-      const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
-      const ended = new Promise((resolve) => { child.once('exit', (_code, signal) => resolve(signal)); });
-      try {
-        await vi.waitFor(() => expect(files().map((x, i) => x !== before[i])).toEqual([true, false, false, false, false, true, true]), { timeout: 15_000, interval: 20 });
-      } finally {
-        child.kill('SIGKILL');
-      }
-      expect(await ended).toBe('SIGKILL');
-      await vi.waitFor(() => importRecords({ db, root: copy.root }), { timeout: 15_000 });
-      expect([files(), await staleSlugs(), await db.$count(c.recordsCommits)]).toEqual([before, [], 0]);
-    } finally {
-      await db.execute(sql.raw('drop trigger hold_write on records_commits; drop function hold_write()'));
-    }
+      const read = () => readFileSync(root + '/${BASICS}', 'utf8');
+      // 写好文件后还会再确认一次锁，这时结束自己
+      const alive = () => { if (read().includes('${NEW}')) process.kill(process.pid, 'SIGKILL'); };
+      await withRecords(place, () => writeRecords({ ...place, alive }, new Map([['${BASICS}', read().replace('${OLD}', '${NEW}')]])));`;
+    const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names[0]!}` }).href;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url }, stdio: 'ignore' });
+    expect(await new Promise((resolve) => { child.once('exit', (_code, signal) => resolve(signal)); })).toBe('SIGKILL');
+    expect(files().map((x, i) => x !== before[i])).toEqual([true, false, false, false, false, true, true]);
+    await vi.waitFor(() => importRecords({ db, root: copy.root }), { timeout: 15_000 });
+    expect([files(), await staleSlugs(), await db.$count(c.recordsCommits)]).toEqual([before, [], 0]);
   }, 40_000);
 });
 
