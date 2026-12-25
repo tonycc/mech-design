@@ -1,6 +1,8 @@
+import { Readable } from 'node:stream';
+import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate,
 } from '@mech-design/shared';
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -23,6 +25,9 @@ import { listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
+import { createMcpToken, listMcpCalls, listMcpTokens, revokeMcpToken } from '../db/mcp-tokens.ts';
+import { mcpEndpoint } from '../mcp/server.ts';
+import { runTool, toolSpec } from '../mcp/tools.ts';
 import { guard, limitTries } from './auth.ts';
 
 /** 按本机时区取今天；用 UTC 的话，早上 8 点前会差一天 */
@@ -131,6 +136,33 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   });
   app.put('/api/accounts/:id/state', manage, async (r) => found(await setAccountEnabled(db, r.session!, parse(RowId, id(r.params)), parse(AccountState, r.body).enabled)));
   app.put('/api/accounts/:id/password', manage, async (r) => found(await resetPassword(db, r.session!, parse(RowId, id(r.params)), parse(PasswordReset, r.body).password)));
+
+  const mcpContext = { db, collection, today };
+  const allTokens = (r: FastifyRequest) => can(r.session!.user.role, 'manage');
+  app.get('/api/mcp/tokens', view, (r) => listMcpTokens(db, r.session!.user, allTokens(r)));
+  app.post('/api/mcp/tokens', view, (r) => createMcpToken(db, r.session!, parse(McpTokenCreate, r.body)));
+  app.delete('/api/mcp/tokens/:id', view, async (r) => found(await revokeMcpToken(db, r.session!.user, allTokens(r), parse(RowId, id(r.params)))));
+  app.get('/api/mcp/calls', manage, () => listMcpCalls(db));
+  /** 在页面上试查，返回的与第三方工具得到的相同；不计入调用记录 */
+  app.post('/api/mcp/tools/:id', view, async (r) => {
+    const name = parse(z.enum(MCP_TOOL_NAMES, '没有这个工具'), id(r.params));
+    const { input } = toolSpec(name);
+    return { tool: name, title: MCP_TOOLS[name], result: await runTool(mcpContext, name, parse(input, r.body)) };
+  });
+  const answer = mcpEndpoint(mcpContext);
+  for (const method of ['GET', 'POST', 'DELETE'] as const) app.route({
+    method, url: '/mcp', exposeHeadRoute: false, bodyLimit: 256 * 1024, config: { allow: 'token' },
+    handler: async (r, reply) => {
+      const stopped = new AbortController();
+      reply.raw.once('close', () => stopped.abort());
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(r.headers)) if (value !== undefined && !['authorization', 'cookie', 'content-length', 'transfer-encoding', 'connection'].includes(name)) headers.set(name, String(value));
+      const response = await answer(new Request(new URL(r.url, 'http://localhost'), { method, headers, signal: stopped.signal, ...(method === 'POST' ? { body: JSON.stringify(r.body ?? null) } : {}) }), r.mcpToken!, r.body);
+      reply.code(response.status);
+      for (const [name, value] of response.headers) reply.header(name, value);
+      return reply.send(response.body ? Readable.fromWeb(response.body as ReadableStream) : null);
+    },
+  });
   // 页面过期只告诉能重新生成的人
   app.get('/api/catalog', view, async (r) => ({ ...(await getCatalog(db)), collection, stale: can(r.session!.user.role, 'manage') ? (await listStalePages(db)).map((p) => p.slug) : [] }));
   const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
@@ -286,6 +318,10 @@ export interface Api {
   session: SessionUser;
   accounts: Awaited<ReturnType<typeof listAccounts>>;
   catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean; stale: string[] };
+  mcpTokens: Awaited<ReturnType<typeof listMcpTokens>>;
+  mcpTokenCreated: Awaited<ReturnType<typeof createMcpToken>>;
+  mcpCalls: Awaited<ReturnType<typeof listMcpCalls>>;
+  mcpTrial: { tool: string; title: string; result: Record<string, unknown> };
   knowledge: Awaited<ReturnType<typeof listKnowledge>>;
   reports: Awaited<ReturnType<typeof listReports>>;
   reportsToHandle: { canCorrect: boolean; reports: Awaited<ReturnType<typeof listReportsToHandle>> };

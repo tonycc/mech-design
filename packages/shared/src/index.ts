@@ -11,6 +11,7 @@ export * from './hash.ts';
 export * from './job.ts';
 export * from './labels.ts';
 export * from './knowledge.ts';
+export * from './mcp.ts';
 export * from './method.ts';
 export * from './model.ts';
 export * from './patent.ts';

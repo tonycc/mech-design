@@ -1,4 +1,4 @@
-import { REPORT_STATUSES, REPORT_TARGETS, ROLES, STATUS_LIGHTS } from '@mech-design/shared';
+import { MCP_OUTCOMES, REPORT_STATUSES, REPORT_TARGETS, ROLES, STATUS_LIGHTS } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { type AnyPgColumn, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
@@ -35,6 +35,34 @@ export const userSessions = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
   (t) => [index('user_sessions_user').on(t.userId)],
+);
+
+/** 第三方工具用的令牌，见 mcp-tokens.ts；只存校验值。停用后保留，调用记录还要用到名称 */
+export const mcpTokens = pgTable(
+  'mcp_tokens',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [index('mcp_tokens_user').on(t.userId), filled('mcp_token_name_filled', t.name)],
+);
+
+/** 第三方工具的调用记录：只记时间、工具、参数和结果，不记对话。arguments 为空的是没有执行、参数又过长的 */
+export const mcpCalls = pgTable(
+  'mcp_calls',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    tokenId: integer('token_id').notNull().references(() => mcpTokens.id, { onDelete: 'cascade' }),
+    calledAt: timestamp('called_at', { withTimezone: true }).notNull().defaultNow(),
+    tool: text('tool').notNull(),
+    arguments: jsonb('arguments').$type<unknown>(),
+    outcome: text('outcome', { enum: MCP_OUTCOMES }).notNull(),
+  },
+  (t) => [index('mcp_calls_time').on(t.calledAt), index('mcp_calls_token').on(t.tokenId), oneOf('mcp_call_outcome_valid', t.outcome, MCP_OUTCOMES)],
 );
 
 /** 门户上报告的错误，见 reports.ts。报告人、处理人和日期都由服务端填写 */

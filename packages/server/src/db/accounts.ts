@@ -3,7 +3,7 @@ import { type AccountCreate, ROLE_NAME, ROLES, type Role } from '@mech-design/sh
 import { and, asc, eq, gt, isNull, lte, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { hashPassword, newPassword, verifyPassword } from './password.ts';
-import { users, userSessions } from './schema.ts';
+import { mcpTokens, users, userSessions } from './schema.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -55,7 +55,7 @@ export async function logOut(db: Db, token: string): Promise<void> {
 }
 
 /** 算密码要花时间，这期间可能已停用、重设密码或退出。在写入的事务里锁住账号后再确认一次 */
-async function requireSession(tx: Tx, { user, token }: Session): Promise<void> {
+export async function requireSession(tx: Tx, { user, token }: Session): Promise<void> {
   if ((await findSession(tx, token))?.id !== user.id) throw Object.assign(new UserError('请重新登录'), { statusCode: 401 });
 }
 
@@ -94,14 +94,17 @@ export async function createAccount(db: Db, actor: Session, { password, ...accou
   });
 }
 
-/** 停用后原来的登录立即失效，重新启用也不恢复。没有这个账号时返回 null */
+/** 停用后原来的登录和第三方工具的令牌立即失效，重新启用也不恢复。没有这个账号时返回 null */
 export async function setAccountEnabled(db: Db, actor: Session, id: number, enabled: boolean) {
   if (id === actor.user.id) throw new UserError('不能停用或启用自己的账号');
   return asLead(db, actor, async (tx) => {
     const [changed] = await tx.update(users).set({ disabledAt: enabled ? null : sql`coalesce(${users.disabledAt}, now())`, updatedAt: sql`now()` })
       .where(eq(users.id, id)).returning({ id: users.id });
     if (!changed) return null;
-    if (!enabled) await tx.delete(userSessions).where(eq(userSessions.userId, id));
+    if (!enabled) {
+      await tx.delete(userSessions).where(eq(userSessions.userId, id));
+      await tx.update(mcpTokens).set({ revokedAt: sql`now()` }).where(and(eq(mcpTokens.userId, id), isNull(mcpTokens.revokedAt)));
+    }
     return {};
   });
 }

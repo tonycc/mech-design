@@ -7,6 +7,7 @@ export * from './db/extractions.ts';
 export * from './db/fetching.ts';
 export * from './db/jobs.ts';
 export * as collectionSchema from './db/collection-schema.ts';
+export * from './db/mcp-tokens.ts';
 export * from './db/migrations.ts';
 export * from './db/models.ts';
 export * from './db/overrides.ts';

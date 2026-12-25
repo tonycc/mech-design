@@ -166,7 +166,7 @@ const web = await createServer({
     // 默认整个仓库都能读到，包括 private/
     fs: { allow: [WEB, join(ROOT, 'packages/shared/src'), join(ROOT, 'node_modules')] },
   },
-  plugins: [{ name: 'api', configureServer: ({ middlewares }) => void middlewares.use('/api', forward) }],
+  plugins: [{ name: 'api', configureServer: ({ middlewares }) => void middlewares.use('/api', forward).use('/mcp', forward) }],
 });
 
 /** 把页面的请求转给接口。接口每次重启都换端口，所以不用固定地址的代理 */
