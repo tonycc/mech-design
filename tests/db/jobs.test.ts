@@ -4,13 +4,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
 import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runBackground, runNext, stalePages, withRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, REPO } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { signedIn } from '../login.ts';
+import { jobRunner } from '../../scripts/job-runner.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -522,4 +523,33 @@ it.each([['写入抓取结果', 'family.yaml'], ['写入拆解结果', 'elements
   const { patents } = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!;
   for (const { record: r } of patents) expect([r.doc_id, r.parse_state, await published(r.doc_id)]).toEqual([r.doc_id, 'elements_done', 'elements_done']);
   expect([stalePages(readLibrary(copy.root)), await db.$count(c.recordsCommits), (await only()).state]).toEqual([[], 0, 'done']);
+}, 60_000);
+
+it('门户的后台任务进程写记录时，页面也一起更新并发布', async () => {
+  await useModels();
+  await db.update(c.dataSources).set({ intervalSeconds: 1 });
+  await enqueueFetch(db, 'US10000001B2', placed);
+  // 进程里的网络请求全部换成假网站和假模型
+  const preload = `
+    import { Model } from 'file://${REPO}tests/model.ts';
+    import { sampleApps, Site } from 'file://${REPO}tests/patent-site.ts';
+    const [site, model] = [new Site(sampleApps()), new Model()];
+    globalThis.fetch = (url, init) => (String(url).startsWith('https://llm.example.test/') ? model : site).fetch(url, init);`;
+  const said: string[] = [];
+  let publications = 0;
+  const runner = jobRunner({
+    script: `${REPO}scripts/jobs.ts`, onPublish: () => { publications += 1; }, say: (_, message) => { said.push(message); },
+    env: { ...process.env, DATABASE_URL: url.href, LIBRARY_ROOT: copy.root, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` },
+  });
+  runner.start();
+  try {
+    await vi.waitFor(async () => expect((await only()).state).toBe('done'), { timeout: 45_000, interval: 200 });
+  } finally {
+    runner.stop();
+  }
+  expect([said, publications > 0, await published('US16000001')]).toEqual([[], true, 'elements_done']);
+  const library = readLibrary(copy.root);
+  expect([stalePages(library), await db.$count(c.recordsCommits)]).toEqual([[], 0]);
+  expect(library.pages.find((p) => p.where.endsWith(`/sources/${FAM}.md`))!.content).toContain('已拆解');
+  expect((await db.select().from(schema.wikiPages)).filter((p) => p.stale || !p.body)).toEqual([]);
 }, 60_000);
