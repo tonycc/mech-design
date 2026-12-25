@@ -55,7 +55,7 @@ interface Sentence { at: number; text: string; hash: string }
 export function sentencesOf(text: string): Sentence[] {
   const found: Sentence[] = [];
   let at = 0;
-  for (const part of text.split(/(?<=[。！？])|(?<=[.!?]\s+)(?=\p{Lu}|[([])|(?<=\n)/u)) {
+  for (const part of text.split(/(?<=[。！？])|(?<=[.!?]\s+)(?=[\p{Lu}\p{Lo}([])|(?<=\n)/u)) {
     for (let i = 0; i < part.length; i += CHUNK) {
       const own = part.slice(i, i + CHUNK);
       found.push({ at: at + i, text: own, hash: textHash(own) });

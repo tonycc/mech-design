@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
+import { checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
+
+let copy: Copy;
+beforeEach(() => { copy = new Copy(); });
+afterEach(() => copy.dispose());
+
+const errors = () => checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error').map((i) => i.message);
+const warnings = () => checkLibrary(readLibrary(copy.root)).filter((i) => i.level !== 'error').map((i) => i.message);
+const compared = (term: string) => {
+  const library = readLibrary(copy.root);
+  const family = library.families[0]!;
+  return compareWithout(library, family, [...library.vocabularies.values()].flatMap((v) => v.terms).find((t) => t.id === term)!);
+};
+const results = (term: string) => compared(term).patents.flatMap((p) => p.problem ? [`${p.country} ${p.problem}`] : p.claims.map((c) => `${p.country}${c.claimNo} ${c.result}`));
+
+describe('去掉一个要件后各国的结果', () => {
+  it('逐国逐条得出；没有拆解的写不能判断，外观设计不参与', () => {
+    expect(results('tapered_pin_end')).toEqual(['US1 has', 'US3 absent', 'US4 unknown', 'US5 unknown', 'KR1 absent', 'EP 未拆解', 'DE 未拆解']);
+    const { text } = compared('tapered_pin_end');
+    expect(text).toContain('美国权利要求 1 要求“带锥度的销轴端部”，去掉后字面上缺少该要件，权利要求 3 没有要求');
+    expect(text).toContain('韩国的独立权利要求都没有要求“带锥度的销轴端部”');
+    expect(text).toContain('欧洲、德国未拆解，不能判断');
+    expect(text).not.toMatch(/侵权|规避|中国/);
+  });
+
+  it('没有取到原文、解析失败的写不能判断', () => {
+    copy.edit(`${FAMILY}/EP90000003.1.yaml`, (d) => { d.parse_state = 'not_fetched'; }).edit(`${FAMILY}/DE209000000004.yaml`, (d) => { d.parse_state = 'failed'; });
+    expect(compared('tapered_pin_end').text).toMatch(/欧洲未取到原文，不能判断；德国解析失败，不能判断/);
+  });
+
+  it('含候选用语、对应有疑问或写得更宽的，都不能得出缺少', () => {
+    const kr = (change: (e: any) => void) => copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => change(d.independent_claims[0].elements[0]));
+    copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => {
+      d.structure_terms.push({ id: 'odd_end', kind: '零件', name: '异形端部', key: true, candidate: true });
+      d.structure_terms.push({ id: 'pin_end', kind: '零件', name: '销轴端部', includes: ['带锥度的销轴端部'], key: true });
+    });
+    kr((e) => { e.structure_terms = ['two_leaves', 'odd_end']; });
+    expect(errors()).toEqual([]);
+    expect(results('tapered_pin_end')).toContain('KR1 unknown');
+    kr((e) => { e.structure_terms = ['two_leaves', 'pin_end']; });
+    expect(results('tapered_pin_end')).toContain('KR1 unknown');
+    expect(compared('tapered_pin_end').text).toContain('写的是范围更宽的“销轴端部”');
+    kr((e) => { e.structure_terms = ['two_leaves', 'tapered_pin_end']; e.term_doubts = [{ term: 'tapered_pin_end', problem: '说的是圆端' }]; });
+    expect(results('tapered_pin_end').join()).toContain('KR1 unknown');
+  });
+
+  it('候选用语不写成规避参考；没有一条权利要求要求的也不写', () => {
+    copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => {
+      d.structure_terms.find((t: any) => t.id === 'pin_pressed_into_leaf').candidate = true;
+      d.structure_terms.push({ id: 'unused', kind: '零件', name: '没有用到的', key: true });
+    });
+    const library = readLibrary(copy.root);
+    expect(differencesOf(library, library.families[0]!).map((c) => c.term.id).sort()).toEqual(['pin_joins_leaves', 'tapered_pin_end', 'two_leaves']);
+  });
+
+  it('只改要件编号和译述，结果的校验值不变；改了对应的用语就变', () => {
+    const before = compared('tapered_pin_end').hash;
+    copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { const e = d.independent_claims[0].elements[1]; e.id = 'US-C1-F9'; e.feature = '换个说法'; });
+    expect(compared('tapered_pin_end').hash).toBe(before);
+    copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms.push('tapered_pin_end'); });
+    expect(compared('tapered_pin_end').hash).not.toBe(before);
+  });
+
+  it('与结构比对得出的缺少要件一致', () => {
+    const library = readLibrary(copy.root);
+    const family = library.families[0]!;
+    const terms = [...library.vocabularies.values()].flatMap((v) => v.terms);
+    for (const { term, patents } of differencesOf(library, family)) {
+      const presence = Object.fromEntries(terms.map((t) => [t.id, t.id === term.id ? 'no' as const : 'yes' as const]));
+      for (const p of patents.filter((x) => !x.problem)) {
+        const claims = family.patents.find((x) => x.record.doc_id === p.docId)!.record.independent_claims.map((x) => ({ claimNo: x.claim_no, kind: 'independent' as const, elements: x.elements }));
+        const missing = claims.filter((x) => compareStructure({ structureTerms: presence, equivalenceRisk: null }, { parseState: 'elements_done', claims: [x] }, terms).verdict === 'missing').map((x) => x.claimNo);
+        expect([p.docId, term.id, missing]).toEqual([p.docId, term.id, p.claims.filter((c) => c.result === 'has').map((c) => c.claimNo)]);
+      }
+    }
+  });
+});
+
+describe('规避参考的成文核对', () => {
+  const problems = (statement: string, lacking?: string[]) => checkAround(compared('tapered_pin_end'), statement, lacking).join('；');
+  it('写到国家、专利号、权利要求和法律结论的都不通过', () => {
+    expect(problems('销轴端部不做锥度', ['US90000001#1'])).toBe('');
+    for (const bad of ['在韩国销轴端部不做锥度', '在 KR 不做锥度', 'US9000001B2 不做锥度', '销轴端部不做锥度，不侵权', '不做锥度即可规避', '不做锥度，不落入权利要求']) expect(problems(bad)).not.toBe('');
+    expect(problems('锥度改为 5 mm 的平端')).toContain('5 mm 不在引文里');
+  });
+  it('把一国的差异说成别国的，与程序算出的不符', () => {
+    expect(problems('销轴端部不做锥度', ['US90000001#1', 'KR1020900000002#1'])).toContain('KR1020900000002#1 没有要求这个要件');
+    expect(problems('销轴端部不做锥度', ['EP90000003.1#1'])).toMatch(/EP90000003\.1#1 没有要求这个要件，或不能判断.*US90000001#1 要求这个要件/);
+  });
+});
+
+describe('提炼的设计知识在记录里', () => {
+  const SOURCE = 'US90000001#description';
+  const quoted = (text = 'The pin is lubricated by an oil groove.') => ({
+    record_id: 'DK-DEMO-003', kind: 'mechanism', statement: '油槽给销轴供油', sources: [SOURCE], conditions: 'x', credibility: 'x', reviewed_by: null,
+    source_quotes: [{ source: SOURCE, text }], source_basis: { texts: { [SOURCE]: textHash('The pin is lubricated by an oil groove.') } },
+  });
+  const add = (record: object) => copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.push(record));
+  const description = (text: string) => copy.edit(`${FAMILY}/US90000001.text.json`, (d) => { d.description = text; });
+
+  it('引文须逐字出自所标的原文', () => {
+    add(quoted());
+    expect(errors()).toEqual([]);
+    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).source_quotes[0].text = 'The pin is lubricated by an oil hole.'; });
+    expect(errors()).toEqual([expect.stringContaining('DK-DEMO-003 的引文在所标的原文里找不到')]);
+  });
+  it('写了引文须写校验值，出处须在来源里；论文和手册的原文不能写', () => {
+    const { source_basis: _, ...rest } = quoted();
+    expect(KnowledgeRecord.safeParse(rest).success).toBe(false);
+    expect(KnowledgeRecord.safeParse({ ...quoted(), sources: ['US90000001#1'] }).success).toBe(false);
+    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.references = [{ ref_id: 'REF-1', kind: 'handbook', title: '示例手册', author_or_publisher: '示例', edition: '2020' }]; });
+    add({ ...quoted(), sources: ['REF-1#1'], source_quotes: [{ source: 'REF-1#1', text: 'x' }], source_basis: {} });
+    expect(errors().join()).toContain('原文不写进记录');
+  });
+  it('原文换过以后引文还在的不算变，不在的提示来源已变，不拦住其他改动', () => {
+    add(quoted());
+    description('Door hinge. The pin is lubricated by an oil groove.');
+    expect([errors(), warnings().filter((m) => m.includes('来源已变'))]).toEqual([[], []]);
+    description('The pin is dry.');
+    expect(errors()).toEqual([]);
+    expect(warnings()).toContainEqual(expect.stringContaining('DK-DEMO-003 的来源已变'));
+    const library = readLibrary(copy.root);
+    expect(sourceState(library, library.knowledge.find((k) => k.record.record_id === 'DK-DEMO-003')!.record)).toMatchObject({ same: false, changed: true });
+  });
+  it('各国结果须与要件记录相符', () => {
+    const c = compared('tapered_pin_end');
+    const around = { record_id: 'DK-DEMO-003', kind: 'design_around', statement: '销轴端部不做锥度', literal_check: c.text, sources: c.sources, conditions: 'x', credibility: 'x', reviewed_by: null, source_quotes: c.quotes, source_basis: { comparison: { family_id: 'FAM-DEMO', term: 'tapered_pin_end', hash: c.hash } } };
+    add(around);
+    expect(errors()).toEqual([]);
+    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).literal_check = '各国都缺少'; });
+    expect(errors()).toEqual([expect.stringContaining('写的各国结果与要件记录不符')]);
+  });
+  it('已有记录的核对不受新增栏目影响；换了校验值不作废核对，改了引文就作废', () => {
+    const library = readLibrary(copy.root);
+    const record = KnowledgeRecord.parse(quoted());
+    const hash = knowledgeHash(library, record);
+    expect(knowledgeHash(library, { ...record, source_basis: { texts: { [SOURCE]: '000000000000' } } })).toBe(hash);
+    expect(knowledgeHash(library, { ...record, source_quotes: [{ source: SOURCE, text: '别的' }] })).not.toBe(hash);
+    // 加这两栏以前算出的
+    const real = readLibrary(REPO);
+    expect(real.knowledge.map((k) => knowledgeHash(real, k.record)).filter((h) => /^[0-9a-f]{12}$/.test(h))).toHaveLength(real.knowledge.length);
+  });
+});
+
+it('按句切开，拼起来就是全文，不在小数处断开', () => {
+  const text = 'The gap is 0.5 mm. Fig. 2 shows it. 销轴磨损。因此加油。';
+  expect(sentencesOf(text).map((s) => s.text).join('')).toBe(text);
+  expect(sentencesOf(text).map((s) => s.text.trim())).toContain('The gap is 0.5 mm.');
+  expect(sentencesOf(text).map((s) => s.text)).toContain('销轴磨损。');
+});
