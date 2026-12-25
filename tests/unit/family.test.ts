@@ -14,6 +14,10 @@ describe('专利号', () => {
     expect(['US16/000,001', 'JP2019000001A', 'EP20000001.1A', 'CN202010000001.5A', 'JP6063892U', 'JP6063892A', 'TW105210193U'].map(docIdOf))
       .toEqual(['US16000001', 'JP2019000001', 'EP20000001.1', 'CN202010000001.5', 'JP6063892U', 'JP6063892', 'TW105210193']);
   });
+  it('中国申请号的校验位是 X 时保留校验位，只去掉种类字母', () => {
+    expect(['CN202010000002.XA', 'CN202010000002.XU', 'CN202010000002.X', 'CN202010000002XA', 'CN202010000002X'].map(docIdOf))
+      .toEqual(['CN202010000002.X', 'CN202010000002.X', 'CN202010000002.X', 'CN202010000002X', 'CN202010000002X']);
+  });
   it.each([
     ['US20200000001A1', 'published_only', 'invention'], ['US10000001B2', 'granted', 'invention'], ['US5000001A', 'granted', 'invention'],
     ['USD700001S1', 'granted', 'design'], ['CN200000001U', 'granted', 'utility_model'], ['DE202020000001U1', 'granted', 'utility_model'],

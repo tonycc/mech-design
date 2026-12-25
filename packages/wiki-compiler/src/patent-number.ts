@@ -9,10 +9,11 @@ export const officeOf = (publication: string): string => publication.slice(0, 2)
 /** 文献种类代码，如 A1、B2；没写时为空 */
 export const kindOf = (publication: string): string => /\d([A-Z]\d?)$/.exec(publication)?.[1] ?? '';
 
-/** 申请号转为专利编号：去掉分隔符和末尾的种类字母。日本实用新型与发明的申请号会重复，保留 U */
+/** 申请号转为专利编号：去掉分隔符和末尾的种类字母。中国的校验位可以是 X，不当作种类字母。日本实用新型与发明的申请号会重复，保留 U */
 export function docIdOf(application: string): string {
   const compact = application.toUpperCase().replace(/[^A-Z0-9.]/g, '');
-  return compact.startsWith('JP') && compact.endsWith('U') ? compact : compact.replace(/(?<=\d)[A-Z]$/, '');
+  if ((compact.startsWith('JP') && compact.endsWith('U')) || /^CN\d{12}X$/.test(compact)) return compact;
+  return compact.replace(/(?<=\d|X)[A-Z]$/, '');
 }
 
 export function rightTypeOf(publication: string): (typeof PATENT_RIGHT_TYPES)[number] {
