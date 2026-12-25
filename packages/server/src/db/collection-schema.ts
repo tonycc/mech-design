@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -418,6 +418,10 @@ export const extractedConclusions = pgTable(
     writtenHash: text('written_hash'),
     /** 与已有的这一条相同，没有另建 */
     sameAs: text('same_as'),
+    /** 为 same_as 那一条补充了哪些来源和引文。撤回时只删这些，原来就有的不动；没有补充的为空 */
+    added: jsonb('added').$type<{ sources: string[]; quotes: SourceQuote[] }>(),
+    /** 来源里现在没有它的依据，先收起；来源恢复后接着用，不重新提炼 */
+    absent: boolean('absent').notNull().default(false),
     reviewItemId: integer('review_item_id').references(() => reviewItems.id, { onDelete: 'set null' }),
     settled: boolean('settled').notNull().default(false),
   },

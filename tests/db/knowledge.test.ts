@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
@@ -58,8 +58,8 @@ async function useModels() {
 }
 const options = (more: Partial<JobOptions> = {}): JobOptions => ({ db, root: copy.root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } }, ...more });
 const run = async () => (await runNext(options()))!;
-async function extract() {
-  expect(await requestExtraction(db, FAM)).toBe(true);
+async function extract(familyId = FAM) {
+  expect(await requestExtraction(db, familyId)).toBe(true);
   const done = await run();
   expect(done).toMatchObject({ state: 'done' });
   return done;
@@ -291,7 +291,7 @@ describe('随来源更新', () => {
 
   const REVISED = 'The pin wears because grit enters the hole.';
   /** 按新的原文改 */
-  const revise = (said: Item) => (said.statement.startsWith('pin') && !said.statement.includes('grit') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: REVISED }] } : said);
+  const revise = (said: Item) => (/^pin|^人改过/.test(said.statement) && !said.statement.includes('grit') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: REVISED }] } : said);
 
   it('引文没有了的重新提炼，编号不变，原来的核对作废', async () => {
     await extract();
@@ -379,6 +379,271 @@ describe('随来源更新', () => {
     await extract();
     expect([changed, find('pin 的磨损'), Boolean(find('sleeve'))]).toEqual([true, undefined, true]);
     noErrors();
+  });
+});
+
+describe('两个家族说法相同', () => {
+  const TWO = 'FAM-TWO';
+  const DIR = `${DOMAIN}/records/patents/${TWO}`;
+  const FILE2 = `${DOMAIN}/records/knowledge/${TWO}-extracted.yaml`;
+  const describe2 = (text: string) => copy.edit(`${DIR}/US80000001.text.json`, (d) => { d.description = text; });
+  const [A, B] = ['US90000001#description', 'US80000001#description'];
+  const pin = () => find('pin 的磨损');
+  /** 只有一件美国专利、内容与第一个家族相同的另一个家族 */
+  beforeEach(() => {
+    mkdirSync(copy.path(DIR));
+    const swap = (file: string) => readFileSync(copy.path(`${FAMILY}/${file}`), 'utf8').replaceAll('US90000001', 'US80000001').replaceAll('US20900000001A1', 'US20800000001A1').replaceAll('US9000001B2', 'US8000001B2').replaceAll(FAM, TWO);
+    copy.write(`${DIR}/US80000001.yaml`, swap('US90000001.yaml')).write(`${DIR}/US80000001.text.json`, swap('US90000001.text.json'));
+    copy.write(`${DIR}/family.yaml`, swap('family.yaml')).edit(`${DIR}/family.yaml`, (d) => { d.members = ['US80000001']; });
+    describe2(`Strap hinge. ${WEAR}`);
+    noErrors();
+    return publish();
+  });
+
+  it('规避参考各写各的，不当作重复；给复核看的已有结论里也没有别的家族的', async () => {
+    await extract();
+    model.asked = [];
+    await extract(TWO);
+    const own = parse(readFileSync(copy.path(FILE2), 'utf8')).knowledge.filter((r: Item) => r.kind === 'design_around');
+    const first = records().filter((r) => r.kind === 'design_around');
+    expect(own.map((r: Item) => r.statement).sort()).toEqual(first.map((r) => r.statement).sort());
+    for (const r of own) expect([r.source_basis.comparison.family_id, r.sources.every((x: string) => x.startsWith('US80000001#'))]).toEqual([TWO, true]);
+    const asked = model.asked.filter((a) => a.step === 'review').map((a) => a.prompt).join('\n');
+    for (const r of first) expect(asked).not.toContain(r.record_id);
+    expect(await held()).toEqual([]);
+    noErrors();
+  });
+
+  it('采集库重建后，已有的规避参考按家族和用语认出，不另建；内容变了的交给人', async () => {
+    await extract();
+    const before = readFileSync(copy.path(FILE), 'utf8');
+    await db.execute(sql`truncate extracted_conclusions, knowledge_extractions cascade`);
+    model.around = (said) => ({ ...said, statement: `${said.statement}，换个说法` });
+    await extract();
+    expect(readFileSync(copy.path(FILE), 'utf8').match(/design_around/g)).toEqual(before.match(/design_around/g));
+    copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms.push('tapered_pin_end'); });
+    await update();
+    expect((await held()).map((h) => h.draft!.replaces)).toEqual([find('不采用带锥度的销轴端部').record_id]);
+  });
+
+  it('程序补充和撤回出处不算人改过：来源更新后自动更新，另一家族的来源和引文都留着', async () => {
+    await extract();
+    await extract(TWO);
+    expect(pin()).toMatchObject({ sources: [A, B], source_quotes: [{ source: A, text: WEAR }, { source: B, text: WEAR }] });
+    const { record_id: id } = pin();
+    // 说法不变，只是换了一句原文
+    const moved = 'The pin wears because dust enters the hole over time.';
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 dust enters the hole', quotes: [{ text: moved }] } : said);
+    describeIn(`Door hinge. ${moved} ${GAP} ${SAG}`);
+    expect(await update()).toMatchObject({ state: 'done' });
+    expect(pin()).toMatchObject({ record_id: id, sources: [A, B], source_quotes: [{ source: A, text: moved }, { source: B, text: WEAR }] });
+    expect((await inDb(id)).source_changed).toBe(false);
+    // 另一家族的引文没有了，只撤回它的
+    describe2('Strap hinge.');
+    expect(await update()).toMatchObject({ state: 'done' });
+    expect(pin()).toMatchObject({ sources: [A], source_quotes: [{ source: A, text: moved }] });
+    expect(Object.keys(pin().source_basis.texts)).toEqual([A]);
+    // 撤回以后仍能自动更新；说法变了也照常
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: 'The pin wears because grit enters the hole.' }] } : said);
+    describeIn(`Door hinge. The pin wears because grit enters the hole. ${GAP} ${SAG}`);
+    await update();
+    expect(pin()).toMatchObject({ record_id: id, statement: 'pin 的磨损来自 grit', sources: [A] });
+    expect(await held()).toEqual([]);
+    noErrors();
+  });
+
+  it('说法变了而另一家族仍支持原来说法的，交给人决定，草稿里两边的出处都在', async () => {
+    await extract();
+    await extract(TWO);
+    const { record_id: id } = pin();
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: 'The pin wears because grit enters the hole.' }] } : said);
+    describeIn(`Door hinge. The pin wears because grit enters the hole. ${GAP} ${SAG}`);
+    await update();
+    expect(pin().statement).toContain('dust');
+    expect(await held()).toMatchObject([{ reason: expect.stringContaining('另有别的来源支持原来的说法'), draft: { replaces: id, record: { sources: [A, B], source_quotes: [{ source: A }, { source: B, text: WEAR }] } } }]);
+  });
+
+  it('人改过的，补充出处后仍算人改过：来源更新时不覆盖，草稿里另一家族的出处也在', async () => {
+    await extract();
+    const { record_id: id } = pin();
+    // 人只改了可信度，说法仍与另一家族的相同
+    copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).credibility = '人写的说明'; });
+    await publish();
+    await extract(TWO);
+    expect(pin()).toMatchObject({ credibility: '人写的说明', sources: [A, B] });
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: 'The pin wears because grit enters the hole.' }] } : said);
+    describeIn(`Door hinge. The pin wears because grit enters the hole. ${GAP} ${SAG}`);
+    await update();
+    expect(pin()).toMatchObject({ credibility: '人写的说明', sources: [A, B] });
+    expect(await held()).toMatchObject([{ reason: expect.stringContaining('有人改过'), draft: { replaces: id, record: { sources: [A, B] } } }]);
+    noErrors();
+  });
+
+  it('人原来就写了的来源，撤回引文时保留；原文恢复后不问模型，自动补回', async () => {
+    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.push({ record_id: 'DK-DEMO-009', kind: 'mechanism', statement: 'pin 的磨损来自 dust enters the hole', sources: [A, 'KR1020900000002#description'], conditions: 'UNKNOWN（原文没有写明适用条件）', credibility: '手工录入', reviewed_by: null }));
+    await publish();
+    const mine = () => parse(readFileSync(copy.path(`${DOMAIN}/records/knowledge/basics.yaml`), 'utf8')).knowledge.at(-1);
+    const before = mine();
+    await extract();
+    await extract(TWO);
+    const full = mine();
+    expect(full).toMatchObject({ sources: [A, 'KR1020900000002#description', B], source_quotes: [{ source: A }, { source: B }] });
+    describeIn(`Door hinge. ${GAP} ${SAG}`);
+    describe2('Strap hinge.');
+    await update();
+    await runNext(options());
+    expect(mine()).toMatchObject(before);
+    expect([mine().source_quotes, mine().source_basis]).toEqual([undefined, undefined]);
+    const asked = model.asked.length;
+    describeIn(`Door hinge. ${WEAR} ${GAP} ${SAG}`);
+    describe2(`Strap hinge. ${WEAR}`);
+    await update();
+    await runNext(options());
+    expect(mine()).toMatchObject({ sources: expect.arrayContaining(full.sources), source_quotes: expect.arrayContaining(full.source_quotes) });
+    expect([model.asked.length, await held()]).toEqual([asked, []]);
+    noErrors();
+  });
+});
+
+describe('来源消失、恢复、再变', () => {
+  const TERM = '不采用带锥度的销轴端部';
+  const BASE = `Door hinge. ${WEAR} ${GAP} ${SAG}`;
+  const taper = (on: boolean) => copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { d.independent_claims[0].elements[1].structure_terms = ['pin_joins_leaves', ...(on ? ['tapered_pin_end'] : [])]; });
+  const open = async () => (await held()).filter((h) => !h.action);
+  const outage = (on: boolean) => { model.special = on ? (step) => (step === 'review' ? failWith(500) : undefined) : undefined; };
+
+  it('复核没做完时来源没有了：重试能做完，不为它花钱；恢复后接着用，也不重写', async () => {
+    outage(true);
+    await requestExtraction(db, FAM);
+    const { job } = await run();
+    outage(false);
+    taper(false);
+    describeIn(`Door hinge. ${GAP} ${SAG}`);
+    model.asked = [];
+    await retryJob(db, job.id);
+    expect(await run()).toMatchObject({ job: { id: job.id }, state: 'done' });
+    expect([find(TERM), find('pin 的磨损'), Boolean(find('sleeve')), await held()]).toEqual([undefined, undefined, true, []]);
+    expect(model.asked.map((a) => a.prompt).join()).not.toMatch(/带锥度的销轴端部|pin 的磨损/);
+    expect((await getJob(db, job.id))!.extraction!.conclusions.map((x) => x.statement).join()).not.toContain('带锥度');
+    taper(true);
+    describeIn(BASE);
+    model.asked = [];
+    await update();
+    expect([Boolean(find(TERM)), Boolean(find('pin 的磨损'))]).toEqual([true, true]);
+    expect([model.count('split'), model.count('around'), model.count('fix')]).toEqual([0, 0, 0]);
+    noErrors();
+  });
+
+  it('待处理里还没有发布的：来源没有了就收起，恢复后回到待处理，都不问模型', async () => {
+    model.around = (said, item) => (item['要件'] === '带锥度的销轴端部' ? { ...said, lacking: ['KR1020900000002#1'] } : said);
+    model.judge = (x) => (x['结论'].startsWith('pin') ? undefined : null);
+    await extract();
+    const before = (await open()).map((h) => [h.title, h.reason, h.draft]);
+    expect(before).toHaveLength(2);
+    const asked = model.asked.length;
+    for (let i = 0; i < 2; i++) {
+      taper(false);
+      describeIn(`Door hinge. ${GAP} ${SAG}`);
+      expect(await update()).toMatchObject({ state: 'done' });
+      expect(await open()).toEqual([]);
+      taper(true);
+      describeIn(BASE);
+      expect(await update()).toMatchObject({ state: 'done' });
+      expect((await open()).map((h) => [h.title, h.reason, h.draft])).toEqual(before);
+    }
+    expect(model.asked.length).toBe(asked);
+  });
+
+  it('没写成的规避参考，来源没有了以后变成另一种结果：重新写一次', async () => {
+    model.around = (said, item) => (item['要件'] === '带锥度的销轴端部' ? { ...said, lacking: [] } : said);
+    await extract();
+    taper(false);
+    await update();
+    model.around = undefined;
+    taper(true);
+    copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms.push('tapered_pin_end'); });
+    await update();
+    expect([Boolean(find(TERM)), await open()]).toEqual([true, []]);
+  });
+
+  it('已发布的说明书结论：说明书没有了进入待处理，原样恢复后自动关闭；换成新的内容则重新提炼', async () => {
+    // 样例里手工录入的一条也引用说明书，改为引用权利要求才能换成没有说明书
+    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { for (const k of d.knowledge) k.sources = k.sources.map((x: string) => x.replace('#description', '#1')); });
+    await extract();
+    const { record_id: id } = find('pin 的磨损');
+    await mark(id);
+    const asked = model.asked.length;
+    const before = records();
+    // 韩国那一件也没有说明书可用
+    const gone = () => { describeIn(''); copy.edit(`${FAMILY}/KR1020900000002.text.json`, (d) => { d.description = ''; }); };
+    const kr = JSON.parse(readFileSync(copy.path(`${FAMILY}/KR1020900000002.text.json`), 'utf8')).description;
+    const others = ['EP90000003.1', 'DE209000000004', 'CN209000000005'];
+    for (const x of others) copy.edit(`${FAMILY}/${x}.text.json`, (d) => { d.description = ''; });
+    gone();
+    await publish();
+    expect(await update()).toMatchObject({ state: 'done' });
+    expect((await open()).filter((h) => h.draft!.replaces === id)).toMatchObject([{ reason: expect.stringContaining('没有可用的说明书') }]);
+    copy.edit(`${FAMILY}/KR1020900000002.text.json`, (d) => { d.description = kr; });
+    describeIn(BASE);
+    expect(await update()).toMatchObject({ state: 'done' });
+    expect([await open(), records(), model.asked.length]).toEqual([[], before, asked]);
+    expect((await inDb(id)).source_changed).toBe(false);
+    // 没有了，再换成新的内容
+    gone();
+    await update();
+    const grit = 'The pin wears because grit enters the hole.';
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: grit }] } : said);
+    copy.edit(`${FAMILY}/KR1020900000002.text.json`, (d) => { d.description = kr; });
+    describeIn(`Door hinge. ${grit} ${GAP} ${SAG}`);
+    await update();
+    expect(find('pin 的磨损')).toMatchObject({ record_id: id, statement: 'pin 的磨损来自 grit', reviewed_by: null });
+    expect([await open(), (await inDb(id)).source_changed]).toEqual([[], false]);
+    noErrors();
+  });
+
+  it('三次都没有改对的：同一版不再花钱，以后换上正确的内容会重新提炼', async () => {
+    await extract();
+    const { record_id: id } = find('pin 的磨损');
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, quotes: [{ text: 'Not in the text at all.' }] } : said);
+    describeIn(`Door hinge. Rust. ${GAP} ${SAG}`);
+    await update();
+    expect(await open()).toMatchObject([{ draft: { replaces: id } }]);
+    expect(await update()).toBeUndefined();
+    const asked = model.asked.length;
+    await extract();
+    expect(model.asked.length).toBe(asked);
+    const grit = 'The pin wears because grit enters the hole.';
+    model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: grit }] } : said);
+    describeIn(`Door hinge. ${grit} ${GAP} ${SAG}`);
+    await update();
+    expect([find('pin 的磨损').statement, await open(), (await inDb(id)).source_changed]).toEqual(['pin 的磨损来自 grit', [], false]);
+  });
+
+  it('改到一半模型出错、来源又恢复原样：不再白改一遍', async () => {
+    await extract();
+    const before = records();
+    model.special = (step) => (step === 'fix' ? failWith(500) : undefined);
+    describeIn(`Door hinge. ${GAP} ${SAG}`);
+    const failed = (await update())!;
+    expect(failed.state).toBe('failed');
+    model.special = undefined;
+    model.asked = [];
+    describeIn(BASE);
+    await retryJob(db, failed.job.id);
+    expect(await run()).toMatchObject({ state: 'done' });
+    expect([records(), model.asked, await open()]).toEqual([before, [], []]);
+  });
+
+  it('规避参考的结果恢复原样后，待处理自动关闭，不再复核', async () => {
+    await extract();
+    const before = records();
+    taper(false);
+    await update();
+    expect(await open()).toHaveLength(1);
+    const asked = model.asked.length;
+    taper(true);
+    await update();
+    expect([await open(), records(), model.asked.length]).toEqual([[], before, asked]);
   });
 });
 

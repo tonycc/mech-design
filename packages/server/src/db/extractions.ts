@@ -53,7 +53,7 @@ export const updateExtraction = (db: Db, familyId: string, change: Partial<Pick<
 export async function listExtracted(db: Db | Tx, familyId: string) {
   const rows = await db.select({ row: extractedConclusions, action: reviewItems.action, target: reviewItems.target }).from(extractedConclusions)
     .leftJoin(reviewItems, eq(reviewItems.id, extractedConclusions.reviewItemId)).where(ofFamily(familyId)).orderBy(asc(extractedConclusions.id));
-  return rows.map(({ row, action, target }) => ({ ...row, pageNo: null, dropped: action === 'dropped', /** 在待处理里，还没有人处理 */ open: Boolean(row.reviewItemId) && !action, published: action === 'edited' ? target : row.recordId }));
+  return rows.map(({ row, action, target }) => ({ ...row, pageNo: null, dropped: action === 'dropped', /** 在待处理里，还没有人处理 */ open: Boolean(row.reviewItemId) && !action, /** 人改过以后，以人写的为准 */ added: action === 'edited' ? null : row.added, published: action === 'edited' ? target : row.recordId }));
 }
 export type Extracted = Awaited<ReturnType<typeof listExtracted>>[number];
 
@@ -85,38 +85,55 @@ export const countExtractedTries = (db: Db, ids: number[]) => db.update(extracte
 /** 来源变了，重新核对或修改；reason 是不用再改、直接进入待处理的原因 */
 export const reopenExtracted = (db: Db, rows: { id: number; basis: string; objection: string | null; reason: string | null; record: ConclusionDraft['record']; quotes: Extracted['quotes'] }[]) =>
   db.transaction(async (tx) => {
-    for (const { id, ...change } of rows) await tx.update(extractedConclusions).set({ ...change, settled: false, reviewed: false, attempts: 1, tries: 0 }).where(eq(extractedConclusions.id, id));
+    for (const { id, ...change } of rows) await tx.update(extractedConclusions).set({ ...change, absent: false, settled: false, reviewed: false, attempts: 1, tries: 0 }).where(eq(extractedConclusions.id, id));
   });
 
+/** 来源恢复了的，照收起以前的样子接着做 */
+export const reviveExtracted = (db: Db, ids: number[]) => db.update(extractedConclusions).set({ absent: false, settled: false }).where(inArray(extractedConclusions.id, ids));
+/** 待处理里等人决定的，涉及哪些已经发布的设计知识 */
+export const recordsInReview = async (db: Db) =>
+  (await db.select({ id: sql<string>`${reviewItems.draft} ->> 'replaces'` }).from(reviewItems).where(and(isNull(reviewItems.action), sql`${reviewItems.draft} ->> 'replaces' is not null`))).map((r) => r.id);
+
 export interface Settled {
-  published: { id: number; recordId: string; writtenHash: string | null; sameAs?: string }[];
-  held: { id: number; reason: string; draft: ConclusionDraft }[];
-  /** 来源已经没有、也从来没有发布过的，连同没有处理的待处理一起删去 */
-  removed: number[];
+  published: { id: number; recordId: string; writtenHash: string | null; sameAs?: string; added?: Extracted['added'] }[];
+  held: { id: number; reason: string; draft: ConclusionDraft; recordId?: string }[];
+  /** 来源恢复成记录所依据的样子，不用再处理 */
+  restored: { id: number; basis: string; record: ConclusionDraft['record']; quotes: Extracted['quotes'] }[];
+  /** 来源里没有了的：先收起，没有处理的待处理一起删去 */
+  absent: number[];
+  /** 这次改写了的设计知识，改写前后的校验值 */
+  rewritten: { recordId: string; from: string; to: string }[];
 }
 /** 与写入记录同成同败 */
-export async function finishExtraction(tx: Tx, familyId: string, { published, held, removed }: Settled): Promise<string> {
+export async function finishExtraction(tx: Tx, familyId: string, { published, held, restored, absent, rewritten }: Settled): Promise<string> {
   const rows = new Map((await listExtracted(tx, familyId)).map((r) => [r.id, r]));
   const open = async (id: number) => {
     const itemId = rows.get(id)?.reviewItemId;
     return itemId && (await tx.$count(reviewItems, and(eq(reviewItems.id, itemId), isNull(reviewItems.action)))) ? itemId : undefined;
   };
   const close = async (id: number) => { const itemId = await open(id); if (itemId) await tx.delete(reviewItems).where(eq(reviewItems.id, itemId)); };
-  for (const { id, recordId, writtenHash, sameAs } of published) {
+  const set = (id: number, change: Partial<typeof extractedConclusions.$inferInsert>) => tx.update(extractedConclusions).set(change).where(eq(extractedConclusions.id, id));
+  // 程序自己改写的不算人改过，别的家族也一样；改写以前就与程序写的不同的，仍算人改过
+  for (const { recordId, from, to } of rewritten) await tx.update(extractedConclusions).set({ writtenHash: to }).where(and(eq(extractedConclusions.recordId, recordId), eq(extractedConclusions.writtenHash, from)));
+  for (const { id, recordId, writtenHash, sameAs, added } of published) {
     await close(id);
-    await tx.update(extractedConclusions).set({ recordId, writtenHash, sameAs: sameAs ?? null, reviewItemId: null, reason: null, objection: null, settled: true }).where(eq(extractedConclusions.id, id));
+    await set(id, { recordId, writtenHash, sameAs: sameAs ?? null, added: added ?? null, reviewItemId: null, reason: null, objection: null, settled: true });
   }
-  for (const { id, reason, draft } of held) {
+  for (const { id, reason, draft, recordId } of held) {
     const itemId = await open(id);
     // 还没有处理的，换成新的内容，不另列一条
     if (itemId) await tx.update(reviewItems).set({ reason, draft, title: draft.record.statement || '没有写明结论' }).where(eq(reviewItems.id, itemId));
     // 人改好收录过的，编号记在那一次处理里，换了处理记录以后要留住
-    const recordId = rows.get(id)!.published;
-    await tx.update(extractedConclusions).set({ reason, objection: null, settled: true, recordId, ...(itemId ? {} : { reviewItemId: await holdConclusion(tx, reason, draft) }) }).where(eq(extractedConclusions.id, id));
+    const { published: known, added } = rows.get(id)!;
+    await set(id, { reason, objection: null, settled: true, recordId: known ?? recordId ?? null, added, ...(itemId ? {} : { reviewItemId: await holdConclusion(tx, reason, draft) }) });
   }
-  for (const id of removed) {
+  for (const { id, ...content } of restored) {
     await close(id);
-    await tx.delete(extractedConclusions).where(eq(extractedConclusions.id, id));
+    await set(id, { ...content, recordId: rows.get(id)!.published, added: rows.get(id)!.added, reviewItemId: null, reason: null, objection: null, reviewed: true, settled: true });
+  }
+  for (const id of absent) {
+    await close(id);
+    await set(id, { absent: true, settled: true, recordId: null, writtenHash: null, sameAs: null, added: null, reviewItemId: null });
   }
   return familyId;
 }
@@ -127,7 +144,7 @@ export async function getExtractionResult(db: Db, familyId: string) {
   if (!state) return null;
   return {
     gaps: state.gaps.map(({ text, problem }) => ({ text, problem })),
-    conclusions: (await listExtracted(db, familyId)).map((r) => ({
+    conclusions: (await listExtracted(db, familyId)).filter((r) => !r.absent).map((r) => ({
       id: r.id, statement: r.record.statement, literalCheck: r.record.literal_check ?? null, quotes: r.quotes.map(({ where, text }) => ({ where, text })), language: r.language, reason: r.settled ? r.reason : r.reason ?? r.objection,
       sameModel: r.sameModel, reviewItemId: r.reviewItemId, dropped: r.dropped,
       /** 已经发布的编号；来源变了、等人决定的，仍是原来那一条 */

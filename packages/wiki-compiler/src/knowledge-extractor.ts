@@ -4,10 +4,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, familiesInProgress, finishExtraction, getExtraction, type NewExtracted, pendingChanges, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
-  reservedRecordIds, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
+  countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, familiesInProgress, finishExtraction, getExtraction, type NewExtracted, pendingChanges, recordsInReview, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
+  reservedRecordIds, reviveExtracted, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
 } from '@mech-design/server';
-import { type ConclusionDraft, isSameModel, type JobStep, KnowledgeRecord, stripBlank, textHash } from '@mech-design/shared';
+import { type ConclusionDraft, isSameModel, type JobStep, KnowledgeRecord, type SourceQuote, stripBlank, textHash } from '@mech-design/shared';
 import { stringify } from 'yaml';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
 import { commitRecords, withRecords } from './commit-records.ts';
@@ -21,7 +21,7 @@ import { editKnowledgeFile, type KnowledgeEdit, nextRecordId } from './ingest/ma
 import { type DocumentOptions, metricUnits, reasonsOf } from './ingest/process-document.ts';
 import { ATTEMPTS, findRepeats, keyOf, type Known, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './ingest/split-document.ts';
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
-import { sourceState } from './source-basis.ts';
+import { sourceState, sourceText } from './source-basis.ts';
 import type { Ask } from './split-claims.ts';
 
 export type ExtractOptions = Omit<DocumentOptions, 'pdf'>;
@@ -115,8 +115,9 @@ export async function extractKnowledge(options: ExtractOptions, familyId: string
     const source = readSource(readLibrary(root), familyId, state.docId);
     if (!source) throw new UserError(`${familyId} 已经不在库里`);
     // 先记下，做不成的不会自动一再重来
-    await updateExtraction(db, familyId, { docId: source.doc?.id ?? null, tried: source.basis });
-    state = { ...state, docId: source.doc?.id ?? null };
+    // 说明书暂时没有的，仍记着原来用的那一件
+    state = { ...state, docId: source.doc?.id ?? state.docId };
+    await updateExtraction(db, familyId, { docId: state.docId, tried: source.basis });
     if (await extractOnce(options, source, state)) {
       const { gaps } = await getExtraction(db, familyId);
       return gaps.length ? `说明书有 ${gaps.length} 段没有提炼：${[...new Set(gaps.map((g) => g.problem))].join('；')}` : undefined;
@@ -136,7 +137,7 @@ async function extractOnce(options: ExtractOptions, source: Source, state: Extra
   const rows = await listExtracted(db, familyId);
   const redo = rows.filter((r) => todo.redraft.has(r.id));
   const drafts = [...source.comparisons.values()].filter((c) => redo.some((r) => r.term === c.term.id) || (!rows.some((r) => r.term === c.term.id) && !state.compared[c.term.id]));
-  const waiting = rows.some((r) => !r.settled && !r.reason);
+  const waiting = rows.some((r) => !r.settled && !r.reason && !isAside(r, todo));
   if (!source.doc) log('warn', '没有可用的说明书，只比对各国要件');
   if (chunks.length || drafts.length || waiting) {
     // 要用的模型都设置好才开始，免得花了钱才停下
@@ -151,45 +152,101 @@ async function extractOnce(options: ExtractOptions, source: Source, state: Extra
   return publish(options, source, todo);
 }
 
-interface Todo { /** 原文已经没有、也没有发布过的 */ removed: number[]; /** 补充进别的条目的出处，原文已经没有的 */ detached: number[]; /** 没有写成的规避参考，比对结果变了，重新写 */ redraft: Set<number> }
-const isLost = ({ quotes }: Pick<Extracted, 'quotes'>, text: string | undefined) => quotes.some((q) => q.page && !stripBlank(text ?? '').includes(stripBlank(q.text)));
-/** 以前的结论对照现在的来源。所引的部分没有变的不动；变了的，说明书的重新修改，规避参考由程序换上新的比对结果再复核 */
+interface Todo {
+  /** 还没有发布，来源里现在没有了：先收起，来源恢复后接着用 */
+  removed: number[];
+  /** 补充进别的条目的出处，原文已经没有的 */
+  detached: number[];
+  /** 记录所依据的来源恢复了原样，不用再处理 */
+  restored: Settled['restored'];
+  /** 没有写成的规避参考，比对结果变了，重新写 */
+  redraft: Set<number>;
+}
+/** 这次不用再改、再复核的 */
+const isAside = (row: Extracted, { removed, restored }: Todo) => row.absent || removed.includes(row.id) || restored.some((r) => r.id === row.id);
+const isIn = (text: string | undefined, quote: string) => stripBlank(text ?? '').includes(stripBlank(quote));
+const patentOf = (source: string) => source.split('#')[0]!;
+/**
+ * 以前的结论对照现在的来源。所引的部分没有变的不动；变了的，说明书的重新修改，规避参考由程序换上新的比对结果再复核。
+ * 来源没有了的先收起，恢复原样的接着用，都不问模型；同一版来源只处理一次
+ */
 async function refresh({ db, log }: ExtractOptions, source: Source): Promise<Todo> {
-  const { library, doc, comparisons, family } = source;
-  const todo: Todo = { removed: [], detached: [], redraft: new Set() };
+  const { library, doc, ctx, comparisons, family } = source;
+  const todo: Todo = { removed: [], detached: [], restored: [], redraft: new Set() };
   const reopened: Parameters<typeof reopenExtracted>[1] = [];
-  for (const row of await listExtracted(db, family.record.family_id)) {
+  const revived: number[] = [];
+  const rows = await listExtracted(db, family.record.family_id);
+  for (const row of rows) {
     const current = row.published ? library.knowledge.find((k) => k.record.record_id === row.published)?.record : undefined;
     // 人决定不收录的，和从记录里删掉的，都不再出现
     if (row.settled && !current && (row.dropped || row.published)) continue;
     const comparison = row.term === null ? undefined : comparisons.get(row.term);
     const basis = (row.term === null ? doc?.hash : comparison?.hash) ?? GONE;
-    if (row.basis === basis || (row.term === null && !isLost(row, doc?.text))) continue;
+    const lost = basis === GONE || (row.term === null && row.quotes.some((q) => q.page && !isIn(doc!.text, q.text)));
     if (row.sameAs) {
-      // 没有给它补充过出处的，不用告诉人；人决定保持原样的，不再提起
-      if (row.term === null && !row.dropped) (row.writtenHash ? todo.detached : todo.removed).push(row.id);
+      // 人决定保持原样的，不再提起；没有给它补充过出处的，不用告诉人
+      if (row.term !== null || row.dropped) continue;
+      if (lost) (row.added ? todo.detached : todo.removed).push(row.id);
+      else if (row.open) todo.restored.push({ id: row.id, basis: row.basis, record: row.record, quotes: row.quotes });
       continue;
     }
-    // 人改过来源、已经不由程序跟踪的
-    if (row.settled && current && !row.open && !sourceState(library, current)?.changed) continue;
+    if (row.absent) {
+      if (lost) continue;
+      if (row.term === null || row.basis === basis || row.reason) revived.push(row.id);
+      if (row.term === null) continue;
+    }
     if (!current) {
-      if (basis === GONE || row.term === null) todo.removed.push(row.id);
-      else if (row.reason) todo.redraft.add(row.id);
-      else reopened.push({ id: row.id, basis, objection: null, reason: null, record: aroundRecord(comparison!, row.record.statement), quotes: aroundQuotes(comparison!) });
-    } else if (basis === GONE) {
-      reopened.push({ id: row.id, basis, objection: null, reason: row.term === null ? '来源已变：没有可用的说明书，不能重新提炼' : '来源已变：现在没有一条独立权利要求明确要求这个要件，不再支持这条结论', record: draftOf(current), quotes: row.quotes });
-    } else if (comparison) {
+      if (lost) todo.removed.push(row.id);
+      else if (row.basis === basis) continue;
+      else if (comparison) {
+        if (row.reason) todo.redraft.add(row.id);
+        else reopened.push({ id: row.id, basis, objection: null, reason: null, record: aroundRecord(comparison, row.record.statement), quotes: aroundQuotes(comparison) });
+      } else if (row.reason && row.quotes.some((q) => !q.page)) {
+        // 以前对不上的引文，在新的原文里对得上了
+        const again = auditConclusion(reclaim({ ...row, quotes: row.quotes.map((q) => ({ ...q, page: 1 })) }), ctx!);
+        if (!again.final.length && !again.problems.length) reopened.push({ id: row.id, basis, objection: null, reason: null, record: again.record, quotes: again.quotes });
+      }
+      continue;
+    }
+    // 以记录里现在的引文为准：这里存的可能已经改过，却没有写进记录
+    const own = comparison ? aroundQuotes(comparison) : ownQuotes(current, family, rows);
+    const holds = row.term === null ? own.length > 0 && (current.source_quotes ?? []).filter((q) => own.some((o) => o.text === q.text)).every((q) => isIn(sourceText(library, q.source), q.text)) : comparison !== undefined && current.source_basis?.comparison?.hash === basis;
+    if (holds && (row.open || row.dropped || !row.settled)) {
+      todo.restored.push({ id: row.id, basis, record: draftOf(current), quotes: own });
+      continue;
+    }
+    if (row.basis === basis) continue;
+    // 人改过来源、已经不由程序跟踪的
+    if (row.settled && !row.open && !sourceState(library, current)?.changed) continue;
+    if (comparison) {
       reopened.push({ id: row.id, basis, objection: null, reason: null, record: aroundRecord(comparison, row.record.statement), quotes: aroundQuotes(comparison) });
-    } else {
-      reopened.push({ id: row.id, basis, objection: '来源已更新，引文在现在的说明书里找不到；请按现在的原文修改，原文已经没有这个内容的不要编', reason: null, record: row.record, quotes: row.quotes });
+      continue;
+    }
+    // 人决定保持原样的，不再提起
+    if (row.term === null && row.dropped) continue;
+    const quotes = own.length ? own : row.quotes;
+    if (basis === GONE) {
+      reopened.push({ id: row.id, basis, objection: null, reason: row.term === null ? '来源已变：没有可用的说明书，不能重新提炼' : '来源已变：现在没有一条独立权利要求明确要求这个要件，不再支持这条结论', record: draftOf(current), quotes });
+    } else if (lost || !row.settled || row.open || row.quotes.some((q) => !q.page)) {
+      reopened.push({ id: row.id, basis, objection: '来源已更新，引文在现在的说明书里找不到；请按现在的原文修改，原文已经没有这个内容的不要编', reason: null, record: draftOf(current), quotes });
     }
   }
+  if (revived.length) await reviveExtracted(db, revived);
   if (reopened.length) {
     await reopenExtracted(db, reopened);
     log('warn', `${reopened.length} 条结论的来源已变，重新核对`);
   }
+  const back = revived.length + todo.restored.length;
+  if (back) log('ok', `${back} 条结论的来源已恢复，接着用原来的结果`);
   return todo;
 }
+/** 记录里由这个家族的说明书提炼、不是另外补充的引文 */
+function ownQuotes(record: KnowledgeRecord, family: Family, rows: Extracted[]): Extracted['quotes'] {
+  return (record.source_quotes ?? []).filter((q) => isOwn(q.source, family) && !rows.some((r) => r.sameAs === record.record_id && r.added?.quotes.some((x) => sameQuote(x, q))))
+    .map(({ text, measure }) => ({ page: 1, where: 'description', text, ...(measure ? { measure } : {}) }));
+}
+const isOwn = (source: string, family: Family) => source.endsWith('#description') && family.record.members.includes(patentOf(source));
+const sameQuote = (a: SourceQuote, b: SourceQuote) => a.source === b.source && a.text === b.text && Boolean(a.measure) === Boolean(b.measure);
 
 /** 没有提炼过的句子，连着的合成一段 */
 function chunksOf({ doc }: Source, state: Extraction): Sentence[][] {
@@ -332,11 +389,13 @@ function groupsOf(rows: Extracted[], text: string): Group[] {
 
 const pairsOf = (s: string) => { const t = s.replace(/[\s\p{P}]/gu, ''); return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2))); };
 /** 同类里说法最接近的已有设计知识 */
-function similar({ library, domain }: Source, rows: Extracted[]): Known['list'] {
+function similar({ library, domain, family }: Source, rows: Extracted[]): Known['list'] {
   const own = new Set(rows.map((r) => r.published));
   const mine = rows.map((r) => pairsOf(r.record.statement));
+  // 规避参考说的是一个家族的权利要求，别的家族的说法相同也不是同一条
+  const foreign = ({ kind, source_basis, sources }: KnowledgeRecord) => kind === 'design_around' && (source_basis?.comparison ? source_basis.comparison.family_id !== family.record.family_id : !sources.some((s) => family.record.members.includes(patentOf(s))));
   return library.knowledge
-    .filter((k) => (k.packageId === domain || k.packageId === COMMON) && rows.some((r) => r.record.kind === k.record.kind) && !own.has(k.record.record_id))
+    .filter((k) => (k.packageId === domain || k.packageId === COMMON) && rows.some((r) => r.record.kind === k.record.kind) && !own.has(k.record.record_id) && !foreign(k.record))
     .map(({ record: { record_id: id, statement } }) => { const pairs = pairsOf(statement); return { id, statement, score: Math.max(...mine.map((m) => [...m].filter((x) => pairs.has(x)).length / Math.max(1, Math.min(m.size, pairs.size)))) }; })
     .sort((a, b) => b.score - a.score).slice(0, KNOWN_SHOWN).map(({ id, statement }) => ({ id, statement }));
 }
@@ -350,12 +409,13 @@ async function review({ db, log, progress }: ExtractOptions, source: Source, tod
   const pagesOf = (g: Group) => g.spans.map(([from, to]) => passage(doc!.text.slice(from, to)));
   /** 第几行与哪一条已有的意思相同 */
   const repeats = new Map<number, string>();
+  const listed = async () => (await listExtracted(db, familyId)).filter((r) => !isAside(r, todo));
   await reviewAll<Extracted, Group>({
     list: async () => {
-      const rows = await listExtracted(db, familyId);
+      const rows = await listed();
       // 已经发布的、人处理过的都算数，不能被后来的换掉
       const kept = (r: Extracted) => r.settled || Boolean(r.published) || Boolean(r.reviewItemId);
-      const { drop, doubtful } = findRepeats(rows.filter((r) => r.term === null && !todo.removed.includes(r.id)).map((r) => ({ ...r, settled: kept(r), reason: r.dropped ? null : r.reason })));
+      const { drop, doubtful } = findRepeats(rows.filter((r) => r.term === null).map((r) => ({ ...r, settled: kept(r), reason: r.dropped ? null : r.reason })));
       if (drop.length) {
         await replaceExtracted(db, rows.filter((r) => drop.includes(r.id)).map((old) => ({ old, next: [] })));
         log('ok', `${drop.length} 条与这个家族已有的相同，没有计入`);
@@ -364,7 +424,7 @@ async function review({ db, log, progress }: ExtractOptions, source: Source, tod
         await saveExtractedReviews(db, [...doubtful].map(([id, reason]) => ({ id, reason })));
         log('warn', `${doubtful.size} 条可能与别的结论重复，发布时进入待处理`);
       }
-      return drop.length || doubtful.size ? listExtracted(db, familyId) : rows;
+      return drop.length || doubtful.size ? listed() : rows;
     },
     group: (rows) => groupsOf(rows, doc?.text ?? ''),
     name: (g) => (isAround(g) ? '规避参考' : '说明书'),
@@ -392,7 +452,8 @@ const sameReason = (library: Library, id: string) => {
 /** 失效模式的严重度由审定时填，不算改过内容。校验值与各栏的先后有关，先按记录的格式排好 */
 const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(library, KnowledgeRecord.parse(record.kind === 'failure_mode' ? { ...record, severity: null } : record));
 
-type Write = { row: Extracted; recordId: string; edit?: KnowledgeEdit; record?: KnowledgeRecord; sameAs?: string };
+/** 要写进 recordId 的一条；没有 wrote 的只记下结果，不改记录。draft 是退下来时放进待处理的内容 */
+type Write = { row: Extracted; draft: Extracted; recordId: string; wrote?: true; sameAs?: string; added?: Extracted['added'] };
 /** 占着抓取锁重新读取记录、再核对一遍，然后一起写入、发布，把不合格的放进待处理。来源已经变了的不写，返回 false */
 async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions, used: Source, todo: Todo): Promise<boolean> {
   const familyId = used.family.record.family_id;
@@ -402,19 +463,44 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
     const source = readSource(library, familyId, used.doc?.id ?? null);
     if (!source) throw new UserError(`${familyId} 已经不在库里`);
     if (source.basis !== used.basis) return false;
-    const { domain, comparisons, doc, ctx } = source;
+    const { domain, comparisons, doc, ctx, family } = source;
     const all = await listExtracted(db, familyId);
-    const rows = all.filter((r) => !r.settled && !todo.removed.includes(r.id));
+    // 先更新已经发布的，新的才知道与哪一条相同
+    const rows = all.filter((r) => !r.settled && !isAside(r, todo)).sort((a, b) => Number(!a.published) - Number(!b.published) || a.id - b.id);
     const detached = all.filter((r) => todo.detached.includes(r.id));
-    if (!rows.length && !detached.length && !todo.removed.length) return true;
+    if (!rows.length && !detached.length && !todo.removed.length && !todo.restored.length) return true;
     const where = fileOf(source);
     const taken = await reservedRecordIds(db);
     const pending = new Set((await pendingChanges(db)).map((c) => c.target));
+    const inReview = new Set(await recordsInReview(db));
     const units = metricUnits(library);
     const entryOf = (id: string) => library.knowledge.find((k) => k.record.record_id === id);
+    const hash = (record: KnowledgeRecord) => plainHash(library, record);
+    /** 这次改写的，每条只写一次；几处改动都接着上一处改 */
+    const works = new Map<string, { where: string; record: KnowledgeRecord }>();
+    const nowOf = (id: string) => works.get(id)?.record ?? entryOf(id)?.record;
 
-    const held = new Map<number, { row: Extracted; reason: string }>();
+    const held = new Map<number, { row: Extracted; reason: string; recordId?: string }>();
     const chosen: Write[] = [];
+    for (const row of detached) {
+      const id = row.sameAs!;
+      const entry = entryOf(id)!;
+      const { quotes } = row.added!;
+      // 人已经去掉了这处引文
+      if (!entry.record.source_quotes?.some((q) => quotes.some((x) => sameQuote(x, q)))) {
+        todo.removed.push(row.id);
+        continue;
+      }
+      const left = removeSource(nowOf(id)!, row.added!, doc);
+      const draft = { ...row, record: draftOf(left ?? entry.record) };
+      // 以已有的那条现在的内容为准，只去掉失效的引文
+      if (!left || row.writtenHash !== hash(entry.record) || entry.record.reviewed_by || pending.has(id)) {
+        held.set(row.id, { row: draft, reason: `来源已变：为 ${id} 补充的引文在现在的说明书里找不到，请核对它的来源` });
+        continue;
+      }
+      works.set(id, { where: entry.where, record: left });
+      chosen.push({ row, draft, recordId: id, wrote: true, sameAs: id });
+    }
     for (const row of rows) {
       const comparison = row.term === null ? undefined : comparisons.get(row.term);
       const again = row.reason || row.term !== null || !ctx ? undefined : auditConclusion(reclaim(row), ctx);
@@ -422,94 +508,101 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       let reason = row.reason ?? (problems.join('；') || (row.reviewed ? '' : '没有复核'));
       const content = again ? withQuotes(again.record, row, doc!) : comparison ? withComparison(comparison, row.record.statement, familyId)
         // 没有通过的也带上能对上的引文，由人改好收录后仍点得到原文、随来源更新
-        : row.term === null && doc ? withQuotes(row.record, { quotes: row.quotes.filter((q) => !isLost({ quotes: [q] }, doc.text)) }, doc) : row.record;
-      const entry = row.published ? entryOf(row.published) : undefined;
+        : row.term === null && doc ? withQuotes(row.record, { quotes: row.quotes.filter((q) => isIn(doc.text, q.text)) }, doc) : row.record;
+      // 规避参考以家族和用语认：采集库重建过的，记录里可能已经有这一条
+      const known = row.published ?? (comparison && library.knowledge.find((k) => k.record.source_basis?.comparison?.family_id === familyId && k.record.source_basis.comparison.term === row.term)?.record.record_id);
+      const entry = known ? entryOf(known) : undefined;
+      if (entry && !row.published && !reason && entry.record.source_basis!.comparison!.hash === comparison!.hash) {
+        log('ok', `与 ${known} 相同，没有重复收录，也没有改动它`);
+        chosen.push({ row, draft: row, recordId: known! });
+        continue;
+      }
+      const base = entry && nowOf(known!)!;
+      const { others, record: full } = base ? merge(content, base, row, family, detachedFrom(all, detached), doc) : { others: false, record: content };
+      const hold = (why: string) => held.set(row.id, { row: { ...row, record: full }, reason: why, ...(entry ? { recordId: known! } : {}) });
       const { metric, unit } = content;
       const usedUnit = metric ? units.get(metric) : undefined;
       if (!reason && usedUnit && usedUnit !== unit) reason = `指标“${metric}”在库里用 ${usedUnit}，这一条用 ${unit}，同一指标只用一种单位`;
-      if (!reason && entry && (row.writtenHash !== plainHash(library, entry.record) || pending.has(row.published!))) reason = `来源已变，${row.published} 有人改过或有待发布的改动，没有自动更新`;
+      if (!reason && entry && (row.writtenHash !== hash(entry.record) || pending.has(known!))) reason = `来源已变，${known} 有人改过或有待发布的改动，没有自动更新`;
+      if (!reason && base && others && keyOf({ record: full }) !== keyOf({ record: base })) reason = `来源已变，${known} 的说法有变化，另有别的来源支持原来的说法，没有自动更新`;
       if (reason) {
-        held.set(row.id, { row: { ...row, record: content }, reason });
+        hold(reason);
         continue;
       }
-      const recordId = row.published ?? nextRecordId(library, taken);
-      const record = toRecord(recordId, content);
+      const recordId = known ?? nextRecordId(library, taken);
+      const record = toRecord(recordId, full);
       if ('problem' in record) {
-        held.set(row.id, { row: { ...row, record: content }, reason: record.problem });
+        hold(record.problem);
         continue;
       }
+      const draft = { ...row, record: full };
       if (entry) {
         // 内容没有变的保留核对和审定，只换上新的校验值
-        const same = plainHash(library, record) === row.writtenHash;
-        const next = same ? { ...entry.record, source_basis: record.source_basis } : record;
-        if (!same && entry.record.reviewed_by) log('warn', `${recordId} 的内容随来源更新，原来的核对作废，须重新核对`);
-        chosen.push({ row, recordId, record: next, edit: { where: entry.where, recordId, record: next } });
+        const same = hash(record) === hash(base!);
+        if (!same && base!.reviewed_by) log('warn', `${recordId} 的内容随来源更新，原来的核对作废，须重新核对`);
+        works.set(recordId, { where: entry.where, record: same ? { ...base!, source_basis: record.source_basis } : record });
+        chosen.push({ row, draft, recordId, wrote: true });
         continue;
       }
       // 从记录里删掉的不再写回去
       if (row.published) {
-        chosen.push({ row, recordId });
+        chosen.push({ row, draft, recordId });
         continue;
       }
-      const twin = library.knowledge.find((k) => (k.packageId === domain || k.packageId === COMMON) && keyOf(k) === keyOf({ record }));
+      const twin = comparison ? undefined : library.knowledge.find((k) => (k.packageId === domain || k.packageId === COMMON) && keyOf({ record: nowOf(k.record.record_id)! }) === keyOf({ record }));
       if (twin) {
         const id = twin.record.record_id;
-        const merged = !comparison && !twin.record.reviewed_by && !pending.has(id) && !chosen.some((c) => c.recordId === id) && addSource(twin.record, record);
-        // 补充出处会让已有的核对作废，所以核对过的不动
-        log('ok', `与 ${id} 相同，${merged ? '只补充出处' : '没有重复收录，也没有改动它'}`);
-        chosen.push({ row, recordId: id, sameAs: id, ...(merged ? { record: merged, edit: { where: twin.where, recordId: id, record: merged } } : {}) });
+        // 补充出处会让已有的核对作废，所以核对过的不动；等人决定的也不动，免得保存时又被盖掉
+        const free = !twin.record.reviewed_by && !pending.has(id) && !inReview.has(id);
+        const { record: merged, added } = free ? addSource(nowOf(id)!, record, detachedFrom(all, detached).filter((r) => r.sameAs === id), doc!) : { record: undefined, added: null };
+        if (merged && added) works.set(id, { where: twin.where, record: merged });
+        log('ok', `与 ${id} 相同，${added ? '只补充出处' : '没有重复收录，也没有改动它'}`);
+        chosen.push({ row, draft, recordId: id, sameAs: id, ...(added ? { wrote: true, added } : {}) });
         continue;
       }
       taken.push(recordId);
       if (metric && unit) units.set(metric, unit);
-      chosen.push({ row, recordId, record, edit: { where, recordId, record } });
-    }
-    for (const row of detached) {
-      const entry = entryOf(row.sameAs!)!;
-      // 人已经去掉了这处引文
-      if (!entry.record.source_quotes?.some((q) => row.quotes.some((x) => x.text === q.text))) {
-        todo.removed.push(row.id);
-        continue;
-      }
-      const left = removeSource(entry.record, row);
-      if (left && row.writtenHash === plainHash(library, entry.record) && !entry.record.reviewed_by && !pending.has(row.sameAs!)) chosen.push({ row, recordId: row.sameAs!, sameAs: row.sameAs!, record: left, edit: { where: entry.where, recordId: row.sameAs!, record: left } });
-      // 以已有的那条现在的内容为准，只去掉失效的引文
-      else held.set(row.id, { row: { ...row, record: draftOf(left ?? entry.record) }, reason: `来源已变：为 ${row.sameAs} 补充的引文在现在的说明书里找不到，请核对它的来源` });
+      works.set(recordId, { where, record });
+      chosen.push({ row, draft, recordId, wrote: true });
     }
 
     // 记录检查不通过的，只退下那几条
     let changes: Changes;
     for (;;) {
-      changes = filesOf(root, chosen.flatMap((c) => c.edit ?? []));
+      changes = filesOf(root, [...works].map(([recordId, w]) => ({ ...w, recordId })));
       const errors = changes.size ? tryChanges(root, changes) : [];
       if (!errors.length) break;
-      const reasons = reasonsOf(errors, chosen.filter((c) => c.edit).map((c) => c.recordId));
+      const reasons = reasonsOf(errors, [...works.keys()]);
       if (!reasons.size) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-      for (const c of chosen.filter((x) => reasons.has(x.recordId))) {
-        held.set(c.row.id, { row: c.row, reason: reasons.get(c.recordId)! });
+      for (const c of chosen.filter((x) => x.wrote && reasons.has(x.recordId))) {
+        held.set(c.row.id, { row: c.draft, reason: reasons.get(c.recordId)! });
         chosen.splice(chosen.indexOf(c), 1);
       }
+      for (const id of reasons.keys()) works.delete(id);
     }
 
     const settled: Settled = {
-      published: chosen.filter((c) => !detached.includes(c.row)).map(({ row, recordId, record, sameAs }) => ({ id: row.id, recordId, writtenHash: record ? plainHash(library, record) : null, ...(sameAs ? { sameAs } : {}) })),
-      held: [...held.values()].map(({ row, reason }) => {
-        const replaces = row.published && entryOf(row.published) ? row.published : undefined;
+      published: chosen.filter((c) => !detached.includes(c.row)).map(({ row, recordId, wrote, sameAs, added }) => ({ id: row.id, recordId, writtenHash: wrote ? hash(works.get(recordId)!.record) : null, ...(sameAs ? { sameAs, added } : {}) })),
+      held: [...held.values()].map(({ row, reason, recordId }) => {
+        const replaces = recordId ?? (row.published && entryOf(row.published) ? row.published : undefined);
         const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
-        return { id: row.id, reason, draft: { ...draft, ...(replaces ? { replaces } : {}) } };
+        return { id: row.id, reason, draft: { ...draft, ...(replaces ? { replaces } : {}) }, ...(recordId ? { recordId } : {}) };
       }),
-      removed: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
+      restored: todo.restored,
+      absent: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
+      rewritten: [...works].flatMap(([recordId, { record }]) => { const before = entryOf(recordId)?.record; return before ? [{ recordId, from: hash(before), to: hash(record) }] : []; }),
     };
     await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
       settle: (tx) => finishExtraction(tx, familyId, settled),
       words: { action: '提炼', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
     });
-    const written = chosen.filter((c) => c.edit).length;
-    log('ok', written ? `已发布 ${written} 条设计知识` : '没有要发布的设计知识');
+    log('ok', works.size ? `已发布 ${works.size} 条设计知识` : '没有要发布的设计知识');
     if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
     return true;
   }, waitMs);
 }
+/** 这个家族还补充在别的条目里的出处，不含这次撤回的 */
+const detachedFrom = (all: Extracted[], detached: Extracted[]) => all.filter((r) => r.added && !detached.includes(r));
 
 type Content = ConclusionDraft['record'];
 /** 已有的一条放进待处理时的样子 */
@@ -524,20 +617,48 @@ const withQuotes = (record: Content, { quotes }: Pick<Extracted, 'quotes'>, doc:
 };
 const withComparison = (c: Comparison, statement: string, familyId: string): Content => ({ ...aroundRecord(c, statement), source_quotes: c.quotes, source_basis: { comparison: { family_id: familyId, term: c.term.id, hash: c.hash } } });
 
-const addSource = (to: KnowledgeRecord, from: KnowledgeRecord): KnowledgeRecord => ({
-  ...to, sources: [...new Set([...to.sources, ...from.sources])], source_quotes: [...(to.source_quotes ?? []), ...from.source_quotes!],
-  source_basis: { ...to.source_basis, texts: { ...to.source_basis?.texts, ...from.source_basis!.texts } },
-});
-/** 去掉补充过的引文；除此以外没有别的来源时返回 undefined */
-function removeSource(from: KnowledgeRecord, row: Extracted): KnowledgeRecord | undefined {
-  const own = row.record.sources?.[0];
-  const quotes = (from.source_quotes ?? []).filter((q) => q.source !== own || !row.quotes.some((x) => x.text === q.text));
-  const still = quotes.some((q) => q.source === own);
-  const sources = still ? from.sources : from.sources.filter((s) => s !== own);
+type Doc = NonNullable<Source['doc']>;
+/** 引用说明书的校验值：引文都对得上现在的原文才换成新的，否则留着原来的，仍显示来源已变 */
+function basisFor(quotes: SourceQuote[], old: KnowledgeRecord['source_basis'], doc: Doc | undefined): Pick<KnowledgeRecord, 'source_basis'> {
+  const texts: Record<string, string> = {};
+  for (const source of new Set(quotes.map((q) => q.source).filter((s) => s.endsWith('#description')))) {
+    const current = doc && source === `${doc.id}#description` && quotes.every((q) => q.source !== source || isIn(doc.text, q.text)) ? doc.hash : undefined;
+    const hash = current ?? old?.texts?.[source];
+    if (hash) texts[source] = hash;
+  }
+  const basis = { ...(Object.keys(texts).length ? { texts } : {}), ...(old?.comparison ? { comparison: old.comparison } : {}) };
+  return Object.keys(basis).length ? { source_basis: basis } : {};
+}
+/** 更新一条时留住别人写的：人写的来源，以及另外补充的来源和引文。others 表示有这样的 */
+function merge(content: Content, base: KnowledgeRecord, row: Extracted, family: Family, added: Extracted[], doc: Doc | undefined): { others: boolean; record: Content } {
+  const extra = added.filter((r) => r.sameAs === base.record_id).flatMap((r) => r.added!.quotes);
+  const mine = (source: string) => (row.term === null ? isOwn(source, family) : family.record.members.includes(patentOf(source)));
+  const own = content.source_quotes ?? [];
+  const quotes = (base.source_quotes ?? []).filter((q) => (!mine(q.source) || extra.some((x) => sameQuote(x, q))) && !own.some((x) => sameQuote(x, q)));
+  const listed = content.sources ?? [];
+  const sources = base.sources.filter((s) => !listed.includes(s) && (!mine(s) || quotes.some((q) => q.source === s)));
+  if (!quotes.length && !sources.length) return { others: false, record: content };
+  const { source_quotes: _q, source_basis: basis, ...rest } = content;
+  const all = [...own, ...quotes];
+  return { others: true, record: { ...rest, sources: [...listed, ...sources], ...(all.length ? { source_quotes: all } : {}), ...basisFor(all, { ...basis, texts: { ...base.source_basis?.texts, ...(row.term === null ? {} : basis?.texts) } }, doc) } };
+}
+/** 给已有的一条补充出处。added 是这次真正新增的，没有时为 null；before 是以前给它补充的 */
+function addSource(to: KnowledgeRecord, from: KnowledgeRecord, before: Extracted[], doc: Doc): { record: KnowledgeRecord; added: Extracted['added'] } {
+  const had = to.source_quotes ?? [];
+  const quotes = from.source_quotes!.filter((q) => !had.some((x) => sameQuote(x, q)));
+  // 以前补充时新增的来源，最后一处引文撤回时才删，所以都记着
+  const sources = from.sources.filter((s) => !to.sources.includes(s) || before.some((r) => r.added!.sources.includes(s)));
+  if (!quotes.length) return { record: to, added: null };
+  const all = [...had, ...quotes];
+  return { record: { ...to, sources: [...new Set([...to.sources, ...from.sources])], source_quotes: all, ...basisFor(all, { ...to.source_basis, texts: { ...from.source_basis?.texts, ...to.source_basis?.texts } }, doc) }, added: { sources, quotes } };
+}
+/** 撤回补充的引文；补充时新增的来源没有别的引文了才删，原来就有的保留。没有别的来源时返回 undefined */
+function removeSource(from: KnowledgeRecord, added: NonNullable<Extracted['added']>, doc: Doc | undefined): KnowledgeRecord | undefined {
+  const quotes = (from.source_quotes ?? []).filter((q) => !added.quotes.some((x) => sameQuote(x, q)));
+  const sources = from.sources.filter((s) => !added.sources.includes(s) || quotes.some((q) => q.source === s));
   if (!sources.length) return undefined;
   const { source_quotes: _q, source_basis: basis, ...rest } = from;
-  const texts = Object.fromEntries(Object.entries(basis?.texts ?? {}).filter(([s]) => sources.includes(s)));
-  return { ...rest, sources, ...(quotes.length ? { source_quotes: quotes } : {}), ...(Object.keys(texts).length || basis?.comparison ? { source_basis: { ...basis, texts } } : {}) };
+  return { ...rest, sources, ...(quotes.length ? { source_quotes: quotes } : {}), ...basisFor(quotes, basis, doc) };
 }
 
 /** 换掉已有的，新的加在末尾 */
