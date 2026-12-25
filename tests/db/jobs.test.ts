@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { asc, eq, ne, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueExtraction, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, requestExtraction, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
-import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, readLibrary, retryNow, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, patentHash, readLibrary, retryNow, reviewer, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -32,7 +32,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate knowledge_extractions, review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
   await db.execute(sql`update schedules set enabled = true, days = 30, revision = 1, next_run_at = now() + interval '30 days'`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy();
@@ -103,6 +103,10 @@ it('没有设置模型时停在拆解，专利照常发布；设置后重试只�
   const { id, step } = await only();
   expect([step, await published('US16000001')]).toEqual(['split', 'not_split']);
   expect((await todo()).jobs).toMatchObject([{ id, problem: failed.problem }]);
+  // 一件也没有拆成时，再重试也不提炼
+  await call('POST', `jobs/${id}/retry`);
+  expect(await runNext(options())).toMatchObject({ state: 'failed' });
+  expect(await db.$count(c.ingestJobs)).toBe(1);
   await useModels();
   const asked = site.asked.length;
   expect((await call('POST', `jobs/${id}/retry`)).status).toBe(200);
@@ -425,6 +429,71 @@ it('查找家族新成员：自动抓取、发布并拆解', async () => {
   const { body } = await call<Api['job']>('GET', `jobs/${result!.job.id}`);
   expect(body.logs.map((l) => l.message)).toContain('新成员：CN202310000009.9');
   expect([record('CN202310000009.9').parse_state, await published('CN202310000009.9')]).toEqual(['elements_done', 'elements_done']);
+});
+
+describe('发布后提炼设计知识', () => {
+  const extractions = () => db.$count(c.ingestJobs, eq(c.ingestJobs.kind, 'knowledge'));
+  const splitAgain = (id: string) => reviewer({ db, root: copy.root, runsJobs: true }).splitAgain(id, patentHash(readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === id)!), { by: '测试账号', on: '2026-12-20' });
+  /** 当作升级以前入库的 */
+  const forget = async () => {
+    await db.delete(c.jobLogs);
+    await db.delete(c.ingestJobs).where(eq(c.ingestJobs.kind, 'knowledge'));
+    await db.delete(c.knowledgeExtractions);
+  };
+  it('以前入库的家族重试补到一件、出现新成员、退回重拆、再次抓取，都不自动提炼；点名提炼过的才排', async () => {
+    await useModels();
+    site.broken.set('JP7000001B2', down);
+    await fetchNow(options(), 'US10000001B2', placed);
+    await drain();
+    await forget();
+    site.broken.clear();
+    expect(await retryNow(options())).toMatchObject([{ state: 'done' }]);
+    expect([await published('JP2019000001'), await extractions()]).toEqual(['elements_done', 0]);
+    site.apps.push({ application: 'CN202310000009.9A', publications: ['CN999000009B'], status: 'Active' });
+    await db.delete(c.rawFiles);
+    await enqueueJobs(db, 'members', [FAM]);
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect([await published('CN202310000009.9'), await extractions()]).toEqual(['elements_done', 0]);
+    const again = async () => {
+      expect(await splitAgain('US16000001')).not.toBeNull();
+      expect(await runNext(options())).toMatchObject({ job: { kind: 'split' }, state: 'done' });
+    };
+    await again();
+    expect(await fetchNow(options(), 'US10000001B2', placed)).toMatchObject({ state: 'done' });
+    await enqueueExtraction(db, [FAM]);
+    expect(await extractions()).toBe(0);
+    await requestExtraction(db, FAM);
+    await drain();
+    await again();
+    expect(await db.select().from(c.ingestJobs).where(and(eq(c.ingestJobs.kind, 'knowledge'), eq(c.ingestJobs.state, 'queued')))).toHaveLength(1);
+  });
+
+  it('新家族写入后中断，续跑拆完仍会提炼', async () => {
+    await useModels();
+    const o = options();
+    let cut = false;
+    o.onLog = (_level, message) => { if (message === '已发布') cut = true; };
+    o.split.call = { fetch: (async (url: string, init: RequestInit) => { if (cut) { cut = false; await cutLock(); } return model.fetch(url, init); }) as typeof fetch };
+    await expect(fetchNow(o, 'US10000001B2', placed)).rejects.toThrow('数据库连接断开');
+    expect((await drain()).map((r) => [r.job.kind, r.state])).toEqual([['fetch', 'done'], ['knowledge', 'done']]);
+  });
+
+  it('有一件始终拆不成的，拆好的照常发布并提炼，任务仍报失败', async () => {
+    await useModels();
+    let refused: string | undefined;
+    model.special = (step, prompt) => {
+      if (step !== 'split') return undefined;
+      refused ??= prompt;
+      return prompt === refused ? Response.json({ error: { message: '拒绝' } }, { status: 400 }) : undefined;
+    };
+    expect(await fetchNow(options(), 'US10000001B2', placed)).toMatchObject({ state: 'failed', problem: expect.stringMatching(/\d 件没有处理完/) });
+    expect((await drain()).map((r) => [r.job.kind, r.state])).toEqual([['knowledge', 'done']]);
+    // 还有没拆的，来源变了也照常更新
+    const id = (await db.select().from(c.knowledgeExtractions))[0]!.docId!;
+    copy.edit(`${DIR}/${id}.text.json`, (d) => { d.description = 'Door hinge. New words.'; });
+    expect(await runBackground(options(), 'knowledge')).toBe(true);
+    expect(await runNext(options())).toMatchObject({ job: { kind: 'knowledge' }, state: 'done' });
+  });
 });
 
 it('采集记录到期前 14 天列入待办，过期的也列', async () => {

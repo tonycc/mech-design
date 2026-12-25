@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, finishExtraction, getExtraction, type NewExtracted, pendingChanges, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
+  countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, familiesInProgress, finishExtraction, getExtraction, type NewExtracted, pendingChanges, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
   reservedRecordIds, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
 } from '@mech-design/server';
 import { type ConclusionDraft, isSameModel, type JobStep, KnowledgeRecord, stripBlank, textHash } from '@mech-design/shared';
@@ -23,7 +23,6 @@ import { ATTEMPTS, findRepeats, keyOf, type Known, reviewConclusions, reviseConc
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { sourceState } from './source-basis.ts';
 import type { Ask } from './split-claims.ts';
-import { waitingIn } from './split-family.ts';
 
 export type ExtractOptions = Omit<DocumentOptions, 'pdf'>;
 
@@ -95,14 +94,15 @@ function readSource(library: Library, familyId: string, chosen: string | null): 
 const passage = (text: string): Passage => ({ no: 1, heading: null, firstLine: null, text });
 const fileOf = ({ domain, family }: Source) => `${domain === COMMON ? COMMON : `domains/${domain}`}/records/knowledge/${family.record.family_id}-extracted.yaml`;
 
-/** 登记过的家族，来源与上次提炼时不同的重新排上队。还等着拆解的，拆完自然会排上 */
+/** 登记过的家族，来源与上次提炼时不同的重新排上队。正在抓取或拆解的，做完再看 */
 export async function enqueueChanged(db: Db, root: string): Promise<void> {
   const rows = (await listExtractions(db)).filter((r) => r.tried);
   if (!rows.length) return;
   const library = readGood(root);
+  const busy = new Set(await familiesInProgress(db));
   const changed = rows.filter((r) => {
     const source = readSource(library, r.familyId, r.docId);
-    return source && source.basis !== r.tried && !waitingIn(library, [r.familyId], false).length;
+    return source && source.basis !== r.tried && !busy.has(r.familyId);
   });
   await enqueueExtraction(db, changed.map((r) => r.familyId));
 }

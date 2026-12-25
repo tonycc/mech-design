@@ -54,7 +54,7 @@ describe('去掉一个要件后各国的结果', () => {
     });
     const first = () => results('tapered_pin_end')[0];
     for (const quote of [
-      'the pin is tapered or pressed', 'at least one\nof a tapered pin and a pressed pin', 'an end selected from the group consisting of a taper and a press fit', '带锥度或者压入的销轴', '锥度、压入中的任一种', '锥度和压入中的至少一个', 'テーパまたは圧入', 'テーパ又は圧入', 'テーパ若しくは圧入',
+      'the pin is tapered or pressed', 'at least one\nof a tapered pin and a pressed pin', 'one of a taper and a press fit', 'an end selected from the group consisting of a taper and a press fit', '带锥度或者压入的销轴', '锥度、压入中的任一种', '锥度和压入中的至少一个', 'テーパまたは圧入', 'テーパ又は圧入', 'テーパ若しくは圧入',
       'テーパと圧入の少なくとも１つ', '테이퍼 또는 압입', '테이퍼 및 압입 중 적어도 하나', 'verjüngt oder eingepresst', 'conique ou emmanché',
     ]) {
       us(quote);
@@ -65,7 +65,7 @@ describe('去掉一个要件后各国的结果', () => {
     us('the pin is tapered or pressed');
     copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms = ['tapered_pin_end']; });
     expect(first()).toBe('US1 unknown');
-    for (const quote of ['the pin is tapered and pressed for the door orifice', '带锥度并压入的销轴', '至少一部分带锥度', 'テーパの少なくとも一部', 'der Türrahmen, où']) {
+    for (const quote of ['the pin is tapered and pressed for the door orifice', 'a tapered pin pressed into one of the leaves', '带锥度并压入的销轴', '至少一部分带锥度', 'テーパの少なくとも一部', 'der Türrahmen, où']) {
       us(quote);
       expect([quote, first()]).toEqual([quote, 'US1 has']);
     }

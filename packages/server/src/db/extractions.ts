@@ -1,11 +1,12 @@
 // 从专利提炼设计知识的进度和结论
 
 import { type ConclusionDraft, recordHash } from '@mech-design/shared';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { extractedConclusions, ingestJobs, knowledgeExtractions, reviewItems } from './collection-schema.ts';
 import { enqueueJobs, requestJob } from './jobs.ts';
 import { holdConclusion } from './review.ts';
+import { patentDocuments } from './schema.ts';
 import type { Tx } from './snapshot.ts';
 
 export type Extraction = typeof knowledgeExtractions.$inferSelect;
@@ -14,13 +15,23 @@ export type NewExtracted = Pick<typeof extractedConclusions.$inferInsert, 'term'
 const ofFamily = (familyId: string) => eq(extractedConclusions.familyId, familyId);
 const mark = (db: Db | Tx, familyIds: string[]) => db.insert(knowledgeExtractions).values(familyIds.map((familyId) => ({ familyId }))).onConflictDoNothing();
 
-/** 要件拆解发布后排上提炼；以前入库的家族从这时起也随来源更新 */
+/** 登记本次新建的家族，拆好后才会排上提炼。须在第一次发布以前调用：已经发布过的是以前入库的，不登记，由人点名开始 */
+export async function registerNewFamilies(db: Db, familyIds: string[]): Promise<void> {
+  if (!familyIds.length) return;
+  const old = new Set((await db.selectDistinct({ id: patentDocuments.familyId }).from(patentDocuments).where(inArray(patentDocuments.familyId, familyIds))).map((r) => r.id));
+  const added = familyIds.filter((id) => !old.has(id));
+  if (added.length) await mark(db, added);
+}
+/** 排上提炼。只排登记过的：本次新建的，和点名提炼过的 */
 export const enqueueExtraction = (db: Db, familyIds: string[]) =>
   db.transaction(async (tx) => {
     if (!familyIds.length) return;
-    await mark(tx, familyIds);
-    await enqueueJobs(tx, 'knowledge', familyIds);
+    const known = await tx.select({ id: knowledgeExtractions.familyId }).from(knowledgeExtractions).where(inArray(knowledgeExtractions.familyId, familyIds)).orderBy(asc(knowledgeExtractions.familyId));
+    await enqueueJobs(tx, 'knowledge', known.map((r) => r.id));
   });
+/** 正在抓取，或还有要拆解、发布的家族。排队等着抓取的不算，数据源停用时会一直排着 */
+export const familiesInProgress = async (db: Db) =>
+  (await db.selectDistinct({ id: ingestJobs.familyId }).from(ingestJobs).where(and(or(eq(ingestJobs.state, 'running'), and(eq(ingestJobs.state, 'queued'), notInArray(ingestJobs.step, ['fetch', 'place', 'check']))), notInArray(ingestJobs.kind, ['knowledge', 'document']), isNotNull(ingestJobs.familyId)))).map((r) => r.id!);
 /** 点名提炼一个家族：以前跳过的段落也再试一次。正在提炼时返回 false */
 export const requestExtraction = (db: Db, familyId: string) =>
   db.transaction(async (tx) => {

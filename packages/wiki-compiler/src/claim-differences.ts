@@ -30,10 +30,10 @@ export function termsIn(library: Library, family: Family): StructureTerm[] {
 
 /**
  * 引文里的择一写法。拆解没有记下几条用语是并列还是择一，只看原文：写了这些的，去掉其中一种仍可能符合，不能得出缺少。
- * “一个或多个”“至少一个轴承”也会算进来，宁可写不能判断。只认专利常见的中、英、日、韩、德、法文
+ * “一个或多个”“至少一个轴承”也会算进来，宁可写不能判断；one of the … 指已经写过的其中一个，不算。只认专利常见的中、英、日、韩、德、法文
  */
 const CHOICE = new RegExp([
-  String.raw`(?<!\p{L})(?:or|(?:any|at least|either)? ?one of|any of|either of|selected from|chosen from|alternatively|oder|entweder|(?:mindestens|wenigstens|zumindest) eine?[mnrs]?|ausgewählt|ou|au moins une?|choisie?s?)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:or|(?:any|at least|either) one of|one of(?! the | said )|any of|either of|selected from|chosen from|alternatively|oder|entweder|(?:mindestens|wenigstens|zumindest) eine?[mnrs]?|ausgewählt|ou|au moins une?|choisie?s?)(?!\p{L})`,
   '或|任[一何意]|择一|擇一|之一|其中一|至少一(?!部)|至少1|选自|選自',
   'または|又は|若しくは|もしくは|或いは|あるいは|いずれか|何れか|何れ|少なくとも(?:一つ|1つ|ひとつ|一方|1個|一個|一種|1種)|選択され|選ばれ',
   '또는|혹은|거나|적어도 ?(?:하나|한 ?개|일)|어느 ?하나|중 ?하나|선택되|선택된',

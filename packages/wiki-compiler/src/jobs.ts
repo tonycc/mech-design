@@ -1,7 +1,7 @@
 // 运行一个任务：抓取、发布、拆解、再发布，或处理一份上传的文档。每一步开始前记下进度，出错或中断后从那一步继续
 
 import {
-  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
+  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import { withRecords } from './commit-records.ts';
@@ -41,6 +41,9 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   // 不是第一次运行的，上次可能写了记录却没有发布
   const resumed = job.runs > 1;
   let step = job.step;
+  let { targets } = job;
+  /** 这次开始以前就有的家族。续跑时分不出来，看有没有发布过 */
+  const before = new Set(resumed ? [] : readLibrary(root).families.map((f) => f.record.family_id));
   /** 这次有拆好的 */
   let extracting = step === 'publish_split';
   let written = resumed || job.kind === 'fetch' || job.kind === 'upload';
@@ -69,6 +72,13 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     log('ok', '已发布');
     options.onPublish?.();
   };
+  /** 专利已经发布，提炼设计知识另成一个任务，做不成也不影响专利。partly 时还有没拆完的，一件也没有拆成的家族不排 */
+  const extract = async (partly = false) => {
+    if (!extracting) return;
+    const library = readLibrary(root);
+    const ready = new Set(library.families.filter((f) => !partly || f.patents.some((p) => p.record.parse_state === 'elements_done')).map((f) => f.record.family_id));
+    await enqueueExtraction(db, familiesOf(library, targets).filter((id) => ready.has(id)));
+  };
   const onWrite = () => { written = true; };
   const held = { job, alive };
   const fetching: FetchOptions = {
@@ -85,7 +95,6 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       log('ok', `已复查 ${checked} 件`);
       return { state: 'done' };
     }
-    let { targets } = job;
     if (step === 'fetch' || step === 'place') {
       let familyId = job.request;
       if (step === 'place') enter('fetch');
@@ -127,7 +136,10 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       enter('publish', { targets, familyId, interruptions: 0 });
     }
     if (step === 'publish') {
-      if (written) await publish();
+      if (written) {
+        if (job.kind === 'fetch' || job.kind === 'upload') await registerNewFamilies(db, familiesOf(readLibrary(root), targets).filter((id) => !before.has(id)));
+        await publish();
+      }
       if (!targets.length || !waitingIn(readLibrary(root), targets, false).length) return { state: 'done' };
       enter('split');
     }
@@ -148,13 +160,14 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
         const problem = `${unfinished ? `${unfinished} 件没有处理完` : '拆解没有完成'}${result.error ? `：${result.error}` : ''}`;
         // 拆好的先发布，重试时接着拆其余的
         if (written) await publish().catch((e: Error) => { throw new StepFailed(`${problem}；拆好的也没有发布：${e.message}`); });
+        // 有一件始终拆不成的，也不耽误其余的提炼
+        await extract(true);
         throw new StepFailed(problem);
       }
       enter('publish_split');
     }
     if (written) await publish();
-    // 专利已经发布，提炼设计知识另成一个任务，做不成也不影响专利
-    if (extracting) await enqueueExtraction(db, familiesOf(readLibrary(root), targets));
+    await extract();
     return { state: 'done' };
   };
 
