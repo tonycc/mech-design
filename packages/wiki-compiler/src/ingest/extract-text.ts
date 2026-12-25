@@ -6,7 +6,9 @@ import { type ChildNode, isTag, isText } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
 import { extractPdfPages } from './pdf-reader.ts';
 
-/** 只有这些标签不另起一行，其余一律隔开，免得相邻两项的数字连成一个 */
+/** 专利原件按这份名单分行：其中有 claim-ref、figref 这类夹在句子里的标签，不能另起一行 */
+const BLOCK_TAGS = new Set(['p', 'div', 'li', 'tr', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'header', 'footer', 'claim', 'blockquote', 'pre']);
+/** 论文、标准和手册里只有这些标签不另起一行，其余一律隔开，免得相邻两项的数字连成一个 */
 const INLINE_TAGS = new Set([
   'a', 'abbr', 'acronym', 'b', 'bdi', 'bdo', 'big', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'label', 'mark', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var', 'wbr',
   // 公式
@@ -46,7 +48,7 @@ export function extractHtmlText(html: string, marked = false): string {
         if (text) parts.push(marked ? text.replaceAll(HEADING_MARK, '') : text);
       } else if (isTag(node)) {
         const name = node.name.toLowerCase();
-        if (SKIP_TAGS.has(name) || name === 'annotation' || name === 'annotation-xml') continue;
+        if (SKIP_TAGS.has(name) || (marked && (name === 'annotation' || name === 'annotation-xml'))) continue;
         if (marked && ['msup', 'msub', 'msubsup', 'mfrac'].includes(name)) {
           const joints = { msup: ['^'], msub: ['_'], msubsup: ['_', '^'], mfrac: ['⁄'] }[name]!;
           node.children.filter(isTag).forEach((child, i) => {
@@ -58,7 +60,7 @@ export function extractHtmlText(html: string, marked = false): string {
         const heading = marked && /^h[1-6]$/.test(name) ? HEADING_MARK : '';
         // 同一行的各格仍在一行，用竖线隔开
         const cell = name === 'td' || name === 'th';
-        const block = !cell && !INLINE_TAGS.has(name);
+        const block = marked ? !cell && !INLINE_TAGS.has(name) : BLOCK_TAGS.has(name);
         if (block) parts.push(`\n${heading}`);
         if (name === 'sup') mark('^');
         if (name === 'sub') mark('_');
@@ -72,7 +74,7 @@ export function extractHtmlText(html: string, marked = false): string {
   return parts
     .join('')
     .replace(/[ \u00a0]+/g, ' ')
-    .replace(/(?: ?｜ ?)+(?=\n|$)/g, '')
+    .replace(marked ? /(?: ?｜ ?)+(?=\n|$)/g : /$^/, '')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();

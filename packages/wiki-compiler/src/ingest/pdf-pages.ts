@@ -107,6 +107,14 @@ type Matrix = [number, number, number, number, number, number];
 const times = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
 ];
+/** pdfjs 的路径数据：每段先是种类，后面跟着坐标 */
+const COORDINATES = [2, 2, 6, 4, 0];
+/** 一条路径里有几个图形；整行文字常合成一条路径 */
+function subpaths(data?: ArrayLike<number> | null): number {
+  let count = 0;
+  for (let i = 0; data && i < data.length; i += 1 + (COORDINATES[data[i]!] ?? 0)) if (data[i] === 0) count++;
+  return count;
+}
 const GRID = 50;
 /** 图片总共盖住页面多少，重叠的只算一次；outlines 是填充的轮廓有几处 */
 async function picturesOn(page: PDFPageProxy): Promise<{ cover: number; outlines: number }> {
@@ -141,7 +149,7 @@ async function picturesOn(page: PDFPageProxy): Promise<{ cover: number; outlines
       case OPS.paintImageMaskXObjectGroup: for (const { transform } of args[0] as { transform: Matrix }[]) mark(times(now, transform)); break;
       case OPS.paintImageXObjectRepeat: repeated([args[1] as number, 0, 0, args[2] as number, 0, 0], args[3] as ArrayLike<number>); break;
       case OPS.paintImageMaskXObjectRepeat: repeated([args[1] as number, args[2] as number, args[3] as number, args[4] as number, 0, 0], args[5] as ArrayLike<number>); break;
-      case OPS.constructPath: if (([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke] as unknown[]).includes(args[0])) outlines++; break;
+      case OPS.constructPath: if (([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke] as unknown[]).includes(args[0])) outlines += subpaths((args[1] as [ArrayLike<number> | null] | undefined)?.[0]); break;
     }
   });
   return { cover: cells.reduce((n, c) => n + c, 0) / cells.length, outlines };

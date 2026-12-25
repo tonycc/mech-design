@@ -129,6 +129,36 @@ const NUMBER = /(?:\d{1,3}(?:[ \u202f'’]\d{3}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d
 const LATIN = '[A-Za-zμΩ°%‰]';
 const TOKEN = new RegExp(`1/K(?![A-Za-z])|[°%‰′″'"]?[A-Za-zμΩ]+(?:\\^-?\\d|-1(?![\\d.,])|\\d)?(?:[·*/.]${LATIN}+(?:\\^-?\\d|\\d)?)*|[°%‰′″'"]`, 'y');
 
+/** 单位分开写的：N m、N-m、N·s。“in”只在用连字符或点连着时算英寸，否则多半是介词 */
+const SPLIT_UNITS: [RegExp, RegExp][] = ([
+  ['[kmM]?N|kgf|gf|lbf?|oz', 'mm|cm|m|ft'],
+  ['ft', 'lbf?'],
+  ['[kmM]?N|[mk]?Pa', 's'],
+  ['[kM]?W|m?A', 'h'],
+  ['kg|g', '(?:mm|cm|m)\\^?2'],
+] as const).map(([one, two]) => [new RegExp(`^(?:${one})$`), new RegExp(`^(?:\\s?[·*×]\\s?|-|[ \\t\\u202f]*\\n?[ \\t\\u202f]*)(${two})(?![A-Za-zμΩ\\d^])`)]);
+const HYPHEN_INCH = /^(?:\s?[·*×]\s?|-)(in)(?![A-Za-z\d^])/;
+const INCH_FIRST = /^(?:\s?[·*×]\s?|-)(lbf?|oz)(?![A-Za-z\d^])/;
+/** 分开写的负指数或除号：m s^-1、N m/rad */
+const DIVIDED = new RegExp(`^(?:[ \\u202f]?[·*]?[ \\u202f]?(${LATIN}+)\\^-(\\d)|/(${LATIN}+(?:\\^?\\d)?))(?![A-Za-z\\d])`);
+/** 单位后面还连着别的单位时，合起来才是完整的单位；不在表内的照实写出，不能只取前一半 */
+function extendUnit(token: string, after: string): { token: string; length: number } | undefined {
+  let [whole, length] = [token, 0];
+  const more = SPLIT_UNITS.filter(([one]) => one.test(token)).map(([, two]) => two.exec(after)).find(Boolean)
+    ?? (/^(?:lbf?|oz)$/.test(token) ? HYPHEN_INCH.exec(after) : null)
+    ?? (token === 'in' ? INCH_FIRST.exec(after) : null);
+  if (more) {
+    whole += `·${more[1]}`;
+    length += more[0].length;
+  }
+  for (let m; (m = DIVIDED.exec(after.slice(length))); length += m[0].length) {
+    const name = m[1] ?? m[3]!;
+    if (!known(name) && !known(plain(name)) && !OTHERS.has(name) && !OTHERS.has(plain(name))) break;
+    whole += `/${name}${m[2] && m[2] !== '1' ? m[2] : ''}`;
+  }
+  return length ? { token: whole, length } : undefined;
+}
+
 /** 连接两个数的写法：范围、公差和并列；后一个数写了单位，前一个是同样的单位 */
 const JOINED = /^\s*(?:[-~〜±、]|\+\/-|(?:,\s*)?(?:to|and|or|through|bis|und|oder|à|et|ou)(?![A-Za-z])|[至到和与或及])\s*$/iu;
 /** 并列时前面几个之间的逗号；单独的逗号隔开的可能是两件事 */
@@ -221,6 +251,11 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       if (isUnit) {
         unit = name;
         end = start + token.length;
+        const longer = chinese ? undefined : extendUnit(token, text.slice(end, end + 60));
+        if (longer) {
+          unit = unitOf(longer.token).unit;
+          end += longer.length;
+        }
       }
     }
     // “温度 - 20 degC” 里的横线可能是负号
@@ -268,4 +303,3 @@ export function isDimensionless(value: number, source: string, options: Options)
     return DIMENSIONLESS.test(before) || DIMENSIONLESS.test(after);
   });
 }
-

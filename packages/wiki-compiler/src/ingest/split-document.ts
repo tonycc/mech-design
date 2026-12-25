@@ -156,6 +156,8 @@ export async function splitBatch(ask: Ask, batch: Batch, ctx: SplitContext, onSt
       // 几页一起处理不了的，交给调用方分开再拆
       if (!found && pages.length > 1 && (e.cut || n > 1)) throw e;
       last = e;
+      // 改了没改成也算一次，复核时不能再多改
+      found = found?.map((c) => (c.problems.length ? { ...c, attempts: n } : c));
       feedback = `\n\n上一次的回答不能用：${e.message}。请重新回答。`;
     }
   }

@@ -45,6 +45,15 @@ it('图片里的正文不会不声不响地漏掉：按实际面积算，切成�
   expect(pages.map((p) => [p.state, p.pictures])).toEqual([['to_scan', false], ['to_scan', false], ['ready', true], ['to_scan', false], ['ready', false], ['to_scan', false]]);
 }, 30_000);
 
+it('文字转成轮廓、文字层只剩页码的按扫描页识别，整行合成一条路径的也算', async () => {
+  const glyph = (k: number) => `${60 + (k % 60) * 6} ${700 - Math.floor(k / 60) * 14} m ${64 + (k % 60) * 6} ${700 - Math.floor(k / 60) * 14} l ${62 + (k % 60) * 6} ${708 - Math.floor(k / 60) * 14} l h`;
+  const glyphs = Array.from({ length: 240 }, (_, k) => glyph(k));
+  const unused = { image: Buffer.from('80>'), width: 1, height: 1, filter: 'ASCIIHexDecode', stamp: 'Page 4' };
+  const rows = [0, 1, 2, 3].map((r) => `${glyphs.slice(r * 60, r * 60 + 60).join(' ')} f`).join('\n');
+  const pages = await readAll([{ ...unused, ops: `${glyphs.join(' f\n')} f` }, { ...unused, ops: rows }, { ...unused, ops: `${glyph(0)} f` }]);
+  expect(pages.map((p) => p.state)).toEqual(['to_scan', 'to_scan', 'ready']);
+}, 30_000);
+
 it('各页都一样的授权声明不算正文', () => {
   const notice = 'Licensed to the demo reader. Copying and sharing are not permitted.\n'.repeat(4);
   const page = (no: number, text: string, pictures: boolean) => ({ no, text, pictures, state: 'ready' as const });
@@ -295,6 +304,19 @@ it.each([
 });
 it('同样的字在这一页出现几次的，取没有截断的那一处', () => {
   expect(plainCheck('Load is 35 N', '载荷为 35 N', {}, 'en', 'Load is 35 Nm. Load is 35 N.')).toBe('');
+});
+it('分开写的单位合起来算：扭矩不会当成力，后面是介词的不误伤', () => {
+  const read = (s: string) => measures(s).map((q) => `${q.value} ${q.unit}`);
+  for (const s of ['35 N-m', '35 N m', '35 N\u202fm', '35 N · m', '35 N\nm.']) expect(read(s), s).toEqual(['35 N·m']);
+  expect(['5 m s⁻¹', '9 m s^-2', '10 N mm⁻²', '5 N m/rad', '3 Pa s'].map((s) => read(s)[0])).toEqual(['5 m/s', '9 m/s2', '10 N/mm2', '5 N·m/rad', '3 Pa·s']);
+  expect(['3 mm-5 mm', '10 mm in the', '5 N in total', '5 N and 3 m', '8 N, m is mass'].map(read)).toEqual([['3 mm', '5 mm'], ['10 mm'], ['5 N'], ['5 N', '3 m'], ['8 N']]);
+  const torque = (value: number, unit: string) => ({ metric: '扭矩', value, unit });
+  for (const written of ['35 N-m', '35 N m']) {
+    expect(plainCheck(`Torque is ${written} here.`, '扭矩为 35 N·m', torque(35, 'N·m'))).toBe('');
+    expect(plainCheck(`Torque is ${written} here.`, '载荷为 35 N', torque(35, 'N'))).not.toBe('');
+    // 引文只截到前一半
+    expect(plainCheck('Torque is 35 N', '载荷为 35 N', torque(35, 'N'), 'en', `Torque is ${written} here.`)).not.toBe('');
+  }
 });
 it('上标读成乘方：对的通过，读错的不通过，分不清的进入待处理', () => {
   expect(plainCheck('Life is 10⁵ h here.', '寿命为 100000 h', { metric: '寿命', value: 100000, unit: 'h' })).toBe('');

@@ -417,6 +417,16 @@ describe('发布前由模型复核', () => {
     expect([model.count('conclusions'), model.count('knowledge_review')]).toEqual([3, 2]);
   });
 
+  it('拆的时候改了两次都不能用的，复核时不再改，合计仍是 3 次', async () => {
+    await useModels();
+    model.spoil = (said) => (String(said.statement).startsWith('Wrong') ? { ...said, value: 9 } : said);
+    model.special = (step, prompt) => (step === 'conclusions' && prompt.includes('没有通过的结论') ? reply({ nothing: true }) : undefined);
+    const { upload: { refId } } = await upload(buildTestPdf([page('Wrong limit is 8 mm', 'Wear limit is 0.2 mm')]));
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect(published(refId!)).toHaveLength(1);
+    expect(model.count('conclusions')).toBe(3);
+  });
+
   it('漏答的再问一次，仍漏的不算通过，进入待处理', async () => {
     await useModels();
     model.judge = (said) => (String(said.结论).startsWith('Load') ? undefined : null);
