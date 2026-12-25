@@ -62,7 +62,7 @@ async function place(familyId: string) {
 }
 /** 来源变了的，不改就是保持原来那一条 */
 const keeps = (c: Review['conclusions'][number]) => (c.draft.replaces ? '保持原样' : '不收录');
-const drop = (c: Review['conclusions'][number]) => run(() => saveApi('POST', `conclusions/${c.id}/drop`, {}), undefined, { title: keeps(c), message: c.title, button: keeps(c) });
+const drop = (c: Review['conclusions'][number]) => run(() => saveApi('POST', `conclusions/${c.id}/drop`, { version: c.version }), undefined, { title: keeps(c), message: c.title, button: keeps(c) });
 const editing = ref<Review['conclusions'][number] | null>(null);
 const closed = () => {
   editing.value = null;

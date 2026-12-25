@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
-import { collectionSchema as c, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
-import { recordHash } from '@mech-design/shared';
+import { collectionSchema as c, conclusionVersion, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
+import { type ConclusionDraft, recordHash } from '@mech-design/shared';
 import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { failWith } from '../document-model.ts';
 import { type Item, KnowledgeModel } from '../knowledge-model.ts';
@@ -73,6 +73,8 @@ const records = (): any[] => (existsSync(copy.path(FILE)) ? parse(readFileSync(c
 const find = (part: string) => records().find((r) => r.statement.includes(part));
 /** 不含标为已核对的处理记录 */
 const held = () => db.select().from(c.reviewItems).where(isNotNull(c.reviewItems.draft)).orderBy(c.reviewItems.id);
+/** 页面上看到的那一版 */
+const versionOf = (item: { reason: string | null; draft: ConclusionDraft | null }) => conclusionVersion(item.reason!, item.draft!);
 const review = () => reviewer({ db, root: copy.root, runsJobs: true });
 const hashOf = (id: string) => { const l = readLibrary(copy.root); return knowledgeHash(l, l.knowledge.find((k) => k.record.record_id === id)!.record); };
 const inDb = async (id: string) => (await db.execute<any>(sql`select * from design_knowledge where record_id = ${id}`)).rows[0];
@@ -131,7 +133,7 @@ describe('模型写错的', () => {
     // 由人补上措施后收录，仍带着引文，也随来源更新
     const [item] = await held();
     const { record } = item!.draft!;
-    await review().editConclusion(item!.id, { statement: record.statement, conditions: record.conditions!, value: null, metric: '', unit: '', sources: record.sources!, requiredMeasure: '说明端盖的寿命' } as unknown as Parameters<ReturnType<typeof review>['editConclusion']>[1], by);
+    await review().editConclusion(item!.id, { version: versionOf(item!), statement: record.statement, conditions: record.conditions!, value: null, metric: '', unit: '', sources: record.sources!, requiredMeasure: '说明端盖的寿命' } as unknown as Parameters<ReturnType<typeof review>['editConclusion']>[1], by);
     noErrors();
     const adopted = async () => (await db.execute<any>(sql`select * from design_knowledge where statement like 'cap%'`)).rows[0];
     expect(await adopted()).toMatchObject({ source_quotes: [{ text: 'The cap breaks after long use.' }], source_changed: false });
@@ -217,7 +219,7 @@ describe('与已有的相同', () => {
     expect(existing()).toEqual(before);
     expect(item).toMatchObject({ reason: expect.stringContaining('为 DK-DEMO-009 补充的引文'), draft: { replaces: 'DK-DEMO-009', record: { credibility: '手工录入', sources: ['KR1020900000002#description'] } } });
     expect(item!.draft!.record.source_quotes).toBeUndefined();
-    await review().dropConclusion(item!.id, by);
+    await review().dropConclusion(item!.id, versionOf(item!), by);
     describeIn(`Door hinge. More words. ${GAP} ${SAG}`);
     await update();
     expect([existing(), (await held()).filter((h) => !h.action)]).toEqual([before, []]);
@@ -231,7 +233,7 @@ describe('与已有的相同', () => {
     expect(existing().sources).toEqual(['KR1020900000002#description']);
     const [item] = await held();
     expect(item!.reason).toContain('与 DK-DEMO-009 意思相同');
-    await review().dropConclusion(item!.id, by);
+    await review().dropConclusion(item!.id, versionOf(item!), by);
     // 决定不收录的不再出现
     describeIn(`Door hinge. New words. ${WEAR} ${GAP} ${SAG}`);
     await update();
@@ -324,9 +326,34 @@ describe('随来源更新', () => {
     const own = (await open()).filter((h) => h.draft!.replaces === id);
     expect(own).toMatchObject([{ reason: expect.stringContaining('有人改过'), draft: { record: { statement: expect.stringContaining('grit') } } }]);
     const { record } = own[0]!.draft!;
-    await review().editConclusion(own[0]!.id, { statement: record.statement, conditions: record.conditions!, value: null, metric: '', unit: '', sources: record.sources!, requiredMeasure: '' } as unknown as Parameters<ReturnType<typeof review>['editConclusion']>[1], by);
+    await review().editConclusion(own[0]!.id, { version: versionOf(own[0]!), statement: record.statement, conditions: record.conditions!, value: null, metric: '', unit: '', sources: record.sources!, requiredMeasure: '' } as unknown as Parameters<ReturnType<typeof review>['editConclusion']>[1], by);
     expect(records().filter((r) => r.record_id === id)).toMatchObject([{ statement: record.statement, source_quotes: [{ text: REVISED }] }]);
     expect((await inDb(id)).source_changed).toBe(false);
+    noErrors();
+  });
+
+  it('待处理的草稿在人看的时候换成了新的：旧页面上的修改和不收录都拒绝，刷新后才能处理', async () => {
+    await extract();
+    const { record_id: id } = find('pin 的磨损');
+    copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).statement = '人改过的说法'; });
+    model.spoil = revise;
+    describeIn(`Door hinge. ${REVISED} ${GAP} ${SAG}`);
+    await update();
+    const [seen] = await held();
+    const { record } = seen!.draft!;
+    const edit = { version: versionOf(seen!), statement: record.statement, conditions: record.conditions!, value: null, metric: undefined, unit: undefined, sources: record.sources!, requiredMeasure: undefined };
+    const rust = 'The pin wears because rust enters the hole.';
+    model.spoil = (said) => (/^pin|^人改过/.test(said.statement) ? { ...said, statement: 'pin 的磨损来自 rust', quotes: [{ text: rust }] } : said);
+    describeIn(`Door hinge. ${rust} ${GAP} ${SAG}`);
+    await update();
+    const [now, ...others] = await held();
+    expect([now!.id, others, now!.draft!.record.statement]).toEqual([seen!.id, [], 'pin 的磨损来自 rust']);
+    await expect(review().editConclusion(seen!.id, edit, by)).rejects.toThrow('请刷新页面');
+    await expect(review().dropConclusion(seen!.id, edit.version, by)).rejects.toThrow('请刷新页面');
+    expect(records().find((r) => r.record_id === id).statement).toBe('人改过的说法');
+    expect((await held())[0]!.action).toBeNull();
+    await review().editConclusion(now!.id, { ...edit, version: versionOf(now!), statement: 'pin 的磨损来自 rust' }, by);
+    expect(records().find((r) => r.record_id === id)).toMatchObject({ statement: 'pin 的磨损来自 rust', source_quotes: [{ text: rust }] });
     noErrors();
   });
 
@@ -342,7 +369,7 @@ describe('随来源更新', () => {
     expect(records().find((r) => r.record_id === id)).toMatchObject({ reviewed_by: '测试账号' });
     const [item] = (await held()).filter((h) => h.draft?.replaces === id);
     expect(item!.reason).toContain('不再支持这条结论');
-    await review().dropConclusion(item!.id, by);
+    await review().dropConclusion(item!.id, versionOf(item!), by);
     expect(records().find((r) => r.record_id === id)).toBeDefined();
     describeIn(`Door hinge. More words. ${WEAR} ${GAP} ${SAG}`);
     await update();

@@ -57,6 +57,7 @@ export type ConclusionDraft = z.infer<typeof ConclusionDraft>;
 const optional = (max: number) => z.string().trim().max(max, `最多 ${max} 个字`).optional().transform((x) => x || undefined);
 /** 修改单条结论；其余字段沿用原来的，保存时按设计知识的规则检查 */
 export const ConclusionEdit = z.strictObject({
+  version,
   statement: z.string('请填写结论').trim().min(1, '请填写结论').max(2000, '结论最多 2000 个字'),
   conditions: z.string('请填写适用条件').trim().min(1, '请填写适用条件').max(1000, '适用条件最多 1000 个字'),
   metric: optional(100),

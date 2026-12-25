@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, closeConclusion, collectionSchema as c, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, ConclusionEdit, MODEL_STEPS, textHash } from '@mech-design/shared';
 import { checkLibrary, fetchNow, importLibrary, type JobOptions, patentHash, readLibrary, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
@@ -46,8 +46,16 @@ async function useModels() {
   await db.insert(c.modelSteps).values(MODEL_STEPS.map((step) => ({ step, modelId: row!.id })));
 }
 const options = (): JobOptions => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } } });
-async function call<T = any>(method: 'GET' | 'POST' | 'PUT', path: string, payload: object = {}, runsJobs = true): Promise<{ status: number; body: T }> {
+/** 单条结论没有另外写明时，按现在的内容处理 */
+async function seen(path: string, payload: object): Promise<object> {
+  const id = /^conclusions\/(\d+)/.exec(path)?.[1];
+  if (!id || 'version' in payload) return payload;
+  const [row] = await db.select().from(c.reviewItems).where(eq(c.reviewItems.id, Number(id)));
+  return { ...payload, version: row ? conclusionVersion(row.reason!, row.draft!) : '000000000000' };
+}
+async function call<T = any>(method: 'GET' | 'POST' | 'PUT', path: string, given: object = {}, runsJobs = true): Promise<{ status: number; body: T }> {
   const { root } = copy;
+  const payload = await seen(path, given);
   const server = signedIn(buildApp({ db, collection: true, runsJobs, today: () => TODAY, reviewer: reviewer({ db, root, runsJobs }) }), db);
   try {
     const r = await server.inject({ method, url: `/api/${path}`, ...(method === 'GET' ? {} : { payload }) });
@@ -503,6 +511,16 @@ describe('单条结论', () => {
     await ok('PUT', `conclusions/${id}`, { ...edit, statement: '油槽深 2 毫米，销径 8 mm', requiredMeasure: '开油槽' });
     expect(manual()).toMatchObject([{ kind: 'failure_mode', severity: null, required_measure: '开油槽', value: 2 }]);
   });
+  it('页面上看到的不是现在的草稿时，修改和不收录都拒绝；不带校验值的也拒绝', async () => {
+    const id = await holdConclusion(db, '示例', draft);
+    const [{ version } = { version: '' }] = (await review()).conclusions;
+    await db.update(c.reviewItems).set({ draft: { ...draft, record: { ...draft.record, statement: '换成了新的草稿' } } }).where(eq(c.reviewItems.id, id));
+    await refused('PUT', `conclusions/${id}`, { ...edit, version }, '请刷新页面');
+    await refused('POST', `conclusions/${id}/drop`, { version }, '请刷新页面');
+    await refused('PUT', `conclusions/${id}`, { ...edit, version: undefined }, '缺少内容校验值');
+    await refused('POST', `conclusions/${id}/drop`, { version: undefined }, '缺少内容校验值');
+    await ok('POST', `conclusions/${id}/drop`, { version: (await review()).conclusions[0]!.version });
+  });
   it('发布失败时如实说明并还原文件，即使这一条已被别人处理', async () => {
     const id = await holdConclusion(db, '示例', draft);
     await failing(() => refusedEdit(id, '没有发布成功，记录已还原'));
@@ -516,7 +534,7 @@ describe('单条结论', () => {
         throw e;
       }
     }) });
-    await failing(() => expect(reviewer({ db: raced, root: copy.root, runsJobs: true }).editConclusion(id, ConclusionEdit.parse(edit), { by: BY, on: TODAY })).rejects.toThrow('没有发布成功，记录已还原'));
+    await failing(async () => expect(reviewer({ db: raced, root: copy.root, runsJobs: true }).editConclusion(id, ConclusionEdit.parse(await seen(`conclusions/${id}`, edit)), { by: BY, on: TODAY })).rejects.toThrow('没有发布成功，记录已还原'));
     expect([existsSync(copy.path(MANUAL)), (await item(id)).action]).toEqual([false, 'dropped']);
   });
   const refusedEdit = async (id: number, message: string) => {

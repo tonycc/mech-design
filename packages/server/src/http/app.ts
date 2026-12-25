@@ -45,7 +45,7 @@ export interface Reviewer {
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => Promise<object | null>;
   markKnowledgeReviewed: (recordId: string, version: string, handler: Handler) => Promise<object | null>;
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => Promise<object | null>;
-  dropConclusion: (id: number, handler: Handler) => Promise<object | null>;
+  dropConclusion: (id: number, version: string, handler: Handler) => Promise<object | null>;
 }
 
 /** 审定，以及发布或撤回攒着的改动，由启动方传入 */
@@ -239,7 +239,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/patents/:id/claim-kinds', manage, async (r) => found(await reviewer.confirmKinds(id(r.params), parse(ConfirmKinds, r.body), handler(r))));
       app.put('/api/knowledge/:id/review', manage, async (r) => found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
-      app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), handler(r))));
+      app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/conclusions/:id', manage, async (r) => found(await reviewer.editConclusion(parse(RowId, id(r.params)), parse(ConclusionEdit, r.body), handler(r))));
     }
     if (publisher) {

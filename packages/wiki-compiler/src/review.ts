@@ -182,6 +182,7 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
   change(options, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
+    if (item.version !== edit.version) return 'changed';
     const { domain, record: draft } = item.draft;
     if (!library.vocabularies.has(domain)) throw new UserError(`没有品类 ${domain}`);
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
@@ -211,10 +212,11 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
   });
 
 /** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除 */
-export const dropConclusion = (options: ReviewOptions, id: number, handler: Handler) =>
+export const dropConclusion = (options: ReviewOptions, id: number, version: string, handler: Handler) =>
   change(options, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
+    if (item.version !== version) return 'changed';
     // 来源变了、要由人决定的，原来那一条保持原样
     const written = item.draft.replaces ? undefined : writtenOf(library, item);
     return {
@@ -230,5 +232,5 @@ export const reviewer = (options: ReviewOptions) => ({
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => confirmKinds(options, docId, input, handler),
   markKnowledgeReviewed: (recordId: string, version: string, handler: Handler) => markKnowledgeReviewed(options, recordId, version, handler),
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => editConclusion(options, id, edit, handler),
-  dropConclusion: (id: number, handler: Handler) => dropConclusion(options, id, handler),
+  dropConclusion: (id: number, version: string, handler: Handler) => dropConclusion(options, id, version, handler),
 });
