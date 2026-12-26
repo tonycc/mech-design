@@ -72,7 +72,7 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: 滚子轴承紧压入轮毂壳体并与之刚性连接
+    conditions: 滚子轴承紧压入轮毂壳体并与之刚性连接；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-202
@@ -92,12 +92,12 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: 滚子轴承压入塔基时
+    conditions: 滚子轴承压入塔基时；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-203
     kind: tolerance
-    statement: 塔基滚子轴承及间隔管的内径比轴外径大约 0.005-0.01 mm，使它们可沿轴自由移动且间隙不过大。
+    statement: 塔基球轴承及间隔管的内径比轴外径大约 0.005-0.01 mm，使它们可沿轴自由移动且间隙不过大。
     applies_to:
       component_slots:
         - driver_mounting
@@ -112,7 +112,7 @@ knowledge:
     source_basis:
       texts:
         DE9419357#description: 499d8ab020c4
-    conditions: 按德国优先权文本录入；美国文本说明书此处写 0.005-0.1 mm，与它自己的权利要求 10（0.005 至 0.01 mm）不一致
+    conditions: 按德国优先权文本录入；美国文本把球轴承写作滚子轴承；美国文本说明书此处写 0.005-0.1 mm，与它自己的权利要求 10（0.005 至 0.01 mm）不一致
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-204
@@ -132,7 +132,7 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: 端件拧紧后
+    conditions: 端件拧紧后；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-205
@@ -200,7 +200,7 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: UNKNOWN（原文没有写明适用条件）
+    conditions: UNKNOWN（原文没有写明适用条件）；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-209
@@ -225,7 +225,7 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: UNKNOWN（原文没有写明适用条件）
+    conditions: UNKNOWN（原文没有写明适用条件）；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-210
@@ -245,7 +245,7 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: 装配后，端件拧紧在轴上
+    conditions: 装配后，端件拧紧在轴上；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-211
@@ -265,7 +265,7 @@ knowledge:
     source_basis:
       texts:
         US08565004#description: 87285de1eab3
-    conditions: 拆卸塔基时
+    conditions: 拆卸塔基时；轴承按美国文本写作滚子轴承，德国优先权文本写作球轴承
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-212

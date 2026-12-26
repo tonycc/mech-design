@@ -35,8 +35,9 @@ const AROUND_QUOTE = 1200;
 /** 短到这样还处理不了的，不再分开 */
 const SMALLEST = 2000;
 const REVIEW_AT_ONCE = 8;
-/** 每条要附各国的原文，一次多了模型会超时 */
+/** 每条要与各国逐一对照。一次最多这么多条，条数乘国家数也不超过 PAIRS_AT_ONCE，多了模型会超时 */
 const COMPARE_AT_ONCE = 3;
+const PAIRS_AT_ONCE = 8;
 const TERMS_AT_ONCE = 10;
 /** 给复核对照的已有设计知识，最相近的这么多条 */
 const KNOWN_SHOWN = 30;
@@ -474,7 +475,8 @@ async function compareWithOthers({ db, log, progress }: ExtractOptions, { family
   const at = (r: Extracted) => locate(doc.text, r.quotes[0]?.text ?? '')?.at ?? 0;
   const placed = rows.map((r) => ({ r, at: at(r) })).sort((a, b) => a.at - b.at || a.r.id - b.r.id).map((x) => x.r);
   const groups: Extracted[][] = [];
-  for (let i = 0; i < placed.length; i += COMPARE_AT_ONCE) groups.push(placed.slice(i, i + COMPARE_AT_ONCE));
+  const size = Math.max(1, Math.min(COMPARE_AT_ONCE, Math.floor(PAIRS_AT_ONCE / versions.length)));
+  for (let i = 0; i < placed.length; i += size) groups.push(placed.slice(i, i + size));
   let [agreed, absent] = [0, 0];
   const { left, failure } = await eachOf(groups, {
     run: async (group) => {
