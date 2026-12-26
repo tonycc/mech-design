@@ -2,9 +2,9 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
-import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, holdConclusion, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withdrawChange, withFetchLock } from '@mech-design/server';
+import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, holdConclusion, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, setKnowledgeEnabled, withdrawChange, withFetchLock } from '@mech-design/server';
 import { textHash, type UploadProcess } from '@mech-design/shared';
 import { approveKnowledge, correctKnowledge, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { sourceText } from '../../packages/wiki-compiler/src/source-basis.ts';
@@ -173,8 +173,9 @@ describe('重新拆解', () => {
     const asked = await waiting();
     expect(asked).toHaveLength(7);
     const all = readLibrary(copy.root).knowledge;
-    for (const { title, reason, draft } of asked) expect([title, reason, all.find((k) => k.record.record_id === draft.replaces)!.record.statement]).toEqual([title, expect.stringMatching(/^可能与 DK-MAN-\d+（已(发布|核对)）说的是同一件事：/), expect.stringContaining(nameOf(title))]);
+    for (const { title, reason, draft } of asked) expect([title, reason, all.find((k) => k.record.record_id === draft.replaces)!.record.statement]).toEqual([title, expect.stringMatching(/^可能与 DK-MAN-\d+（已(发布|核对|停用)）说的是同一件事：/), expect.stringContaining(nameOf(title))]);
     expect(asked.find((x) => x.title.startsWith('Checked'))!.reason).toContain('（已核对）');
+    expect(asked.find((x) => x.title.startsWith('Disabled'))!.reason).toContain('（已停用）');
     expect((await listChanges(db)).changes).toHaveLength(1);
   }, 60_000);
 
@@ -446,6 +447,57 @@ describe('认定是不是同一件事', () => {
     expect(said(refId)).toEqual(['Wear 须小于 0.2 mm', 'Load 须小于 35 N']);
     expect(words()).toEqual(before.filter((t) => t !== 'cup'));
   }, 60_000);
+
+  it('改过以后引到别的页，复核指出的旧结论仍给它对照；给了对照却没有再指出的才算没有', async () => {
+    model.spoil = (x) => plain(x, 'A 使磨损加快');
+    model.judge = () => '原文没有这样写';
+    const other = page('Gap remark is far away from the first page');
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'), other);
+    await drop();
+    // 第一次说原文不支持，改过以后引自第 2 页，说法也不同
+    const moved = async (statement: string, text: string, points: (n: number) => boolean) => {
+      let n = 0;
+      model.judge = () => (n++ ? null : '引文不支持');
+      model.same = (_, known) => (points(n) ? known.find((k) => k.statement.startsWith('A 使磨损加快'))?.id : undefined);
+      model.spoil = (x, attempt) => (attempt > 1 ? { ...plain(x, statement), quotes: [{ page: 2, text }] } : plain(x, `${statement}了`));
+      await again(id);
+    };
+    await moved('A 会让磨损更快', 'Gap remark is far away', () => true);
+    expect(published(refId)).toEqual([]);
+    expect(await waiting()).toMatchObject([{ title: 'A 会让磨损更快', reason: '可能与 不收录的一条说的是同一件事：A 使磨损加快' }]);
+    await drop();
+    await moved('Noise 随转速升高', 'Plain remark c about', (n) => n === 1);
+    expect(said(refId)).toEqual(['Noise 随转速升高']);
+  });
+
+  it('没有写明结论的不当作完全相同，仍进入待处理', async () => {
+    model.spoil = (x) => ({ ...x, statement: '' });
+    const { id } = await processed(page('Wear limit is 0.2 mm'));
+    const before = await waiting();
+    expect(before).toHaveLength(1);
+    await again(id);
+    const now = await waiting();
+    expect([now.length, now[0]]).toEqual([2, before[0]]);
+    expect(now[1]!.reason).toContain('。相关的旧结论：在待处理里的一条，没有写明结论');
+  });
+
+  it('对应用语没有做成的：自动换掉时沿用原来的用语，候选用语不删；确实没有用语的才清理', async () => {
+    const words = () => readLibrary(copy.root).vocabularies.get('demo-hinge')!.terms.map((t) => t.id);
+    const termsOf = async () => (await rows()).map((r) => r.terms?.map((t) => t.id));
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    expect([words().includes('cup'), await termsOf()]).toEqual([true, [['cup']]]);
+    const change = (text: string) => { reword(); model.spoil = (x) => ({ ...x, statement: String(x.statement).replace('的限值为', text) }); };
+    change('不宜超过');
+    model.special = (step) => (step === 'terms' ? reply({ wrong: true }) : undefined);
+    await again(id);
+    expect(await logs()).toContain('没有对应上标准用语');
+    expect([said(refId), words().includes('cup'), await termsOf()]).toEqual([['Wear 不宜超过 0.2 mm'], true, [['cup']]]);
+    model.special = undefined;
+    model.terms = [];
+    change('最多为');
+    await again(id);
+    expect([said(refId), words().includes('cup'), await termsOf()]).toEqual([['Wear 最多为 0.2 mm'], false, [[]]]);
+  });
 });
 
 describe('处理与已发布的一条有关的', () => {
@@ -476,7 +528,7 @@ describe('处理与已发布的一条有关的', () => {
     const [item] = await next();
     // 另存的不带别处的来源
     expect(item!.draft.record.sources).toEqual([`${refId}#第 1 页`]);
-    await edit(item!);
+    await edit(item!, false);
     expect(published(refId)).toMatchObject([{ record_id: content.knowledge[0].record_id, value: 0.3, sources: [`${refId}#第 1 页`, DESCRIPTION], ...extra }]);
   });
 
@@ -484,10 +536,10 @@ describe('处理与已发布的一条有关的', () => {
     const { refId, first, next } = await asked(0.3, 0.4);
     const [a, b] = await next();
     expect([a!.draft.replaces, b!.draft.replaces]).toEqual([first.record_id, first.record_id]);
-    await edit(a!);
+    await edit(a!, false);
     const changed = published(refId);
     expect(changed).toMatchObject([{ record_id: first.record_id, value: 0.3 }]);
-    await expect(edit(b!)).rejects.toThrow(`${first.record_id} 在这之后改过，请先查看现在的内容`);
+    await expect(edit(b!, false)).rejects.toThrow(`${first.record_id} 在这之后改过，请先查看现在的内容`);
     expect(published(refId)).toEqual(changed);
     await edit(b!, true);
     expect(published(refId)).toEqual(changed);
@@ -515,7 +567,7 @@ describe('处理与已发布的一条有关的', () => {
     expect(b!.reason).toMatch(/^可能与 不收录的一条、DK-MAN-\d+（已发布）/);
     await edit(a!, true);
     expect(published(refId)).toEqual([first]);
-    await edit(b!);
+    await edit(b!, false);
     expect(published(refId)).toMatchObject([{ record_id: first.record_id, statement: 'Wear 须小于 0.3 mm' }]);
   });
 
@@ -523,7 +575,7 @@ describe('处理与已发布的一条有关的', () => {
     const { refId, next } = await asked(0.3);
     const [item] = await next();
     writeFileSync(file(refId), stringify({ knowledge: [] }));
-    await expect(edit(item!)).rejects.toThrow('已经不在记录里');
+    await expect(edit(item!, false)).rejects.toThrow('已经不在记录里');
     await edit(item!, true);
     expect(readLibrary(copy.root).knowledge.filter((k) => k.record.metric === 'Wear限值')).toHaveLength(1);
     await holdConclusion(db, '示例', { domain: 'demo-hinge', record: { ...item!.draft.record, statement: '示例' } });
@@ -539,8 +591,140 @@ describe('处理与已发布的一条有关的', () => {
     expect(said(refId)).toEqual(['Wear 不宜超过 0.2 mm']);
     const [item] = await waiting();
     expect(item!.reason).toContain('Wear 不宜超过 0.2 mm');
-    await edit(item!);
+    await edit(item!, false);
     expect(said(refId)).toEqual(['Wear 不宜超过 0.3 mm']);
+  });
+
+  const reopen = () => db.update(c.reviewItems).set({ action: null, handledBy: null, handledOn: null }).where(eq(c.reviewItems.action, 'edited'));
+  const hashOf = (id: string) => { const library = readLibrary(copy.root); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === id)!.record); };
+  const approve = async (id: string) => {
+    await approveKnowledge({ db, root: copy.root }, id, { version: hashOf(id) }, by);
+    await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
+  };
+
+  it('“保存为”必须选一项，没有选的不保存', async () => {
+    const { refId, first, next } = await asked(0.3);
+    const [item] = await next();
+    await expect(edit(item!)).rejects.toThrow('请选择换掉还是另存');
+    expect(published(refId)).toEqual([first]);
+    expect(await waiting()).toHaveLength(1);
+  });
+
+  it('后来核对或审定过的，内容没有变也不能换掉，核对不丢', async () => {
+    const { refId, first, next } = await asked(0.3);
+    const [item] = await next();
+    await approve(first.record_id);
+    const approved = published(refId);
+    expect(approved).toMatchObject([{ reviewed_by: by.by, value: 0.2 }]);
+    await expect(edit(item!, false)).rejects.toThrow(`${first.record_id} 在这之后改过，请先查看现在的内容`);
+    expect(published(refId)).toEqual(approved);
+    await edit(item!, true);
+  });
+
+  it('列出时就已审定的可以换掉，换掉以后须重新审定', async () => {
+    const { refId, first, next } = await asked(0.3);
+    await approve(first.record_id);
+    const [item] = await next();
+    expect(item!.reason).toContain('（已核对）');
+    await edit(item!, false);
+    expect(published(refId)).toMatchObject([{ record_id: first.record_id, value: 0.3, reviewed_by: null }]);
+    expect(published(refId)[0]).not.toHaveProperty('reviewed_hash');
+  });
+
+  it('写好以后中断的可以再保存一次；其间又审定过的不行', async () => {
+    const { refId, first, next } = await asked(0.3);
+    const [item] = await next();
+    await edit(item!, false);
+    const changed = published(refId);
+    await reopen();
+    await edit(item!, false);
+    expect(published(refId)).toEqual(changed);
+    await reopen();
+    await approve(first.record_id);
+    const approved = published(refId);
+    await expect(edit(item!, false)).rejects.toThrow('在这之后改过');
+    expect(published(refId)).toEqual(approved);
+  });
+
+  it('文件改过而没有发布的：不能换，先把现在的内容发布出来给人看', async () => {
+    const { refId, next } = await asked(0.3);
+    const [item] = await next();
+    writeFileSync(file(refId), readFileSync(file(refId), 'utf8').replace('不宜超过 0.2 mm', '须小于 0.2 mm'));
+    copy.pages();
+    await expect(edit(item!, false)).rejects.toThrow('在这之后改过');
+    expect(await inPortal()).toContain('Wear 须小于 0.2 mm');
+  });
+
+  it('已停用的：理由里写明，不能换掉，恢复后可以换', async () => {
+    const { refId, first, next } = await asked(0.3, 0.4);
+    await setKnowledgeEnabled(db, first.record_id, false, by);
+    const [a, b] = await next();
+    expect(a!.reason).toBe(`可能与 ${first.record_id}（已停用）说的是同一件事：Wear 不宜超过 0.2 mm`);
+    await expect(edit(a!, false)).rejects.toThrow(`${first.record_id} 已停用，请先恢复，或选“另存一条”`);
+    expect(published(refId)).toEqual([first]);
+    await edit(a!, true);
+    await setKnowledgeEnabled(db, first.record_id, true, by);
+    await edit(b!, false);
+    expect(published(refId)).toMatchObject([{ record_id: first.record_id, value: 0.4 }]);
+  });
+
+  it.each([['保持原样', (item: Parameters<typeof edit>[0]) => act().dropConclusion(item.id, item.version, by)], ['另存一条', (item: Parameters<typeof edit>[0]) => edit(item, true)]])('选过“%s”的，算人决定过，以后不自动换掉', async (_, decide) => {
+    const { id, refId, first, next } = await asked(0.3);
+    const [item] = await next();
+    await decide(item!);
+    model.special = (step, prompt) => (step === 'conclusions' && !prompt.includes('没有通过的结论') ? reply({ language: 'en', conclusions: [wear({ kind: 'baseline', conditions: '', slots: [], symptoms: [] }, 0.2, 'Wear 最多为 0.2 mm')] }) : undefined);
+    model.same = (_, known) => known.find((k) => k.statement.startsWith('Wear 不宜超过 0.2'))?.id;
+    await again(id);
+    expect(published(refId)).toEqual([first]);
+    expect(await waiting()).toMatchObject([{ title: 'Wear 最多为 0.2 mm', draft: { replaces: first.record_id } }]);
+  });
+
+  it('换掉时不留原来由模型标错的部位', async () => {
+    const list = (said: Said) => { model.special = (step, prompt) => (step === 'conclusions' && !prompt.includes('没有通过的结论') ? reply({ language: 'en', conclusions: [said] }) : undefined); };
+    list({ ...wear({ kind: 'mechanism', conditions: '', symptoms: [] }, 0.2), slots: ['pin_joint'] });
+    const { id, refId } = await processed(page(line));
+    const [first] = published(refId);
+    expect(first.applies_to).toEqual({ component_slots: ['pin_joint'], architectures: [] });
+    // 核对过的：没有再动过部位，仍是模型写的
+    await act().markKnowledgeReviewed(first.record_id, hashOf(first.record_id), by);
+    list({ ...wear({ kind: 'mechanism', conditions: '', symptoms: [] }, 0.3), slots: [] });
+    await again(id);
+    const [item] = await waiting();
+    await edit(item!, false);
+    expect(published(refId)).toMatchObject([{ record_id: first.record_id, value: 0.3 }]);
+    expect(published(refId)[0]).not.toHaveProperty('applies_to');
+  });
+
+  it('预定的编号是已有那一条的：那一条后来删掉了，另存时另取编号', async () => {
+    const { refId, first, next } = await asked(0.3);
+    const [item] = await next();
+    await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$; create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(edit(item!, false)).rejects.toThrow('没有发布成功');
+    } finally {
+      quiet.mockRestore();
+      await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
+    }
+    expect((await held()).at(-1)!.target).toBe(first.record_id);
+    writeFileSync(file(refId), stringify({ knowledge: [] }));
+    copy.pages();
+    await importLibrary(db, readLibrary(copy.root));
+    await edit(item!, true);
+    const own = readLibrary(copy.root).knowledge.map((k) => k.record).filter((k) => k.metric === 'Wear限值');
+    expect(own).toMatchObject([{ value: 0.3 }]);
+    expect(own[0]!.record_id).not.toBe(first.record_id);
+  });
+
+  it('上次已经另存、写好后中断的，不能再改选换掉而多出一条', async () => {
+    const { refId, first, next } = await asked(0.3);
+    const [item] = await next();
+    await edit(item!, true);
+    await reopen();
+    await expect(edit(item!, false)).rejects.toThrow('请选“另存一条”');
+    expect(published(refId)).toEqual([first]);
+    await edit(item!, true);
+    expect(readLibrary(copy.root).knowledge.filter((k) => k.record.metric === 'Wear限值')).toHaveLength(2);
   });
 });
 

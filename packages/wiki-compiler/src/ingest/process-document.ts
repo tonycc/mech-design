@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   clearPages, countPageTries, countReviewTries, type Db, disabledIds, type DocumentConclusion, type DocumentPage, documentTermIds, draftTermIds, finishDocument, getUpload, isProcessed, type Job, listConclusions, listEarlier, listPages, ModelAnswerError,
-  pendingChanges, recordsInReview, reopenPages, replaceConclusions, rescanPages, reserveConclusionIds, reservedRecordIds, saveConclusionReviews, saveConclusions, saveConclusionTerms, savePage, savePages, type UploadedFile, UserError,
+  pendingChanges, recordsAsked, reopenPages, replaceConclusions, rescanPages, reserveConclusionIds, reservedRecordIds, saveConclusionReviews, saveConclusions, saveConclusionTerms, savePage, savePages, type UploadedFile, UserError,
 } from '@mech-design/server';
 import { type ConclusionDraft, type DocumentKind, isDocumentKind, isSameModel, type JobStep, type KnowledgeFile, type KnowledgeRecord, type LogLevel, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
@@ -21,7 +21,7 @@ import { type SplitTools, wordsFor } from '../split-family.ts';
 import { eachOf, modelsFor, reviewAll, toStore } from './conclusion-loop.ts';
 import { auditConclusion, type AuditContext, type FoundTerm, reclaim, toDraft, toRecord } from './document-audit.ts';
 import { judgePage, onlyRepeated, pageNames, readPassages } from './document-pages.ts';
-import { type Earlier, earlierOf, knownOf, reasonFor, rowIdOf, settle, twinsIn } from './earlier-conclusions.ts';
+import { addedTo, type Earlier, earlierOf, extractedFrom, knownOf, reasonFor, rowIdOf, settle, twinsIn } from './earlier-conclusions.ts';
 import { verifyFileBytes } from './extract-text.ts';
 import { editKnowledgeFile, nextRecordId } from './manual-knowledge.ts';
 import { PageProblem, type PdfLimits, PdfReader } from './pdf-reader.ts';
@@ -267,7 +267,7 @@ async function split({ db, root, log, progress }: DocumentOptions, file: File, p
 async function readEarlier(db: Db, library: Library, file: File, ctx: AuditContext): Promise<Earlier[]> {
   const rows = await listEarlier(db, file.id);
   if (!rows.length) return [];
-  const guarded = new Set([...(await pendingChanges(db)).map((c) => c.target), ...(await recordsInReview(db)), ...(await disabledIds(db))]);
+  const guarded = new Set([...(await pendingChanges(db)).map((c) => c.target), ...(await recordsAsked(db)), ...(await disabledIds(db))]);
   return earlierOf(rows, library, ctx, knowledgeFile(file), guarded);
 }
 
@@ -331,7 +331,11 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
       const known: Known = { list: knownOf(earlier, g.rows), repeats: new Map() };
       try {
         const said = await reviewConclusions(ask, g.pages, ctx, g.rows, known);
-        for (const [i, row] of g.rows.entries()) if (said[i] !== undefined) repeats.set(row.id, null);
+        for (const [i, row] of g.rows.entries()) {
+          const before = repeats.get(row.id) ?? row.sameAs;
+          // 以前指出过的，这次给它看过那一条、它又没有再指出，才算没有
+          if (said[i] !== undefined && (before === null || known.list.some((k) => rowIdOf(k.id) === before))) repeats.set(row.id, null);
+        }
         return said;
       } finally {
         // 指出了哪一条就记下，不管有没有说清楚原文支持不支持；调用出错停下的也先存着
@@ -371,7 +375,8 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
       // 用语只供查找和归类，不影响结论本身
       if (!(e instanceof ModelAnswerError)) throw e;
       log('warn', `${part.length} 条结论没有对应上标准用语：${e.message}`);
-      found = part.map(() => []);
+      // 不记成没有用语：换掉旧的一条时，要沿用它的
+      continue;
     }
     for (const t of found.flat()) added.set(t.id, t);
     await saveConclusionTerms(db, part.map((r, k) => ({ id: r.id, terms: found[k]! })));
@@ -457,7 +462,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
           }
           if (!replaced) used.push(recordId);
           if (metric && unit) units.set(metric, unit);
-          made.chosen.push({ row, recordId, record, ...(replaced ? { where: replaced.entry.where } : {}) });
+          made.chosen.push({ row, recordId, record, ...(replaced ? { where: replaced.entry.where, oldTerms: replaced.row.terms } : {}) });
           if (replaced) made.old.push(replaced);
         }
       }
@@ -496,20 +501,23 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
 
     // 换掉已有的，编号本来就在文件里，先存下会被当成已经写好
     await reserveConclusionIds(db, chosen.filter((c) => !c.where).map((c) => ({ id: c.row.id, recordId: c.recordId })));
+    const disabled = await disabledIds(db);
     /** 已发布的那一条这次写入以后的内容 */
     const now = ({ entry }: { entry: { recordId: string } }) => {
       const record = chosen.find((c) => c.where && c.recordId === entry.recordId)?.record ?? library.knowledge.find((k) => k.record.record_id === entry.recordId)!.record;
-      return { record, hash: knowledgeHash(library, record), reviewed: Boolean(validReview(record, knowledgeHash(library, record)).reviewedBy) };
+      return { record, hash: knowledgeHash(library, record), reviewed: Boolean(validReview(record, knowledgeHash(library, record)).reviewedBy), disabled: disabled.has(entry.recordId) };
     };
     const drafts = held.map(({ row, reason, related }) => {
       const draft: ConclusionDraft = toDraft(file.domainId, row);
       if (!related.length) return { id: row.id, reason: reason!, draft };
       // 复核指出的可能是待处理或不收录的一条，同一处已发布的仍可以换掉
       const first = related.find((e) => e.entry);
-      const own = first?.row.record.sources ?? [];
-      const at = first?.entry && now({ entry: first.entry });
-      const replaces = at ? { replaces: first.entry!.recordId, base: { hash: at.hash, sources: first.state === 'free' ? [] : at.record.sources.filter((x) => !own.includes(x)) } } : {};
-      return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, ...replaces } };
+      if (!first) return { id: row.id, reason: reasonFor(related, now, reason), draft };
+      const { record, hash } = now({ entry: first.entry! });
+      const { reviewed_by = null, reviewed_on = null, reviewed_hash = null, severity = null } = record;
+      // 没有人动过的，全是程序写的
+      const added = addedTo(record, first.state === 'free' ? [record] : extractedFrom(first.row, ctx).map((of) => of()), draft.record);
+      return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { hash, review: { reviewed_by, reviewed_on, reviewed_hash, severity }, added } } };
     });
     const replaced = chosen.filter((c) => c.where).map((c) => ({ id: c.row.id, recordId: c.recordId }));
     let stale: string[] = [];
@@ -529,8 +537,8 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
   }, waitMs);
 }
 
-/** 要发布的一条；没有 record 的上次已经写好。where 是换掉已有的一条时它所在的文件 */
-interface Chosen<R> { row: R; recordId: string; record?: KnowledgeRecord; where?: string }
+/** 要发布的一条；没有 record 的上次已经写好。where 是换掉已有的一条时它所在的文件，oldTerms 是那一条的用语 */
+interface Chosen<R> { row: R; recordId: string; record?: KnowledgeRecord; where?: string; oldTerms?: FoundTerm[] | null }
 /** 写入哪些文件。新增的候选用语以现在的用语表为准，叫法相同的用已有的 */
 function plan(root: string, library: Library, file: File, where: string, chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
   const changes: Changes = new Map();
@@ -541,9 +549,12 @@ function plan(root: string, library: Library, file: File, where: string, chosen:
     const old = parse(source) as Partial<KnowledgeFile> | null;
     changes.set(path, old?.knowledge?.length ? editKnowledgeFile(source, own) : stringify({ ...(old?.references?.length ? { references: old.references } : {}), knowledge: own.map((e) => e.record) }, { lineWidth: 0 }));
   }
-  if (!withTerms) return { changes, terms: [] };
   const words = wordsFor(library, file.domainId, []);
   const present = new Map(words.terms.map((t) => [t.id, t]));
+  const named = (ids: (string | undefined)[], all: Map<string, FoundTerm>) => ids.flatMap((id) => { const now = all.get(id ?? ''); return now ? [{ id: now.id, kind: now.kind, name: now.name }] : []; });
+  // 对应用语没有做成的，沿用换掉的那一条的；用语表里已经没有的不写回去。两条都没有对应过的仍空着
+  const inherited = chosen.flatMap(({ row, oldTerms }) => (!row.terms && oldTerms ? [{ id: row.id, terms: named(oldTerms.map((t) => t.id), present) }] : []));
+  if (!withTerms) return { changes, terms: inherited };
   const wanted = [...new Map(chosen.flatMap((c) => c.row.terms ?? []).map((t) => [t.id, t])).values()];
   const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(t.id)?.name !== t.name) }, words);
   // 通用用语表要到有了第一条通用用语才有
@@ -553,8 +564,6 @@ function plan(root: string, library: Library, file: File, where: string, chosen:
   const all = new Map([...words.terms, ...added].map((t) => [t.id, t]));
   return {
     changes,
-    terms: chosen.map(({ row }) => ({
-      id: row.id, terms: (row.terms ?? []).flatMap((t) => { const now = all.get(resolved.get(t.id) ?? ''); return now ? [{ id: now.id, kind: now.kind, name: now.name }] : []; }),
-    })),
+    terms: [...inherited, ...chosen.flatMap(({ row }) => (row.terms ? [{ id: row.id, terms: named(row.terms.map((t) => resolved.get(t.id)), all) }] : []))],
   };
 }

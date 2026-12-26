@@ -1,7 +1,7 @@
 // 重新处理一份文件时，新的结论与以前的对照：完全相同的不重复收录，很确定的才自动换掉，其余交给人。只算结果，不读写文件和数据库
 
 import type { EarlierConclusion } from '@mech-design/server';
-import { KnowledgeRecord } from '@mech-design/shared';
+import { type ConclusionDraft, KnowledgeRecord } from '@mech-design/shared';
 import type { Library } from '../library.ts';
 import { auditConclusion, type AuditContext, type Checked, reclaim, toRecord } from './document-audit.ts';
 import { measures } from './measures.ts';
@@ -35,11 +35,28 @@ const plain = (record: KnowledgeRecord) => {
 function untouched(record: KnowledgeRecord, row: EarlierConclusion, ctx: AuditContext): boolean {
   if (record.reviewed_by || record.reviewed_on || record.reviewed_hash || record.severity) return false;
   // 核对规则以后可能改过，与存下的或现在算出的相同都算
-  return [() => row.record, () => auditConclusion(reclaim(row), ctx).record].some((content) => {
+  return extractedFrom(row, ctx).some((content) => {
     const own = toRecord(record.record_id, content());
     return !('problem' in own) && plain(own) === plain(record);
   });
 }
+
+type Added = NonNullable<ConclusionDraft['base']>['added'];
+/** 已发布的一条比当初拆出的多了什么：都是后来由人补充的，换掉时留住。own 是当初拆出的内容，next 是要换上的 */
+export function addedTo(record: Content, own: Content[], next: Pick<Content, 'applies_to'>): Added {
+  const beyond = (of: (r: Content) => string[] | undefined) => (of(record) ?? []).filter((x) => !own.some((o) => of(o)?.includes(x)));
+  const { sub_architecture: sub, applies_to: to } = record;
+  const architectures = beyond((r) => r.applies_to?.architectures);
+  const slots = beyond((r) => r.applies_to?.component_slots);
+  return {
+    sources: beyond((r) => r.sources), symptom_tags: beyond((r) => r.symptom_tags), architectures,
+    // 没有部位就写不了结构
+    component_slots: architectures.length && !slots.length && !next.applies_to ? to!.component_slots : slots,
+    ...(sub && !own.some((o) => o.sub_architecture === sub) ? { sub_architecture: sub } : {}),
+  };
+}
+/** 当初拆出的内容：存下的，和按现在的规则再核对一遍、实际写进记录的 */
+export const extractedFrom = (row: EarlierConclusion, ctx: AuditContext): (() => Content)[] => [() => row.record, () => auditConclusion(reclaim(row), ctx).record];
 
 /** 编号可能早已给了别的记录。在这份文件自己的记录里的，类型、出处、用字和数值有一样对得上就算；在别处的，类型、出处都要相同，用字或数值也要对得上 */
 function isOwn({ where: at, record }: Library['knowledge'][number], row: EarlierConclusion, where: string): boolean {
@@ -94,25 +111,55 @@ const isAlike = (a: string, b: string) => {
   const [x, y] = [pairsOf(a), pairsOf(b)];
   return [...x].filter((p) => y.has(p)).length / Math.max(1, Math.min(x.size, y.size)) >= CLOSE;
 };
+/** 汉字、假名和谚文一个字的信息多，按两个字母计 */
+const weightOf = (c: string) => (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c) ? 2 : 1);
+/** 每个字开始的、刚好够 min 的一段 */
+function pieces(text: string[], min: number): string[] {
+  return text.flatMap((_, from) => {
+    let weight = 0;
+    for (let to = from; to < text.length; to++) if ((weight += weightOf(text[to]!)) >= min) return [text.slice(from, to + 1).join('')];
+    return [];
+  });
+}
+/** 一段的结尾是另一段的开头。同一份原文里不同的两段引文几乎不会这样，所以短一些也算 */
+const JOINED = 16;
+/** 中间有共同的片段。常用的短语有二三十个字母 */
+const SHARED = 40;
+/** 去掉空白后有部分重叠 */
+function isOverlapping(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((s) => [...s.replace(/\s/g, '')]) as [string[], string[]];
+  const joined = (left: string[], right: string[]) => {
+    const end = left.join('');
+    let start = '';
+    let weight = 0;
+    return right.some((c) => { start += c; weight += weightOf(c); return weight >= JOINED && end.endsWith(start); });
+  };
+  if (joined(x, y) || joined(y, x)) return true;
+  const own = new Set(pieces(x, SHARED));
+  return pieces(y, SHARED).some((p) => own.has(p));
+}
+/** 同一页的两段引文有部分重叠。只用来认定有关，自动换掉仍要一段包含另一段 */
+const isTouching = (a: Placed, b: Placed) => a.quotes.some((q) => q.page && !q.measure && b.quotes.some((o) => !o.measure && o.page === q.page && isOverlapping(q.text, o.text)));
 /** 引自同一处原文；引文没有对上原文的，批次相邻且引文或结论用字接近 */
-const isNear = (a: Placed, b: Placed) => samePlace(a, b)
+const isNear = (a: Placed, b: Placed) => samePlace(a, b) || isTouching(a, b)
   || (isAround(a, b) && (isAlike(a.record.statement, b.record.statement) || a.quotes.some((q) => b.quotes.some((o) => isAlike(q.text, o.text)))));
 
-/** 复核时一并给出的：引自同几页的以前的结论 */
+/** 复核时一并给出的：以前指出的那一条，和引自同几页的以前的结论 */
 const idOf = (e: Earlier) => `D${e.row.id}`;
-export function knownOf(earlier: Earlier[], rows: Placed[]): Known['list'] {
+export function knownOf(earlier: Earlier[], rows: (Placed & Pick<Fresh, 'sameAs'>)[]): Known['list'] {
+  const said = new Set(rows.map((r) => r.sameAs));
   const pages = new Set(rows.flatMap((r) => r.quotes.map((q) => q.page)));
-  return earlier.filter((e) => e.row.quotes.some((q) => q.page && pages.has(q.page)) || rows.some((r) => !isLocated(e.row) && isAround(e.row, r)))
+  return earlier.filter((e) => said.has(e.row.id) || e.row.quotes.some((q) => q.page && pages.has(q.page)) || rows.some((r) => !isLocated(e.row) && isAround(e.row, r)))
     .map((e) => ({ e, near: Math.max(...rows.map((r) => Number(samePlace(e.row, r)) + closeness(e.record, r.record))) }))
-    .sort((a, b) => b.near - a.near).slice(0, SHOWN)
+    .sort((a, b) => b.near - a.near).filter(({ e }, i) => i < SHOWN || said.has(e.row.id))
     .map(({ e }) => ({ id: idOf(e), statement: `${e.record.statement}${e.record.conditions ? `（适用条件：${e.record.conditions}）` : ''}` }));
 }
 export const rowIdOf = (known: string) => Number(known.slice(1));
 
-/** 与以前的哪一条完全相同：不用再复核，也不收录 */
+/** 与以前的哪一条完全相同：不用再复核，也不收录。没有写明结论的比不出来，不算 */
 export function twinsIn<T extends Fresh>(earlier: Earlier[], rows: T[]): Set<T> {
   const keys = new Set(earlier.flatMap((e) => [...e.keys]));
-  return new Set(rows.filter((r) => keys.has(keyOf(r))));
+  return new Set(rows.filter((r) => r.record.statement.trim() && keys.has(keyOf(r))));
 }
 
 type Published = Earlier & { entry: NonNullable<Earlier['entry']> };
@@ -152,11 +199,11 @@ export function settle(rows: { row: Fresh; failed: boolean }[], earlier: Earlier
 /** 理由里最多列这么多条 */
 const LISTED = 3;
 /** 进入待处理的理由。now 给出已发布的那一条现在的内容；problem 是没有通过检查的原因 */
-export function reasonFor(related: Earlier[], now: (e: Published) => { record: Content; reviewed: boolean }, problem?: string): string {
+export function reasonFor(related: Earlier[], now: (e: Published) => { record: Content; reviewed: boolean; disabled: boolean }, problem?: string): string {
   const shown = related.slice(0, LISTED).map((e) => {
-    const { record, reviewed } = e.entry ? now(e as Published) : { record: e.record, reviewed: false };
-    const name = e.entry ? `${e.entry.recordId}（${reviewed ? '已核对' : '已发布'}）` : e.state === 'open' ? '在待处理里的一条' : e.row.dropped ? '不收录的一条' : '已删掉的一条';
-    return { name, text: `${record.statement}${record.conditions && !record.conditions.startsWith('UNKNOWN') ? `（适用条件：${record.conditions}）` : ''}` };
+    const { record, reviewed, disabled } = e.entry ? now(e as Published) : { record: e.record, reviewed: false, disabled: false };
+    const name = e.entry ? `${e.entry.recordId}（${disabled ? '已停用' : reviewed ? '已核对' : '已发布'}）` : e.state === 'open' ? '在待处理里的一条' : e.row.dropped ? '不收录的一条' : '已删掉的一条';
+    return { name, text: `${record.statement.trim() || '没有写明结论'}${record.conditions && !record.conditions.startsWith('UNKNOWN') ? `（适用条件：${record.conditions}）` : ''}` };
   });
   const more = related.length > LISTED ? `等 ${related.length} 条` : '';
   if (problem) return `${problem}。相关的旧结论：${shown.map((x) => `${x.name}，${x.text}`).join('；')}${more ? `；${more}` : ''}`;

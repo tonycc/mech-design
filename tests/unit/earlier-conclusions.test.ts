@@ -1,7 +1,7 @@
 // 重新处理时，新结论与以前的怎么对应：完全相同的不收录，很确定的才自动换掉，其余交给人
 import { describe, expect, it } from 'vitest';
-import { type Earlier, type Fresh, reasonFor, settle } from '../../packages/wiki-compiler/src/ingest/earlier-conclusions.ts';
-import { keyOf, samePlace } from '../../packages/wiki-compiler/src/ingest/split-document.ts';
+import { addedTo, type Earlier, type Fresh, knownOf, reasonFor, settle } from '../../packages/wiki-compiler/src/ingest/earlier-conclusions.ts';
+import { findRepeats, keyOf, samePlace } from '../../packages/wiki-compiler/src/ingest/split-document.ts';
 
 type Content = Fresh['record'];
 type State = 'free' | 'kept' | 'open' | 'dropped' | 'deleted';
@@ -80,8 +80,65 @@ it('与以前的无关的照常：引自别处、不相邻的批次', () => {
   expect(run([old(1, 'kept', O), old(2, 'open', O3, from('Wear limit would be 0.3 mm', 0))], [fresh(11, content('噪声变大'), ELSEWHERE), fresh(12, content('磨损最多为 0.3 mm。', 0.31), { batch: 20, ...from('Wear limit could be 0.3 mm', 20) })])).toEqual(['新的', '新的']);
 });
 
+describe('第三轮评审的输入', () => {
+  it('没有写明结论的不算完全相同，交给人', () => {
+    const empty = (value?: number) => content('', value);
+    expect(run([old(1, 'open', empty())], [], [fresh(11, empty()), fresh(12, empty(), ELSEWHERE)])).toEqual(['问 1', '新的']);
+    expect(run([old(1, 'open', empty(0.2))], [], [fresh(11, empty(0.2))])).toEqual(['问 1']);
+    expect(reasonFor([old(1, 'open', empty())], (e) => ({ record: e.record, reviewed: false, disabled: false }), '没有写明结论')).toBe('没有写明结论。相关的旧结论：在待处理里的一条，没有写明结论');
+  });
+
+  it('给复核对照的总是带上以前指出的那一条，不管现在引的是哪一页、有多少条更相近的', () => {
+    const many = Array.from({ length: 40 }, (_, i) => old(i + 2, 'kept', O2, from('Wear limit is 0.2 mm', 3)));
+    const list = (sameAs: number | null) => knownOf([old(1, 'dropped', A), ...many], [fresh(11, O2, { sameAs, ...from('Wear limit is 0.2 mm', 3) })]).map((k) => k.id);
+    expect(list(1)).toContain('D1');
+    expect(list(null)).not.toContain('D1');
+    expect(new Set(list(5)).size).toBe(list(5).length);
+  });
+
+  it('换掉时留住的只有比当初拆出的多出来的', () => {
+    const own = { ...O, applies_to: { component_slots: ['a'], architectures: ['x'] }, symptom_tags: ['p'] };
+    const now = { ...own, sources: [...own.sources!, 'US90000001#1'], applies_to: { component_slots: ['a', 'b'], architectures: ['x', 'y'] }, symptom_tags: ['p', 'q'], sub_architecture: 'z' };
+    expect(addedTo(now, [own], {})).toEqual({ sources: ['US90000001#1'], component_slots: ['b'], architectures: ['y'], symptom_tags: ['q'], sub_architecture: 'z' });
+    // 核对时去掉过的、和核对后补上的都是模型写的
+    expect(addedTo(now, [own, now], {})).toEqual({ sources: [], component_slots: [], architectures: [], symptom_tags: [] });
+    // 只加了结构、换上的又没有部位：没有部位写不了结构，部位一并留住
+    expect(addedTo({ ...own, applies_to: { component_slots: ['a'], architectures: ['x', 'y'] } }, [own], {})).toMatchObject({ component_slots: ['a'], architectures: ['y'] });
+    expect(addedTo({ ...own, applies_to: { component_slots: ['a'], architectures: ['x', 'y'] } }, [own], own)).toMatchObject({ component_slots: [], architectures: ['y'] });
+  });
+});
+
+describe('两段引文有部分重叠', () => {
+  /** 结论用字不接近、复核也没有指出，只看引文 */
+  const near = (a: string, b: string, page = 1) => run([old(1, 'free', O, from(a))], [fresh(11, content('噪声变大'), from(b, page))])[0];
+  const NEAR = '问 1';
+  it.each([
+    ['一段的结尾是另一段的开头，英文 16 个字母', 'Alpha beta gamma 1234567890abcdef', '1234567890 abcdef delta epsilon', NEAR],
+    ['少一个字母', 'Alpha beta gamma 234567890abcdef', '234567890 abcdef delta epsilon', '新的'],
+    ['中文 8 个字', '前面写了别的，销轴磨损以后下垂', '销轴磨损以后下垂，后面另有说明', NEAR],
+    ['少一个字', '前面写了别的，轴磨损以后下垂', '轴磨损以后下垂，后面另有说明', '新的'],
+    ['中间有共同的片段，英文 40 个字母', 'One: abcdefghij klmnopqrst uvwxyz1234 567890ABCD; end', 'Two, abcdefghijklmnopqrstuvwxyz1234567890ABCD, more', NEAR],
+    ['少一个字母', 'One: abcdefghij klmnopqrst uvwxyz1234 567890ABC; end', 'Two, abcdefghijklmnopqrstuvwxyz1234567890ABC, more', '新的'],
+    ['中文 20 个字', '甲：销轴与页板之间的间隙变大以后磨损明显加快；完', '乙，销轴与页板之间的间隙变大以后磨损明显加快，另', NEAR],
+    ['少一个字', '甲：销轴与页板之间的间隙变大以后磨损明显加；完', '乙，销轴与页板之间的间隙变大以后磨损明显加，另', '新的'],
+    ['只有常见的短语相同', 'The clearance between the pin and the leaf is small.', 'Grease the clearance between the pin and hole.', '新的'],
+  ])('%s', (_, a, b, expected) => {
+    expect(near(a, b)).toBe(expected);
+    expect(near(b, a)).toBe(expected);
+    expect(near(a, b, 2)).toBe('新的');
+  });
+
+  it('只用来认定有关：不因此自动换掉，也不改变前后两批查重的结果', () => {
+    const [a, b] = [from('Alpha beta gamma 1234567890abcdef'), from('1234567890 abcdef delta epsilon')];
+    expect(run([old(1, 'free', O, a)], [fresh(11, O2, { sameAs: 1, ...b })])).toEqual(['问 1']);
+    const row = (id: number, batch: number, record: Content, at: typeof a) => ({ id, batch, record, ...at, reason: null, settled: false });
+    expect(findRepeats([row(1, 1, O, a as never), row(2, 5, O2, b as never)] as never)).toEqual({ drop: [], doubtful: new Map() });
+  });
+});
+
 it('理由写明是哪一条、现在的状态和内容；没有通过检查的保留检查的理由', () => {
-  const now = (e: Earlier) => ({ record: e.record, reviewed: e.state === 'kept' });
+  const now = (e: Earlier) => ({ record: e.record, reviewed: e.state === 'kept', disabled: false });
+  expect(reasonFor([old(1, 'kept', O)], (e) => ({ ...now(e), disabled: true }))).toBe('可能与 DK-1（已停用）说的是同一件事：磨损不宜超过 0.2 mm');
   const all = [old(1, 'kept', { ...O, conditions: '干摩擦' }), old(2, 'free', O2), old(3, 'dropped', A), old(4, 'deleted', A2)];
   expect(reasonFor(all.slice(0, 2), now)).toBe('可能与 DK-1（已核对）、DK-2（已发布）说的是同一件事：磨损不宜超过 0.2 mm（适用条件：干摩擦）；磨损最多为 0.2 mm');
   expect(reasonFor(all.slice(2), now, '单位漏填了')).toBe('单位漏填了。相关的旧结论：不收录的一条，间隙变大使磨损加快；已删掉的一条，磨损随间隙增大而加剧');
