@@ -101,6 +101,9 @@ structure_terms:
   - {id: roller_bearings_around_axle_cylindrical_section_in_operating_position, kind: 位置, name: 滚子轴承在工作位置围绕轴的圆柱形段设置, key: true, candidate: true}
   - {id: axle_outer_diameter_in_cylindrical_section_smaller_than_roller_bearing_inner_diameter, kind: 尺寸关系, name: 轴在圆柱形段处的外径小于滚子轴承的内径, key: true, candidate: true}
   - {id: roller_bearings_freely_displaceable_along_cylindrical_section_when_unlocked, kind: 功能, name: 锁定装置未锁定时允许滚子轴承沿圆柱形段自由移位以拆下链轮支撑体, key: true, candidate: true}
+  - {id: guide_moves_first_second_ratchets_relative_axially_during_coasting, kind: 功能, name: 导向部分在滑行时使第一和第二棘轮构件沿旋转轴线的轴向方向相对移动, key: true, candidate: true}
+  - {id: friction_element_contacts_object, kind: 连接, name: 摩擦构件接触一对象, key: true, candidate: true}
+  - {id: additional_friction_element_contacts_object, kind: 连接, name: 附加摩擦构件接触一对象, key: true, candidate: true}
 
 # 故障现象：专利家族和失效模式共用这套标签
 symptom_tags:

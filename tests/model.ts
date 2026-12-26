@@ -11,7 +11,7 @@ export class Model {
   readonly fetch = (async (_: unknown, init: RequestInit) => {
     const { model, messages } = JSON.parse(String(init.body)) as { model: string; messages: { content: string }[] };
     const [system, prompt] = [messages[0]!.content, messages[1]!.content];
-    const step = /"reviews"/.test(system) ? 'knowledge_review' : /"arounds"/.test(system) ? 'arounds' : /"conclusions"/.test(system) ? 'knowledge' : /"claims"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
+    const step = /"reviews"/.test(system) ? 'knowledge_review' : /"arounds"/.test(system) ? 'arounds' : /"conclusions"/.test(system) ? 'knowledge' : /"claims"|"fixes"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
     this.asked.push({ step, model, prompt });
     if (this.asked.length >= this.downFrom) return new Response('', { status: 500 });
     const special = this.special?.(step, prompt);
@@ -19,6 +19,8 @@ export class Model {
     const answer = step === 'knowledge' ? { conclusions: [] } : step === 'knowledge_review' ? { reviews: [...prompt.matchAll(/"id": "(K\d+)"/g)].map((m) => ({ id: m[1], supported: true, problem: '' })) }
       : step === 'arounds' ? { arounds: [...prompt.matchAll(/"id": "(T\d+)"/g)].map((m) => ({ id: m[1], skip: true })) }
       : step === 'slots' ? { slots: this.slots }
+      // 只改退回的几个要件：引文照抄提问里给出的
+      : /"fixes"/.test(system) ? { fixes: (JSON.parse(prompt.slice(prompt.indexOf('['), prompt.lastIndexOf(']') + 1)) as { id: string; quote: string; problem?: string }[]).filter((x) => x.problem).map((x) => ({ id: x.id, elements: [{ quote: x.quote, feature: '铰链有两片页板和油杯', terms: ['two_leaves', 'cup'] }] })), new_terms: [{ id: 'cup', kind: '零件', name: '油杯' }] }
       : step === 'review' ? { elements: [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], ok: true })) }
       : {
           claims: this.wrong && prompt.includes(this.wrong) ? [] : [...prompt.matchAll(/【权利要求 (\d+)】\n(.+)/g)].map((m) => ({ claim_no: Number(m[1]), elements: [{ quote: m[2], feature: '铰链有两片页板和油杯', terms: ['two_leaves', 'cup'] }] })),

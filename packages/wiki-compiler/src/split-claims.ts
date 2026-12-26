@@ -6,7 +6,7 @@ import {
   type ClaimElement, type ComponentSlot, type ModelStep, normalizeSearch, type PatentRecord, type PatentText, stripBlank, StructureTerm, TERM_KINDS,
 } from '@mech-design/shared';
 import { z } from 'zod';
-import { auditQuotes, sliceOriginal } from './verbatim-claim-auditor.ts';
+import { auditQuotes, divergence, foreignQuote, locateMismatch, sliceOriginal } from './verbatim-claim-auditor.ts';
 
 /** 每次都是新的会话 */
 export type Ask = (step: ModelStep, request: ModelRequest) => Promise<string>;
@@ -84,6 +84,7 @@ const FIX = `专利的独立权利要求已经拆成要件，其中几个没有�
 规则：
 ${rules(
   '没有通过的每个要件都要给出，id 照抄，不多也不少；elements 是用来替换它的内容，通常一个，须分开判断的写成几个。',
+  'problem 写着“引文已换成原文”的，原来的引文抄错了，可能抄自另一条相近的权利要求。只看现在的 quote，重新写 feature 和 terms，含有几个要件的分开写；原来的 feature 只供参考，不符的不要沿用。',
   'problem 写着“复核没有定论”的，对照引文和所附的意见检查，没有问题的照原样给出。',
   'quote 按顺序首尾相接，须正好等于原来那个要件的引文，逐字照抄，不翻译、不改写、不省略。',
   ...ELEMENT_RULES,
@@ -176,18 +177,28 @@ function termsOf(answer: Pick<SplitAnswer, 'new_terms'>, words: Pick<Words, 'ter
   return { added, resolved, problems };
 }
 
+function dependentText(text: PatentText): string {
+  const dependent = text.claims.find((c) => c.kind === 'dependent');
+  if (!dependent) throw new UserError(`${text.doc_id} 没有从属权利要求，不能演示混入从属特征`);
+  return dependent.text;
+}
 function spoiled(answer: SplitAnswer, text: PatentText, kind: Spoil['kind']): SplitAnswer {
   const last = answer.claims.at(-1);
   if (kind === 'missing' || !last) return { ...answer, claims: answer.claims.slice(0, -1) };
-  const dependent = text.claims.find((c) => c.kind === 'dependent');
-  if (!dependent) throw new UserError(`${text.doc_id} 没有从属权利要求，不能演示混入从属特征`);
-  return { ...answer, claims: [...answer.claims.slice(0, -1), { ...last, elements: [...last.elements, { ...last.elements.at(-1)!, quote: dependent.text }] }] };
+  return { ...answer, claims: [...answer.claims.slice(0, -1), { ...last, elements: [...last.elements, { ...last.elements.at(-1)!, quote: dependentText(text) }] }] };
+}
+/** 只退回几个要件时也照样改坏，否则“每次都改坏”只坏第一次 */
+function spoiledFix(answer: FixAnswer, text: PatentText): FixAnswer {
+  return { ...answer, fixes: answer.fixes.map((f, i, all) => (i < all.length - 1 ? f : { ...f, elements: [...f.elements, { ...f.elements.at(-1)!, quote: dependentText(text) }] })) };
 }
 
 /** 引文已经核对过的拆解 */
 interface Draft { claims: NonNullable<Outcome['claims']>; added: StructureTerm[] }
-/** 没有问题时给出 draft；fresh 是其中还没有复核的要件 */
-interface Checked { problems: string[]; draft?: Draft; fresh: ClaimElement[] }
+/**
+ * draft 为空时整件重拆，原因在 problems。否则 fresh 是其中还没有复核的要件，
+ * returned 是引文对不上、要退回的要件和原因：它们的引文已换成原文，译述和用语还是原来的，不能直接用
+ */
+interface Checked { problems: string[]; draft?: Draft; fresh: ClaimElement[]; returned: Map<ClaimElement, string> }
 
 const listed = (items: (string | number)[]) => [...new Set(items)].join('、');
 function toElement({ quote, feature, terms }: z.infer<typeof elements>[number], id: string, resolved: Map<string, string>, problems: string[]): ClaimElement {
@@ -197,16 +208,32 @@ function toElement({ quote, feature, terms }: z.infer<typeof elements>[number], 
   return { id, source_clause_quote: quote, feature, structure_terms: [...new Set(terms.flatMap((t) => resolved.get(t) ?? []))] };
 }
 
-/** 核对引文；没有问题的，引文截自原文，要件重新编号 */
-function finish(claims: Draft['claims'], added: StructureTerm[], fresh: ClaimElement[], problems: string[], { record, text }: SplitTask): Checked {
-  problems.push(...claims.flatMap((c) => auditQuotes(c.claim_no, c.elements, text)));
-  if (problems.length) return { problems, fresh };
+const REPLACED = '。引文已换成原文，译述和用语须重写';
+
+/** 引文对不上的一段并成一个要件，引文换成该条原文里对应的一段，其余的不动 */
+function restoreQuotes(claims: Draft['claims'], text: PatentText): Checked['returned'] {
+  const returned: Checked['returned'] = new Map();
+  for (const claim of claims) {
+    const wrong = locateMismatch(claim.claim_no, claim.elements.map((e) => e.source_clause_quote), text);
+    if (!wrong) continue;
+    const old = claim.elements.slice(wrong.from, wrong.to);
+    const merged = { id: old[0]!.id, source_clause_quote: wrong.text, feature: old.map((e) => e.feature).join('；'), structure_terms: [...new Set(old.flatMap((e) => e.structure_terms))] };
+    claim.elements.splice(wrong.from, old.length, merged);
+    returned.set(merged, wrong.problem + REPLACED);
+  }
+  return returned;
+}
+
+/** 最后核对一遍引文；没有问题的，引文截自原文，要件重新编号 */
+function finish(claims: Draft['claims'], added: StructureTerm[], fresh: ClaimElement[], returned: Checked['returned'], { record, text }: SplitTask): Checked {
+  const problems = claims.flatMap((c) => auditQuotes(c.claim_no, c.elements, text));
+  if (problems.length) return { problems, fresh, returned };
   for (const claim of claims) {
     const quotes = sliceOriginal(text.claims.find((c) => c.claim_no === claim.claim_no)!.text, claim.elements.map((e) => e.source_clause_quote));
     claim.elements.forEach((e, i) => Object.assign(e, { id: `${record.country}-C${claim.claim_no}-F${i + 1}`, source_clause_quote: quotes[i]! }));
   }
   const used = new Set(claims.flatMap((c) => c.elements.flatMap((e) => e.structure_terms)));
-  return { problems, draft: { claims, added: added.filter((t) => used.has(t.id)) }, fresh };
+  return { problems, draft: { claims, added: added.filter((t) => used.has(t.id)) }, fresh, returned };
 }
 
 /** 程序核对整件的拆解 */
@@ -226,11 +253,16 @@ function audit(answer: SplitAnswer, task: SplitTask): Checked {
   const claims = answer.claims.filter((c) => wanted.includes(c.claim_no)).sort((a, b) => a.claim_no - b.claim_no).map((c) => ({
     claim_no: c.claim_no, elements: c.elements.map((e, i) => toElement(e, `${task.record.country}-C${c.claim_no}-F${i + 1}`, resolved, problems)),
   }));
-  return finish(claims, added, claims.flatMap((c) => c.elements), problems, task);
+  // 漏拆、用语等问题牵涉整个回答，整件重拆；这时引文的问题也一并说明
+  if (problems.length) return { problems: [...problems, ...claims.flatMap((c) => auditQuotes(c.claim_no, c.elements, task.text))], fresh: [], returned: new Map() };
+  const returned = restoreQuotes(claims, task.text);
+  return finish(claims, added, claims.flatMap((c) => c.elements.filter((e) => !returned.has(e))), returned, task);
 }
 
-/** 程序核对修改：只替换没有通过的要件，其余的照旧 */
-function auditFix(answer: FixAnswer, draft: Draft, rejected: string[], task: SplitTask): Checked {
+/** 程序核对修改：只替换没有通过的要件，其余的照旧；修改里引文仍对不上的只退回那几个 */
+function auditFix(answer: FixAnswer, draft: Draft, reasons: ReadonlyMap<string, string>, task: SplitTask): Checked {
+  const rejected = [...reasons.keys()];
+  const returned: Checked['returned'] = new Map();
   const got = answer.fixes.map((f) => f.id);
   const missing = rejected.filter((id) => !got.includes(id));
   const extra = got.filter((id) => !rejected.includes(id));
@@ -239,19 +271,33 @@ function auditFix(answer: FixAnswer, draft: Draft, rejected: string[], task: Spl
   if (missing.length) problems.push(`没有给出要件 ${listed(missing)} 的修改`);
   if (extra.length) problems.push(`要件 ${listed(extra)} 不用修改`);
   if (repeated.length) problems.push(`要件 ${listed(repeated)} 重复`);
-  if (problems.length) return { problems, fresh: [] };
+  if (problems.length) return { problems, fresh: [], returned };
   const fresh: ClaimElement[] = [];
-  const claims = draft.claims.map((c) => ({
-    claim_no: c.claim_no,
-    elements: c.elements.flatMap((e) => {
+  const claims = draft.claims.map((c) => {
+    const pieces = c.elements.map((e) => {
       const fix = answer.fixes.find((f) => f.id === e.id);
-      if (!fix) return [{ ...e }];
-      const made = fix.elements.map((x) => toElement(x, e.id, resolved, problems));
-      fresh.push(...made);
-      return made;
-    }),
-  }));
-  return finish(claims, [...draft.added, ...added], fresh, problems, task);
+      return { e: { ...e }, made: fix?.elements.map((x) => toElement(x, e.id, resolved, problems)) };
+    });
+    // 相邻的几个一起改、只是分界挪动的，合起来对得上就行
+    const whole = !auditQuotes(c.claim_no, pieces.flatMap(({ e, made }) => made ?? [e]), task.text).length;
+    return {
+      claim_no: c.claim_no,
+      elements: pieces.flatMap(({ e, made }) => {
+        if (!made) return [e];
+        const quotes = made.map((x) => x.source_clause_quote);
+        const [wanted, joined] = [stripBlank(e.source_clause_quote), stripBlank(quotes.join(''))];
+        if (whole || joined === wanted) {
+          fresh.push(...made);
+          return made;
+        }
+        const foreign = foreignQuote(c.claim_no, quotes, task.text);
+        returned.set(e, `${reasons.get(e.id)}；上次修改的引文合起来不等于这个要件的引文，${divergence(wanted, joined, '原文')}${foreign ? `。${foreign}` : ''}`);
+        return [e];
+      }),
+    };
+  });
+  if (problems.length) return { problems, fresh: [], returned };
+  return finish(claims, [...draft.added, ...added], fresh, returned, task);
 }
 const withAdded = ({ terms, ids }: Words, added: StructureTerm[]) => ({ terms: [...terms, ...added], ids: new Set([...ids, ...added.map((t) => t.id)]) });
 
@@ -388,29 +434,42 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
       if (draft) {
         const all = draft.claims.flatMap((c) => c.elements).map((e) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, terms: e.structure_terms, ...(rejected.has(e.id) ? { problem: rejected.get(e.id) } : {}) }));
         given = await ask('split', { system: FIX, prompt: `${about([...words.terms, ...draft.added])}\n\n现在的要件，有 problem 的没有通过：\n${JSON.stringify(all, null, 1)}${feedback}` });
-        checked = auditFix(read(FixAnswer, given), draft, [...rejected.keys()], task);
+        let answer = read(FixAnswer, given);
+        if (spoil?.always && spoil.kind === 'dependent') answer = spoiledFix(answer, text);
+        checked = auditFix(answer, draft, rejected, task);
       } else {
         given = await ask('split', { system: SPLIT, prompt: about(words.terms) + feedback });
         let answer = read(SplitAnswer, given);
         if (spoil && (spoil.always || n === 1)) answer = spoiled(answer, text, spoil.kind);
         checked = audit(answer, task);
       }
-      problems = checked.problems;
-      say(`核对引文：${problems.length ? `没有通过。${problems.join('；')}` : '与原文一致'}`);
+      const returned = [...checked.returned].map(([e, why]) => [e.id, why] as const);
+      problems = [...checked.problems, ...returned.map(([id, why]) => `要件 ${id}：${why}`)];
+      say(`核对引文：${problems.length ? `没有通过。${problems.join('；')}${checked.draft ? `。只退回这 ${returned.length} 个要件` : ''}` : '与原文一致'}`);
       if (checked.draft) {
         draft = checked.draft;
         feedback = '';
+        // 最后一次还有引文对不上的，已经不能通过，不再花钱复核
+        if (returned.length && n === ATTEMPTS) break;
         try {
-          rejected = await review(checked.fresh, draft.added, task);
+          // 引文没有问题的当次就复核，译述的问题与退回的引文下次一起改
+          rejected = new Map([...returned, ...(checked.fresh.length ? await review(checked.fresh, draft.added, task) : [])]);
         } catch (e) {
           if (!(e instanceof ModelAnswerError)) throw e;
+          if (returned.length) {
+            // 引文还要再改，没有复核成的下次一起再看，不能当作通过
+            say(`复核译述：没有完成，下次再复核。${e.message}`);
+            rejected = new Map([...returned, ...checked.fresh.map((x) => [x.id, '复核没有定论'] as const)]);
+            continue;
+          }
           // 问题出在复核的回答上，重拆没有用
           say(`复核译述：没有完成。${e.message}`);
           return { terms: [], problem: `复核没有给出可用的结果：${e.message}` };
         }
         problems = [...rejected].map(([id, why]) => `要件 ${id}：${why}`);
         const doubts = checked.fresh.filter((e) => e.term_doubts && !rejected.has(e.id));
-        say(`复核译述：${problems.length ? `没有通过。${problems.join('；')}` : '通过'}${doubts.length ? `。${doubts.length} 个要件的候选用语有疑问，处理候选用语时可以看到` : ''}`);
+        const failed = problems.slice(returned.length);
+        if (checked.fresh.length) say(`复核译述：${failed.length ? `没有通过。${failed.join('；')}` : '通过'}${doubts.length ? `。${doubts.length} 个要件的候选用语有疑问，处理候选用语时可以看到` : ''}`);
         if (!problems.length) return { claims: draft.claims, terms: draft.added };
         continue;
       }
