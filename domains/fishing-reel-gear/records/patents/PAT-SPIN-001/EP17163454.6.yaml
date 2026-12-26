@@ -9,7 +9,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/EP3245868B1/en"
 raw_file: "raw/patents/EP3245868B1.pdf"
 rights:                                      # EP 授权后按国生效，入库时每个国家一条
