@@ -274,6 +274,30 @@ it('一个家族写入失败时停下，前面标好的已经发布；重试只�
   expect(await labels()).toEqual([]);
 });
 
+it('有没还原的改动时，中途停下也不发布', async () => {
+  await useModels();
+  await fetchNow(options(), 'US10000001B2', { domain: 'demo-hinge' });
+  await addSlot(['end_stop', '开度限位']);
+  model.asked = [];
+  let asked = 0;
+  model.slots = ['end_stop'];
+  const id = await label();
+  model.special = (step) => {
+    // 第一个家族标完以后，写入没有生效、又没能还原
+    if (step !== 'slots' || ++asked < 2) return undefined;
+    return new Response('', { status: 500 });
+  };
+  await db.execute(sql.raw(`create function leave_commit() returns trigger language plpgsql as $$ begin
+    insert into records_commits select old.*; return old; end $$;
+    create trigger leave_commit after delete on records_commits for each row execute function leave_commit()`));
+  try {
+    expect(await runUntil(id)).toMatchObject({ state: 'failed', problem: expect.stringContaining('处理好以前不能发布') });
+  } finally {
+    await db.execute(sql.raw('drop trigger leave_commit on records_commits; drop function leave_commit(); delete from records_commits'));
+  }
+  expect((await labels())[0]!.families).toHaveLength(2);
+});
+
 it('以前没有标完的，补标后不用再标', async () => {
   await useModels();
   copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { d.slots_pending = true; delete d.slots_checked; delete d.slots_checked_claims; });

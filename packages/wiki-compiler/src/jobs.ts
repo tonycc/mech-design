@@ -68,6 +68,8 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   const publish = async (note = '已发布') => {
     await flush();
     alive();
+    // 这次写入没有生效、又没能还原的，文件里的内容不能发布
+    if (await isBlocked(db)) throw new UserError('有没有还原的改动，处理好以前不能发布');
     const { stale } = await importLibrary(db, readLibrary(root));
     written = false;
     log('ok', note);
