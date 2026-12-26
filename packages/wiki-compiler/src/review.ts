@@ -2,7 +2,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { closeConclusion, type Db, documentTermIds, type Handler, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
+import { closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval } from '@mech-design/shared';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
 import { otherNumbers } from './compare-versions.ts';
@@ -171,6 +171,32 @@ const writtenOf = (library: Library, { draft: { domain, record, replaces }, reco
   replaces ? library.knowledge.find((k) => k.record.record_id === replaces) :
   library.knowledge.find((k) => k.record.record_id === recordId && k.packageId === domain && k.record.kind === record.kind && k.record.credibility === record.credibility);
 
+/** 不换掉已有的、另存为一条时写进记录的那一条；预定的编号是已有那一条的，说明以前选的是换掉 */
+const separateOf = (library: Library, { draft: { replaces, ...draft }, recordId }: Parameters<typeof writtenOf>[1]) => writtenOf(library, { draft, recordId: recordId === replaces ? null : recordId });
+
+type Base = NonNullable<ConclusionDraft['base']>;
+/** 换掉已有的一条时，留住后来由人补充的来源、引文、部位和故障现象 */
+function withAdded(content: KnowledgeRecord, old: KnowledgeRecord, { sources, component_slots: slots, architectures, symptom_tags: symptoms, sub_architecture: sub }: Base['added']): KnowledgeRecord {
+  const join = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  return {
+    ...content, sources: join(content.sources, sources), ...tracked(sources, old.source_quotes, old.source_basis),
+    ...(slots.length || architectures.length ? { applies_to: { component_slots: join(content.applies_to?.component_slots, slots), architectures: join(content.applies_to?.architectures, architectures) } } : {}),
+    // 故障现象只用于失效模式
+    ...(content.kind === 'failure_mode' ? { symptom_tags: join(content.symptom_tags, symptoms) } : {}),
+    ...(sub && !content.sub_architecture ? { sub_architecture: sub } : {}),
+  };
+}
+/** 仍是进入待处理时的样子，核对也没有变；或已经是这次要写的、还没有人核对，是上次写好文件后中断的 */
+function isAsSeen(library: Library, now: KnowledgeRecord, { hash, review }: Base, next: KnowledgeRecord): boolean {
+  const same = (to: Partial<Base['review']>) => (['reviewed_by', 'reviewed_on', 'reviewed_hash', 'severity'] as const).every((k) => (now[k] ?? null) === (to[k] ?? null));
+  const current = knowledgeHash(library, now);
+  return (current === hash && same(review)) || (current === knowledgeHash(library, next) && same({}));
+}
+/** 上次写好文件后中断的那一条，之后有没有人动过；动过的不能再盖掉或删掉 */
+async function touchedSince(db: Db, { record_id: id, reviewed_by: by }: KnowledgeRecord): Promise<string | undefined> {
+  return by ? '核对' : (await isKnowledgeDisabled(db, id)) ? '停用' : (await hasChanges(db, id)) ? '更正或审定' : undefined;
+}
+
 /** 去掉了的来源，引文和校验值也不留；没有引文的不由程序跟踪 */
 function tracked(sources: string[], quotes: KnowledgeRecord['source_quotes'], basis: KnowledgeRecord['source_basis']): Pick<KnowledgeRecord, 'source_quotes' | 'source_basis'> {
   const left = quotes?.filter((q) => sources.includes(q.source)) ?? [];
@@ -195,13 +221,24 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     const { domain, record: draft } = item.draft;
     if (!library.vocabularies.has(domain)) throw new UserError(`没有品类 ${domain}`);
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
-    const written = writtenOf(library, item);
-    const taken = !written && library.knowledge.some((k) => k.record.record_id === item.recordId);
+    const { base } = item.draft;
+    if (edit.asNew && !base) throw new UserError('这一条不能另存，请刷新页面');
+    if (base && edit.asNew === undefined) throw new UserError('请选择换掉还是另存');
+    const replaces = edit.asNew ? undefined : item.draft.replaces;
+    const written = edit.asNew ? separateOf(library, item) : writtenOf(library, item);
+    const separate = separateOf(library, item);
+    if (replaces && base && separate) throw new UserError(`上次已经另存为 ${separate.record.record_id}，请选“另存一条”`);
+    const touched = separate && (await touchedSince(options.db, separate.record));
+    if (touched) throw new UserError(`${separate.record.record_id} 已经收录，之后又有人${touched}过，没有再改。请选“${item.draft.replaces ? '保持原样' : '不收录'}”关掉这一条，已经收录的会留着`);
+    // 预定的是已有那一条的编号，说明以前选的是换掉
+    const reserved = item.recordId === item.draft.replaces ? null : item.recordId;
+    const taken = !written && library.knowledge.some((k) => k.record.record_id === reserved);
     const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: _q, source_basis: _b, ...kept } = draft;
-    if (item.draft.replaces && !written) throw new UserError(`${item.draft.replaces} 已经不在记录里，请选“不收录”`);
-    if (item.draft.replaces && Object.values(await pendingKnowledge(options.db, item.draft.replaces)).some(Boolean)) throw new UserError(`${item.draft.replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
+    if (replaces && !written) throw new UserError(`${replaces} 已经不在记录里，请选“${base ? '另存一条' : '不收录'}”`);
+    if (replaces && (await isKnowledgeDisabled(options.db, replaces))) throw new UserError(`${replaces} 已停用，请先恢复${base ? '，或选“另存一条”' : ''}`);
+    if (replaces && Object.values(await pendingKnowledge(options.db, replaces)).some(Boolean)) throw new UserError(`${replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
     const parsed = KnowledgeRecord.safeParse({
-      ...kept, record_id: written ? written.record.record_id : taken || !item.recordId ? nextRecordId(library, await reservedRecordIds(options.db)) : item.recordId, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
+      ...kept, record_id: written ? written.record.record_id : taken || !reserved ? nextRecordId(library, await reservedRecordIds(options.db)) : reserved, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
       ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
       ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: edit.metric } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
       ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
@@ -209,7 +246,12 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
       ...(draft.kind === 'failure_mode' ? { severity: null } : {}),
     });
     if (!parsed.success) throw new UserError(describeError(parsed.error).join('\n'));
-    const record = parsed.data;
+    const record = replaces && base ? withAdded(parsed.data, written!.record, base.added) : parsed.data;
+    if (replaces && base && !isAsSeen(library, written!.record, base, record)) {
+      // 记录可能改过却没有发布，这样看到的才是现在的内容
+      await importLibrary(options.db, library);
+      throw new UserError(`${replaces} 在这之后改过，请先查看现在的内容`);
+    }
     const { record_id: recordId, value, unit } = record;
     const wrong = value === undefined || !unit ? [] : mismatchedValues(record.statement, value, unit);
     // 换成另一国为准的，写的数值也须是那一国的
@@ -227,14 +269,19 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     };
   });
 
-/** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除 */
+/** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除，之后有人动过的除外 */
 export const dropConclusion = (options: ReviewOptions, id: number, version: string, handler: Handler) =>
   change(options, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
     if (item.version !== version) return 'changed';
     // 来源变了、要由人决定的，原来那一条保持原样
-    const written = item.draft.replaces ? undefined : writtenOf(library, item);
+    const written = separateOf(library, item);
+    // 之后有人动过的不删，如实记成已经收录
+    if (written && (await touchedSince(options.db, written.record))) {
+      const { record_id: target, statement: title } = written.record;
+      return { changes: new Map(), settle: (tx) => closeConclusion(tx, id, { action: 'edited', target, title }, handler) };
+    }
     return {
       changes: written ? replaceKnowledge(options.root, written.where, written.record.record_id, null) : new Map(),
       settle: (tx) => closeConclusion(tx, id, { action: 'dropped', target: null }, handler),

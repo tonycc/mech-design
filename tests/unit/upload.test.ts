@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  formatFromName, ManualKnowledgeCreate, parsePatentList, PatentListImport, UPLOAD_MAX_BYTES, UploadCreate,
+  formatFromName, ManualKnowledgeCreate, parsePatentList, PatentListImport, UPLOAD_MAX_BYTES, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import { extractText, parsePlainPatent, verifyFileBytes } from '@mech-design/wiki-compiler';
 import { buildTestPdf } from '../pdf.ts';
@@ -15,6 +15,12 @@ describe('上传与导入契约校验', () => {
     expect(formatFromName('doc.docx')).toBeNull();
     expect(formatFromName('archive.zip')).toBeNull();
     expect(formatFromName('noext')).toBeNull();
+  });
+
+  it('重新处理的范围：不写的只重试没有处理的页，写错的拒绝', () => {
+    expect(UploadProcess.parse({})).toEqual({ redo: 'failed' });
+    expect(UploadProcess.safeParse({ redo: 'everything' }).success).toBe(false);
+    expect(UploadProcess.safeParse({ pages: [1] }).success).toBe(false);
   });
 
   it('校验文件字节内容：拒绝空文件、超限、假 PDF 和二进制文本', () => {

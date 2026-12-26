@@ -32,6 +32,7 @@ export * from './ingest/pdf-reader.ts';
 export * from './ingest/document-audit.ts';
 export * from './ingest/split-document.ts';
 export * from './ingest/conclusion-loop.ts';
+export * from './ingest/earlier-conclusions.ts';
 export * from './ingest/process-document.ts';
 export * from './ingest/patent-plain.ts';
 export * from './ingest/upload-file.ts';

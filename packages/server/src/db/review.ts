@@ -100,10 +100,10 @@ export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promis
 }
 /** 写文件以前先存下预定的编号：中途退出时，下次才认得出文件里的那一条 */
 export const reserveRecordId = (db: Pick<Db, 'update'>, id: number, recordId: string) => db.update(reviewItems).set({ target: recordId }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
-/** 预定了还没有用上的编号，别的记录不能占用：修改单条结论时预定的、还没有处理完的文档预定的，以及从专利提炼后被人删掉的 */
+/** 别的记录不能占用的编号：预定了还没有用上的，以及从文档或专利得出、可能已经被人删掉的，占用了就认不出是删掉的 */
 export const reservedRecordIds = async (db: Pick<Db, 'select'>) => [
-  ...(await db.select({ id: reviewItems.target }).from(reviewItems).where(and(isNull(reviewItems.action), isNotNull(reviewItems.target)))),
-  ...(await db.select({ id: documentConclusions.recordId }).from(documentConclusions).where(and(eq(documentConclusions.settled, false), isNotNull(documentConclusions.recordId)))),
+  ...(await db.select({ id: reviewItems.target }).from(reviewItems).where(and(or(isNull(reviewItems.action), eq(reviewItems.action, 'edited')), isNotNull(reviewItems.target)))),
+  ...(await db.select({ id: documentConclusions.recordId }).from(documentConclusions).where(isNotNull(documentConclusions.recordId))),
   ...(await db.select({ id: extractedConclusions.recordId }).from(extractedConclusions).where(isNotNull(extractedConclusions.recordId))),
 ].map((r) => r.id!);
 /** 同时处理的，只有先到的一个算数 */

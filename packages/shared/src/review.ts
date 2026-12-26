@@ -49,6 +49,16 @@ export const ConclusionDraft = z.strictObject({
   domain: z.string().min(1),
   /** 来源变了、要由人决定怎么改的，是哪条已发布的设计知识；修改时换掉它，不收录时它保持原样 */
   replaces: z.string().min(1).optional(),
+  /** 重新处理文档得出的：那一条当时的样子，和换掉时要给它留住的 */
+  base: z.strictObject({
+    hash: z.string().min(1),
+    /** 内容校验值不含核对，另外记下 */
+    review: z.strictObject({ reviewed_by: z.string().nullable(), reviewed_on: z.string().nullable(), reviewed_hash: z.string().nullable(), severity: z.string().nullable() }),
+    /** 当初拆出的内容里没有、后来由人补充的 */
+    added: z.strictObject({ sources: z.array(z.string().min(1)), component_slots: z.array(z.string().min(1)), architectures: z.array(z.string().min(1)), symptom_tags: z.array(z.string().min(1)), sub_architecture: z.string().min(1).optional() }),
+    /** 与它有关的全部已发布的，包括 replaces：人处理以后，都算人决定过 */
+    related: z.array(z.string().min(1)),
+  }).optional(),
   quote: z.strictObject({ text: z.string().min(1), where: z.string().min(1), language: z.string().min(1).optional() }).optional(),
   /** 与同族其他国家的原文不一致的，各国是怎么写的 */
   versions: z.strictObject({ /** 这一条原来引的是哪一件 */ source: z.string().min(1), others: z.array(OtherVersion).min(1) }).optional(),
@@ -75,5 +85,7 @@ export const ConclusionEdit = z.strictObject({
   unit: optional(20),
   sources: z.array(z.string().trim().min(1).max(300)).min(1, '请填写来源').max(50, '来源过多'),
   requiredMeasure: optional(1000),
+  /** 与已发布的一条有关、可以换掉它的必须写明：true 是另存为一条，false 是换掉 */
+  asNew: z.boolean().optional(),
 });
 export type ConclusionEdit = z.infer<typeof ConclusionEdit>;

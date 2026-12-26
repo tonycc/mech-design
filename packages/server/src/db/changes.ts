@@ -26,6 +26,9 @@ export async function pendingKnowledge(tx: Pick<Tx, 'select'>, recordId: string)
   return { correction: own.find((c) => c.kind === 'correction'), approval: own.find((c) => c.kind === 'approval') };
 }
 
+/** 有没有人更正或审定过，不管发布了没有 */
+export const hasChanges = async (db: Pick<Db, '$count'>, recordId: string) => (await db.$count(recordChanges, eq(recordChanges.target, recordId))) > 0;
+
 const checksumOf = (changes: RecordChange[]) => recordHash(changes);
 const currentVersion = async (tx: Pick<Tx, 'select'>) => (await tx.select({ version: max(releases.version) }).from(releases))[0]!.version ?? 0;
 

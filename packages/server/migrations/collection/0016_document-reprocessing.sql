@@ -1,0 +1,1 @@
+ALTER TABLE "document_conclusions" ADD COLUMN "same_as" integer;

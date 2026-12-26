@@ -40,15 +40,23 @@ export function addTerms(root: string, changes: Changes, packageId: string, term
   changes.set(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
 }
 
+const elementTerms = (claims: PatentRecord['independent_claims']) => claims.flatMap((c) => c.elements.flatMap((e) => e.structure_terms));
+/** 从用语表删去 ids 里全库都没有用到的候选用语，正式用语不删。cited 是记录以外还在用的 */
+function dropCandidates(root: string, library: Library, changes: Changes, ids: string[], patents: PatentRecord[], cited: string[]): string[] {
+  const used = new Set([...cited, ...patents.flatMap((p) => elementTerms(p.independent_claims)), ...library.knowledge.flatMap((k) => Object.keys(k.record.structure_terms ?? {}))]);
+  const dropped = [...new Set(ids)].flatMap((id) => { const found = used.has(id) ? undefined : findTerm(library, id); return found?.term.candidate ? [found] : []; });
+  for (const { packageId, term } of dropped) editTerm(root, changes, packageId, term.id, (_, list, index) => list.delete(index));
+  return dropped.map((d) => d.term.name);
+}
 /** 一件专利换掉或去掉要件后，只有旧要件用过、现在全库都没有用到的候选用语，一并从用语表删去。cited 是文档的结论用到的，只存在采集库里 */
 export function dropUnusedTerms(root: string, library: Library, changes: Changes, before: PatentRecord, after: PatentRecord['independent_claims'], cited: string[]): void {
-  const termsOf = (claims: PatentRecord['independent_claims']) => claims.flatMap((c) => c.elements.flatMap((e) => e.structure_terms));
-  const others = library.families.flatMap((f) => f.patents).filter((p) => p.record.doc_id !== before.doc_id).flatMap((p) => termsOf(p.record.independent_claims));
-  const used = new Set([...cited, ...termsOf(after), ...others, ...library.knowledge.flatMap((k) => Object.keys(k.record.structure_terms ?? {}))]);
-  for (const id of new Set(termsOf(before.independent_claims))) {
-    const found = used.has(id) ? undefined : findTerm(library, id);
-    if (found?.term.candidate) editTerm(root, changes, found.packageId, id, (_, list, index) => list.delete(index));
-  }
+  const others = patentsOf(library).map((p) => p.record).filter((r) => r.doc_id !== before.doc_id);
+  dropCandidates(root, library, changes, elementTerms(before.independent_claims), others, [...cited, ...elementTerms(after)]);
+}
+/** 文档的结论换掉后，只有旧结论用过的候选用语一并删去，返回删去的叫法。别的用语写明包含它的也算在用 */
+export function dropReplacedTerms(root: string, library: Library, changes: Changes, ids: string[], cited: string[]): string[] {
+  const included = [...library.vocabularies.values()].flatMap((v) => v.terms).flatMap((t) => narrowerTerms(t, [...library.vocabularies.values()].flatMap((v) => v.terms)).map((n) => n.id));
+  return dropCandidates(root, library, changes, ids, patentsOf(library).map((p) => p.record), [...cited, ...included]);
 }
 
 /** 把一件专利里的用语编号换掉，只动写用语的那几处，其余排版和注释不变 */

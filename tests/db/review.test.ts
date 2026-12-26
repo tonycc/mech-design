@@ -3,7 +3,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, schema, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, ConclusionEdit, MODEL_STEPS, textHash } from '@mech-design/shared';
 import { checkLibrary, fetchNow, importLibrary, type JobOptions, patentHash, readLibrary, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
@@ -566,6 +566,23 @@ describe('单条结论', () => {
     expect(manual()).toMatchObject([{ record_id: recordId, conditions: '改过的条件' }]);
     expect((await known()).filter((k) => k.recordId.startsWith('DK-MAN'))).toMatchObject([{ recordId, conditions: '改过的条件' }]);
     expect(await item(id)).toMatchObject({ action: 'edited', target: recordId });
+  });
+  it('写好文件后中断的，之后又有人核对、停用或更正过：不再盖掉；不收录时记录留着，如实记成已经收录', async () => {
+    const touch: [string, (recordId: string) => Promise<unknown>][] = [
+      ['核对', async (id) => ok('PUT', `knowledge/${id}/review`, { version: (await known()).find((k) => k.recordId === id)!.contentHash })],
+      ['停用', (id) => setKnowledgeEnabled(db, id, false, { by: BY, on: TODAY })],
+      ['更正或审定', (id) => db.insert(c.recordChanges).values({ kind: 'correction', target: id, title: '示例', payload: { statement: '示例', hash: '000000000000', reports: [1] }, baseHash: '000000000000', proposedBy: BY, proposedOn: TODAY })],
+    ];
+    for (const [why, act] of touch) {
+      const { id, recordId } = await interrupted();
+      await act(recordId);
+      const before = text(MANUAL);
+      await refused('PUT', `conclusions/${id}`, { ...edit, conditions: '改过的条件' }, `${recordId} 已经收录，之后又有人${why}过`);
+      await ok('POST', `conclusions/${id}/drop`);
+      expect([text(MANUAL), await item(id)]).toMatchObject([before, { action: 'edited', target: recordId }]);
+    }
+    await db.delete(c.recordChanges);
+    await db.delete(schema.domainOverrides);
   });
   it('写好文件后中断的：不收录时一并移除，别的记录不动', async () => {
     const { id, recordId } = await interrupted();

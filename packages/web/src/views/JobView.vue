@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { JOB_STEP_NAME, type JobStep, STEPS_OF } from '@mech-design/shared/job';
-import { pageRanges } from '@mech-design/shared/upload';
+import { pageRanges, type UploadProcess } from '@mech-design/shared/upload';
+import { ElMessageBox } from 'element-plus';
 import { computed, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import PageState from '../components/PageState.vue';
@@ -38,19 +39,29 @@ const progress = computed(() => {
   if (d.toScan) return `已识别 ${d.scans - d.toScan} / ${d.scans} ${d.unit}`;
   return d.ready ? `已拆 ${d.split} / ${d.ready} ${d.unit}` : '';
 });
-/** 没有处理的页再试一次，另起一个任务 */
-async function again() {
+/** 再处理一次，另起一个任务 */
+async function again(redo: UploadProcess['redo']) {
   if (busy.value) return;
   busy.value = true;
   failure.value = '';
   try {
-    const { jobId } = await saveApi<Api['uploadProcessed']>('POST', `uploads/${data.value!.document!.uploadId}/process`, {});
+    const { jobId } = await saveApi<Api['uploadProcessed']>('POST', `uploads/${data.value!.document!.uploadId}/process`, { redo });
     await router.push(`/jobs/${jobId}`);
   } catch (e) {
     failure.value = (e as Error).message;
   } finally {
     busy.value = false;
   }
+}
+async function redoAll() {
+  const d = data.value!.document!;
+  const unclear = d.unclear.length ? `，${d.unclear.length} ${d.unit}识别不清的先重新识别` : '';
+  try {
+    await ElMessageBox.confirm(`重新拆解全部 ${d.ready + d.unclear.length + d.failed.length} ${d.unit}${unclear}。没有核对过、很确定是同一件事的换成新的，其余换了说法的进入待处理`, '重新处理', { confirmButtonText: '重新处理', cancelButtonText: '取消' });
+  } catch {
+    return;
+  }
+  await again('all');
 }
 const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === 'description' ? '说明书' : q.where.replace('#', ' 权利要求 '))))].join('、');
 const TONE = { ok: 'success', on: 'info', bad: 'danger', later: 'neutral' } as const;
@@ -73,6 +84,9 @@ const label = (s: { name: JobStep; state: keyof typeof TONE }) => (s.state === '
           <ElButton :disabled="busy" @click="close(data.id, data.request)">关闭</ElButton>
           <ElButton type="primary" :loading="busy" @click="retry(data.id)">重试</ElButton>
         </div>
+        <div v-else-if="data.document?.processed && data.state === 'done'" class="actions">
+          <ElButton :loading="busy" @click="redoAll">重新处理</ElButton>
+        </div>
       </section>
       <ElAlert v-if="data.problem" :type="data.state === 'failed' ? 'error' : 'info'" :closable="false" :title="data.problem" class="problem" />
       <section v-for="s in steps" :key="s.name" class="content-panel content-panel--flush">
@@ -82,14 +96,14 @@ const label = (s: { name: JobStep; state: keyof typeof TONE }) => (s.state === '
         </ul>
       </section>
       <section v-if="data.document?.failed.length" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">没有处理的{{ data.document.unit }} {{ data.document.failed.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again">重试</ElButton></div>
+        <div class="panel-header"><h2 class="panel-title">没有处理的{{ data.document.unit }} {{ data.document.failed.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('failed')">重试</ElButton></div>
         <ul class="logs"><li v-for="p in data.document.failed" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ p.problem }}</span></li></ul>
       </section>
       <section v-if="data.document?.pictures.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">图片里的文字没有识别</h2><span class="tabular">第 {{ pageRanges(data.document.pictures) }} {{ data.document.unit }}</span></div>
       </section>
       <section v-if="data.document?.unclear.length" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">识别不清的页 {{ data.document.unclear.length }}</h2></div>
+        <div class="panel-header"><h2 class="panel-title">识别不清的页 {{ data.document.unclear.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('unclear')">重新识别</ElButton></div>
         <ul class="logs"><li v-for="p in data.document.unclear" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ p.problem }}</span></li></ul>
       </section>
       <section v-if="data.knowledge" class="content-panel content-panel--flush">

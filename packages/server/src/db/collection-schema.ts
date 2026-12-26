@@ -368,7 +368,9 @@ export const documentConclusions = pgTable(
     /** 写文件以前预定，发布后就是它的编号 */
     recordId: text('record_id'),
     reviewItemId: integer('review_item_id').references(() => reviewItems.id),
-    /** 已经发布或进入待处理；以后再处理剩下的页时不动它 */
+    /** 重新处理时，复核认为与以前的哪一条（编号）意思相同；写入时用完即清空 */
+    sameAs: integer('same_as'),
+    /** 已经发布或进入待处理；重新处理时，写入以前不动它 */
     settled: boolean('settled').notNull().default(false),
   },
   (t) => [index('document_conclusions_upload').on(t.uploadId)],
