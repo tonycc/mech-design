@@ -239,8 +239,8 @@ export async function reviseConclusions(ask: Ask, batch: Batch, ctx: SplitContex
   return fixed.map((all, i) => all.map((raw) => auditConclusion(readClaimed(ctx.patent ? onOnePage(raw) : raw, list[i]!.language ?? undefined), ctx)));
 }
 
-/** 可能重复的已有设计知识；repeats 是第几条与哪一条相同 */
-export interface Known { list: { id: string; statement: string }[]; repeats: Map<number, string> }
+/** 可能重复的已有设计知识；repeats 是第几条与哪一条相同，none 是哪几条明确写了没有相同的，漏写和写错编号的不算 */
+export interface Known { list: { id: string; statement: string }[]; repeats: Map<number, string>; none?: Set<number> }
 export const knownText = ({ list }: Known) => `\n\n已有的设计知识（编号｜结论）：\n${list.map((x) => `${x.id}｜${x.statement}`).join('\n') || '没有'}`;
 
 /** 逐条问是否支持，漏答的再问一次 */
@@ -256,8 +256,11 @@ export async function judge(ask: Ask, system: string, context: string, shown: { 
       const pointed = reviews.flatMap((x) => { const one = OneSame.safeParse(x); return one.success ? [one.data] : []; });
       for (const { id } of left) {
         const own = given.filter((x) => x.id === id);
-        const same = pointed.filter((x) => x.id === id).map((x) => x.same_as).find((x) => known.list.some((k) => k.id === x));
-        if (same) known.repeats.set(shown.findIndex((x) => x.id === id), same);
+        const at = shown.findIndex((x) => x.id === id);
+        const points = pointed.filter((x) => x.id === id).map((x) => x.same_as);
+        const same = points.find((x) => known.list.some((k) => k.id === x));
+        if (same) known.repeats.set(at, same);
+        if (points.length && points.every((x) => !x)) known.none?.add(at);
         const against = own.filter((x) => !x.supported);
         // 说支持却又写了意见的，不算说清楚
         if (against.length) results.set(id, against.map((x) => x.problem || '没有说明理由').join('；'));

@@ -328,13 +328,13 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
     name: (g) => pageNames(file.format, g.pages.map((p) => p.no)),
     revise: (g) => reviseConclusions(ask, around(ready, g.pages), ctx, g.rows.map((r) => ({ ...r, problem: r.objection! }))),
     judge: async (g) => {
-      const known: Known = { list: knownOf(earlier, g.rows), repeats: new Map() };
+      const known: Known = { list: knownOf(earlier, g.rows), repeats: new Map(), none: new Set() };
       try {
         const said = await reviewConclusions(ask, g.pages, ctx, g.rows, known);
         for (const [i, row] of g.rows.entries()) {
           const before = repeats.get(row.id) ?? row.sameAs;
-          // 以前指出过的，这次给它看过那一条、它又没有再指出，才算没有
-          if (said[i] !== undefined && (before === null || known.list.some((k) => rowIdOf(k.id) === before))) repeats.set(row.id, null);
+          // 以前指出过的，这次给它看过那一条、它又明确写了没有，才算没有
+          if (said[i] !== undefined && known.none!.has(i) && known.list.some((k) => rowIdOf(k.id) === before)) repeats.set(row.id, null);
         }
         return said;
       } finally {
@@ -517,7 +517,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
       const { reviewed_by = null, reviewed_on = null, reviewed_hash = null, severity = null } = record;
       // 没有人动过的，全是程序写的
       const added = addedTo(record, first.state === 'free' ? [record] : extractedFrom(first.row, ctx).map((of) => of()), draft.record);
-      return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { hash, review: { reviewed_by, reviewed_on, reviewed_hash, severity }, added } } };
+      return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { hash, review: { reviewed_by, reviewed_on, reviewed_hash, severity }, added, related: related.flatMap((e) => (e.entry ? [e.entry.recordId] : [])) } } };
     });
     const replaced = chosen.filter((c) => c.where).map((c) => ({ id: c.row.id, recordId: c.recordId }));
     let stale: string[] = [];

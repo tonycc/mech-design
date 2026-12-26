@@ -93,9 +93,9 @@ export const reviveExtracted = (db: Db, ids: number[]) => db.update(extractedCon
 /** 待处理里等人决定的，涉及哪些已经发布的设计知识 */
 export const recordsInReview = async (db: Db) =>
   (await db.select({ id: sql<string>`${reviewItems.draft} ->> 'replaces'` }).from(reviewItems).where(and(isNull(reviewItems.action), sql`${reviewItems.draft} ->> 'replaces' is not null`))).map((r) => r.id);
-/** 待处理里提到过的已发布的设计知识，不管人处理了没有：换掉、另存和保持原样都是人的决定 */
+/** 待处理里提到过的已发布的设计知识，不管人处理了没有：换掉、另存和保持原样都是人的决定。一条与几条有关的，几条都算 */
 export const recordsAsked = async (db: Db) =>
-  (await db.select({ id: sql<string>`${reviewItems.draft} ->> 'replaces'` }).from(reviewItems).where(sql`${reviewItems.draft} ->> 'replaces' is not null`)).map((r) => r.id);
+  (await db.select({ id: sql<string>`${reviewItems.draft} ->> 'replaces'`, related: sql<string[] | null>`${reviewItems.draft} #> '{base,related}'` }).from(reviewItems).where(sql`${reviewItems.draft} ->> 'replaces' is not null`)).flatMap((r) => [r.id, ...(r.related ?? [])]);
 
 export interface Settled {
   published: { id: number; recordId: string; writtenHash: string | null; sameAs?: string; added?: Extracted['added'] }[];

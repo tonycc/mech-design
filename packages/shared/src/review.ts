@@ -56,6 +56,8 @@ export const ConclusionDraft = z.strictObject({
     review: z.strictObject({ reviewed_by: z.string().nullable(), reviewed_on: z.string().nullable(), reviewed_hash: z.string().nullable(), severity: z.string().nullable() }),
     /** 当初拆出的内容里没有、后来由人补充的 */
     added: z.strictObject({ sources: z.array(z.string().min(1)), component_slots: z.array(z.string().min(1)), architectures: z.array(z.string().min(1)), symptom_tags: z.array(z.string().min(1)), sub_architecture: z.string().min(1).optional() }),
+    /** 与它有关的全部已发布的，包括 replaces：人处理以后，都算人决定过 */
+    related: z.array(z.string().min(1)),
   }).optional(),
   quote: z.strictObject({ text: z.string().min(1), where: z.string().min(1), language: z.string().min(1).optional() }).optional(),
   /** 与同族其他国家的原文不一致的，各国是怎么写的 */

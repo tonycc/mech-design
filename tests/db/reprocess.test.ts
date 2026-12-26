@@ -470,6 +470,24 @@ describe('认定是不是同一件事', () => {
     expect(said(refId)).toEqual(['Noise 随转速升高']);
   });
 
+  it.each([['漏写', undefined], ['写了清单里没有的编号', 'D999']])('复核指出过以后，再复核时%s的，仍按以前指出的交给人', async (_, sameAs) => {
+    model.spoil = (x) => plain(x, 'A 使磨损加快');
+    model.judge = () => '原文没有这样写';
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'), page('Gap remark is far away from the first page'));
+    await drop();
+    let n = 0;
+    model.special = (step, prompt) => {
+      if (step !== 'knowledge_review') return undefined;
+      const known = /^(D\d+)｜A 使磨损加快/m.exec(prompt)![1];
+      return reply({ reviews: [n++ ? { id: 'K1', supported: true, problem: '', same_as: sameAs } : { id: 'K1', supported: false, problem: '引文不支持', same_as: known }] });
+    };
+    model.spoil = (x, attempt) => (attempt > 1 ? { ...plain(x, 'A 会让磨损更快'), quotes: [{ page: 2, text: 'Gap remark is far away' }] } : plain(x, 'A 会让磨损更快了'));
+    await again(id);
+    expect(n).toBe(2);
+    expect(published(refId)).toEqual([]);
+    expect(await waiting()).toMatchObject([{ title: 'A 会让磨损更快', reason: '可能与 不收录的一条说的是同一件事：A 使磨损加快' }]);
+  });
+
   it('没有写明结论的不当作完全相同，仍进入待处理', async () => {
     model.spoil = (x) => ({ ...x, statement: '' });
     const { id } = await processed(page('Wear limit is 0.2 mm'));
@@ -677,6 +695,25 @@ describe('处理与已发布的一条有关的', () => {
     await again(id);
     expect(published(refId)).toEqual([first]);
     expect(await waiting()).toMatchObject([{ title: 'Wear 最多为 0.2 mm', draft: { replaces: first.record_id } }]);
+  });
+
+  it('一条与几条已发布的有关：不管选哪一项，其余几条也算人决定过，以后不自动换掉', async () => {
+    const plain = (x: Said, statement: string): Said => ({ ...x, kind: 'mechanism', statement, value: null, metric: null, unit: null });
+    model.spoil = (x) => [plain(x, 'A 使磨损加快'), plain(x, 'B 使噪声变大')];
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const first = published(refId);
+    model.spoil = (x) => plain(x, 'C 使磨损和噪声都变大');
+    await again(id);
+    const [item] = await waiting();
+    for (const r of first) expect(item!.reason).toContain(r.record_id);
+    await drop();
+    // 没有写进 replaces 的那一条
+    const other = first.find((r) => r.record_id !== item!.draft.replaces);
+    model.spoil = (x) => plain(x, `${other.statement[0]} 换了说法`);
+    model.same = (_, known) => known.find((k) => k.statement.startsWith(other.statement))?.id;
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    expect(await waiting()).toMatchObject([{ title: `${other.statement[0]} 换了说法`, draft: { replaces: other.record_id } }]);
   });
 
   it('换掉时不留原来由模型标错的部位', async () => {
