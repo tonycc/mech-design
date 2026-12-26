@@ -1,7 +1,7 @@
 // 论文、标准、手册的处理过程：逐页文字、拆出的结论，以及处理完的标记
 
 import { type ConclusionDraft, isDocumentKind, type UploadProcess } from '@mech-design/shared';
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { documentConclusions, documentPages, ingestJobs, reviewItems, uploadedFiles } from './collection-schema.ts';
 import { enqueueJobs } from './jobs.ts';
@@ -11,7 +11,7 @@ import { attachUploadJob, getUpload } from './uploads.ts';
 
 export type DocumentPage = typeof documentPages.$inferSelect;
 export type DocumentConclusion = typeof documentConclusions.$inferSelect;
-export type NewConclusion = Pick<DocumentConclusion, 'pageNo' | 'batch' | 'record' | 'quotes' | 'language' | 'reason' | 'attempts' | 'objection'>;
+export type NewConclusion = Pick<DocumentConclusion, 'pageNo' | 'batch' | 'record' | 'quotes' | 'language' | 'reason' | 'attempts' | 'objection'> & Partial<Pick<DocumentConclusion, 'sameAs'>>;
 
 /** 排上处理这份文件的任务，返回任务编号；失败的从头再来，已做完的页和批次不重做 */
 export async function enqueueDocument(tx: Tx, { id, refId }: { id: number; refId: string }): Promise<number> {
@@ -98,10 +98,15 @@ export const saveConclusionTerms = (db: Db, found: { id: number; terms: NonNulla
   db.transaction(async (tx) => {
     for (const { id, terms } of found) await tx.update(documentConclusions).set({ terms }).where(eq(documentConclusions.id, id));
   });
-/** 文档的结论用到的标准用语 */
-export const documentTermIds = async (db: Db): Promise<string[]> => {
-  const { rows } = await db.execute<{ id: string }>(sql`select distinct t ->> 'id' as id from ${documentConclusions}, jsonb_array_elements(${documentConclusions.terms}) t where ${documentConclusions.terms} is not null`);
-  return rows.map((r) => r.id);
+/** 文档的结论用到的标准用语；except 是不再留的结论 */
+export const documentTermIds = async (db: Db, except: number[] = []): Promise<string[]> => {
+  const rows = await db.select({ id: documentConclusions.id, terms: documentConclusions.terms }).from(documentConclusions).where(isNotNull(documentConclusions.terms));
+  return [...new Set(rows.filter((r) => !except.includes(r.id)).flatMap((r) => r.terms!.map((t) => t.id)))];
+};
+/** 待处理的草稿用到的标准用语 */
+export const draftTermIds = async (db: Db): Promise<string[]> => {
+  const rows = await db.select({ draft: reviewItems.draft }).from(reviewItems).where(isNull(reviewItems.action));
+  return [...new Set(rows.flatMap((r) => Object.keys(r.draft?.record.structure_terms ?? {})))];
 };
 /** 用语并入另一条以后，文档的结论改用那一条 */
 export async function replaceDocumentTerm(tx: Tx, from: string, to: NonNullable<DocumentConclusion['terms']>[number]): Promise<void> {

@@ -5,26 +5,26 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  clearPages, countPageTries, countReviewTries, type Db, disabledIds, type DocumentConclusion, type DocumentPage, finishDocument, getUpload, isProcessed, type Job, listConclusions, listEarlier, listPages, ModelAnswerError,
+  clearPages, countPageTries, countReviewTries, type Db, disabledIds, type DocumentConclusion, type DocumentPage, documentTermIds, draftTermIds, finishDocument, getUpload, isProcessed, type Job, listConclusions, listEarlier, listPages, ModelAnswerError,
   pendingChanges, recordsInReview, reopenPages, replaceConclusions, rescanPages, reserveConclusionIds, reservedRecordIds, saveConclusionReviews, saveConclusions, saveConclusionTerms, savePage, savePages, type UploadedFile, UserError,
 } from '@mech-design/server';
-import { type DocumentKind, isDocumentKind, isSameModel, type JobStep, type KnowledgeFile, type KnowledgeRecord, type LogLevel, type UploadFormat } from '@mech-design/shared';
+import { ConclusionDraft, type DocumentKind, isDocumentKind, isSameModel, type JobStep, type KnowledgeFile, type KnowledgeRecord, type LogLevel, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
 import { commitRecords, withRecords } from '../commit-records.ts';
 import { type Changes, readGood, tryChanges } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
 import { staleNote } from '../sync-index.ts';
-import { addTerms } from '../resolve-term.ts';
+import { addTerms, dropReplacedTerms } from '../resolve-term.ts';
 import { type Ask, termsOf } from '../split-claims.ts';
 import { type SplitTools, wordsFor } from '../split-family.ts';
 import { eachOf, modelsFor, reviewAll, toStore } from './conclusion-loop.ts';
 import { auditConclusion, type AuditContext, type FoundTerm, reclaim, toDraft, toRecord } from './document-audit.ts';
 import { judgePage, onlyRepeated, pageNames, readPassages } from './document-pages.ts';
-import { type Earlier, earlierOf, knownOf, nameOf, rowIdOf, settle, settleFailed, twinsIn } from './earlier-conclusions.ts';
+import { type Earlier, earlierOf, knownOf, nameOf, rowIdOf, settle, twinsIn, withKept } from './earlier-conclusions.ts';
 import { verifyFileBytes } from './extract-text.ts';
 import { editKnowledgeFile, nextRecordId } from './manual-knowledge.ts';
 import { PageProblem, type PdfLimits, PdfReader } from './pdf-reader.ts';
-import { type Batch, findRepeats, type Known, matchTerms, recognize, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './split-document.ts';
+import { type Batch, BATCH_PAGES, findRepeats, type Known, matchTerms, recognize, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './split-document.ts';
 
 export interface DocumentOptions {
   db: Db;
@@ -43,8 +43,7 @@ export interface DocumentOptions {
 }
 type File = UploadedFile & { kind: DocumentKind; format: UploadFormat; path: string; refId: string };
 
-/** 一次给模型的页数和字数 */
-const BATCH_PAGES = 4;
+/** 一次给模型的字数 */
 const BATCH_SIZE = 9000;
 const TERMS_AT_ONCE = 20;
 /** 一次复核几条 */
@@ -315,8 +314,8 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
   const ctx = splitContext(root, file, pages);
   const ready = readyPages(pages);
   const earlier = await readEarlier(db, readLibrary(root), file, ctx);
-  /** 第几行与以前的哪一条意思相同 */
-  const repeats = new Map<number, number>();
+  /** 给出了复核结果的，与以前的哪一条意思相同；没有相同的为 null */
+  const repeats = new Map<number, number | null>();
   await reviewAll<DocumentConclusion, Group>({
     list: async () => {
       await settleRepeats(options, file, earlier);
@@ -330,11 +329,12 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
     judge: async (g) => {
       const known: Known = { list: knownOf(earlier, g.rows), repeats: new Map() };
       const said = await reviewConclusions(ask, g.pages, ctx, g.rows, known);
-      for (const [i, id] of known.repeats) repeats.set(g.rows[i]!.id, rowIdOf(id));
+      // 原文不支持的也要记下：它可能就是不收录过的那一条
+      for (const [i, row] of g.rows.entries()) if (said[i] !== undefined) repeats.set(row.id, known.repeats.has(i) ? rowIdOf(known.repeats.get(i)!) : null);
       return said;
     },
-    replace: (changes) => replaceConclusions(db, file.id, changes.map((c) => c.old.id), changes.flatMap((c) => c.next)),
-    save: (changes) => saveConclusionReviews(db, changes.map((c) => ({ ...c, ...(c.reviewed ? { sameAs: repeats.get(c.id) ?? null } : {}) }))),
+    replace: (changes) => replaceConclusions(db, file.id, changes.map((c) => c.old.id), changes.flatMap((c) => (c.next.length === 1 ? [{ ...c.next[0]!, sameAs: c.old.sameAs }] : c.next))),
+    save: (changes) => saveConclusionReviews(db, changes.map((c) => ({ ...c, ...(repeats.has(c.id) ? { sameAs: repeats.get(c.id)! } : {}) }))),
     countTry: (rows) => countReviewTries(db, rows.map((r) => r.id)),
     log, progress, sameModel,
   });
@@ -344,7 +344,7 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
   const all = (await listConclusions(db, file.id)).filter((r) => !r.settled);
   const earlier = await readEarlier(db, readLibrary(root), file, splitContext(root, file, await listPages(db, file.id)));
   const twins = twinsIn(earlier, all);
-  const outcomes = settle(all.filter((r) => !r.reason || twins.has(r)), earlier);
+  const outcomes = settle(all.map((row) => ({ row, failed: Boolean(row.reason) && !twins.has(row) })), earlier);
   // 与以前的相同、不会收录的，不用对应
   const rows = all.filter((r) => outcomes.get(r.id)?.as !== 'repeated');
   const added = new Map(rows.flatMap((r) => r.terms ?? []).map((t) => [t.id, t]));
@@ -400,110 +400,119 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     const written = new Set(library.knowledge.filter((k) => k.where === where).map((k) => k.record.record_id));
     const reserved = await reservedRecordIds(db);
     const others = new Set(library.knowledge.filter((k) => k.where !== where).map((k) => k.record.record_id));
-    const units = metricUnits(library);
-
     const earlier = await readEarlier(db, library, file, ctx);
-    type Row = (typeof rows)[number];
-    const held = new Map<number, { row: Row; reason: string; item?: number; replaces?: string }>();
-    const chosen: Chosen<Row>[] = [];
-    /** 不留的新结论，以及被换掉的旧结论 */
-    const gone: number[] = [];
-    /** 旧结论里这次已经有了着落的 */
-    const taken = new Set<number>();
-    let identical = 0;
-    const repeated: string[] = [];
-    const failedAgain: string[] = [];
-    const fail = (row: Row, reason: string) => {
-      const outcome = settleFailed(row, earlier, taken);
-      if (outcome.as === 'repeated') {
-        gone.push(row.id);
-        failedAgain.push(`${row.record.statement.slice(0, 40)}：${reason}`);
-      } else if (outcome.as === 'updates') {
-        taken.add(outcome.old.row.id);
-        gone.push(outcome.old.row.id);
-        held.set(row.id, { row, reason, item: outcome.old.row.reviewItemId! });
-      } else held.set(row.id, { row, reason });
-    };
-
-    const passing: { row: Row; record: DocumentConclusion['record'] }[] = [];
-    const failing: { row: Row; reason: string }[] = [];
     const twins = twinsIn(earlier, rows);
+    const keptTerms = [...await draftTermIds(db), ...(await pendingChanges(db)).flatMap((c) => (c.kind === 'term' ? [c.target, ...(c.payload.into ? [c.payload.into.id] : [])] : []))];
+
+    type Row = (typeof rows)[number];
+    const isWritten = (row: Row) => Boolean(row.recordId && written.has(row.recordId));
+    /** 没有通过检查的和原因 */
+    const failed = new Map<number, string>();
+    const contents = new Map<number, DocumentConclusion['record']>();
     for (const row of rows) {
-      if (row.recordId && written.has(row.recordId)) {
-        chosen.push({ row, recordId: row.recordId });
-        continue;
-      }
-      if (twins.has(row)) {
-        passing.push({ row, record: row.record });
-        continue;
-      }
+      if (isWritten(row) || twins.has(row)) continue;
       const again = row.reason ? undefined : auditConclusion(reclaim(row), ctx);
       const reason = row.reason ?? ([...again!.final, ...again!.problems].join('；') || (row.reviewed ? '' : '没有复核'));
-      if (reason) failing.push({ row, reason });
-      else passing.push({ row, record: again!.record });
+      if (reason) failed.set(row.id, reason);
+      else contents.set(row.id, again!.record);
     }
-    const outcomes = settle(passing.map((p) => p.row), earlier);
-    for (const { row, record: content } of passing) {
-      const outcome = outcomes.get(row.id)!;
-      if ((outcome.as === 'repeated' || outcome.as === 'doubtful') && outcome.old.entry) taken.add(outcome.old.row.id);
-      if (outcome.as === 'repeated') {
-        gone.push(row.id);
-        if (twins.has(row)) identical++;
-        else repeated.push(`${row.record.statement.slice(0, 40)}：与${nameOf(outcome.old)}相同`);
-        continue;
-      }
-      if (outcome.as === 'doubtful') {
-        held.set(row.id, { row, reason: outcome.reason, ...(outcome.replaces ? { replaces: outcome.replaces } : {}) });
-        continue;
-      }
-      const { metric, unit } = content;
-      const used = metric ? units.get(metric) : undefined;
-      if (used && used !== unit) {
-        failing.push({ row, reason: `指标“${metric}”在库里用 ${used}，这一条用 ${unit}，同一指标只用一种单位` });
-        continue;
-      }
-      const replaced = outcome.as === 'replaces' ? outcome.old.entry : undefined;
-      const recordId = replaced?.recordId ?? (row.recordId && !others.has(row.recordId) ? row.recordId : nextRecordId(library, reserved));
-      const record = toRecord(recordId, content);
-      if ('problem' in record) {
-        failing.push({ row, reason: record.problem });
-        continue;
-      }
-      if (!replaced) reserved.push(recordId);
-      if (metric && unit) units.set(metric, unit);
-      if (outcome.as !== 'new') taken.add(outcome.old.row.id);
-      chosen.push({ row, recordId, record, ...(replaced ? { where: replaced.where } : {}), ...(outcome.as === 'new' ? {} : { old: outcome.old.row.id }) });
-    }
-    for (const { row, reason } of failing) fail(row, reason);
 
-    // 记录检查不通过的，只退下那几条
+    /** 按现在知道的哪些没有通过，算出每条怎么办；又发现有没有通过的，记进 failed 并返回 undefined */
+    const decide = () => {
+      const outcomes = settle(rows.map((row) => ({ row, failed: failed.has(row.id) })), earlier);
+      const units = metricUnits(library);
+      const used = [...reserved];
+      const before = failed.size;
+      const made = {
+        chosen: [] as Chosen<Row>[],
+        held: [] as { row: Row; reason: string; item?: number; replaces?: string }[],
+        /** 不留的新结论，以及被换掉的旧结论 */
+        gone: [] as number[],
+        old: [] as Earlier[],
+        identical: 0, repeated: [] as string[], failedAgain: [] as string[],
+      };
+      const brief = (row: Row) => row.record.statement.slice(0, 40);
+      for (const row of rows) {
+        const outcome = outcomes.get(row.id)!;
+        const reason = failed.get(row.id);
+        if (isWritten(row)) {
+          made.chosen.push({ row, recordId: row.recordId! });
+          if (outcome.as === 'closes') made.old.push(outcome.old);
+        } else if (outcome.as === 'repeated') {
+          made.gone.push(row.id);
+          if (reason) made.failedAgain.push(`${brief(row)}：${reason}`);
+          else if (twins.has(row)) made.identical++;
+          else made.repeated.push(`${brief(row)}：与${nameOf(outcome.old)}相同`);
+        } else if (outcome.as === 'updates') {
+          made.gone.push(outcome.old.row.id);
+          made.held.push({ row, reason: (reason ?? outcome.reason)!, item: outcome.old.row.reviewItemId! });
+        } else if (outcome.as === 'doubtful') made.held.push({ row, reason: outcome.reason, ...(outcome.replaces ? { replaces: outcome.replaces } : {}) });
+        else if (reason) made.held.push({ row, reason });
+        else {
+          const content = contents.get(row.id)!;
+          const { metric, unit } = content;
+          const usedUnit = metric ? units.get(metric) : undefined;
+          if (usedUnit && usedUnit !== unit) {
+            failed.set(row.id, `指标“${metric}”在库里用 ${usedUnit}，这一条用 ${unit}，同一指标只用一种单位`);
+            continue;
+          }
+          const replaced = outcome.as === 'replaces' ? outcome.old.entry : undefined;
+          const recordId = replaced?.recordId ?? (row.recordId && !others.has(row.recordId) ? row.recordId : nextRecordId(library, used));
+          const record = toRecord(recordId, content);
+          if ('problem' in record) {
+            failed.set(row.id, record.problem);
+            continue;
+          }
+          if (!replaced) used.push(recordId);
+          if (metric && unit) units.set(metric, unit);
+          made.chosen.push({ row, recordId, record, ...(replaced ? { where: replaced.where } : {}) });
+          if (outcome.as !== 'new') made.old.push(outcome.old, ...(outcome.as === 'replaces' && outcome.closes ? [outcome.closes] : []));
+        }
+      }
+      made.gone.push(...made.old.map((e) => e.row.id));
+      return failed.size > before ? undefined : made;
+    };
+
     let withTerms = true;
+    let cleanup = true;
+    let made: NonNullable<ReturnType<typeof decide>>;
     let changes: Changes;
     let terms: { id: number; terms: FoundTerm[] }[];
+    let dropped: string[] = [];
     for (;;) {
-      ({ changes, terms } = plan(root, library, file, where, chosen, withTerms));
+      const next = decide();
+      if (!next) continue;
+      made = next;
+      ({ changes, terms } = plan(root, library, file, where, made.chosen, withTerms));
+      const cited = [...keptTerms, ...await documentTermIds(db, made.gone), ...terms.flatMap((t) => t.terms.map((x) => x.id))];
+      dropped = cleanup && withTerms ? dropReplacedTerms(root, library, changes, made.old.flatMap((e) => (e.row.terms ?? []).map((t) => t.id)), cited) : [];
       const errors = changes.size ? tryChanges(root, changes) : [];
       if (!errors.length) break;
-      const reasons = reasonsOf(errors, chosen.filter((c) => c.record).map((c) => c.recordId));
-      if (reasons.size) {
-        for (const c of chosen.filter((x) => reasons.has(x.recordId))) {
-          chosen.splice(chosen.indexOf(c), 1);
-          if (c.old) taken.delete(c.old);
-          fail(c.row, reasons.get(c.recordId)!);
-        }
-      } else if (withTerms && terms.length) {
+      // 只退下没有通过记录检查的那几条，其余的重新算一遍
+      const reasons = reasonsOf(errors, made.chosen.filter((c) => c.record).map((c) => c.recordId));
+      if (reasons.size) for (const c of made.chosen) { if (c.record && reasons.has(c.recordId)) failed.set(c.row.id, reasons.get(c.recordId)!); }
+      else if (dropped.length) cleanup = false;
+      else if (withTerms && terms.length) {
         withTerms = false;
         log('warn', `候选用语没有写入：${errors.map((e) => e.message).join('；')}`);
       } else {
         throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${listErrors(errors)}`);
       }
     }
+    const { chosen, held, gone, identical, repeated, failedAgain } = made;
 
     // 换掉已有的，编号本来就在文件里，先存下会被当成已经写好
     await reserveConclusionIds(db, chosen.filter((c) => !c.where).map((c) => ({ id: c.row.id, recordId: c.recordId })));
-    const drafts = [...held.values()].map(({ row, reason, item, replaces }) => ({ id: row.id, reason, draft: { ...toDraft(file.domainId, row), ...(replaces ? { replaces } : {}) }, ...(item ? { item } : {}) }));
+    const draftFor = (row: Row, replaces: string | undefined): ConclusionDraft => {
+      const draft = toDraft(file.domainId, row);
+      if (!replaces) return draft;
+      const base = library.knowledge.find((k) => k.record.record_id === replaces)?.record;
+      const old = earlier.find((e) => e.entry?.recordId === replaces);
+      const merged = base && old ? ConclusionDraft.safeParse({ ...draft, record: withKept(draft.record, base, old.row.record) }) : undefined;
+      return { ...(merged?.success ? merged.data : draft), replaces };
+    };
+    const drafts = held.map(({ row, reason, item, replaces }) => ({ id: row.id, reason, draft: draftFor(row, replaces), ...(item ? { item } : {}) }));
     const replaced = chosen.filter((c) => c.where).map((c) => ({ id: c.row.id, recordId: c.recordId }));
-    gone.push(...chosen.flatMap((c) => c.old ?? []));
     let stale: string[] = [];
     const done = await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
       settle: (tx) => finishDocument(tx, file.id, { held: drafts, terms, replaced, gone }),
@@ -515,13 +524,14 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     if (identical) log('ok', `${identical} 条与以前的完全相同，没有重复收录`);
     if (repeated.length) log('ok', `${repeated.length} 条与以前的说的是同一件事，没有重复收录。${repeated.join('\n')}`);
     if (failedAgain.length) log('warn', `${failedAgain.length} 条没有通过检查，同一处原文以前已有结论，保留原来的。${failedAgain.join('\n')}`);
-    if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
+    if (dropped.length) log('ok', `候选用语 ${dropped.join('、')} 已没有内容用到，从用语表删去`);
+    if (held.length) log('warn', `${held.length} 条没有通过检查，已进入待处理`);
     if (stale.length) log('warn', staleNote(stale));
   }, waitMs);
 }
 
-/** 要发布的一条；没有 record 的上次已经写好。where 是换掉已有的一条时它所在的文件，old 是因此不再留的旧结论 */
-interface Chosen<R> { row: R; recordId: string; record?: KnowledgeRecord; where?: string; old?: number }
+/** 要发布的一条；没有 record 的上次已经写好。where 是换掉已有的一条时它所在的文件 */
+interface Chosen<R> { row: R; recordId: string; record?: KnowledgeRecord; where?: string }
 /** 写入哪些文件。新增的候选用语以现在的用语表为准，叫法相同的用已有的 */
 function plan(root: string, library: Library, file: File, where: string, chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
   const changes: Changes = new Map();
