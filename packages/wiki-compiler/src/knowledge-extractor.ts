@@ -12,7 +12,7 @@ import { stringify } from 'yaml';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
 import { commitRecords, withRecords } from './commit-records.ts';
 import { compareVersions, differenceOf, joined, versionsOf } from './compare-versions.ts';
-import { knowledgeHash } from './content-hash.ts';
+import { knowledgeHash, seenOf } from './content-hash.ts';
 import { aroundQuotes, aroundRecord, checkAround, draftArounds, judgeArounds, reviseArounds } from './draft-around.ts';
 import { type Changes, readGood, tryChanges } from './family-records.ts';
 import { eachOf, modelsFor, reviewAll, toStore } from './ingest/conclusion-loop.ts';
@@ -647,7 +647,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
         const replaces = recordId ?? (row.published && entryOf(row.published) ? row.published : undefined);
         const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
         const versions = row.versions?.some((v) => v.result === 'different') ? { versions: { source: `${doc!.id}#description`, others: row.versions } } : {};
-        return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces } : {}) }, ...(recordId ? { recordId } : {}) };
+        return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces, seen: seenOf(library, nowOf(replaces)!) } : {}) }, ...(recordId ? { recordId } : {}) };
       }),
       restored: todo.restored,
       absent: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],

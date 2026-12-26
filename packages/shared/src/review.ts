@@ -40,6 +40,12 @@ export type OtherVersion = z.infer<typeof OtherVersion>;
 /** 修改表单能填的字段，换成能通过检查的值 */
 const FILLED = { record_id: 'x', statement: 'x', conditions: 'x', sources: ['x'], reviewed_by: null };
 const FILLED_FAILURE = { severity: null, required_measure: 'x' };
+/** 进入待处理时，已发布的那一条是什么样子。内容校验值不含核对，另外记下 */
+const Seen = z.strictObject({
+  hash: z.string().min(1),
+  review: z.strictObject({ reviewed_by: z.string().nullable(), reviewed_on: z.string().nullable(), reviewed_hash: z.string().nullable(), severity: z.string().nullable() }),
+});
+export type Seen = z.infer<typeof Seen>;
 /**
  * 没有通过检查的单条结论，由处理文档和提炼设计知识的步骤写入。字段与设计知识记录相同，缺什么就不写；
  * 修改表单里填不了的必填项（如失效模式的适用范围）必须带上，否则怎么改都存不了；严重度由研发负责人审定时填，不收。
@@ -49,11 +55,11 @@ export const ConclusionDraft = z.strictObject({
   domain: z.string().min(1),
   /** 来源变了、要由人决定怎么改的，是哪条已发布的设计知识；修改时换掉它，不收录时它保持原样 */
   replaces: z.string().min(1).optional(),
+  /** 专利提炼得出的：那一条当时的样子。要留住的来源已经写在 record 里 */
+  seen: Seen.optional(),
   /** 重新处理文档得出的：那一条当时的样子，和换掉时要给它留住的 */
   base: z.strictObject({
-    hash: z.string().min(1),
-    /** 内容校验值不含核对，另外记下 */
-    review: z.strictObject({ reviewed_by: z.string().nullable(), reviewed_on: z.string().nullable(), reviewed_hash: z.string().nullable(), severity: z.string().nullable() }),
+    ...Seen.shape,
     /** 当初拆出的内容里没有、后来由人补充的 */
     added: z.strictObject({ sources: z.array(z.string().min(1)), component_slots: z.array(z.string().min(1)), architectures: z.array(z.string().min(1)), symptom_tags: z.array(z.string().min(1)), sub_architecture: z.string().min(1).optional() }),
     /** 与它有关的全部已发布的，包括 replaces：人处理以后，都算人决定过 */
