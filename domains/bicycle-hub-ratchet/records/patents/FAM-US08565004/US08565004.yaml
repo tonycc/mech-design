@@ -28,8 +28,7 @@ independent_claim_numbers:
   - 1
   - 11
 cross_reference_claim_numbers: []
-to_confirm_claim_numbers:
-  - 8
+to_confirm_claim_numbers: []
 independent_claims:
   - claim_no: 1
     elements:
@@ -261,3 +260,9 @@ independent_claims:
         feature: 用于允许所述滚子轴承在所述锁定装置未锁定的状态下沿所述轴的所述圆柱形段自由移位，以拆下所述链轮支撑体
         structure_terms:
           - roller_bearings_freely_displaceable_along_cylindrical_section_when_unlocked
+confirmed_claim_kinds:
+  - claim_no: 8
+    kind: dependent
+    hash: 0c99fe146d56
+    confirmed_by: 平台负责人
+    confirmed_on: 2026-12-26
