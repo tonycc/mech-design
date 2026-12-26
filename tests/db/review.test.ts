@@ -567,7 +567,7 @@ describe('单条结论', () => {
     expect((await known()).filter((k) => k.recordId.startsWith('DK-MAN'))).toMatchObject([{ recordId, conditions: '改过的条件' }]);
     expect(await item(id)).toMatchObject({ action: 'edited', target: recordId });
   });
-  it('写好文件后中断的，之后又有人核对、停用或更正过：不再盖掉；不收录时只关掉这一条，记录留着', async () => {
+  it('写好文件后中断的，之后又有人核对、停用或更正过：不再盖掉；不收录时记录留着，如实记成已经收录', async () => {
     const touch: [string, (recordId: string) => Promise<unknown>][] = [
       ['核对', async (id) => ok('PUT', `knowledge/${id}/review`, { version: (await known()).find((k) => k.recordId === id)!.contentHash })],
       ['停用', (id) => setKnowledgeEnabled(db, id, false, { by: BY, on: TODAY })],
@@ -579,7 +579,7 @@ describe('单条结论', () => {
       const before = text(MANUAL);
       await refused('PUT', `conclusions/${id}`, { ...edit, conditions: '改过的条件' }, `${recordId} 已经收录，之后又有人${why}过`);
       await ok('POST', `conclusions/${id}/drop`);
-      expect([text(MANUAL), (await item(id)).action]).toEqual([before, 'dropped']);
+      expect([text(MANUAL), await item(id)]).toMatchObject([before, { action: 'edited', target: recordId }]);
     }
     await db.delete(c.recordChanges);
     await db.delete(schema.domainOverrides);

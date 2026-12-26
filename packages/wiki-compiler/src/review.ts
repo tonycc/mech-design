@@ -269,15 +269,19 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     };
   });
 
-/** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除 */
+/** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除，之后有人动过的除外 */
 export const dropConclusion = (options: ReviewOptions, id: number, version: string, handler: Handler) =>
   change(options, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
     if (item.version !== version) return 'changed';
     // 来源变了、要由人决定的，原来那一条保持原样
-    const own = separateOf(library, item);
-    const written = own && (await touchedSince(options.db, own.record)) ? undefined : own;
+    const written = separateOf(library, item);
+    // 之后有人动过的不删，如实记成已经收录
+    if (written && (await touchedSince(options.db, written.record))) {
+      const { record_id: target, statement: title } = written.record;
+      return { changes: new Map(), settle: (tx) => closeConclusion(tx, id, { action: 'edited', target, title }, handler) };
+    }
     return {
       changes: written ? replaceKnowledge(options.root, written.where, written.record.record_id, null) : new Map(),
       settle: (tx) => closeConclusion(tx, id, { action: 'dropped', target: null }, handler),
