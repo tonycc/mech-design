@@ -449,11 +449,19 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
       if (checked.draft) {
         draft = checked.draft;
         feedback = '';
+        // 最后一次还有引文对不上的，已经不能通过，不再花钱复核
+        if (returned.length && n === ATTEMPTS) break;
         try {
           // 引文没有问题的当次就复核，译述的问题与退回的引文下次一起改
           rejected = new Map([...returned, ...(checked.fresh.length ? await review(checked.fresh, draft.added, task) : [])]);
         } catch (e) {
           if (!(e instanceof ModelAnswerError)) throw e;
+          if (returned.length) {
+            // 引文还要再改，没有复核成的下次一起再看，不能当作通过
+            say(`复核译述：没有完成，下次再复核。${e.message}`);
+            rejected = new Map([...returned, ...checked.fresh.map((x) => [x.id, '复核没有定论'] as const)]);
+            continue;
+          }
           // 问题出在复核的回答上，重拆没有用
           say(`复核译述：没有完成。${e.message}`);
           return { terms: [], problem: `复核没有给出可用的结果：${e.message}` };

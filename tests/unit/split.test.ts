@@ -99,6 +99,8 @@ it.each([
   ['中间漏了一句', ['A hinge comprising:', 'a pin;', 'and a cap.'], 'US-C2-F2', 'a pin; said sleeve grips the pin firmly; and a cap.', '原文对不上'],
   ['开头漏了一句', ['a pin;', 'said sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F1', 'A hinge comprising: a pin;', '原文对不上'],
   ['同一句写了两遍', ['A hinge comprising:', 'a pin;', 'a pin;', 'said sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F2', 'a pin;', '原文对不上'],
+  ['前一个少抄了句尾，后一个又抄错', ['A hinge comprising:', 'a pin;', 'said sleeve grips the pin', 'and a round cap.'], 'US-C2-F3', 'said sleeve grips the pin firmly; and a cap.', 'DEPENDENT_CLAIM_POLLUTION'],
+  ['后一个少抄了句首，前一个又抄错', ['A hinge comprising:', 'a round pin;', 'sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F2', 'a pin; said sleeve grips the pin firmly;', '原文对不上'],
   ['全部抄自另一条', ['A hinge comprising: a pin; the sleeve grips the pin; and a round cap.'], 'US-C2-F1', TWINS[1]!, 'DEPENDENT_CLAIM_POLLUTION'],
 ])('独立权利要求几乎相同，%s：只退回那一段，给出本条原文', async (_, second, id, quote, reason) => {
   const m = model({ split: [twins(second), repair] });
@@ -126,6 +128,23 @@ it('引文和译述的问题在同一次里一起改；几个修改里只有一�
   expect(idsIn(m.asked[3]!.prompt)).toEqual(['US-C1-F1']);
   expect(repair(m.asked[4]!.prompt).fixes.map((f) => f.id)).toEqual(['US-C2-F3']);
   expect(m.asked[4]!.prompt).toContain('不等于这个要件的引文，原文从“saidsleeve');
+});
+
+const CROSSED = ['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a cap.'];
+it('引文还要改时复核答不好：不停下，没有复核成的下次再复核', async () => {
+  const m = model({ split: [twins(CROSSED), repair], review: ['不是 JSON', '不是 JSON', pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
+  expect(m.count('split')).toBe(2);
+  expect(idsIn(m.asked.at(-1)!.prompt).sort()).toEqual(out.claims!.flatMap((c) => c.elements.map((e) => e.id)).sort());
+});
+
+it('最后一次引文仍对不上：不再复核，写明引文的原因', async () => {
+  const still = (p: string) => ({ fixes: repair(p).fixes.map((f) => (f.id === 'US-C2-F3' ? { ...f, elements: [{ ...f.elements[0]!, quote: 'the sleeve grips the pin;' }] } : f)) });
+  const m = model({ split: [twins(CROSSED), still], review: [judge({ ok: false, problem: '漏了限定' })] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.problem).toContain('DEPENDENT_CLAIM_POLLUTION');
+  expect([m.count('split'), m.count('review')]).toEqual([3, 2]);
 });
 
 it('回答不是 JSON、没写完或被拒绝，算这一次没有通过', async () => {

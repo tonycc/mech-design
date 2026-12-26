@@ -48,10 +48,13 @@ export function locateMismatch(claimNo: number, quotes: readonly string[], text:
   let [to, end] = [given.length, own.length];
   while (to > from && end - given[to - 1]!.length >= start && own.endsWith(given[to - 1]!, end)) end -= given[--to]!.length;
   const wrong = given.slice(from, to);
-  // 漏了几个字的，分不清属于前一个还是后一个要件，两个一起改；只是多出几个要件的，连同相邻的一个改
-  const [gap, extra] = [from === to, start === end];
-  if ((gap || extra) && from > 0) start -= given[--from]!.length;
-  if ((gap || (extra && start === end)) && to < given.length) end += given[to++]!.length;
+  // 漏了几个字的，分不清属于前一个还是后一个要件，两个一起改；只是多出几个要件的，连同相邻的一个改。
+  // 分界不在标点后面的，相邻的要件可能少抄了字，漏掉的字落在这一段里，也一起改
+  const midway = (at: number) => at > 0 && at < own.length && (!/[,;:.，；：。、]/.test(own[at - 1]!) || /\d/.test(own[at]!));
+  const gap = from === to;
+  const [before, after] = [gap || start === end || midway(start), gap || midway(end)];
+  if (before && from > 0) start -= given[--from]!.length;
+  if ((after || start === end) && to < given.length) end += given[to++]!.length;
   const problem = foreignQuote(claimNo, wrong, text) ?? `引文与权利要求 ${claimNo} 的原文对不上，有改写、遗漏、重复或顺序错误`;
   return { from, to, text: own.slice(start, end), problem };
 }
