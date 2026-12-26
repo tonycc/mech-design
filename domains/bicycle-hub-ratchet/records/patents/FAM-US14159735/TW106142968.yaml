@@ -19,6 +19,8 @@ slots_checked:
     - ratchet_engagement
     - ratchet_biasing
     - driver_mounting
+slots_checked_claims:
+  - b1d3b65ad329
 source_url: https://patents.google.com/patent/TWI667153B/zh
 raw_file: common/raw/patents/TWI667153B.zh.9c729b11.html
 rights:

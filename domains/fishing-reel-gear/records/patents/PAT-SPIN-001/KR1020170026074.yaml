@@ -16,6 +16,8 @@ slots_checked:
     - main_shaft_bearing_support
     - shim_adjustment
     - gear_mesh
+slots_checked_claims:
+  - 94cc7b65cdf3
 source_url: "https://patents.google.com/patent/KR102723803B1/ko"
 raw_file: "raw/patents/KR102723803B1.pdf"
 rights:

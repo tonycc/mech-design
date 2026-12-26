@@ -12,6 +12,11 @@ domain_slots: {demo-hinge: ["pin_joint"]}
 slots_checked:
   demo-hinge:
     - pin_joint
+slots_checked_claims:
+  - 59d4785c6295
+  - 51a2a576a990
+  - e23d28e190c4
+  - d8853ec4d8dc
 source_url: "https://example.com/US9000001B2"
 raw_file: "raw/patents/US9000001B2.txt"
 rights:

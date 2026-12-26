@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, requeueInterrupted } from '@mech-design/server';
 import { MODEL_STEPS, type ModelStep } from '@mech-design/shared';
@@ -63,6 +63,11 @@ async function call<T = any>(method: 'GET' | 'POST', path: string, app: { collec
     await server.close();
   }
 }
+/** 拆解后会另排提炼设计知识的任务，只等这一个 */
+const runUntil = async (id: number) => {
+  for (let r = await runNext(options()); r; r = await runNext(options())) if (r.job.id === id) return r;
+  return undefined;
+};
 const labels = async () => (await call<Api['review']>('GET', 'review')).body.labels;
 const label = async () => {
   const { status, body } = await call('POST', 'domains/demo-hinge/label');
@@ -122,6 +127,7 @@ it('补标：标出一件就够，原来标的不动；以后不再列出，按�
   expect(changed).toHaveLength(1);
   const [old, now] = [before[changed[0]!]!, after[changed[0]!]!];
   expect(now).toEqual({ ...old, domain_slots: { 'demo-hinge': [...(old.domain_slots['demo-hinge'] ?? []), 'end_stop'] }, slots_checked: { 'demo-hinge': ['pin_joint', 'end_stop'] } });
+  expect(now.slots_checked_claims).toEqual(old.slots_checked_claims);
   expect(await labels()).toEqual([]);
   const found = (await call<Api['patents']>('GET', `patents?${slot('end_stop')}&countries=US`)).body;
   expect([found.families.map((f) => f.familyId), found.unchecked]).toEqual([['FAM-DEMO'], 0]);
@@ -230,6 +236,79 @@ it.each([['没有指明部位', {}], ['由人指明一处', { slots: ['pin_joint
   model.asked = [];
   await splitWaiting({ db, root: copy.root, secret: undefined, call: { fetch: model.fetch } }, ['US16000001'], true);
   expect(askedFor()).not.toContain('slots');
+});
+
+it('家族另有失败的或等着抓取的任务，照样列出；正要拆解的先不列', async () => {
+  await addSlot(['end_stop', '开度限位']);
+  const job = { request: 'FAM-DEMO', familyId: 'FAM-DEMO' };
+  await db.insert(c.ingestJobs).values([{ ...job, kind: 'retry', state: 'failed', step: 'split' }, { ...job, kind: 'members', state: 'queued', step: 'fetch' }]);
+  expect(await labels()).toHaveLength(1);
+  await db.update(c.ingestJobs).set({ state: 'running', step: 'split' });
+  expect(await labels()).toEqual([]);
+});
+
+it('一个家族写入失败时停下，前面标好的已经发布；重试只补其余的', async () => {
+  await useModels();
+  await fetchNow(options(), 'US10000001B2', { domain: 'demo-hinge' });
+  await addSlot(['end_stop', '开度限位']);
+  expect((await labels())[0]!.families).toHaveLength(2);
+  model.slots = ['end_stop'];
+  model.asked = [];
+  const id = await label();
+  // 第二次写入时提交失败
+  await db.execute(sql.raw(`create sequence nth_write; create function fail_write() returns trigger language plpgsql as $$ begin
+    if nextval('nth_write') = 2 then raise exception '模拟失败'; end if; return old; end $$;
+    create constraint trigger fail_write after delete on records_commits deferrable initially deferred for each row execute function fail_write()`));
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(await runUntil(id)).toMatchObject({ state: 'failed', problem: expect.stringContaining('没有写入成功') });
+  } finally {
+    quiet.mockRestore();
+    await db.execute(sql.raw('drop trigger fail_write on records_commits; drop function fail_write(); drop sequence nth_write'));
+  }
+  expect((await labels())[0]!.families).toHaveLength(1);
+  const calls = model.asked.length;
+  await call('POST', `jobs/${id}/retry`);
+  expect(await runUntil(id)).toMatchObject({ state: 'done' });
+  expect(model.asked.length - calls).toBe(1);
+  expect(await labels()).toEqual([]);
+});
+
+it('以前没有标完的，补标后不用再标', async () => {
+  await useModels();
+  copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { d.slots_pending = true; delete d.slots_checked; delete d.slots_checked_claims; });
+  await addSlot(['end_stop', '开度限位']);
+  model.slots = [];
+  await label();
+  await runNext(options());
+  expect(records()['US90000001']).toMatchObject({ slots_checked: { 'demo-hinge': ['pin_joint', 'end_stop'] } });
+  expect(records()['US90000001']!.slots_pending).toBeUndefined();
+  expect(await labels()).toEqual([]);
+});
+
+it('有以前没看过的权利要求时算作没有判断过，重拆时一并标注；少看一条的仍然有效', async () => {
+  await useModels();
+  const file = `${FAMILY}/US90000001.yaml`;
+  await addSlot(['end_stop', '开度限位']);
+  model.slots = [];
+  await label();
+  await runNext(options());
+  expect(await labels()).toEqual([]);
+  // 原来当作从属、没有看过的一条
+  const last = records()['US90000001']!.slots_checked_claims!.at(-1)!;
+  copy.edit(file, (d) => { d.slots_checked_claims.push('000000000000'); }).pages();
+  await publish();
+  expect(await labels()).toEqual([]);
+  copy.edit(file, (d) => { d.slots_checked_claims = d.slots_checked_claims.filter((h: string) => h !== last); }).pages();
+  await publish();
+  expect((await labels())[0]!.families[0]!.slots).toEqual(['开度限位']);
+  copy.edit(file, (d) => { d.parse_state = 'not_split'; d.independent_claims = []; delete d.same_model_review; });
+  model.asked = [];
+  model.slots = ['end_stop'];
+  await splitWaiting({ db, root: copy.root, secret: undefined, call: { fetch: model.fetch } }, ['US90000001'], true);
+  expect(askedFor()).toContain('slots');
+  expect(records()['US90000001']!.domain_slots['demo-hinge']).toContain('end_stop');
+  expect(records()['US90000001']!.slots_checked_claims).toContain(last);
 });
 
 it('不运行任务的门户和没有的品类不能补标', async () => {

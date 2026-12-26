@@ -18,7 +18,7 @@ const patent = {
 
 /** 现在要处理的，按类型分列 */
 export async function readReview(tx: Tx) {
-  const jobs = await tx.select({ id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, targets: ingestJobs.targets, familyId: ingestJobs.familyId, state: ingestJobs.state }).from(ingestJobs)
+  const jobs = await tx.select({ id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, targets: ingestJobs.targets, familyId: ingestJobs.familyId, state: ingestJobs.state, step: ingestJobs.step }).from(ingestJobs)
     .where(inArray(ingestJobs.state, ['queued', 'running', 'failed']));
   const missing = await tx.select({ ...patent, awaiting: sql<string>`${patentDocuments.awaiting}`, tried: pendingFetches.reason }).from(patentDocuments)
     .leftJoin(pendingFetches, eq(pendingFetches.publication, patentDocuments.awaiting))
@@ -65,8 +65,8 @@ export async function readReview(tx: Tx) {
     }),
     /** 品类增加部位以后还没有按它标注的，按品类归拢 */
     labels: vocabularies.flatMap((v) => {
-      // 刚入库的，拆解时会按全部部位标注；任务没有做完的先不列
-      const families = unchecked.filter((f) => f.slots[v.domainId] && !jobs.some((j) => j.familyId === f.familyId && !['status', 'knowledge'].includes(j.kind))).map(({ familyId, title, slots }) => ({
+      // 刚入库、接着就要拆解的先不列，拆解时会按全部部位标注。还在等着抓取的和失败的不算，否则一直列不出来
+      const families = unchecked.filter((f) => f.slots[v.domainId] && !jobs.some((j) => j.familyId === f.familyId && j.state !== 'failed' && ['publish', 'split', 'publish_split'].includes(j.step) && j.kind !== 'knowledge')).map(({ familyId, title, slots }) => ({
         familyId, title, slots: slots[v.domainId]!.map((s) => v.slotNames[s] ?? s),
         reason: failures.find((x) => x.domainId === v.domainId && x.familyId === familyId && x.slots.some((s) => slots[v.domainId]!.includes(s)))?.reason ?? null,
       }));

@@ -18,6 +18,8 @@ slots_checked:
     - ratchet_engagement
     - ratchet_biasing
     - driver_mounting
+slots_checked_claims:
+  - 7b580449f6fd
 source_url: https://patents.google.com/patent/DE102015100785A1/de
 raw_file: common/raw/patents/DE102015100785A1.de.da38ebec.html
 rights:

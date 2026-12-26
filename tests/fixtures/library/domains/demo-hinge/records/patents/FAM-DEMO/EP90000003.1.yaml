@@ -12,6 +12,8 @@ domain_slots: {}
 slots_checked:
   demo-hinge:
     - pin_joint
+slots_checked_claims:
+  - 32e471a9712c
 source_url: "https://example.com/EP9000003A1"
 raw_file: "raw/patents/EP9000003A1.txt"
 rights:

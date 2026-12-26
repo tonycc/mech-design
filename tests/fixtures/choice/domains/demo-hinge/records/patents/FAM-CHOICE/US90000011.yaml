@@ -11,6 +11,8 @@ relations: "UNKNOWN"
 domain_slots: {demo-hinge: ["pin_joint"]}
 slots_checked:
   demo-hinge: ["pin_joint"]
+slots_checked_claims:
+  - dedcee4b1fc3
 source_url: "https://example.com/US9000011B2"
 raw_file: "raw/patents/US9000011B2.txt"
 rights:

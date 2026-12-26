@@ -12,6 +12,8 @@ domain_slots: {}
 slots_checked:
   demo-hinge:
     - pin_joint
+slots_checked_claims:
+  - 81981cfa3201
 source_url: "https://example.com/KR900000002B1"
 raw_file: "raw/patents/KR900000002B1.txt"
 rights:

@@ -160,7 +160,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
       await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason, claim: found.claim });
       return { state: 'unplaced', familyId, crawl, notes: [...notes, found.reason], fetched: [] };
     }
-    target.docSlots = new Map([[found.docId, { domain_slots: { [packageId]: found.slots }, slots_checked: { [packageId]: found.checked } }]]);
+    target.docSlots = new Map([[found.docId, { domain: packageId, slots: found.slots, checked: found.checked }]]);
   }
   const plan = await writeFamily(root, crawl, target, localToday(), false, storer(db, root, alive, onWrite));
   await clearUnplaced(db, publications);

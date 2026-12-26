@@ -9,6 +9,7 @@ import { type Changes, joinSlots, readGood, rewrite, tryChanges } from './family
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
 import { addTerms, dropUnusedTerms } from './resolve-term.ts';
+import { checkedSlots, markChecked } from './unchecked-slots.ts';
 import { type Ask, type Outcome, type Spoil, splitPatent, type Words } from './split-claims.ts';
 
 export interface SplitTools {
@@ -89,7 +90,7 @@ export async function storeOutcome(root: string, docId: string, outcome: Outcome
       ...(kept ? { split_problem: kept } : {}),
       ...(slotProblem || (pending && !slots) ? { slots_pending: true } : {}),
       domain_slots: slots?.length ? joinSlots(record.domain_slots, { [packageId]: slots }) : record.domain_slots,
-      ...(slotsChecked ? { slots_checked: joinSlots(record.slots_checked ?? {}, { [packageId]: slotsChecked }) } : {}),
+      ...(slotsChecked ? markChecked(patent, packageId, slotsChecked) : {}),
     }));
     if (terms.length) addTerms(root, changes, owner, terms);
     if (claims) dropUnusedTerms(root, library, changes, record, claims, cited);
@@ -148,7 +149,7 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
   try {
     const { ask, sameModel } = await modelAsk(db, tools, alive);
     for (const { family, patent } of todo) {
-      const { doc_id: docId, slots_pending: pending, slots_checked: checked } = patent.record;
+      const { doc_id: docId, slots_pending: pending } = patent.record;
       const splitting = needsSplit(patent, again);
       let callError: ModelCallError | undefined;
       try {
@@ -158,7 +159,7 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
           words: wordsFor(readLibrary(root), family.packageId, domainsOf(family)),
           needSplit: splitting,
           // 新入库的按全部部位判断，人已指明几处的也一样；以后新增的部位由人在待处理里补标，重拆时不顺带标
-          needSlots: Boolean(pending) || !checked?.[family.packageId]?.length,
+          needSlots: Boolean(pending) || !checkedSlots(patent)[family.packageId]?.length,
           onStep: (message) => tools.onStep?.(docId, message),
         });
         let stored = false;
