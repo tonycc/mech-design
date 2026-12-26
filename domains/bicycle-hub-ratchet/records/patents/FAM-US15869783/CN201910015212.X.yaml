@@ -37,13 +37,13 @@ independent_claims:
   - claim_no: 1
     elements:
       - id: CN-C1-F1
-        source_clause_quote: 一种自行车轮毂，其包括：
-        feature: 要求保护一种自行车轮毂，其包括以下部件
+        source_clause_quote: 一种自行车轮毂，
+        feature: 一种自行车轮毂
         structure_terms:
           - bicycle_hub
       - id: CN-C1-F2
-        source_clause_quote: 轮毂轴，
-        feature: 包括轮毂轴
+        source_clause_quote: 其包括： 轮毂轴，
+        feature: 轮毂包括轮毂轴
         structure_terms:
           - hub_axle
       - id: CN-C1-F3
@@ -53,7 +53,7 @@ independent_claims:
           - hub_axle_defines_rotation_axis
       - id: CN-C1-F4
         source_clause_quote: 轮毂壳，
-        feature: 包括轮毂壳
+        feature: 轮毂壳
         structure_terms:
           - hub_shell
       - id: CN-C1-F5
@@ -63,7 +63,7 @@ independent_claims:
           - hub_shell_rotatable_on_axle_about_axis
       - id: CN-C1-F6
         source_clause_quote: 链轮支撑本体，
-        feature: 包括链轮支撑本体
+        feature: 链轮支撑本体
         structure_terms:
           - sprocket_support_body
       - id: CN-C1-F7
@@ -76,12 +76,9 @@ independent_claims:
         feature: 链轮支撑本体具有外周表面
         structure_terms:
           - driver_body_outer_peripheral_surface
-        term_doubts:
-          - term: driver_body_outer_peripheral_surface
-            problem: “外周面”按所在部位指称链轮支撑本体的表面，引文未限定该表面的形状
       - id: CN-C1-F9
         source_clause_quote: 第一棘轮构件，
-        feature: 包括第一棘轮构件
+        feature: 第一棘轮构件
         structure_terms:
           - first_ratchet_member
       - id: CN-C1-F10
@@ -89,9 +86,6 @@ independent_claims:
         feature: 第一棘轮构件具有至少一个第一棘轮齿
         structure_terms:
           - first_ratchet_tooth
-        term_doubts:
-          - term: first_ratchet_tooth
-            problem: 第一棘轮齿是第一棘轮构件上的齿部结构，引文未限定其齿形
       - id: CN-C1-F11
         source_clause_quote: 所述第一棘轮构件构造成与链轮支撑本体一起旋转；
         feature: 第一棘轮构件构造成与链轮支撑本体一起旋转
@@ -99,60 +93,56 @@ independent_claims:
           - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
       - id: CN-C1-F12
         source_clause_quote: 第二棘轮构件，
-        feature: 包括第二棘轮构件
+        feature: 第二棘轮构件
         structure_terms:
           - second_ratchet_member
       - id: CN-C1-F13
-        source_clause_quote: 所述第二棘轮构件具有
-        feature: 第二棘轮构件具有……
+        source_clause_quote: 所述第二棘轮构件具有与所述至少一个第一棘轮齿配合的至少一个第二棘轮齿，
+        feature: 第二棘轮构件具有与所述至少一个第一棘轮齿配合的至少一个第二棘轮齿
         structure_terms:
-          - second_ratchet_member
-      - id: CN-C1-F14
-        source_clause_quote: 与所述至少一个第一棘轮齿配合的至少一个第二棘轮齿，
-        feature: 所述至少一个第二棘轮齿与所述至少一个第一棘轮齿配合
-        structure_terms:
+          - second_ratchet_tooth
           - second_ratchet_tooth_mates_first_ratchet_tooth
-      - id: CN-C1-F15
+      - id: CN-C1-F14
         source_clause_quote: 所述第二棘轮构件构造成与轮毂壳一起旋转；
         feature: 第二棘轮构件构造成与轮毂壳一起旋转
         structure_terms:
           - second_ratchet_member_configured_to_rotate_with_hub_shell
-      - id: CN-C1-F16
+      - id: CN-C1-F15
         source_clause_quote: 和 摩擦构件，
-        feature: 包括摩擦构件
+        feature: 摩擦构件
         structure_terms:
           - friction_element
-      - id: CN-C1-F17
+      - id: CN-C1-F16
         source_clause_quote: 所述摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转，
         feature: 摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转
         structure_terms:
           - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
-      - id: CN-C1-F18
+      - id: CN-C1-F17
         source_clause_quote: 摩擦构件在旋转轴线的径向方向上接触被接触构件，
         feature: 摩擦构件在旋转轴线的径向方向上接触被接触构件
         structure_terms:
           - friction_element_radially_contacts_contacted_element
-      - id: CN-C1-F19
+      - id: CN-C1-F18
         source_clause_quote: 所述被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转，
         feature: 被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转
         structure_terms:
           - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
-      - id: CN-C1-F20
+      - id: CN-C1-F19
         source_clause_quote: 在配备有所述自行车轮毂的自行车滑行期间所述摩擦构件提供摩擦力矩以将所述第一棘轮构件相对于所述第二棘轮构件维持在脱离位置，
         feature: 在配备有所述自行车轮毂的自行车滑行期间，摩擦构件提供摩擦力矩，以将第一棘轮构件相对于第二棘轮构件维持在脱离位置
         structure_terms:
           - friction_element_provides_torque_for_disengagement_during_coasting
-      - id: CN-C1-F21
+      - id: CN-C1-F20
         source_clause_quote: 所述摩擦构件呈环形形状，
         feature: 摩擦构件呈环形形状
         structure_terms:
           - friction_element_ring_shape
-      - id: CN-C1-F22
+      - id: CN-C1-F21
         source_clause_quote: 所述链轮支撑本体的外周表面具有引导部分，
         feature: 链轮支撑本体的外周表面具有引导部分
         structure_terms:
           - guide_portion_on_outer_surface
-      - id: CN-C1-F23
+      - id: CN-C1-F22
         source_clause_quote: 所述引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动。
         feature: 引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动
         structure_terms:
@@ -160,13 +150,13 @@ independent_claims:
   - claim_no: 19
     elements:
       - id: CN-C19-F1
-        source_clause_quote: 一种自行车轮毂，其包括：
-        feature: 要求保护一种自行车轮毂，其包括以下部件
+        source_clause_quote: 一种自行车轮毂，
+        feature: 一种自行车轮毂
         structure_terms:
           - bicycle_hub
       - id: CN-C19-F2
-        source_clause_quote: 轮毂轴，
-        feature: 包括轮毂轴
+        source_clause_quote: 其包括： 轮毂轴，
+        feature: 轮毂包括轮毂轴
         structure_terms:
           - hub_axle
       - id: CN-C19-F3
@@ -176,7 +166,7 @@ independent_claims:
           - hub_axle_defines_rotation_axis
       - id: CN-C19-F4
         source_clause_quote: 轮毂壳，
-        feature: 包括轮毂壳
+        feature: 轮毂壳
         structure_terms:
           - hub_shell
       - id: CN-C19-F5
@@ -186,7 +176,7 @@ independent_claims:
           - hub_shell_rotatable_on_axle_about_axis
       - id: CN-C19-F6
         source_clause_quote: 链轮支撑本体，
-        feature: 包括链轮支撑本体
+        feature: 链轮支撑本体
         structure_terms:
           - sprocket_support_body
       - id: CN-C19-F7
@@ -199,12 +189,9 @@ independent_claims:
         feature: 链轮支撑本体具有外周表面
         structure_terms:
           - driver_body_outer_peripheral_surface
-        term_doubts:
-          - term: driver_body_outer_peripheral_surface
-            problem: “外周面”按所在部位指称链轮支撑本体的表面，引文未限定该表面的形状
       - id: CN-C19-F9
         source_clause_quote: 第一棘轮构件，
-        feature: 包括第一棘轮构件
+        feature: 第一棘轮构件
         structure_terms:
           - first_ratchet_member
       - id: CN-C19-F10
@@ -212,9 +199,6 @@ independent_claims:
         feature: 第一棘轮构件具有至少一个第一棘轮齿
         structure_terms:
           - first_ratchet_tooth
-        term_doubts:
-          - term: first_ratchet_tooth
-            problem: 第一棘轮齿是第一棘轮构件上的齿部结构，引文未限定其齿形
       - id: CN-C19-F11
         source_clause_quote: 所述第一棘轮构件构造成与链轮支撑本体一起旋转；
         feature: 第一棘轮构件构造成与链轮支撑本体一起旋转
@@ -222,63 +206,59 @@ independent_claims:
           - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
       - id: CN-C19-F12
         source_clause_quote: 第二棘轮构件，
-        feature: 包括第二棘轮构件
+        feature: 第二棘轮构件
         structure_terms:
           - second_ratchet_member
       - id: CN-C19-F13
-        source_clause_quote: 所述第二棘轮构件具有
-        feature: 第二棘轮构件具有……
+        source_clause_quote: 所述第二棘轮构件具有与所述至少一个第一棘轮齿配合的至少一个第二棘轮齿，
+        feature: 第二棘轮构件具有与所述至少一个第一棘轮齿配合的至少一个第二棘轮齿
         structure_terms:
-          - second_ratchet_member
-      - id: CN-C19-F14
-        source_clause_quote: 与所述至少一个第一棘轮齿配合的至少一个第二棘轮齿，
-        feature: 所述至少一个第二棘轮齿与所述至少一个第一棘轮齿配合
-        structure_terms:
+          - second_ratchet_tooth
           - second_ratchet_tooth_mates_first_ratchet_tooth
-      - id: CN-C19-F15
+      - id: CN-C19-F14
         source_clause_quote: 所述第二棘轮构件构造成与轮毂壳一起旋转；
         feature: 第二棘轮构件构造成与轮毂壳一起旋转
         structure_terms:
           - second_ratchet_member_configured_to_rotate_with_hub_shell
-      - id: CN-C19-F16
+      - id: CN-C19-F15
         source_clause_quote: 和 摩擦构件，
-        feature: 包括摩擦构件
+        feature: 摩擦构件
         structure_terms:
           - friction_element
-      - id: CN-C19-F17
+      - id: CN-C19-F16
         source_clause_quote: 所述摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转，
         feature: 摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转
         structure_terms:
           - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
-      - id: CN-C19-F18
+      - id: CN-C19-F17
         source_clause_quote: 所述摩擦构件在旋转轴线的径向方向上接触被接触构件，
         feature: 摩擦构件在旋转轴线的径向方向上接触被接触构件
         structure_terms:
           - friction_element_radially_contacts_contacted_element
-      - id: CN-C19-F19
+      - id: CN-C19-F18
         source_clause_quote: 所述被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转，
         feature: 被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转
         structure_terms:
           - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
-      - id: CN-C19-F20
+      - id: CN-C19-F19
         source_clause_quote: 在配备有所述自行车轮毂的自行车滑行期间所述摩擦构件提供摩擦力矩以将所述第一棘轮构件相对于所述第二棘轮构件维持在脱离位置，
         feature: 在配备有所述自行车轮毂的自行车滑行期间，摩擦构件提供摩擦力矩，以将第一棘轮构件相对于第二棘轮构件维持在脱离位置
         structure_terms:
           - friction_element_provides_torque_for_disengagement_during_coasting
-      - id: CN-C19-F21
+      - id: CN-C19-F20
         source_clause_quote: 所述摩擦构件包括至少非金属材料，
         feature: 摩擦构件包括至少非金属材料
         structure_terms:
           - friction_element_with_nonmetal_material
         term_doubts:
           - term: friction_element_with_nonmetal_material
-            problem: 此处限定的是摩擦构件含有非金属材料，类型应为材料而非零件
-      - id: CN-C19-F22
+            problem: 引文限定的是摩擦构件的材料组成，应标为“材料”而非“零件”
+      - id: CN-C19-F21
         source_clause_quote: 所述链轮支撑本体的外周表面具有引导部分，
         feature: 链轮支撑本体的外周表面具有引导部分
         structure_terms:
           - guide_portion_on_outer_surface
-      - id: CN-C19-F23
+      - id: CN-C19-F22
         source_clause_quote: 所述引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动。
         feature: 引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动
         structure_terms:
@@ -286,13 +266,13 @@ independent_claims:
   - claim_no: 20
     elements:
       - id: CN-C20-F1
-        source_clause_quote: 一种自行车轮毂，其包括：
-        feature: 要求保护一种自行车轮毂，其包括以下部件
+        source_clause_quote: 一种自行车轮毂，
+        feature: 一种自行车轮毂
         structure_terms:
           - bicycle_hub
       - id: CN-C20-F2
-        source_clause_quote: 轮毂轴，
-        feature: 包括轮毂轴
+        source_clause_quote: 其包括： 轮毂轴，
+        feature: 轮毂包括轮毂轴
         structure_terms:
           - hub_axle
       - id: CN-C20-F3
@@ -302,7 +282,7 @@ independent_claims:
           - hub_axle_defines_rotation_axis
       - id: CN-C20-F4
         source_clause_quote: 轮毂壳，
-        feature: 包括轮毂壳
+        feature: 轮毂壳
         structure_terms:
           - hub_shell
       - id: CN-C20-F5
@@ -312,7 +292,7 @@ independent_claims:
           - hub_shell_rotatable_on_axle_about_axis
       - id: CN-C20-F6
         source_clause_quote: 链轮支撑本体，
-        feature: 包括链轮支撑本体
+        feature: 链轮支撑本体
         structure_terms:
           - sprocket_support_body
       - id: CN-C20-F7
@@ -325,12 +305,9 @@ independent_claims:
         feature: 链轮支撑本体具有外周表面
         structure_terms:
           - driver_body_outer_peripheral_surface
-        term_doubts:
-          - term: driver_body_outer_peripheral_surface
-            problem: “外周面”按所在部位指称链轮支撑本体的表面，引文未限定该表面的形状
       - id: CN-C20-F9
         source_clause_quote: 第一棘轮构件，
-        feature: 包括第一棘轮构件
+        feature: 第一棘轮构件
         structure_terms:
           - first_ratchet_member
       - id: CN-C20-F10
@@ -338,9 +315,6 @@ independent_claims:
         feature: 第一棘轮构件具有至少一个第一棘轮齿
         structure_terms:
           - first_ratchet_tooth
-        term_doubts:
-          - term: first_ratchet_tooth
-            problem: 第一棘轮齿是第一棘轮构件上的齿部结构，引文未限定其齿形
       - id: CN-C20-F11
         source_clause_quote: 所述第一棘轮构件构造成与链轮支撑本体一起旋转；
         feature: 第一棘轮构件构造成与链轮支撑本体一起旋转
@@ -348,70 +322,66 @@ independent_claims:
           - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
       - id: CN-C20-F12
         source_clause_quote: 第二棘轮构件，
-        feature: 包括第二棘轮构件
+        feature: 第二棘轮构件
         structure_terms:
           - second_ratchet_member
       - id: CN-C20-F13
-        source_clause_quote: 所述第二棘轮构件具有
-        feature: 第二棘轮构件具有……
+        source_clause_quote: 所述第二棘轮构件具有与至少一个第一棘轮齿配合的至少一个第二棘轮齿，
+        feature: 第二棘轮构件具有与至少一个第一棘轮齿配合的至少一个第二棘轮齿
         structure_terms:
-          - second_ratchet_member
-      - id: CN-C20-F14
-        source_clause_quote: 与至少一个第一棘轮齿配合的至少一个第二棘轮齿，
-        feature: 至少一个第二棘轮齿与至少一个第一棘轮齿配合
-        structure_terms:
+          - second_ratchet_tooth
           - second_ratchet_tooth_mates_first_ratchet_tooth
-      - id: CN-C20-F15
+      - id: CN-C20-F14
         source_clause_quote: 所述第二棘轮构件构造成与轮毂壳一起旋转；
         feature: 第二棘轮构件构造成与轮毂壳一起旋转
         structure_terms:
           - second_ratchet_member_configured_to_rotate_with_hub_shell
-      - id: CN-C20-F16
+      - id: CN-C20-F15
         source_clause_quote: 和 摩擦构件，
-        feature: 包括摩擦构件
+        feature: 摩擦构件
         structure_terms:
           - friction_element
-      - id: CN-C20-F17
+      - id: CN-C20-F16
         source_clause_quote: 所述摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转，
         feature: 摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转
         structure_terms:
           - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
-      - id: CN-C20-F18
+      - id: CN-C20-F17
         source_clause_quote: 所述摩擦构件在旋转轴线的径向方向上接触被接触构件，
         feature: 摩擦构件在旋转轴线的径向方向上接触被接触构件
         structure_terms:
           - friction_element_radially_contacts_contacted_element
-      - id: CN-C20-F19
+      - id: CN-C20-F18
         source_clause_quote: 所述被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转，
         feature: 被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转
         structure_terms:
           - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
-      - id: CN-C20-F20
+      - id: CN-C20-F19
         source_clause_quote: 在配备有所述自行车轮毂的自行车滑行期间所述摩擦构件提供摩擦力矩以将所述第一棘轮构件相对于所述第二棘轮构件维持在脱离位置，
         feature: 在配备有所述自行车轮毂的自行车滑行期间，摩擦构件提供摩擦力矩，以将第一棘轮构件相对于第二棘轮构件维持在脱离位置
         structure_terms:
           - friction_element_provides_torque_for_disengagement_during_coasting
-      - id: CN-C20-F21
+      - id: CN-C20-F20
         source_clause_quote: 和 偏置构件，
-        feature: 包括偏置构件
+        feature: 偏置构件
         structure_terms:
           - biasing_member
-      - id: CN-C20-F22
+      - id: CN-C20-F21
         source_clause_quote: 所述偏置构件设置在轮毂壳和第一棘轮构件之间，
         feature: 偏置构件设置在轮毂壳和第一棘轮构件之间
         structure_terms:
           - biasing_member_between_hub_shell_and_first_ratchet_member
-      - id: CN-C20-F23
+      - id: CN-C20-F22
         source_clause_quote: 所述偏置构件沿着旋转轴线的轴向方向偏置第一棘轮构件，
         feature: 偏置构件沿着旋转轴线的轴向方向偏置第一棘轮构件
         structure_terms:
           - biasing_member_biases_first_ratchet_member_axially
-      - id: CN-C20-F24
+      - id: CN-C20-F23
         source_clause_quote: 所述链轮支撑本体的外周表面具有引导部分，
         feature: 链轮支撑本体的外周表面具有引导部分
         structure_terms:
           - guide_portion_on_outer_surface
-      - id: CN-C20-F25
+      - id: CN-C20-F24
         source_clause_quote: 所述引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动。
         feature: 引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动
         structure_terms:
@@ -419,13 +389,13 @@ independent_claims:
   - claim_no: 21
     elements:
       - id: CN-C21-F1
-        source_clause_quote: 一种自行车轮毂，其包括：
-        feature: 要求保护一种自行车轮毂，其包括以下部件
+        source_clause_quote: 一种自行车轮毂，
+        feature: 一种自行车轮毂
         structure_terms:
           - bicycle_hub
       - id: CN-C21-F2
-        source_clause_quote: 轮毂轴，
-        feature: 包括轮毂轴
+        source_clause_quote: 其包括： 轮毂轴，
+        feature: 轮毂包括轮毂轴
         structure_terms:
           - hub_axle
       - id: CN-C21-F3
@@ -435,7 +405,7 @@ independent_claims:
           - hub_axle_defines_rotation_axis
       - id: CN-C21-F4
         source_clause_quote: 轮毂壳，
-        feature: 包括轮毂壳
+        feature: 轮毂壳
         structure_terms:
           - hub_shell
       - id: CN-C21-F5
@@ -445,7 +415,7 @@ independent_claims:
           - hub_shell_rotatable_on_axle_about_axis
       - id: CN-C21-F6
         source_clause_quote: 链轮支撑本体，
-        feature: 包括链轮支撑本体
+        feature: 链轮支撑本体
         structure_terms:
           - sprocket_support_body
       - id: CN-C21-F7
@@ -458,12 +428,9 @@ independent_claims:
         feature: 链轮支撑本体具有外周表面
         structure_terms:
           - driver_body_outer_peripheral_surface
-        term_doubts:
-          - term: driver_body_outer_peripheral_surface
-            problem: “外周面”按所在部位指称链轮支撑本体的表面，引文未限定该表面的形状
       - id: CN-C21-F9
         source_clause_quote: 第一棘轮构件，
-        feature: 包括第一棘轮构件
+        feature: 第一棘轮构件
         structure_terms:
           - first_ratchet_member
       - id: CN-C21-F10
@@ -471,9 +438,6 @@ independent_claims:
         feature: 第一棘轮构件具有至少一个第一棘轮齿
         structure_terms:
           - first_ratchet_tooth
-        term_doubts:
-          - term: first_ratchet_tooth
-            problem: 第一棘轮齿是第一棘轮构件上的齿部结构，引文未限定其齿形
       - id: CN-C21-F11
         source_clause_quote: 所述第一棘轮构件构造成与链轮支撑本体一起旋转；
         feature: 第一棘轮构件构造成与链轮支撑本体一起旋转
@@ -481,50 +445,46 @@ independent_claims:
           - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
       - id: CN-C21-F12
         source_clause_quote: 第二棘轮构件，
-        feature: 包括第二棘轮构件
+        feature: 第二棘轮构件
         structure_terms:
           - second_ratchet_member
       - id: CN-C21-F13
-        source_clause_quote: 所述第二棘轮构件具有
-        feature: 第二棘轮构件具有……
+        source_clause_quote: 所述第二棘轮构件具有与至少一个第一棘轮齿配合的至少一个第二棘轮齿，
+        feature: 第二棘轮构件具有与至少一个第一棘轮齿配合的至少一个第二棘轮齿
         structure_terms:
-          - second_ratchet_member
-      - id: CN-C21-F14
-        source_clause_quote: 与至少一个第一棘轮齿配合的至少一个第二棘轮齿，
-        feature: 至少一个第二棘轮齿与至少一个第一棘轮齿配合
-        structure_terms:
+          - second_ratchet_tooth
           - second_ratchet_tooth_mates_first_ratchet_tooth
-      - id: CN-C21-F15
+      - id: CN-C21-F14
         source_clause_quote: 所述第二棘轮构件构造成与轮毂壳一起旋转；
         feature: 第二棘轮构件构造成与轮毂壳一起旋转
         structure_terms:
           - second_ratchet_member_configured_to_rotate_with_hub_shell
-      - id: CN-C21-F16
+      - id: CN-C21-F15
         source_clause_quote: 和 摩擦构件，
-        feature: 包括摩擦构件
+        feature: 摩擦构件
         structure_terms:
           - friction_element
-      - id: CN-C21-F17
+      - id: CN-C21-F16
         source_clause_quote: 所述摩擦构件构造成与轮毂壳一起旋转，
         feature: 摩擦构件构造成与轮毂壳一起旋转
         structure_terms:
           - friction_element_rotates_with_hub_shell
-      - id: CN-C21-F18
+      - id: CN-C21-F17
         source_clause_quote: 所述摩擦构件在旋转轴线的径向方向上接触第一棘轮构件，
         feature: 摩擦构件在旋转轴线的径向方向上接触第一棘轮构件
         structure_terms:
           - friction_element_radially_contacts_first_ratchet_member
-      - id: CN-C21-F19
+      - id: CN-C21-F18
         source_clause_quote: 在配备有所述自行车轮毂的自行车滑行期间所述摩擦构件提供摩擦力矩以将所述第一棘轮构件相对于所述第二棘轮构件维持在脱离位置，
         feature: 在配备有所述自行车轮毂的自行车滑行期间，摩擦构件提供摩擦力矩，以将第一棘轮构件相对于第二棘轮构件维持在脱离位置
         structure_terms:
           - friction_element_provides_torque_for_disengagement_during_coasting
-      - id: CN-C21-F20
+      - id: CN-C21-F19
         source_clause_quote: 所述链轮支撑本体的外周表面具有引导部分，
         feature: 链轮支撑本体的外周表面具有引导部分
         structure_terms:
           - guide_portion_on_outer_surface
-      - id: CN-C21-F21
+      - id: CN-C21-F20
         source_clause_quote: 所述引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动。
         feature: 引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动
         structure_terms:
@@ -532,13 +492,13 @@ independent_claims:
   - claim_no: 22
     elements:
       - id: CN-C22-F1
-        source_clause_quote: 一种自行车轮毂，其包括：
-        feature: 要求保护一种自行车轮毂，其包括以下部件
+        source_clause_quote: 一种自行车轮毂，
+        feature: 一种自行车轮毂
         structure_terms:
           - bicycle_hub
       - id: CN-C22-F2
-        source_clause_quote: 轮毂轴，
-        feature: 包括轮毂轴
+        source_clause_quote: 其包括： 轮毂轴，
+        feature: 轮毂包括轮毂轴
         structure_terms:
           - hub_axle
       - id: CN-C22-F3
@@ -548,7 +508,7 @@ independent_claims:
           - hub_axle_defines_rotation_axis
       - id: CN-C22-F4
         source_clause_quote: 轮毂壳，
-        feature: 包括轮毂壳
+        feature: 轮毂壳
         structure_terms:
           - hub_shell
       - id: CN-C22-F5
@@ -558,7 +518,7 @@ independent_claims:
           - hub_shell_rotatable_on_axle_about_axis
       - id: CN-C22-F6
         source_clause_quote: 链轮支撑本体，
-        feature: 包括链轮支撑本体
+        feature: 链轮支撑本体
         structure_terms:
           - sprocket_support_body
       - id: CN-C22-F7
@@ -571,12 +531,9 @@ independent_claims:
         feature: 链轮支撑本体具有外周表面
         structure_terms:
           - driver_body_outer_peripheral_surface
-        term_doubts:
-          - term: driver_body_outer_peripheral_surface
-            problem: “外周面”按所在部位指称链轮支撑本体的表面，引文未限定该表面的形状
       - id: CN-C22-F9
         source_clause_quote: 第一棘轮构件，
-        feature: 包括第一棘轮构件
+        feature: 第一棘轮构件
         structure_terms:
           - first_ratchet_member
       - id: CN-C22-F10
@@ -584,9 +541,6 @@ independent_claims:
         feature: 第一棘轮构件具有至少一个第一棘轮齿
         structure_terms:
           - first_ratchet_tooth
-        term_doubts:
-          - term: first_ratchet_tooth
-            problem: 第一棘轮齿是第一棘轮构件上的齿部结构，引文未限定其齿形
       - id: CN-C22-F11
         source_clause_quote: 所述第一棘轮构件构造成与链轮支撑本体一起旋转；
         feature: 第一棘轮构件构造成与链轮支撑本体一起旋转
@@ -594,95 +548,81 @@ independent_claims:
           - first_ratchet_member_configured_to_rotate_with_sprocket_support_body
       - id: CN-C22-F12
         source_clause_quote: 第二棘轮构件，
-        feature: 包括第二棘轮构件
+        feature: 第二棘轮构件
         structure_terms:
           - second_ratchet_member
       - id: CN-C22-F13
-        source_clause_quote: 所述第二棘轮构件具有
-        feature: 第二棘轮构件具有……
+        source_clause_quote: 所述第二棘轮构件具有与至少一个第一棘轮齿配合的至少一个第二棘轮齿，
+        feature: 第二棘轮构件具有与至少一个第一棘轮齿配合的至少一个第二棘轮齿
         structure_terms:
-          - second_ratchet_member
-      - id: CN-C22-F14
-        source_clause_quote: 与至少一个第一棘轮齿配合的至少一个第二棘轮齿，
-        feature: 至少一个第二棘轮齿与至少一个第一棘轮齿配合
-        structure_terms:
+          - second_ratchet_tooth
           - second_ratchet_tooth_mates_first_ratchet_tooth
-      - id: CN-C22-F15
+      - id: CN-C22-F14
         source_clause_quote: 所述第二棘轮构件构造成与轮毂壳一起旋转；
         feature: 第二棘轮构件构造成与轮毂壳一起旋转
         structure_terms:
           - second_ratchet_member_configured_to_rotate_with_hub_shell
-      - id: CN-C22-F16
+      - id: CN-C22-F15
         source_clause_quote: 摩擦构件，
-        feature: 包括摩擦构件
+        feature: 摩擦构件
         structure_terms:
           - friction_element
-      - id: CN-C22-F17
+      - id: CN-C22-F16
         source_clause_quote: 所述摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转，
         feature: 摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转
         structure_terms:
           - friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
-      - id: CN-C22-F18
-        source_clause_quote: 所述摩擦构件接触
-        feature: 摩擦构件接触……
+      - id: CN-C22-F17
+        source_clause_quote: 所述摩擦构件接触设置在被接触构件上的摩擦表面，
+        feature: 摩擦构件接触设置在被接触构件上的摩擦表面
         structure_terms:
-          - friction_element
-          - friction_element_contacts_object
-      - id: CN-C22-F19
-        source_clause_quote: 设置在被接触构件上的摩擦表面，
-        feature: 摩擦表面设置在被接触构件上
-        structure_terms:
+          - friction_element_contacts_friction_surface
           - friction_surface_on_contacted_element
-      - id: CN-C22-F20
+      - id: CN-C22-F18
         source_clause_quote: 所述被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转，
         feature: 被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转
         structure_terms:
           - contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
-      - id: CN-C22-F21
+      - id: CN-C22-F19
         source_clause_quote: 在配备有所述自行车轮毂的自行车滑行期间所述摩擦构件提供摩擦力矩以将所述第一棘轮构件相对于所述第二棘轮构件维持在脱离位置，
         feature: 在配备有所述自行车轮毂的自行车滑行期间，摩擦构件提供摩擦力矩，以将第一棘轮构件相对于第二棘轮构件维持在脱离位置
         structure_terms:
           - friction_element_provides_torque_for_disengagement_during_coasting
-      - id: CN-C22-F22
+      - id: CN-C22-F20
         source_clause_quote: 和 附加的摩擦构件，
-        feature: 包括附加的摩擦构件
+        feature: 附加的摩擦构件
         structure_terms:
           - additional_friction_element
-      - id: CN-C22-F23
+      - id: CN-C22-F21
         source_clause_quote: 所述附加的摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转，
         feature: 附加的摩擦构件构造成与轮毂壳和第一棘轮构件中的一者一起旋转
         structure_terms:
           - additional_friction_element_rotates_with_one_of_hub_shell_and_first_ratchet_member
-      - id: CN-C22-F24
-        source_clause_quote: 所述附加的摩擦构件接触
-        feature: 附加的摩擦构件接触……
+      - id: CN-C22-F22
+        source_clause_quote: 所述附加的摩擦构件接触设置在附加的被接触构件上的附加的摩擦表面，
+        feature: 附加的摩擦构件接触设置在附加的被接触构件上的附加的摩擦表面
         structure_terms:
-          - additional_friction_element
-          - additional_friction_element_contacts_object
-      - id: CN-C22-F25
-        source_clause_quote: 设置在附加的被接触构件上的附加的摩擦表面，
-        feature: 附加的摩擦表面设置在附加的被接触构件上
-        structure_terms:
+          - additional_friction_element_contacts_additional_friction_surface
           - additional_friction_surface_on_additional_contacted_element
-      - id: CN-C22-F26
+      - id: CN-C22-F23
         source_clause_quote: 所述附加的被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转，
         feature: 附加的被接触构件构造成与轮毂壳和第一棘轮构件中的另一者一起旋转
         structure_terms:
           - additional_contacted_element_rotates_with_other_of_hub_shell_and_first_ratchet_member
-      - id: CN-C22-F27
+      - id: CN-C22-F24
         source_clause_quote: 所述附加的摩擦表面不同于所述摩擦表面，
         feature: 附加的摩擦表面不同于所述摩擦表面
         structure_terms:
           - additional_friction_surface_differs_from_friction_surface
         term_doubts:
           - term: additional_friction_surface_differs_from_friction_surface
-            problem: 引文仅要求两者不是同一摩擦表面，未限定二者的相对位置，因此类型不应标为位置
-      - id: CN-C22-F28
+            problem: 引文仅限定两者不是同一摩擦表面，未限定两者的相对位置，标为“位置”不符
+      - id: CN-C22-F25
         source_clause_quote: 所述链轮支撑本体的外周表面具有引导部分，
         feature: 链轮支撑本体的外周表面具有引导部分
         structure_terms:
           - guide_portion_on_outer_surface
-      - id: CN-C22-F29
+      - id: CN-C22-F26
         source_clause_quote: 所述引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动。
         feature: 引导部分构造成在滑行时使第一棘轮构件和第二棘轮构件在旋转轴线的轴向方向上相对于彼此相对地移动
         structure_terms:
