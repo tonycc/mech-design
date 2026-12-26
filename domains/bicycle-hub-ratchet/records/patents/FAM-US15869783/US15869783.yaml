@@ -33,9 +33,7 @@ independent_claim_numbers:
   - 21
   - 22
 cross_reference_claim_numbers: []
-to_confirm_claim_numbers:
-  - 3
-  - 4
+to_confirm_claim_numbers: []
 independent_claims:
   - claim_no: 1
     elements:
@@ -553,3 +551,14 @@ independent_claims:
         feature: 被配置为在滑行期间沿旋转轴线的轴向方向使第一棘轮构件与第二棘轮构件相互远离地相对移动
         structure_terms:
           - guide_moves_ratchets_relative_axially_during_coasting
+confirmed_claim_kinds:
+  - claim_no: 3
+    kind: dependent
+    hash: 669d465de3bb
+    confirmed_by: 平台负责人
+    confirmed_on: 2026-12-26
+  - claim_no: 4
+    kind: dependent
+    hash: 669d465de3bb
+    confirmed_by: 平台负责人
+    confirmed_on: 2026-12-26
