@@ -20,7 +20,7 @@ import { auditConclusion, reclaim, toDraft, toRecord } from './ingest/document-a
 import { locate, type Passage } from './ingest/document-pages.ts';
 import { editKnowledgeFile, type KnowledgeEdit, nextRecordId } from './ingest/manual-knowledge.ts';
 import { type DocumentOptions, metricUnits, reasonsOf } from './ingest/process-document.ts';
-import { ATTEMPTS, findRepeats, keyOf, type Known, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './ingest/split-document.ts';
+import { ATTEMPTS, findRepeats, keyOf, type Known, pairsOf, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './ingest/split-document.ts';
 import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
 import { sourceState, sourceText } from './source-basis.ts';
 import type { Ask } from './split-claims.ts';
@@ -399,7 +399,6 @@ function groupsOf(rows: Extracted[], text: string): Group[] {
   return groups;
 }
 
-const pairsOf = (s: string) => { const t = s.replace(/[\s\p{P}]/gu, ''); return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2))); };
 /** 同类里说法最接近的已有设计知识 */
 function similar({ library, domain, family }: Source, rows: Extracted[]): Known['list'] {
   const own = new Set(rows.map((r) => r.published));

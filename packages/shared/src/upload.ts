@@ -21,6 +21,10 @@ export const isDocumentKind = (kind: UploadKind): kind is DocumentKind => (DOCUM
 export const PAGE_STATES = ['to_extract', 'ready', 'to_scan', 'unclear', 'blank', 'failed'] as const;
 export type PageState = (typeof PAGE_STATES)[number];
 
+/** 已经处理过的文件再处理哪些：没有处理的页；识别不清的页；全部，即识别不清和没有处理的页再试，并整份重新拆解。还没有处理完的接着做，不看这一项 */
+export const UploadProcess = z.strictObject({ redo: z.enum(['failed', 'unclear', 'all']).default('failed') });
+export type UploadProcess = z.infer<typeof UploadProcess>;
+
 /** 连着三个以上的写成“2–5” */
 export function pageRanges(list: number[]): string {
   const runs: number[][] = [];

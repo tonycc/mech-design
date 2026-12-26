@@ -1,0 +1,357 @@
+// 重新处理已处理的文档：换了更好的模型后，人决定过的不丢、不重复，没有人动过的换成新的
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
+import type { UploadProcess } from '@mech-design/shared';
+import { approveKnowledge, correctKnowledge, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
+import { Copy } from '../library.ts';
+import { sampleApps, Site } from '../patent-site.ts';
+import { buildTestPdf, scanned } from '../pdf.ts';
+
+const admin = connect();
+const name = `mech_test_${randomBytes(4).toString('hex')}`;
+const url = new URL(process.env.DATABASE_URL!);
+url.pathname = `/${name}`;
+let db: Db;
+let close: () => Promise<void>;
+let copy: Copy;
+let model: DocumentModel;
+
+beforeAll(async () => {
+  await admin.db.execute(sql`create database ${sql.identifier(name)}`);
+  ({ db, close } = connect(url.href));
+  await migrateAll(db, { withoutSearch: !(await hasPgroonga(admin.db)), collection: true });
+});
+afterAll(async () => {
+  await close?.();
+  await admin.db.execute(sql`drop database if exists ${sql.identifier(name)}`);
+  await admin.close();
+});
+beforeEach(async () => {
+  await db.execute(sql`truncate error_reports, domain_overrides, document_pages, document_conclusions, review_items, uploaded_files, record_changes, releases, ingest_jobs, job_logs, model_settings, model_steps restart identity cascade`);
+  copy = new Copy();
+  model = new DocumentModel();
+  await importLibrary(db, readLibrary(copy.root));
+  const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
+  await db.insert(c.modelSteps).values((['scan', 'conclusions', 'knowledge_review', 'terms'] as const).map((step) => ({ step, modelId: row!.id })));
+});
+afterEach(() => copy.disposeFresh());
+
+const by = { by: '示例', on: '2026-12-25' };
+const options = (more: Partial<JobOptions> = {}): JobOptions => ({ db, root: copy.root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } }, ...more });
+const act = () => reviewer({ db, root: copy.root, runsJobs: true });
+const page = (...lines: string[]) => [...lines, ...Array.from({ length: 5 }, (_, i) => `Plain remark ${'abcde'[i]} about the demo hinge, without anything to extract.`)].join('\n');
+const file = (refId: string) => copy.path(`domains/demo-hinge/records/knowledge/${refId}.yaml`);
+const published = (refId: string): any[] => (existsSync(file(refId)) ? parse(readFileSync(file(refId), 'utf8')).knowledge ?? [] : []);
+const said = (refId: string) => published(refId).map((r) => r.statement);
+const held = () => db.select().from(c.reviewItems).orderBy(c.reviewItems.id);
+const rows = () => db.select().from(c.documentConclusions).orderBy(c.documentConclusions.id);
+const logs = async () => (await db.select().from(c.jobLogs)).map((l) => l.message).join('\n');
+const inPortal = async () => (await db.select({ id: schema.designKnowledge.recordId, statement: schema.designKnowledge.statement }).from(schema.designKnowledge)).map((r) => r.statement);
+
+/** 上传并处理好 */
+async function processed(...pages: Parameters<typeof buildTestPdf>[0]) {
+  const { jobId, upload } = await uploadFile({ db, root: copy.root, runsJobs: true }, { domain: 'demo-hinge', kind: 'handbook', fileName: 'guide.pdf', contentBase64: buildTestPdf(pages).toString('base64'), title: '示例铰链手册', authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1]);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  return { id: upload.id, refId: upload.refId!, jobId: jobId! };
+}
+/** 换了模型：同一件事换一种说法，复核时认得出 */
+const nameOf = (text: string) => /\w+/.exec(text)![0];
+function reword(more: (said: Said) => Said = (x) => x) {
+  model.spoil = (x) => more({ ...x, statement: String(x.statement).replace('的限值为', '不宜超过') });
+  model.same = (x, known) => known.find((k) => nameOf(k.statement) === nameOf(x.结论))?.id;
+}
+async function again(id: number, redo: UploadProcess['redo'] = 'all') {
+  const before = model.asked.length;
+  await processUpload(db, id, redo);
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  return model.asked.slice(before);
+}
+/** 机理可以直接标为已核对，设计基线须审定 */
+const asMechanism = (x: Said): Said => ({ ...x, kind: 'mechanism' });
+
+describe('重新识别', () => {
+  it('只识别不清的页再识别、再拆，其余的页不花钱，已有的结论不变', async () => {
+    model.scans = [{ text: 'Wear limit is 0.2 mm' }, { text: 'Gap limit is 0.9 mm', clear: false, problem: '被遮住' }];
+    const picture = await scanned(page('x'));
+    const { id, refId } = await processed(picture, page('Load limit is 35 N'), picture);
+    const first = published(refId);
+    expect(first).toHaveLength(2);
+    model.scans = [{ text: 'Gap limit is 0.9 mm' }];
+    const asked = await again(id, 'unclear');
+    expect(asked.map((a) => a.step)).toEqual(['scan', 'conclusions', 'knowledge_review', 'terms']);
+    expect(asked[1]!.prompt.split('要提炼的内容：')[1]!.split('后一页的开头')[0]).not.toMatch(/Wear|Load/);
+    expect(published(refId).slice(0, 2)).toEqual(first);
+    expect(published(refId)[2]).toMatchObject({ value: 0.9, sources: [`${refId}#第 3 页`] });
+    await expect(processUpload(db, id, 'unclear')).rejects.toThrow('已经处理过');
+  }, 60_000);
+
+  it('仍识别不清的照旧列出，结论不变', async () => {
+    model.scans = [{ text: '', clear: false, problem: '被遮住' }];
+    const { id, refId, jobId } = await processed(page('Load limit is 35 N'), await scanned(page('x')));
+    const first = readFileSync(file(refId), 'utf8');
+    model.scans = [{ text: '', clear: false, problem: '还是看不清' }];
+    expect((await again(id, 'unclear')).map((a) => a.step)).toEqual(['scan']);
+    expect((await getJob(db, jobId))!.document!.unclear).toEqual([{ no: 2, problem: '还是看不清' }]);
+    expect(readFileSync(file(refId), 'utf8')).toBe(first);
+  }, 60_000);
+});
+
+describe('重新拆解', () => {
+  it('结果相同的一个字也不改，也不再复核', async () => {
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm', 'Load limit is 35 N'));
+    const before = [readFileSync(file(refId), 'utf8'), await rows(), await held()];
+    expect((await again(id)).map((a) => a.step)).toEqual(['conclusions']);
+    expect([readFileSync(file(refId), 'utf8'), await rows(), await held()]).toEqual(before);
+  });
+
+  it('没有人动过的换成新的，编号不变、不多出一条；新拆出的另加；没有再拆出的保留', async () => {
+    model.spoil = (x) => (String(x.statement).startsWith('Extra') ? [] : x);
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm', 'Load limit is 35 N', 'Extra limit is 7 N'));
+    const first = published(refId);
+    expect(first).toHaveLength(2);
+    reword();
+    const spoil = model.spoil!;
+    model.spoil = (x, n) => (String(x.statement).startsWith('Load') ? [] : spoil(x, n));
+    await again(id);
+    expect(published(refId)).toMatchObject([{ record_id: first[0].record_id, statement: 'Wear 不宜超过 0.2 mm', reviewed_by: null }, first[1], { statement: 'Extra 不宜超过 7 N' }]);
+    expect((await rows()).map((r) => [r.recordId, r.settled, r.sameAs])).toEqual(expect.arrayContaining(published(refId).map((r) => [r.record_id, true, null])));
+    expect(await rows()).toHaveLength(3);
+    expect(await inPortal()).toContain('Wear 不宜超过 0.2 mm');
+    expect(await inPortal()).not.toContain('Wear 的限值为 0.2 mm');
+    expect(await held()).toEqual([]);
+  });
+
+  it('失效模式没有审定的也换成新的', async () => {
+    const slot = readLibrary(copy.root).vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
+    const failure = (x: Said): Said => ({ ...x, kind: 'failure_mode', slots: [slot], required_measure: '更换销轴', measure_quote: x.quotes });
+    model.spoil = failure;
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    reword(failure);
+    await again(id);
+    expect(published(refId)).toMatchObject([{ kind: 'failure_mode', statement: 'Wear 不宜超过 0.2 mm', severity: null }]);
+  });
+
+  it('已核对、已审定、更正过、待发布更正、待处理里改好收录、停用和直接改过文件的都保持原样，也不重复', async () => {
+    model.spoil = (x) => (/^(Checked|Edited)/.test(String(x.statement)) ? asMechanism(x) : x);
+    const { id, refId } = await processed(page('Checked limit is 1 mm', 'Approved limit is 2 mm', 'Corrected limit is 3 mm', 'Pending limit is 4 mm', 'Edited limit is 5', 'Disabled limit is 6 mm', 'Touched limit is 7 mm', 'Free limit is 8 mm'));
+    const idOf = (x: string) => published(refId).find((r) => r.statement.startsWith(x)).record_id as string;
+    const versionOf = (x: string) => { const library = readLibrary(copy.root); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === x)!.record); };
+    const correct = async (x: string) => {
+      const target = idOf(x);
+      await createReport(db, { targetId: target, description: '示例' } as Parameters<typeof createReport>[1], by);
+      const report = (await db.select().from(schema.errorReports)).find((r) => r.targetId === target)!;
+      const [row] = await db.select().from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, target));
+      await correctKnowledge({ db, root: copy.root }, report.id, { statement: `${row!.statement}（示例更正）`, conditions: row!.conditions, note: '已核实', contentHash: row!.contentHash }, by);
+    };
+    await act().markKnowledgeReviewed(idOf('Checked'), versionOf(idOf('Checked')), by);
+    await approveKnowledge({ db, root: copy.root }, idOf('Approved'), { version: versionOf(idOf('Approved')) }, by);
+    await correct('Corrected');
+    await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
+    await correct('Pending');
+    const [item] = (await listReview(db)).conclusions;
+    await act().editConclusion(item!.id, { version: item!.version, statement: 'Edited 改成 5 mm', conditions: '示例', metric: 'Edited限值', value: 5, unit: 'mm', sources: [`${refId}#第 1 页`], requiredMeasure: undefined }, by);
+    await db.insert(schema.domainOverrides).values({ kind: 'knowledge_disabled', targetId: idOf('Disabled'), domainId: 'demo-hinge', setBy: by.by, setOn: by.on });
+    writeFileSync(file(refId), readFileSync(file(refId), 'utf8').replace('Touched 的限值为 7 mm', 'Touched 限为 7 mm'));
+    const manual = readFileSync(copy.path('domains/demo-hinge/records/knowledge/manual.yaml'), 'utf8');
+    const kept = published(refId).slice(0, -1);
+    const free = published(refId).at(-1);
+
+    // 单位也补上了，这次每条都能通过
+    reword((x) => (/^Edited/.test(String(x.statement)) ? { ...asMechanism(x), statement: 'Edited 说的是同一件事', value: null, metric: null } : x));
+    await again(id);
+    expect(published(refId)).toEqual([...kept, { ...free, statement: 'Free 不宜超过 8 mm' }]);
+    expect(readFileSync(copy.path('domains/demo-hinge/records/knowledge/manual.yaml'), 'utf8')).toBe(manual);
+    expect((await held()).filter((h) => !h.action)).toEqual([]);
+    expect((await listChanges(db)).changes).toHaveLength(1);
+    expect(await logs()).toContain('7 条与以前的说的是同一件事');
+  }, 60_000);
+
+  it('不收录的和从记录里删掉的不再出现，编号也不再给别人用', async () => {
+    model.spoil = (x) => (String(x.statement).startsWith('Dropped') ? { ...x, unit: '' } : x);
+    const { id, refId } = await processed(page('Dropped limit is 1 mm', 'Kept limit is 2 mm', 'Deleted limit is 3 mm'));
+    const [item] = (await listReview(db)).conclusions;
+    await act().dropConclusion(item!.id, item!.version, by);
+    const last = published(refId).at(-1).record_id;
+    const text = readFileSync(file(refId), 'utf8');
+    writeFileSync(file(refId), text.slice(0, text.lastIndexOf('  - record_id')));
+    await importLibrary(db, readLibrary(copy.root));
+    expect(said(refId)).toEqual(['Kept 的限值为 2 mm']);
+    expect(await reservedRecordIds(db)).toContain(last);
+    reword();
+    await again(id);
+    expect(said(refId)).toEqual(['Kept 不宜超过 2 mm']);
+    expect((await held()).filter((h) => !h.action)).toEqual([]);
+    // 仍通不过检查的，也不再列
+    model.spoil = (x) => (String(x.statement).startsWith('Dropped') ? { ...x, statement: 'Dropped 另一种说法 1', unit: '' } : x);
+    await again(id);
+    expect((await held()).filter((h) => !h.action)).toEqual([]);
+  });
+
+  it('等在待处理里的：这次通过的发布并关闭那一条，仍不通过的换成新的内容，不另列', async () => {
+    model.spoil = (x) => ({ ...x, quotes: [{ page: 1, text: x.quotes![0]!.text }], ...(/^(Good|Bad)/.test(String(x.statement)) ? { unit: '' } : {}) });
+    const { id, refId } = await processed(page('Good limit is 1 mm', 'Bad limit is 2 mm'));
+    const before = await held();
+    expect(before).toHaveLength(2);
+    reword((x) => (String(x.statement).startsWith('Bad') ? { ...x, unit: '' } : x));
+    await again(id);
+    expect(said(refId)).toEqual(['Good 不宜超过 1 mm']);
+    expect(await held()).toMatchObject([{ id: before[1]!.id, title: 'Bad 不宜超过 2 mm', action: null }]);
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it('说的是同一件事而数值不同：不自动换，进入待处理；不收录后保持原样，下次不再列', async () => {
+    const line = 'Wear limit is 0.2 mm or 0.3 mm';
+    model.spoil = (x) => ({ ...x, quotes: [{ page: 1, text: line }] });
+    const { id, refId } = await processed(page(line));
+    const first = published(refId);
+    reword((x) => ({ ...x, statement: 'Wear 不宜超过 0.3 mm', value: 0.3, quotes: [{ page: 1, text: line }] }));
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    const [item] = (await listReview(db)).conclusions;
+    expect(item).toMatchObject({ reason: expect.stringContaining('数值不同'), draft: { replaces: first[0].record_id } });
+    // 等着决定时再处理，不另列一条
+    await again(id);
+    expect((await listReview(db)).conclusions).toHaveLength(1);
+    await act().dropConclusion(item!.id, item!.version, by);
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    expect((await listReview(db)).conclusions).toEqual([]);
+  });
+
+  it('同一处原文、数值相同，复核又没有说是同一件事的：进入待处理，不自动重复发布', async () => {
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const first = published(refId);
+    reword();
+    model.same = () => undefined;
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    expect(await held()).toMatchObject([{ reason: expect.stringContaining(`可能与 ${first[0].record_id} 重复`) }]);
+  });
+
+  it('重拆没有通过的，原来发布的保留，不进待处理', async () => {
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const first = published(refId);
+    reword((x) => ({ ...x, unit: '' }));
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    expect(await held()).toEqual([]);
+    expect(await logs()).toContain('保留原来的');
+  });
+});
+
+describe('同一句话得出几条', () => {
+  const plain = (x: Said, statement: string): Said => ({ ...x, kind: 'mechanism', statement, value: null, metric: null, unit: null });
+  /** 编号按开头的字母认 */
+  const byLetter: DocumentModel['same'] = (x, known) => known.find((k) => k.statement[0] === x.结论[0])?.id;
+
+  it('逐条对应；核对过的不变，没有人动过的一条分成几条时，编号给第一条', async () => {
+    model.spoil = (x) => [plain(x, 'A 使磨损加快'), plain(x, 'B 使噪声变大')];
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const [a, b] = published(refId);
+    const library = readLibrary(copy.root);
+    await act().markKnowledgeReviewed(a.record_id, knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === a.record_id)!.record), by);
+    const kept = published(refId)[0];
+    model.spoil = (x) => [plain(x, 'A 会让磨损更快'), plain(x, 'B 会让噪声更大'), plain(x, 'B 还会让振动更大')];
+    model.same = byLetter;
+    await again(id);
+    expect(published(refId)).toMatchObject([kept, { record_id: b.record_id, statement: 'B 会让噪声更大' }, { statement: 'B 还会让振动更大' }]);
+    expect(published(refId)).toHaveLength(3);
+  });
+
+  it('没有通过检查的新结论与已有的不是一回事时，照常进入待处理', async () => {
+    model.spoil = (x) => plain(x, 'A 使磨损加快');
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    model.spoil = (x) => [plain(x, 'A 使磨损加快'), { ...x, unit: '' }];
+    await again(id);
+    expect(said(refId)).toEqual(['A 使磨损加快']);
+    expect(await held()).toMatchObject([{ title: 'Wear 的限值为 0.2 mm' }]);
+  });
+});
+
+describe('中断与重复点击', () => {
+  const pages = Array.from({ length: 6 }, (_, i) => page(`Item${i + 1} limit is ${i + 1} mm`));
+  it('模型中途连不上：原来的照常可用、只列原来的；重试接着做，已拆的不重拆', async () => {
+    const { id, refId } = await processed(...pages);
+    const before = [readFileSync(file(refId), 'utf8'), (await inPortal()).sort()];
+    reword();
+    model.special = (step, prompt) => (step === 'conclusions' && !prompt.includes('page 写 1】') ? failWith(401) : undefined);
+    const { jobId } = (await processUpload(db, id, 'all'))!;
+    expect(await runNext(options())).toMatchObject({ state: 'failed' });
+    expect([readFileSync(file(refId), 'utf8'), (await inPortal()).sort()]).toEqual(before);
+    const shown = (await getJob(db, jobId))!.document!;
+    expect([shown.processed, shown.split, shown.conclusions.length]).toEqual([false, 4, 6]);
+    expect(await rows()).toHaveLength(10);
+    // 没有做完时再点，接着做，不从头来
+    expect(await processUpload(db, id, 'all')).toEqual({ jobId });
+    expect((await getJob(db, jobId))!.document!.split).toBe(4);
+    model.special = undefined;
+    const asked = model.asked.length;
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect(model.asked.slice(asked).filter((a) => a.step === 'conclusions')).toHaveLength(1);
+    expect(said(refId)).toEqual(Array.from({ length: 6 }, (_, i) => `Item${i + 1} 不宜超过 ${i + 1} mm`));
+  }, 60_000);
+
+  it('写入时等不到锁或数据库出错：什么都不变，重试直接发布', async () => {
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const before = readFileSync(file(refId), 'utf8');
+    reword();
+    const { jobId } = (await processUpload(db, id, 'all'))!;
+    let free!: () => void;
+    let holding: Promise<void> | undefined;
+    model.special = async (step) => {
+      if (step === 'terms') await new Promise<void>((taken) => { holding = withFetchLock(db, () => { taken(); return new Promise<void>((r) => { free = r; }); }); });
+      return undefined;
+    };
+    await expect(runNext(options({ waitMs: 500 }))).rejects.toThrow(BusyError);
+    free();
+    await holding;
+    model.special = undefined;
+    expect(readFileSync(file(refId), 'utf8')).toBe(before);
+    const asked = model.asked.length;
+    await db.execute(sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`);
+    await db.execute(sql`create trigger refuse before insert or update or delete on design_knowledge for each row execute function refuse()`);
+    try {
+      expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('记录已还原') });
+    } finally {
+      await db.execute(sql`drop trigger refuse on design_knowledge`);
+      await db.execute(sql`drop function refuse()`);
+    }
+    expect(readFileSync(file(refId), 'utf8')).toBe(before);
+    expect((await rows()).filter((r) => r.settled)).toHaveLength(1);
+    await retryJob(db, jobId);
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect(said(refId)).toEqual(['Wear 不宜超过 0.2 mm']);
+    expect(await rows()).toHaveLength(1);
+    expect(model.asked.length).toBe(asked);
+  }, 60_000);
+
+  it('重拆时有一页始终不行：原来的结论保留，以后单独重试也不重复', async () => {
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'), page('Load limit is 35 N'));
+    reword();
+    model.special = (step, prompt) => (step === 'conclusions' && prompt.split('要提炼的内容')[1]!.split('后一页的开头')[0]!.includes('Load limit') ? reply({ nothing: 1 }) : undefined);
+    await again(id);
+    expect(said(refId)).toEqual(['Wear 不宜超过 0.2 mm', 'Load 的限值为 35 N']);
+    model.special = undefined;
+    await again(id, 'failed');
+    expect(said(refId)).toEqual(['Wear 不宜超过 0.2 mm', 'Load 不宜超过 35 N']);
+    expect(await held()).toEqual([]);
+  });
+
+  it('重复点击只有一个任务；任务正在结束时拒绝，不留下没有人做的文件', async () => {
+    const { id, jobId } = await processed(page('Wear limit is 0.2 mm'));
+    const clicks = await Promise.all([processUpload(db, id, 'all'), processUpload(db, id, 'all')]);
+    clicks.push(await processUpload(db, id, 'unclear'));
+    expect(new Set(clicks.map((x) => x!.jobId)).size).toBe(1);
+    expect(await db.$count(c.ingestJobs, eq(c.ingestJobs.state, 'queued'))).toBe(1);
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect(await runNext(options())).toBeUndefined();
+    await db.update(c.ingestJobs).set({ state: 'running' }).where(eq(c.ingestJobs.id, jobId));
+    await expect(processUpload(db, id, 'all')).rejects.toThrow('正在结束');
+    expect((await db.select().from(c.uploadedFiles))[0]!.processedAt).not.toBeNull();
+  });
+});

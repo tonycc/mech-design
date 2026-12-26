@@ -37,11 +37,17 @@ export interface KnowledgeEdit { where: string; recordId: string; /** ä¸º null æ
 export function editKnowledgeFile(source: string, edits: Omit<KnowledgeEdit, 'where'>[]): string | null {
   const doc = parseDocument(source);
   const list = doc.get('knowledge') as YAMLSeq;
+  const ids = (doc.toJS() as KnowledgeFile).knowledge.map((k) => k.record_id);
   for (const { recordId, record } of edits) {
-    const index = (doc.toJS() as KnowledgeFile).knowledge.findIndex((k) => k.record_id === recordId);
-    if (record && index < 0) list.add(doc.createNode(record));
-    else if (record) list.items[index] = doc.createNode(record);
-    else list.delete(index);
+    const index = ids.indexOf(recordId);
+    if (record && index < 0) {
+      list.add(doc.createNode(record));
+      ids.push(recordId);
+    } else if (record) list.items[index] = doc.createNode(record);
+    else {
+      list.delete(index);
+      ids.splice(index, 1);
+    }
   }
   const empty = !list.items.length && !(doc.toJS() as Partial<KnowledgeFile>).references?.length;
   return empty ? null : doc.toString({ lineWidth: 0, flowCollectionPadding: false });

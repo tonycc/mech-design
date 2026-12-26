@@ -111,6 +111,12 @@ const REVIEW = `你复核从论文、标准或手册里提炼的单条结论，�
 规则：
 ${rules(...REVIEW_RULES)}
 ${NOT_ORDERS}`;
+/** 重新处理的，另对照以前的结论 */
+const REVIEW_AGAIN = `你复核从论文、标准或手册里提炼的单条结论，判断所引的原文是否支持它。只输出一个 JSON 对象，不要别的文字。
+格式：{"reviews":[{"id":"…","supported":true,"problem":"","same_as":""}]}
+规则：
+${rules(...REVIEW_RULES, SAME_AS)}
+${NOT_ORDERS}`;
 const SplitAnswer = z.object({ language: z.string().regex(/^[a-z]{2}$/).nullish().catch(undefined), conclusions: z.array(z.unknown()) });
 const ReviewAnswer = z.object({ reviews: z.array(z.unknown()) });
 const OneReview = z.object({ id: z.string().trim(), supported: z.boolean(), problem: z.string().trim().nullish(), same_as: z.string().trim().nullish() });
@@ -279,8 +285,8 @@ export async function reviewConclusions(ask: Ask, pages: Passage[], ctx: SplitCo
   }));
   const context = ctx.patent
     ? `专利：${ctx.title}\n\n所在段的原文：\n${pages.map((p) => p.text).join('\n……\n')}${knownText(known)}`
-    : `资料：${ctx.title}\n\n所在页的原文：\n${pages.map((p) => `【${say(p.no)}】\n${p.text}`).join('\n\n')}`;
-  return judge(ask, ctx.patent ? REVIEW_PATENT : REVIEW, context, shown, known);
+    : `资料：${ctx.title}\n\n所在页的原文：\n${pages.map((p) => `【${say(p.no)}】\n${p.text}`).join('\n\n')}${known.list.length ? knownText(known) : ''}`;
+  return judge(ask, ctx.patent ? REVIEW_PATENT : known.list.length ? REVIEW_AGAIN : REVIEW, context, shown, known);
 }
 
 const plain = (s: string) => s.replace(/[\s，。；、,;]/g, '');
@@ -299,6 +305,14 @@ function dropRepeats<T extends Checked>(list: T[]): T[] {
   });
 }
 
+/** 相连的两个字，用来比较用字有多接近 */
+export const pairsOf = (s: string) => { const t = s.replace(/[\s\p{P}]/gu, ''); return new Set(Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2))); };
+const solid = (s: string) => s.replace(/\s/g, '');
+/** 有一段引文出自同一处原文 */
+export const samePlace = (a: Pick<Checked, 'quotes'>, b: Pick<Checked, 'quotes'>) => a.quotes.some((q) => q.page && !q.measure && b.quotes.some((o) => !o.measure && o.page === q.page && (solid(o.text).includes(solid(q.text)) || solid(q.text).includes(solid(o.text)))));
+/** 数值和结论里写到的数量，都相同才相等 */
+export const numbersOf = ({ record: r }: Pick<Checked, 'record'>) => JSON.stringify([r.value ?? null, r.unit ?? null, measures(r.statement, { own: true }).map((m) => `${m.value} ${m.unit}`).sort()]);
+
 interface Stored { id: number; batch: number; record: Checked['record']; quotes: Checked['quotes']; reason: string | null; settled: boolean }
 /**
  * 前后两批都给出了的。说法、条件、指标和数值都相同才算重复，丢掉后一条；已经发布的和通过核对的优先留下。
@@ -309,16 +323,13 @@ export function findRepeats(rows: Stored[]): { drop: number[]; doubtful: Map<num
   const kept: Stored[] = [];
   const drop: number[] = [];
   const doubtful = new Map<number, string>();
-  const solid = (s: string) => s.replace(/\s/g, '');
-  const overlap = (a: Stored, b: Stored) => a.quotes.some((q) => q.page && !q.measure && b.quotes.some((o) => !o.measure && o.page === q.page && (solid(o.text).includes(solid(q.text)) || solid(q.text).includes(solid(o.text)))));
-  const numbers = ({ record: r }: Stored) => JSON.stringify([r.value ?? null, r.unit ?? null, measures(r.statement, { own: true }).map((m) => `${m.value} ${m.unit}`).sort()]);
   for (const row of order) {
     const twin = row.record.statement && kept.find((k) => keyOf(k) === keyOf(row) && (!k.reason || JSON.stringify(k.quotes) === JSON.stringify(row.quotes)));
     if (twin && !row.settled) {
       drop.push(row.id);
       continue;
     }
-    const like = !row.reason && !row.settled && kept.find((k) => !k.reason && k.batch !== row.batch && k.record.kind === row.record.kind && overlap(k, row) && numbers(k) === numbers(row));
+    const like = !row.reason && !row.settled && kept.find((k) => !k.reason && k.batch !== row.batch && k.record.kind === row.record.kind && samePlace(k, row) && numbersOf(k) === numbersOf(row));
     if (like) doubtful.set(row.id, `可能与另一条结论重复，出自同一处原文：${like.record.statement}`);
     kept.push(row);
   }
