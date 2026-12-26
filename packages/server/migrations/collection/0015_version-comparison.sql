@@ -1,0 +1,1 @@
+ALTER TABLE "extracted_conclusions" ADD COLUMN "versions" jsonb;

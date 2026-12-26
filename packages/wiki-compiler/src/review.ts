@@ -177,6 +177,13 @@ function tracked(sources: string[], quotes: KnowledgeRecord['source_quotes'], ba
   return { source_quotes: left, source_basis: { ...(Object.keys(texts).length ? { texts } : {}), ...(basis.comparison ? { comparison: basis.comparison } : {}) } };
 }
 
+/** 来源改成同族另一国的，引文换成那一国的原文 */
+function withVersions({ record: { source_quotes: quotes = [], source_basis: basis }, versions = [] }: ConclusionDraft, sources: string[]): [KnowledgeRecord['source_quotes'], KnowledgeRecord['source_basis']] {
+  const chosen = versions.filter((v) => v.text && v.hash && sources.includes(v.source) && !quotes.some((q) => q.source === v.source));
+  if (!chosen.length) return [quotes, basis];
+  return [[...quotes, ...chosen.map((v) => ({ source: v.source, text: v.text! }))], { ...basis, texts: { ...basis?.texts, ...Object.fromEntries(chosen.map((v) => [v.source, v.hash!])) } }];
+}
+
 /** 改好没有通过检查的单条结论，合格的写入并发布。改过不等于核对过，仍标为未经人工核对 */
 export const editConclusion = (options: ReviewOptions, id: number, edit: ConclusionEdit, handler: Handler) =>
   change(options, async (library) => {
@@ -188,12 +195,12 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
     const written = writtenOf(library, item);
     const taken = !written && library.knowledge.some((k) => k.record.record_id === item.recordId);
-    const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: quotes, source_basis: basis, ...kept } = draft;
+    const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: _q, source_basis: _b, ...kept } = draft;
     if (item.draft.replaces && !written) throw new UserError(`${item.draft.replaces} 已经不在记录里，请选“不收录”`);
     if (item.draft.replaces && Object.values(await pendingKnowledge(options.db, item.draft.replaces)).some(Boolean)) throw new UserError(`${item.draft.replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
     const parsed = KnowledgeRecord.safeParse({
       ...kept, record_id: written ? written.record.record_id : taken || !item.recordId ? nextRecordId(library, await reservedRecordIds(options.db)) : item.recordId, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
-      ...tracked(edit.sources, quotes, basis),
+      ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
       ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: edit.metric } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
       ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
       // 严重度只由研发负责人审定时填

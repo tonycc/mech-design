@@ -12,6 +12,8 @@ export class KnowledgeModel {
   judge: (item: Item, prompt: string) => string | null | undefined = () => null;
   /** 与已有的哪一条相同 */
   same: (item: Item, prompt: string) => string = () => '';
+  /** 同族另一国是怎么写的；不给的算没有写到 */
+  other: ((item: Item, country: string, prompt: string) => Item | undefined) | undefined;
   special: ((step: string, prompt: string) => Response | undefined | Promise<Response | undefined>) | undefined;
   asked: { step: string; prompt: string }[] = [];
   private readonly times = new Map<string, number>();
@@ -36,11 +38,14 @@ export class KnowledgeModel {
   readonly fetch = (async (_: unknown, init: RequestInit) => {
     const { messages } = JSON.parse(String(init.body)) as { messages: { content: string }[] };
     const [system, prompt] = [messages[0]!.content, messages[1]!.content];
-    const step = /"reviews"/.test(system) ? 'review' : /"arounds"/.test(system) ? 'around' : /"fixes"/.test(system) ? 'fix' : 'split';
+    const step = /"compared"/.test(system) ? 'versions' : /"reviews"/.test(system) ? 'review' : /"arounds"/.test(system) ? 'around' : /"fixes"/.test(system) ? 'fix' : 'split';
     this.asked.push({ step, prompt });
     const special = await this.special?.(step, prompt);
     if (special) return special;
     const listed = (mark: string) => { const list = prompt.split(mark)[1]!; return JSON.parse(list.slice(0, list.lastIndexOf('\n]') + 2)) as Item[]; };
+    if (step === 'versions') {
+      return reply({ compared: listed('要对照的结论：\n').map((x) => ({ id: x.id, versions: x['要对照的国家'].map((country: string) => ({ country, quote: '', result: 'absent', problem: '', ...this.other?.(x, country, prompt) })) })) });
+    }
     if (step === 'review') {
       return reply({ reviews: listed('要复核的结论：\n').flatMap((x) => { const problem = this.judge(x, prompt); return problem === undefined ? [] : [{ id: x.id, supported: problem === null, problem: problem ?? '', same_as: this.same(x, prompt) }]; }) });
     }

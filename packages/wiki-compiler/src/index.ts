@@ -1,6 +1,7 @@
 export * from './approve-knowledge.ts';
 export * from './check.ts';
 export * from './claim-differences.ts';
+export * from './compare-versions.ts';
 export * from './claim-tree-parser.ts';
 export * from './library.ts';
 export * from './original-text.ts';

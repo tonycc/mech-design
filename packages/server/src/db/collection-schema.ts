@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type OtherVersion, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -409,6 +409,8 @@ export const extractedConclusions = pgTable(
     objection: text('objection'),
     reviewed: boolean('reviewed').notNull().default(false),
     sameModel: boolean('same_model').notNull().default(false),
+    /** 同族其他国家的说明书里同一处是怎么写的；还没有对照过的为空，没有可对照的是空数组 */
+    versions: jsonb('versions').$type<OtherVersion[]>(),
     tries: integer('tries').notNull().default(0),
     /** 所依据的说明书或比对结果的校验值 */
     basis: text('basis').notNull(),

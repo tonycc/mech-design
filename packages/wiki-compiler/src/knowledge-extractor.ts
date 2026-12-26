@@ -7,10 +7,11 @@ import {
   countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, familiesInProgress, finishExtraction, getExtraction, type NewExtracted, pendingChanges, recordsInReview, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
   reservedRecordIds, reviveExtracted, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
 } from '@mech-design/server';
-import { type ConclusionDraft, isSameModel, type JobStep, KnowledgeRecord, type SourceQuote, stripBlank, textHash } from '@mech-design/shared';
+import { type ConclusionDraft, countryName, isSameModel, type JobStep, KnowledgeRecord, type SourceQuote, stripBlank, textHash } from '@mech-design/shared';
 import { stringify } from 'yaml';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
 import { commitRecords, withRecords } from './commit-records.ts';
+import { compareVersions, differenceOf, joined, versionsOf } from './compare-versions.ts';
 import { knowledgeHash } from './content-hash.ts';
 import { aroundQuotes, aroundRecord, checkAround, draftArounds, judgeArounds, reviseArounds } from './draft-around.ts';
 import { type Changes, readGood, tryChanges } from './family-records.ts';
@@ -34,6 +35,7 @@ const AROUND_QUOTE = 1200;
 /** 短到这样还处理不了的，不再分开 */
 const SMALLEST = 2000;
 const REVIEW_AT_ONCE = 8;
+const COMPARE_AT_ONCE = 6;
 const TERMS_AT_ONCE = 10;
 /** 给复核对照的已有设计知识，最相近的这么多条 */
 const KNOWN_SHOWN = 30;
@@ -148,6 +150,7 @@ async function extractOnce(options: ExtractOptions, source: Source, state: Extra
     if (drafts.length) await compare(options, source, state, drafts, redo, ask);
     enter('review');
     await review(options, source, todo, ask, isSameModel(of('knowledge'), of('knowledge_review')));
+    await compareWithOthers(options, source, todo, ask);
   } else log('ok', '来源没有新的内容');
   enter('publish');
   return publish(options, source, todo);
@@ -367,12 +370,6 @@ function spansOf({ quotes, batch }: Extracted, text: string, sentences: Sentence
     return [start, last.at + last.text.length];
   });
 }
-const joined = (spans: [number, number][]) => [...spans].sort((a, b) => a[0] - b[0]).reduce<[number, number][]>((all, [from, to]) => {
-  const last = all.at(-1);
-  if (last && from <= last[1]) last[1] = Math.max(last[1], to);
-  else all.push([from, to]);
-  return all;
-}, []);
 function groupsOf(rows: Extracted[], text: string): Group[] {
   const groups: Group[] = [];
   const sentences = sentencesOf(text);
@@ -445,6 +442,53 @@ async function review({ db, log, progress }: ExtractOptions, source: Source, tod
     log, progress, sameModel,
   });
 }
+/** 通过复核的，再与同族其他国家的说明书对照。不一致的由人决定以哪一国为准，不让模型改；没有写到的照常发布，记进日志 */
+async function compareWithOthers({ db, log, progress }: ExtractOptions, { family, doc }: Source, todo: Todo, ask: Ask): Promise<void> {
+  const familyId = family.record.family_id;
+  const rows = (await listExtracted(db, familyId)).filter((r) => r.term === null && r.reviewed && !r.reason && !r.settled && !r.versions && !isAside(r, todo));
+  if (!rows.length || !doc) return;
+  const own = family.patents.find((p) => p.record.doc_id === doc.id)!;
+  const versions = versionsOf(family, own);
+  const unread = [...new Set(family.patents.map((p) => p.record.country))].filter((c) => c !== own.record.country && !versions.some((v) => v.country === c)
+    && !family.patents.some((p) => p.record.country === c && p.text.description && p.record.patent_right_type !== 'design'));
+  if (unread.length) log('warn', `${unread.map(countryName).join('、')}没有说明书原文，没有对照`);
+  if (!versions.length) {
+    await saveExtractedReviews(db, rows.map(({ id }) => ({ id, versions: [] })));
+    return;
+  }
+  const at = (r: Extracted) => locate(doc.text, r.quotes[0]?.text ?? '')?.at ?? 0;
+  const placed = rows.map((r) => ({ r, at: at(r) })).sort((a, b) => a.at - b.at || a.r.id - b.r.id).map((x) => x.r);
+  const groups: Extracted[][] = [];
+  for (let i = 0; i < placed.length; i += COMPARE_AT_ONCE) groups.push(placed.slice(i, i + COMPARE_AT_ONCE));
+  let [agreed, absent] = [0, 0];
+  const { left, failure } = await eachOf(groups, {
+    run: async (group) => {
+      const results = await compareVersions(ask, family.record.title, { country: own.record.country, text: doc.text }, versions, group.map((r) => ({ statement: r.record.statement, conditions: r.record.conditions ?? '', quotes: r.quotes.map((q) => q.text) })));
+      const saved = group.map((r, i) => {
+        const found = results[i];
+        const reason = found ? differenceOf(found) : '没有与同族其他国家的原文对照：模型没有给出这一条的结果';
+        return { r, found, reason };
+      });
+      await saveExtractedReviews(db, saved.map(({ r, found, reason }) => ({ id: r.id, ...(found ? { versions: found } : {}), ...(reason ? { reason } : {}) })));
+      await progress();
+      const passed = saved.filter((s) => !s.reason);
+      agreed += passed.filter((s) => s.found!.some((v) => v.result === 'same')).length;
+      absent += passed.filter((s) => s.found!.every((v) => v.result === 'absent')).length;
+      const wrong = saved.filter((s) => s.reason);
+      if (wrong.length) log('warn', `对照同族原文：${wrong.length} 条没有通过，发布时进入待处理。${wrong.map((s) => `${s.r.record.statement.slice(0, 40)}：${s.found?.flatMap((v) => v.problem ?? []).join('；') || s.reason}`).join('\n')}`);
+    },
+    halve: (group) => (group.length > 1 ? halves(group) : undefined),
+    tries: (group) => Math.max(...group.map((r) => r.tries)),
+    countTry: (all) => countExtractedTries(db, all.flat().map((r) => r.id)),
+    giveUp: (group, why) => saveExtractedReviews(db, group.map((r) => ({ id: r.id, reason: `没有与同族其他国家的原文对照：${why}` }))),
+    worked: false,
+    usable: (worked) => worked || rows.some((r) => r.tries),
+    warn: (_, message) => log('warn', `对照同族原文：${message}`),
+  });
+  if (left.length) throw new UserError(`${left.flat().length} 条结论没有与同族原文对照完：${failure}`);
+  if (agreed) log('ok', `${agreed} 条与${versions.map((v) => countryName(v.country)).join('、')}的原文对照过，没有不一致`);
+  if (absent) log('warn', `${absent} 条在其他国家的原文里没有找到对应的内容，没有可以对照的`);
+}
 const sameReason = (library: Library, id: string) => {
   const twin = library.knowledge.find((k) => k.record.record_id === id)?.record;
   return `复核认为与 ${id} 意思相同，没有自动合并：${twin?.statement ?? ''}`;
@@ -506,7 +550,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       const comparison = row.term === null ? undefined : comparisons.get(row.term);
       const again = row.reason || row.term !== null || !ctx ? undefined : auditConclusion(reclaim(row), ctx);
       const problems = again ? [...again.final, ...again.problems] : comparison ? checkAround(comparison, row.record.statement) : ['来源已经没有了'];
-      let reason = row.reason ?? (problems.join('；') || (row.reviewed ? '' : '没有复核'));
+      let reason = row.reason ?? (problems.join('；') || (!row.reviewed ? '没有复核' : row.term === null && !row.versions ? '没有与同族其他国家的原文对照' : ''));
       const content = again ? withQuotes(again.record, row, doc!) : comparison ? withComparison(comparison, row.record.statement, familyId)
         // 没有通过的也带上能对上的引文，由人改好收录后仍点得到原文、随来源更新
         : row.term === null && doc ? withQuotes(row.record, { quotes: row.quotes.filter((q) => isIn(doc.text, q.text)) }, doc) : row.record;
@@ -587,7 +631,8 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       held: [...held.values()].map(({ row, reason, recordId }) => {
         const replaces = recordId ?? (row.published && entryOf(row.published) ? row.published : undefined);
         const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
-        return { id: row.id, reason, draft: { ...draft, ...(replaces ? { replaces } : {}) }, ...(recordId ? { recordId } : {}) };
+        const versions = row.versions?.some((v) => v.result === 'different') ? { versions: row.versions } : {};
+        return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces } : {}) }, ...(recordId ? { recordId } : {}) };
       }),
       restored: todo.restored,
       absent: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
