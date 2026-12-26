@@ -147,6 +147,79 @@ it('最后一次引文仍对不上：不再复核，写明引文的原因', asyn
   expect([m.count('split'), m.count('review')]).toEqual([3, 2]);
 });
 
+const HALVES = ['A hinge comprising:', 'a pin;', 'said sleeve grips', 'the pin firmly;', 'and a cap.'];
+const halfOf = (id: string) => (p: string) => ({ elements: pass(p).elements.map((e) => (e.id === id ? { ...e, joins_next: true } : e)) });
+it('引文被切成半句：与后一个要件合并后退回，只重写它', async () => {
+  const m = model({ split: [twins(HALVES), repair], review: [halfOf('US-C2-F3'), pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.claims![1]!.elements.map((e) => [e.id, e.source_clause_quote, e.feature === '重写的译述'])).toEqual([
+    ['US-C2-F1', 'A hinge comprising:', false], ['US-C2-F2', 'a pin;', false], ['US-C2-F3', 'said sleeve grips the pin firmly;', true], ['US-C2-F4', 'and a cap.', false],
+  ]);
+  expect(m.asked[2]!.prompt).toContain('引文只是半句');
+  expect(idsIn(m.asked[3]!.prompt)).toEqual(['US-C2-F3']);
+});
+
+it('连着几个半句并成一个；后面另有要改的，编号顺延后仍对得上', async () => {
+  const some = (p: string) => ({ elements: pass(p).elements.map((e) => (['US-C2-F2', 'US-C2-F3'].includes(String(e.id)) ? { ...e, joins_next: true } : e.id === 'US-C2-F5' ? { ...e, ok: false, problem: '漏了限定' } : e)) });
+  const m = model({ split: [twins(HALVES), repair], review: [some, pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toEqual(['A hinge comprising:', 'a pin; said sleeve grips the pin firmly;', 'and a cap.']);
+  const asked = JSON.parse(m.asked[2]!.prompt.slice(m.asked[2]!.prompt.indexOf('没有通过：\n') + 6)) as { id: string; problem?: string }[];
+  expect(asked.filter((x) => x.problem).map((x) => [x.id, x.problem!.includes('漏了限定')])).toEqual([['US-C1-F2', false], ['US-C2-F2', false], ['US-C2-F3', true]]);
+});
+
+it('译述用省略号代替的：只退回它自己，不与后面的合并', async () => {
+  const cut = twins(['A hinge comprising:', 'a pin;', 'said sleeve grips the pin firmly;', 'and a cap.']);
+  cut.claims[1]!.elements[1]!.feature = '一个销……';
+  const m = model({ split: [cut, repair] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.claims![1]!.elements.filter((e) => e.feature === '重写的译述').map((e) => e.source_clause_quote)).toEqual(['a pin;']);
+  expect(m.asked[2]!.prompt).toContain('译述没有写完');
+  expect(m.asked[2]!.prompt).not.toContain('引文只是半句');
+});
+
+it('始终是半句的不通过，最后一个要件没有可并的也一样', async () => {
+  const last = (p: string) => ({ elements: pass(p).elements.map((e) => ({ ...e, joins_next: true })) });
+  const never = model({ split: [twins(HALVES), repair], review: [halfOf('US-C2-F5'), last] });
+  expect((await run(never.ask, { record: twinRecord, text: twinText, needSlots: false })).problem).toContain('引文只是半句');
+});
+
+it('要接前文的半句并入前一个要件', async () => {
+  const answer = twins(['A hinge comprising:', 'a pin;', 'said sleeve grips the pin', 'firmly;', 'and a cap.']);
+  const m = model({ split: [answer, repair], review: [(p: string) => ({ elements: pass(p).elements.map((e) => ({ ...e, joins_previous: e.id === 'US-C2-F4' })) }), pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toEqual(['A hinge comprising:', 'a pin;', 'said sleeve grips the pin firmly;', 'and a cap.']);
+});
+
+it('复核说了是半句、但结论自相矛盾的，也合并', async () => {
+  const odd = (p: string) => ({ elements: pass(p).elements.map((e) => (e.id === 'US-C2-F3' ? { ...e, joins_next: true, problem: '引文不完整' } : e)) });
+  const m = model({ split: [twins(HALVES), repair], review: [odd, odd, pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toContain('said sleeve grips the pin firmly;');
+});
+
+it('同样的半句在别的权利要求里没有被点名，也一起合并', async () => {
+  const claims = ['A hinge comprising: a pin; the sleeve grips the pin; and a round cap.', 'A hinge comprising: a pin; the sleeve grips the pin; and a cap.'];
+  const same2 = { ...twinText, claims: claims.map((t, i) => ({ ...twinText.claims[i]!, text: t, hash: textHash(t) })) };
+  const answer = twins(['A hinge comprising:', 'a pin;', 'the sleeve grips', 'the pin;', 'and a cap.']);
+  answer.claims[0]!.elements.splice(2, 1, ...answer.claims[1]!.elements.slice(2, 4).map((e) => ({ ...e })));
+  const steps: string[] = [];
+  const m = model({ split: [answer, repair], review: [halfOf('US-C2-F3'), pass] });
+  const out = await run(m.ask, { record: twinRecord, text: same2, needSlots: false, onStep: (x) => steps.push(x) });
+  expect(out.claims!.map((c) => c.elements[2]!.source_clause_quote)).toEqual(['the sleeve grips the pin;', 'the sleeve grips the pin;']);
+  expect(idsIn(m.asked[3]!.prompt)).toEqual(['US-C1-F3', 'US-C2-F3']);
+  // 没有回答是不是半句的，写进日志
+  expect(steps.join()).toContain('没有回答引文是不是半句');
+});
+
+it('拆解、修改和复核写着同一条规则', async () => {
+  const systems: string[] = [];
+  const m = model({ split: [good(), fix([first])], review: [judge({ ok: false }), pass] });
+  await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); }, { needSlots: false });
+  expect(systems).toHaveLength(4);
+  for (const s of systems) expect(s).toContain('具有与甲配合的至少一个乙');
+});
+
 it('回答不是 JSON、没写完或被拒绝，算这一次没有通过', async () => {
   const refuse = () => { throw new ModelAnswerError('模型拒绝回答'); };
   const m = model({ split: ['我不确定', refuse, good()] });
