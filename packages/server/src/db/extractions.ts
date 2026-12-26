@@ -1,6 +1,6 @@
 // 从专利提炼设计知识的进度和结论
 
-import { type ConclusionDraft, recordHash } from '@mech-design/shared';
+import { type ConclusionDraft, recordHash, type Seen, type SourceQuote } from '@mech-design/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { extractedConclusions, ingestJobs, knowledgeExtractions, reviewItems } from './collection-schema.ts';
@@ -106,9 +106,30 @@ export interface Settled {
   absent: number[];
   /** 这次改写了的设计知识，改写前后的校验值 */
   rewritten: { recordId: string; from: string; to: string }[];
+  /** 其中只撤回了出处、别的都没有变的：撤回前后的样子，和去掉了哪些来源和引文 */
+  withdrawn: { recordId: string; from: Seen; to: Seen; sources: string[]; quotes: SourceQuote[] }[];
+}
+
+const isSameSeen = (a: Seen, b: Seen) => a.hash === b.hash && (['reviewed_by', 'reviewed_on', 'reviewed_hash', 'severity'] as const).every((k) => a.review[k] === b.review[k]);
+/** 程序撤回了已发布那一条的出处：等着换掉它的草稿跟着去掉，免得保存时又写回去。撤回以前就有人动过的，或去掉后没有来源的，返回 undefined */
+export function withoutSources(draft: ConclusionDraft, { from, to, sources, quotes }: Settled['withdrawn'][number]): ConclusionDraft | undefined {
+  const { base, seen, record } = draft;
+  const was = base ?? seen;
+  if (!was || !isSameSeen(was, from)) return undefined;
+  // 重新处理文档得出的，别处的来源记在 base 里
+  if (base) return { ...draft, base: { ...base, ...to, added: { ...base.added, sources: base.added.sources.filter((s) => !sources.includes(s)) } } };
+  const { source_quotes: had = [], source_basis: basis, ...rest } = record;
+  const left = had.filter((q) => !quotes.some((x) => x.source === q.source && x.text === q.text && Boolean(x.measure) === Boolean(q.measure)));
+  const own = record.sources?.filter((s) => !sources.includes(s) || left.some((q) => q.source === s));
+  if (record.sources?.length && !own!.length) return undefined;
+  const texts = Object.fromEntries(Object.entries(basis?.texts ?? {}).filter(([s]) => left.some((q) => q.source === s)));
+  return {
+    ...draft, seen: to,
+    record: { ...rest, ...(own ? { sources: own } : {}), ...(left.length ? { source_quotes: left, source_basis: { ...(Object.keys(texts).length ? { texts } : {}), ...(basis?.comparison ? { comparison: basis.comparison } : {}) } } : {}) },
+  };
 }
 /** 与写入记录同成同败 */
-export async function finishExtraction(tx: Tx, familyId: string, { published, held, restored, absent, rewritten }: Settled): Promise<string> {
+export async function finishExtraction(tx: Tx, familyId: string, { published, held, restored, absent, rewritten, withdrawn }: Settled): Promise<string> {
   const rows = new Map((await listExtracted(tx, familyId)).map((r) => [r.id, r]));
   const open = async (id: number) => {
     const itemId = rows.get(id)?.reviewItemId;
@@ -118,6 +139,13 @@ export async function finishExtraction(tx: Tx, familyId: string, { published, he
   const set = (id: number, change: Partial<typeof extractedConclusions.$inferInsert>) => tx.update(extractedConclusions).set(change).where(eq(extractedConclusions.id, id));
   // 程序自己改写的不算人改过，别的家族也一样；改写以前就与程序写的不同的，仍算人改过
   for (const { recordId, from, to } of rewritten) await tx.update(extractedConclusions).set({ writtenHash: to }).where(and(eq(extractedConclusions.recordId, recordId), eq(extractedConclusions.writtenHash, from)));
+  for (const w of withdrawn) {
+    const items = await tx.select({ id: reviewItems.id, draft: reviewItems.draft }).from(reviewItems).where(and(isNull(reviewItems.action), sql`${reviewItems.draft} ->> 'replaces' = ${w.recordId}`));
+    for (const { id, draft } of items) {
+      const next = withoutSources(draft!, w);
+      if (next) await tx.update(reviewItems).set({ draft: next }).where(eq(reviewItems.id, id));
+    }
+  }
   for (const { id, recordId, writtenHash, sameAs, added } of published) {
     await close(id);
     await set(id, { recordId, writtenHash, sameAs: sameAs ?? null, added: added ?? null, reviewItemId: null, reason: null, objection: null, settled: true });

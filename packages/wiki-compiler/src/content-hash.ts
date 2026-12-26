@@ -1,6 +1,6 @@
 // 核对所依据的内容校验值。页面版本、已发布内容和“核对后有没有改过”都用同一种算法；只改标准用语不算改内容
 
-import { claimContentHash, type KnowledgeRecord, patentVersion, recordHash, type ReferenceRecord, type Seen, withConfirmedKinds } from '@mech-design/shared';
+import { claimContentHash, KnowledgeRecord, patentVersion, recordHash, type ReferenceRecord, type Seen, withConfirmedKinds } from '@mech-design/shared';
 import type { Library, PatentFile } from './library.ts';
 
 /** 与专利页的 version 相同，见 getPatent */
@@ -23,7 +23,9 @@ export function knowledgeHash(library: Library, record: KnowledgeRecord): string
 }
 
 /** 已发布的一条现在的样子，连同核对情况；放进待处理，保存时用来认出后来有没有人动过 */
-export function seenOf(library: Library, record: KnowledgeRecord): Seen {
+export function seenOf(library: Library, now: KnowledgeRecord): Seen {
+  // 校验值与各栏的先后有关，还没有写进文件的先按记录的格式排好
+  const record = KnowledgeRecord.parse(now);
   const { reviewed_by = null, reviewed_on = null, reviewed_hash = null, severity = null } = record;
   return { hash: knowledgeHash(library, record), review: { reviewed_by, reviewed_on, reviewed_hash, severity } };
 }
