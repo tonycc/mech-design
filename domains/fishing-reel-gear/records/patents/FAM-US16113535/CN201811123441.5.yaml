@@ -16,6 +16,12 @@ domain_slots:
     - main_shaft_bearing_support
     - shim_adjustment
     - gear_mesh
+slots_checked:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - shim_adjustment
+    - gear_mesh
 source_url: https://patents.google.com/patent/CN109566554B/zh
 raw_file: common/raw/patents/CN109566554B.zh.7e5355bf.html
 rights:

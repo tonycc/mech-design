@@ -7,6 +7,7 @@ import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.
 import { awaited } from './family-records.ts';
 import type { Library } from './library.ts';
 import { sourceState } from './source-basis.ts';
+import { uncheckedSlots } from './unchecked-slots.ts';
 import { inspectPages, type PageState } from './weaver-linter.ts';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -65,6 +66,7 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
 
   const symptomNames = new Map([...library.vocabularies.values()].flatMap((v) => v.symptoms).map((s) => [s.id, s.name]));
   const namesOf = (tags: string[]) => tags.map((t) => symptomNames.get(t));
+  const unchecked = new Map(library.families.map((f) => [f.record.family_id, uncheckedSlots(library, f)]));
   const documents = patents.map(({ family, record, text }) => ({
     docId: record.doc_id,
     familyId: record.family_id,
@@ -86,6 +88,7 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
     grantState: record.grant_state,
     relations: record.relations,
     domainSlots: record.domain_slots,
+    slotsUnchecked: unchecked.get(record.family_id)!,
     sourceUrl: record.source_url,
     evidenceAnchors: record.evidence_anchors ?? null,
     scopeVsUs: record.scope_vs_us ?? null,

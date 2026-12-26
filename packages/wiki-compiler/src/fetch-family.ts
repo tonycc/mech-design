@@ -76,7 +76,7 @@ export async function placeNewFamily(
   records: Plan['records'],
   title: string,
   alive: () => void,
-): Promise<{ docId: string; slots: string[] } | { title: string; reason: string; claim: { text: string; language: string } | null }> {
+): Promise<{ docId: string; slots: string[]; checked: string[] } | { title: string; reason: string; claim: { text: string; language: string } | null }> {
   const waiting = [...records].filter(([, r]) => isWaiting(r));
   onPlace?.();
   if (!waiting.length) return { title, reason: '没有可供标注的权利要求', claim: null };
@@ -87,8 +87,8 @@ export async function placeNewFamily(
     const errors = callErrorCounter();
     for (const [docId, { text }] of waiting) {
       try {
-        const { slots: chosen, slotProblem } = await chooseSlots({ title, text: text!, words: wordsFor(library, packageId, []), ask, onStep: (message) => split!.onStep?.(docId, message) });
-        if (chosen?.length) return { docId, slots: chosen };
+        const { slots: chosen, slotsChecked = [], slotProblem } = await chooseSlots({ title, text: text!, words: wordsFor(library, packageId, []), ask, onStep: (message) => split!.onStep?.(docId, message) });
+        if (chosen?.length) return { docId, slots: chosen, checked: slotsChecked };
         problem ||= slotProblem ?? '';
         errors.reset();
       } catch (e) {
@@ -160,7 +160,7 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
       await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason, claim: found.claim });
       return { state: 'unplaced', familyId, crawl, notes: [...notes, found.reason], fetched: [] };
     }
-    target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);
+    target.docSlots = new Map([[found.docId, { domain_slots: { [packageId]: found.slots }, slots_checked: { [packageId]: found.checked } }]]);
   }
   const plan = await writeFamily(root, crawl, target, localToday(), false, storer(db, root, alive, onWrite));
   await clearUnplaced(db, publications);

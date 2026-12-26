@@ -107,7 +107,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'GET /api/todo': LEAD, 'GET /api/jobs': LEAD, 'GET /api/jobs/:id': LEAD, 'POST /api/jobs/:id/retry': LEAD, 'POST /api/jobs/:id/close': LEAD,
   'GET /api/schedules': LEAD, 'PUT /api/schedules/:id': LEAD, 'POST /api/schedules/:id/run': LEAD,
   'GET /api/terms': LEAD, 'PUT /api/terms/:id': LEAD,
-  'GET /api/review': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/conclusions/:id/drop': LEAD,
+  'GET /api/review': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/domains/:id/label': LEAD, 'POST /api/conclusions/:id/drop': LEAD,
   'PUT /api/patents/:id/review': LEAD, 'POST /api/patents/:id/split': LEAD, 'PUT /api/patents/:id/claim-kinds': LEAD, 'PUT /api/knowledge/:id/review': LEAD, 'PUT /api/conclusions/:id': LEAD,
   'GET /api/uploads': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/:id/process': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
 };

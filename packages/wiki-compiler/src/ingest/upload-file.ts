@@ -387,7 +387,7 @@ export async function ingestUploadedPatent(
       await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: publication, publications, reason: found.reason, claim: found.claim });
       return { state: 'unplaced', familyId, notes: [...notes, found.reason], fetched: [] };
     }
-    target.docSlots = new Map([[found.docId, { [packageId]: found.slots }]]);
+    target.docSlots = new Map([[found.docId, { domain_slots: { [packageId]: found.slots }, slots_checked: { [packageId]: found.checked } }]]);
   }
 
   // 只有实际在线整簇抓取过才算全族核查；离线单件解析命中已有家族时按 partial 合并

@@ -19,8 +19,8 @@ export interface Target {
   family?: Family | undefined;
   familyId: string;
   slots: Record<string, string[]>;
-  /** 逐件标注的部位：专利编号 → 部位 */
-  docSlots?: Map<string, Record<string, string[]>>;
+  /** 逐件标注的部位：专利编号 → 标出的和判断过的 */
+  docSlots?: Map<string, Required<Pick<PatentRecord, 'domain_slots' | 'slots_checked'>>>;
 }
 export type Changes = Map<string, string | null>;
 
@@ -263,7 +263,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的要件仍然有效
-      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
+      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.slots_checked ? { slots_checked: old.slots_checked } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
       else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
     }
     files.set(m, join(dir, docId));
@@ -282,7 +282,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
 
   for (const [id, slots] of target.docSlots ?? []) {
     const labelled = records.get(id);
-    if (labelled) labelled.record = { ...labelled.record, domain_slots: joinSlots(labelled.record.domain_slots, slots) };
+    if (labelled) labelled.record = { ...labelled.record, domain_slots: joinSlots(labelled.record.domain_slots, slots.domain_slots), slots_checked: slots.slots_checked };
   }
 
   // 这次没有查到的成员也要看：母案可能刚成为成员，或换了编号

@@ -6,7 +6,7 @@ import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
-import { JOB_KIND, JOB_STATE, JOB_TONE, timeText } from '../lib/labels.ts';
+import { JOB_KIND, JOB_STATE, JOB_TONE, jobName, timeText } from '../lib/labels.ts';
 
 type Job = Api['jobs'][number];
 const kind = ref<JobKind>();
@@ -28,7 +28,7 @@ const ended = (j: Job) => j.state === 'done' || j.state === 'closed';
     <section v-else class="content-panel content-panel--flush">
       <ElTable :data="data" row-key="id" class="data-table" :empty-text="kind ? '没有这种任务' : '还没有任务'">
         <ElTableColumn label="内容" min-width="230">
-          <template #default="{ row }: { row: Job }"><div class="stack-cell"><RouterLink :to="`/jobs/${row.id}`" class="mono">{{ row.request }}</RouterLink><span v-if="row.title">{{ row.title }}</span></div></template>
+          <template #default="{ row }: { row: Job }"><div class="stack-cell"><RouterLink :to="`/jobs/${row.id}`" :class="{ mono: row.kind !== 'label' }">{{ jobName(row) }}</RouterLink><span v-if="row.title && row.kind !== 'label'">{{ row.title }}</span></div></template>
         </ElTableColumn>
         <ElTableColumn label="来源" width="150"><template #default="{ row }: { row: Job }">{{ JOB_KIND[row.kind] }}</template></ElTableColumn>
         <ElTableColumn label="步骤" width="130"><template #default="{ row }: { row: Job }">{{ ended(row) ? '' : JOB_STEP_NAME[row.step] }}</template></ElTableColumn>
@@ -36,7 +36,7 @@ const ended = (j: Job) => j.state === 'done' || j.state === 'closed';
           <template #default="{ row }: { row: Job }"><div class="stack-cell"><span><StatusTag :tone="JOB_TONE[row.state]">{{ JOB_STATE[row.state] }}</StatusTag></span><span v-if="row.problem" class="muted problem">{{ row.problem }}</span></div></template>
         </ElTableColumn>
         <ElTableColumn label="时间" width="150"><template #default="{ row }: { row: Job }"><span class="tabular">{{ timeText(row.finishedAt ?? row.startedAt) }}</span></template></ElTableColumn>
-        <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Job }"><button v-if="row.state === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${row.request}`" @click="retry(row.id)">重试</button></template></ElTableColumn>
+        <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Job }"><button v-if="row.state === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${jobName(row)}`" @click="retry(row.id)">重试</button></template></ElTableColumn>
       </ElTable>
     </section>
   </div>

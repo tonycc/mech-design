@@ -15,6 +15,11 @@ domain_slots:
     - ratchet_engagement
     - ratchet_biasing
     - driver_mounting
+slots_checked:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+    - driver_mounting
 source_url: https://patents.google.com/patent/CN110027360B/zh
 raw_file: common/raw/patents/CN110027360B.zh.c608b8b4.html
 rights:

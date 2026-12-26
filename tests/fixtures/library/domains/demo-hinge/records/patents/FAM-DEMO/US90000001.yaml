@@ -9,6 +9,9 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots: {demo-hinge: ["pin_joint"]}
+slots_checked:
+  demo-hinge:
+    - pin_joint
 source_url: "https://example.com/US9000001B2"
 raw_file: "raw/patents/US9000001B2.txt"
 rights:

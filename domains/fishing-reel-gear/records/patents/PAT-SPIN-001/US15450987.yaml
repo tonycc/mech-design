@@ -10,6 +10,12 @@ grant_state: "granted"                     # granted | published_only（只公�
 relations: "UNKNOWN"                       # 母案、分案、继续申请；公开源没有给出时写 UNKNOWN，不能写“无”
 domain_slots:                              # 按件标注，适用的品类和各品类涉及的部位全部列出
   fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
+slots_checked:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - shim_adjustment
+    - gear_mesh
 source_url: "https://patents.google.com/patent/US10278377B2/en"
 raw_file: "raw/patents/US10278377B2.pdf"
 evidence_anchors:

@@ -76,7 +76,7 @@ export async function storeOutcome(root: string, docId: string, outcome: Outcome
   const { packageId } = family;
   // 共用的家族没有自己的用语表，候选用语记在它所属的第一个品类
   const owner = packageId === COMMON ? (domainsOf(family)[0] ?? COMMON) : packageId;
-  const plan = ({ claims, problem, terms, slots, slotProblem }: Outcome): Changes => {
+  const plan = ({ claims, problem, terms, slots, slotsChecked, slotProblem }: Outcome): Changes => {
     const changes: Changes = new Map();
     const { split_problem: oldProblem, slots_pending: pending, ...stored } = record;
     // 拆成的换掉上一次的结果，核对也随之作废；没有拆成的，上一次的结果照旧保留
@@ -89,6 +89,7 @@ export async function storeOutcome(root: string, docId: string, outcome: Outcome
       ...(kept ? { split_problem: kept } : {}),
       ...(slotProblem || (pending && !slots) ? { slots_pending: true } : {}),
       domain_slots: slots?.length ? joinSlots(record.domain_slots, { [packageId]: slots }) : record.domain_slots,
+      ...(slotsChecked ? { slots_checked: joinSlots(record.slots_checked ?? {}, { [packageId]: slotsChecked }) } : {}),
     }));
     if (terms.length) addTerms(root, changes, owner, terms);
     if (claims) dropUnusedTerms(root, library, changes, record, claims, cited);
@@ -147,7 +148,7 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
   try {
     const { ask, sameModel } = await modelAsk(db, tools, alive);
     for (const { family, patent } of todo) {
-      const { doc_id: docId, slots_pending: pending, domain_slots: slots } = patent.record;
+      const { doc_id: docId, slots_pending: pending, slots_checked: checked } = patent.record;
       const splitting = needsSplit(patent, again);
       let callError: ModelCallError | undefined;
       try {
@@ -156,7 +157,8 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
           // 前面几件可能新增了候选用语
           words: wordsFor(readLibrary(root), family.packageId, domainsOf(family)),
           needSplit: splitting,
-          needSlots: Boolean(pending) || !slots[family.packageId]?.length,
+          // 新入库的按全部部位判断，人已指明几处的也一样；以后新增的部位由人在待处理里补标，重拆时不顺带标
+          needSlots: Boolean(pending) || !checked?.[family.packageId]?.length,
           onStep: (message) => tools.onStep?.(docId, message),
         });
         let stored = false;

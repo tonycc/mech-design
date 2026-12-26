@@ -15,6 +15,7 @@ type Review = Api['review'];
 type Version = NonNullable<Review['conclusions'][number]['draft']['versions']>['others'][number];
 type Missing = Review['missing'][number];
 type Split = Review['split'][number];
+type Label = Review['labels'][number];
 type Handled = Review['handled'][number];
 const KINDS: ConfirmedKind[] = ['independent', 'dependent', 'cross_reference', 'deleted'];
 
@@ -22,9 +23,9 @@ const route = useRoute();
 const router = useRouter();
 const log = computed(() => route.path === '/review/handled');
 const { data, error, loading, reload } = useApi<Review>(() => ({ path: 'review' }));
-usePolling(() => Boolean(data.value?.missing.some((m) => m.job)), () => loading.value, reload);
+usePolling(() => Boolean(data.value?.missing.some((m) => m.job) || data.value?.labels.some((l) => l.job)), () => loading.value, reload);
 const { busy, failure, act } = useAction();
-const total = computed(() => (data.value ? data.value.missing.length + data.value.kinds.length + data.value.split.length + data.value.slots.length + data.value.conclusions.length : 0));
+const total = computed(() => (data.value ? data.value.missing.length + data.value.kinds.length + data.value.split.length + data.value.slots.length + data.value.conclusions.length + data.value.labels.reduce((n, l) => n + l.families.length, 0) : 0));
 
 // 从待办点进来的，滚动到那一条
 let sought = false;
@@ -59,6 +60,11 @@ const confirmKinds = (k: Review['kinds'][number]) => run(() => saveApi('PUT', `$
 async function place(familyId: string) {
   let jobId = 0;
   if (await act(async () => { ({ jobId } = await saveApi<Api['familyPlaced']>('PUT', `unplaced/${encodeURIComponent(familyId)}/slots`, { slots: slots[familyId] ?? [] })); })) await router.push(`/jobs/${jobId}`);
+  else await reload();
+}
+async function label(domain: string) {
+  let jobId = 0;
+  if (await act(async () => { ({ jobId } = await saveApi<Api['domainLabelled']>('POST', `domains/${encodeURIComponent(domain)}/label`, {})); })) await router.push(`/jobs/${jobId}`);
   else await reload();
 }
 /** 来源变了的，不改就是保持原来那一条 */
@@ -135,6 +141,14 @@ const closed = () => {
           </ElTableColumn>
         </ElTable>
       </section>
+      <section v-for="l in data.labels" :id="`labels-${l.domain}`" :key="l.domain" class="content-panel content-panel--flush">
+        <div class="panel-header"><h2 class="panel-title">{{ l.name }}　待补标部位 {{ l.families.length }}</h2><RouterLink v-if="l.job" :to="`/jobs/${l.job}`" class="end">正在补标</RouterLink><ElButton v-else type="primary" class="end" :disabled="busy" @click="label(l.domain)">全部补标</ElButton></div>
+        <ElTable :data="l.families" row-key="familyId" class="data-table">
+          <ElTableColumn label="专利家族" min-width="260"><template #default="{ row }: { row: Label['families'][number] }"><RouterLink :id="`label-${l.domain}-${row.familyId}`" :to="`/family/${encodeURIComponent(row.familyId)}`">{{ row.title }}</RouterLink></template></ElTableColumn>
+          <ElTableColumn label="部位" min-width="200"><template #default="{ row }: { row: Label['families'][number] }">{{ row.slots.join('、') }}</template></ElTableColumn>
+          <ElTableColumn v-if="l.families.some((f) => f.reason)" label="没有标成的原因" min-width="300" prop="reason" />
+        </ElTable>
+      </section>
     </template>
     <ConclusionDialog v-if="editing" :item="editing" @close="closed" />
   </div>
@@ -142,6 +156,7 @@ const closed = () => {
 
 <style scoped>
 .failure { white-space: pre-line; }
+.end { margin-left: auto; }
 .row-actions { display: flex; gap: 14px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; }
 .pair.single { grid-template-columns: 1fr; }

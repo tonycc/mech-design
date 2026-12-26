@@ -35,7 +35,7 @@ export const ingestJobs = pgTable(
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     kind: text('kind', { enum: JOB_KINDS }).notNull(),
-    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，其余为家族编号 */
+    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，补标部位的为品类编号，其余为家族编号 */
     request: text('request').notNull(),
     /** 抓取或上传时指明的品类、部位、上传记录与检索式，重试时照用 */
     place: jsonb('place').$type<{ domain?: string; slots?: string[]; uploadId?: number; query?: string }>().notNull().default({}),
@@ -173,6 +173,15 @@ export const unplacedFamilies = pgTable('unplaced_families', {
   publications: jsonb('publications').$type<string[]>().notNull(),
   heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** 补标部位没有标成的家族和原因，标成后删去 */
+export const labelFailures = pgTable('label_failures', {
+  domainId: text('domain_id').notNull(),
+  familyId: text('family_id').notNull(),
+  /** 哪些部位没有标成；以后又增加了别的部位，原因不套用到它们上 */
+  slots: jsonb('slots').$type<string[]>().notNull(),
+  reason: text('reason').notNull(),
+}, (t) => [primaryKey({ columns: [t.domainId, t.familyId] })]);
 
 /**
  * 待处理的单条结论，以及全部处理记录。未取到原文、未拆解等异常由记录现查现列，不存在这里，处理时才记一行；

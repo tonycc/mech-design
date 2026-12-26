@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, useApi } from '../lib/api.ts';
-import { BACKGROUND, CHANGE_KIND, countryName, JOB_KIND } from '../lib/labels.ts';
+import { BACKGROUND, CHANGE_KIND, countryName, JOB_KIND, jobName } from '../lib/labels.ts';
 import { domainName, slotName } from '../lib/state.ts';
 
 interface Item { key: string; kind: string; what: string; why: string; to?: string; action?: string }
@@ -15,7 +15,7 @@ const groups = computed(() => {
   const { background, jobs, review, terms, statuses, coverage, reports, changes } = data.value;
   return [
     { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
-    { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${j.request}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
+    { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${jobName(j)}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
     { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: r.reason, to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },
     { name: '候选用语', tone: 'warning' as const, count: terms.reduce((n, t) => n + t.names.length, 0), items: terms.map((t): Item => ({ key: `terms-${t.domain}`, kind: '候选用语', what: `${domainName(t.domain)} ${t.names.length} 个`, why: t.names.join('、'), to: '/terms', action: '处理' })) },
     { name: '待查册', tone: 'warning' as const, items: statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/patent/${encodeURIComponent(s.docId)}` })) },

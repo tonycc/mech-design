@@ -44,6 +44,7 @@ const returned = (d: any) => Object.assign(d, { parse_state: 'not_split', elemen
 const cases: [name: string, file: string, change: Edit, message: string, also?: [file: string, change: Edit]][] = [
   ['已拆解却写了没有通过的原因', US, (d) => { d.split_problem = '漏拆'; }, '只有未拆解的才写'],
   ['没有原文却标部位待补', US, (d) => { d.parse_state = 'failed'; d.independent_claims = []; d.slots_pending = true; }, '没有原文的不标部位待补'],
+  ['判断过的部位不在清单里', US, (d) => { d.slots_checked = { 'demo-hinge': ['pin_joint', 'no_slot'] }; }, 'demo-hinge 没有功能部位 no_slot'],
   ['未拆解却标同模型复核', US, (d) => { d.parse_state = 'not_split'; d.independent_claims = []; d.same_model_review = true; }, '只有已拆解的才标同模型复核'],
   ['引文有错字', US, (d) => { element(d).source_clause_quote += ' x'; }, '引文在原文中找不到'],
   ['引文混入从属权利要求', US, (d) => { element(d).source_clause_quote = 'wherein a bushing surrounds the pin'; }, 'DEPENDENT_CLAIM_POLLUTION'],

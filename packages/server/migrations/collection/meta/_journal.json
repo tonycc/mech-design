@@ -120,6 +120,13 @@
       "when": 1798277066726,
       "tag": "0016_document-reprocessing",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798293522606,
+      "tag": "0017_label-slots",
+      "breakpoints": true
     }
   ]
 }

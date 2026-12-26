@@ -165,7 +165,7 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
     }
   }
 
-  for (const [domain, slots] of Object.entries(record.domain_slots)) {
+  for (const [domain, slots] of [...Object.entries(record.domain_slots), ...Object.entries(record.slots_checked ?? {})]) {
     const known = domain === COMMON ? undefined : library.vocabularies.get(domain);
     if (!known) error(where, `品类 ${domain} 不存在`);
     else for (const s of slots) if (!known.slots.has(s)) error(where, `${domain} 没有功能部位 ${s}`);

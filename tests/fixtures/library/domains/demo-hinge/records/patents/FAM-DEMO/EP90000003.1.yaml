@@ -9,6 +9,9 @@ parse_state: "not_split"
 grant_state: "published_only"
 relations: "UNKNOWN"
 domain_slots: {}
+slots_checked:
+  demo-hinge:
+    - pin_joint
 source_url: "https://example.com/EP9000003A1"
 raw_file: "raw/patents/EP9000003A1.txt"
 rights:

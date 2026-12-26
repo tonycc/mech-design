@@ -4,6 +4,7 @@ import { CHOICE_NOTE, explainLight, isChoice, isReviewed, Jurisdiction, KNOWLEDG
 import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
+import { countUnchecked } from '../db/coverage.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { disabledIds, inUse } from '../db/overrides.ts';
 import { patentsInSlots } from '../db/patents.ts';
@@ -394,6 +395,6 @@ export async function runTool({ db, collection, today }: ToolContext, name: McpT
     const domains = [...new Set(areas.map((a) => a.domain))];
     let unplaced = 0;
     if (collection) for (const d of domains) unplaced += await countUnplaced(within(tx), d);
-    return { ...result, ...(await coverageOf(tx, vocabularies, areas, input.countries ?? [], on)), families_without_slot: unplaced, notice: NOTICE };
+    return { ...result, ...(await coverageOf(tx, vocabularies, areas, input.countries ?? [], on)), families_without_slot: unplaced, families_not_checked_for_slot: await countUnchecked(tx, areas), notice: NOTICE };
   });
 }

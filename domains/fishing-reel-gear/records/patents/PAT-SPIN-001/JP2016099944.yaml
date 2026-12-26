@@ -10,6 +10,12 @@ grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
   fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
+slots_checked:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - shim_adjustment
+    - gear_mesh
 source_url: "https://patents.google.com/patent/JP6688678B2/ja"
 raw_file: "raw/patents/JP6688678B2.pdf"
 rights:

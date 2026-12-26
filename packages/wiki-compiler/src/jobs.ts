@@ -12,6 +12,7 @@ import { processDocument } from './ingest/process-document.ts';
 import { ingestUploadedPatent } from './ingest/upload-file.ts';
 import { readGood } from './family-records.ts';
 import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
+import { familiesToLabel, labelNewSlots } from './label-slots.ts';
 import { type Library, readLibrary } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
 import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
@@ -64,12 +65,12 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     step = next;
     save(() => updateJob(db, job.id, { step: next, ...change }));
   };
-  const publish = async () => {
+  const publish = async (note = '已发布') => {
     await flush();
     alive();
     const { stale } = await importLibrary(db, readLibrary(root));
     written = false;
-    log('ok', '已发布');
+    log('ok', note);
     if (stale.length) log('warn', staleNote(stale));
     options.onPublish?.();
   };
@@ -95,6 +96,29 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       if (failed) throw new StepFailed(`${failed} 件没有查到，重试时只查这些`);
       log('ok', `已复查 ${checked} 件`);
       return { state: 'done' };
+    }
+    if (job.kind === 'label') {
+      let done = 0;
+      if (step === 'place') {
+        const result = await labelNewSlots({
+          db, root, ...options.split, onWrite,
+          onResult: (title, found, problem) => {
+            log(problem ? 'warn' : 'ok', `${title}：${[found, problem && `没有标成。${problem}`].filter(Boolean).join('；')}`);
+            // 没有标成的不算进展，否则一直中断也停不下来
+            if (!problem) save(() => updateJob(db, job.id, { interruptions: 0 }));
+          },
+        }, alive, job.request);
+        ({ done } = result);
+        if (result.error) {
+          // 标好的先发布，重试时接着标其余的
+          if (written) await publish().catch((e: Error) => { throw new StepFailed(`${result.error}；标好的也没有发布：${e.message}`); });
+          throw new StepFailed(result.error);
+        }
+        enter('publish');
+      }
+      if (written) await publish(done ? `已发布 ${done} 个家族` : undefined);
+      const left = familiesToLabel(readLibrary(root), job.request).length;
+      return { state: 'done', ...(left ? { problem: `${left} 个家族没有标成，还在待处理中` } : {}) };
     }
     if (step === 'fetch' || step === 'place') {
       let familyId = job.request;

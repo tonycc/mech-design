@@ -1,7 +1,7 @@
 import { Jurisdiction } from '@mech-design/shared';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { UserError } from './client.ts';
-import { patentCoverage } from './schema.ts';
+import { patentCoverage, patentDocuments } from './schema.ts';
 import type { Tx } from './snapshot.ts';
 
 export interface Gap {
@@ -15,6 +15,12 @@ export function checkCountries(countries: string[]): void {
     const result = Jurisdiction.safeParse(c);
     if (!result.success) throw new UserError(result.error.issues[0]?.message);
   }
+}
+
+/** 还没有按这些部位标注过的家族数：部位是以后新增的，按它查不到这些家族 */
+export async function countUnchecked(tx: Tx, areas: { domain: string; slots: string[] }[]): Promise<number> {
+  const places = areas.flatMap(({ domain, slots }) => slots.map((slot) => sql`${patentDocuments.slotsUnchecked} @> ${JSON.stringify({ [domain]: [slot] })}::jsonb`));
+  return places.length ? (await tx.selectDistinct({ familyId: patentDocuments.familyId }).from(patentDocuments).where(or(...places))).length : 0;
 }
 
 /** 没有有效采集记录、或与官方库核对不一致的“国家 × 部位” */

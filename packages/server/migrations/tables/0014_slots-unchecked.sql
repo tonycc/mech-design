@@ -1,0 +1,1 @@
+ALTER TABLE "patent_documents" ADD COLUMN "slots_unchecked" jsonb DEFAULT '{}'::jsonb NOT NULL;

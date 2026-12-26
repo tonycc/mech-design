@@ -114,6 +114,8 @@ export const PatentRecord = z.strictObject({
     ),
   ]),
   domain_slots: z.record(nonEmpty, z.array(nonEmpty)),
+  /** 已由程序按哪些部位判断过，没有涉及的也在内；依据的是现在这份原文，换了原文就去掉 */
+  slots_checked: z.record(nonEmpty, z.array(nonEmpty)).optional(),
   source_url: z.url(),
   /** 相对于所在品类；以 common/ 或 domains/ 开头的相对于仓库。没取到原文的不写 */
   raw_file: nonEmpty.optional(),

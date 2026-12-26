@@ -43,7 +43,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
       <ReportError :target-id="data.structure.recordId" :label="data.structure.statement"><ApproveKnowledge :item="data.structure" /></ReportError>
       <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
       <ScopeBar v-if="choosing" />
-      <GapAlert v-if="data.unplaced" :countries="[]" :unplaced="data.unplaced" />
+      <GapAlert v-if="data.unplaced || data.unchecked" :countries="[]" :unplaced="data.unplaced" :unchecked="data.unchecked" :domain="data.structure.domainId" />
       <GapAlert v-if="!data.results" />
       <template v-else>
         <div class="status-tabs">

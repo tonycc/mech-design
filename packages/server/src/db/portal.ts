@@ -1,7 +1,7 @@
 import { type ClaimElement, explainLight, LIGHT_ORDER, normalizeSearch, patentVersion, searchWords, termLabel, type TermPresence } from '@mech-design/shared';
 import { and, desc, eq, getTableColumns, inArray, ne, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
-import { checkCountries, findGaps } from './coverage.ts';
+import { checkCountries, countUnchecked, findGaps } from './coverage.ts';
 import { loadCustomerChecks } from './customer.ts';
 import { disabledOn, inUse, isDisabled } from './overrides.ts';
 import { patentsInSlots } from './patents.ts';
@@ -85,6 +85,7 @@ export async function getSlot(db: Db, { domain, slot, countries, on }: Place & {
     return {
       failureModes: await describeSources(tx, failureModes),
       families: [...new Map(families.map(({ familyId, title, assigneeOrAuthor }) => [familyId, { familyId, title, assigneeOrAuthor }])).values()],
+      unchecked: await countUnchecked(tx, [{ domain, slots: [slot] }]),
       risks: risks && { ...risks, uncovered: risks.uncovered.map((g) => g.country) },
     };
   });
@@ -112,6 +113,7 @@ export async function getStructure(db: Db, { recordId, countries, on }: Place & 
       disabledKinds: [...new Set(related.filter((r) => r.disabled).map((r) => r.knowledge.kind))],
       results: found && found.structures.find((s) => s.structure.recordId === recordId)!.results,
       uncovered: found?.uncovered ?? null,
+      unchecked: await countUnchecked(tx, [{ domain: structure.domainId, slots }]),
     };
   });
 }
@@ -215,6 +217,7 @@ export async function listPatents(db: Db, { domain, slot, countries, on }: Place
     return {
       families: await groupByFamily(tx, rows),
       uncovered: (await findGaps(tx, [{ domain, slots: [slot] }], countries, on)).map((g) => g.country),
+      unchecked: await countUnchecked(tx, [{ domain, slots: [slot] }]),
     };
   });
 }

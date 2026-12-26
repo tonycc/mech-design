@@ -15,6 +15,8 @@ const expired = computed(() => route.path === '/patents/expired');
 /** 记住的部位可能已从知识库里去掉 */
 const chosen = computed(() => domains.value.some((d) => d.id === scope.domain && d.slots.some((s) => s.id === scope.slot)));
 const active = useApi<Api['patents']>(() => (!expired.value && chosen.value && places.value.length ? { path: 'patents', query: { domain: scope.domain, slot: scope.slot, countries: places.value } } : null));
+/** 还没选国家时列不出专利，仍要提示有多少家族没有标注 */
+const bare = useApi<Api['slot']>(() => (!expired.value && chosen.value && !places.value.length ? { path: 'slot', query: { domain: scope.domain, slot: scope.slot } } : null));
 const dead = useApi<Api['expired']>(() => (expired.value ? { path: 'patents/expired' } : null));
 const state = computed(() => (expired.value ? dead : active));
 const families = computed(() => (expired.value ? dead.data.value : active.data.value?.families));
@@ -30,8 +32,8 @@ const families = computed(() => (expired.value ? dead.data.value : active.data.v
     <template v-else>
       <ScopeBar slots />
       <ElAlert v-if="!chosen" type="warning" :closable="false" title="请先选择部位" />
-      <GapAlert v-if="!places.length" />
-      <GapAlert v-else-if="active.data.value" :countries="active.data.value.uncovered" :unplaced="active.data.value.unplaced" />
+      <GapAlert v-if="!places.length" :unplaced="bare.data.value?.unplaced" :unchecked="bare.data.value?.unchecked" :domain="scope.domain" />
+      <GapAlert v-else-if="active.data.value" :countries="active.data.value.uncovered" :unplaced="active.data.value.unplaced" :unchecked="active.data.value.unchecked" :domain="scope.domain" />
     </template>
     <PageState v-if="state.error.value || state.loading.value" :loading="state.loading.value" :error="state.error.value" @retry="state.reload" />
     <template v-else-if="families">
