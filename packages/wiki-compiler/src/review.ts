@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
-import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval } from '@mech-design/shared';
+import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval, type Seen } from '@mech-design/shared';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
 import { otherNumbers } from './compare-versions.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
@@ -187,7 +187,7 @@ function withAdded(content: KnowledgeRecord, old: KnowledgeRecord, { sources, co
   };
 }
 /** 仍是进入待处理时的样子，核对也没有变；或已经是这次要写的、还没有人核对，是上次写好文件后中断的 */
-function isAsSeen(library: Library, now: KnowledgeRecord, { hash, review }: Base, next: KnowledgeRecord): boolean {
+function isAsSeen(library: Library, now: KnowledgeRecord, { hash, review }: Seen, next: KnowledgeRecord): boolean {
   const same = (to: Partial<Base['review']>) => (['reviewed_by', 'reviewed_on', 'reviewed_hash', 'severity'] as const).every((k) => (now[k] ?? null) === (to[k] ?? null));
   const current = knowledgeHash(library, now);
   return (current === hash && same(review)) || (current === knowledgeHash(library, next) && same({}));
@@ -247,10 +247,11 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     });
     if (!parsed.success) throw new UserError(describeError(parsed.error).join('\n'));
     const record = replaces && base ? withAdded(parsed.data, written!.record, base.added) : parsed.data;
-    if (replaces && base && !isAsSeen(library, written!.record, base, record)) {
+    const seen = base ?? item.draft.seen;
+    if (replaces && seen && !isAsSeen(library, written!.record, seen, record)) {
       // 记录可能改过却没有发布，这样看到的才是现在的内容
       await importLibrary(options.db, library);
-      throw new UserError(`${replaces} 在这之后改过，请先查看现在的内容`);
+      throw new UserError(`${replaces} 在这之后改过，请先查看现在的内容${base ? '' : '。仍要改的，请报告错误后更正，这一条选“保持原样”'}`);
     }
     const { record_id: recordId, value, unit } = record;
     const wrong = value === undefined || !unit ? [] : mismatchedValues(record.statement, value, unit);

@@ -12,7 +12,7 @@ import { stringify } from 'yaml';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
 import { commitRecords, withRecords } from './commit-records.ts';
 import { compareVersions, differenceOf, joined, versionsOf } from './compare-versions.ts';
-import { knowledgeHash } from './content-hash.ts';
+import { knowledgeHash, seenOf } from './content-hash.ts';
 import { aroundQuotes, aroundRecord, checkAround, draftArounds, judgeArounds, reviseArounds } from './draft-around.ts';
 import { type Changes, readGood, tryChanges } from './family-records.ts';
 import { eachOf, modelsFor, reviewAll, toStore } from './ingest/conclusion-loop.ts';
@@ -647,11 +647,17 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
         const replaces = recordId ?? (row.published && entryOf(row.published) ? row.published : undefined);
         const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
         const versions = row.versions?.some((v) => v.result === 'different') ? { versions: { source: `${doc!.id}#description`, others: row.versions } } : {};
-        return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces } : {}) }, ...(recordId ? { recordId } : {}) };
+        return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces, seen: seenOf(library, nowOf(replaces)!) } : {}) }, ...(recordId ? { recordId } : {}) };
       }),
       restored: todo.restored,
       absent: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
       rewritten: [...works].flatMap(([recordId, { record }]) => { const before = entryOf(recordId)?.record; return before ? [{ recordId, from: hash(before), to: hash(record) }] : []; }),
+      withdrawn: [...works].flatMap(([recordId, { record }]) => {
+        const before = entryOf(recordId)?.record;
+        if (!before || !isTrimmed(record, before)) return [];
+        const gone = (before.source_quotes ?? []).filter((q) => !record.source_quotes?.some((x) => sameQuote(x, q)));
+        return [{ recordId, from: seenOf(library, before), to: seenOf(library, record), sources: before.sources.filter((s) => !record.sources.includes(s)), quotes: gone }];
+      }),
     };
     let stale: string[] = [];
     await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
@@ -723,6 +729,14 @@ function removeSource(from: KnowledgeRecord, added: NonNullable<Extracted['added
   if (!sources.length) return undefined;
   const { source_quotes: _q, source_basis: basis, ...rest } = from;
   return { ...rest, sources, ...(quotes.length ? { source_quotes: quotes } : {}), ...basisFor(quotes, basis, doc) };
+}
+
+/** 与改写以前相比只去掉了来源或引文，别的都没有变 */
+function isTrimmed(now: KnowledgeRecord, before: KnowledgeRecord): boolean {
+  const rest = (record: KnowledgeRecord) => { const { sources: _s, source_quotes: _q, source_basis: _b, ...content } = KnowledgeRecord.parse(record); return JSON.stringify(content); };
+  const quotes = now.source_quotes ?? [];
+  return rest(now) === rest(before) && now.sources.every((s) => before.sources.includes(s)) && quotes.every((q) => before.source_quotes?.some((x) => sameQuote(x, q)))
+    && (now.sources.length < before.sources.length || quotes.length < (before.source_quotes?.length ?? 0));
 }
 
 /** 换掉已有的，新的加在末尾 */

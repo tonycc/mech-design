@@ -11,7 +11,7 @@ import {
 import { type ConclusionDraft, type DocumentKind, isDocumentKind, isSameModel, type JobStep, type KnowledgeFile, type KnowledgeRecord, type LogLevel, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
 import { commitRecords, withRecords } from '../commit-records.ts';
-import { knowledgeHash, validReview } from '../content-hash.ts';
+import { knowledgeHash, seenOf, validReview } from '../content-hash.ts';
 import { type Changes, readGood, tryChanges } from '../family-records.ts';
 import { COMMON, type Library, readLibrary } from '../library.ts';
 import { staleNote } from '../sync-index.ts';
@@ -513,11 +513,10 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
       // 复核指出的可能是待处理或不收录的一条，同一处已发布的仍可以换掉
       const first = related.find((e) => e.entry);
       if (!first) return { id: row.id, reason: reasonFor(related, now, reason), draft };
-      const { record, hash } = now({ entry: first.entry! });
-      const { reviewed_by = null, reviewed_on = null, reviewed_hash = null, severity = null } = record;
+      const { record } = now({ entry: first.entry! });
       // 没有人动过的，全是程序写的
       const added = addedTo(record, first.state === 'free' ? [record] : extractedFrom(first.row, ctx).map((of) => of()), draft.record);
-      return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { hash, review: { reviewed_by, reviewed_on, reviewed_hash, severity }, added, related: related.flatMap((e) => (e.entry ? [e.entry.recordId] : [])) } } };
+      return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { ...seenOf(library, record), added, related: related.flatMap((e) => (e.entry ? [e.entry.recordId] : [])) } } };
     });
     const replaced = chosen.filter((c) => c.where).map((c) => ({ id: c.row.id, recordId: c.recordId }));
     let stale: string[] = [];

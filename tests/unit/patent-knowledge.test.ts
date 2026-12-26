@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { withoutSources } from '@mech-design/server';
 import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
 import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
@@ -238,5 +239,26 @@ describe('附图标号', () => {
 
   it('论文和手册不判断标号', () => {
     expect(audit('The pin 12 is round. The pin 12 is hard.', '销12是圆的', 'en', false)).toEqual({ label: false, final: '有数值没有单位：结论里的 12' });
+  });
+});
+
+describe('程序撤回出处以后，等着换掉那一条的草稿', () => {
+  const [A, B] = ['US90000001#description', 'US80000001#description'];
+  const review = { reviewed_by: null, reviewed_on: null, reviewed_hash: null, severity: null };
+  const [from, to] = [{ hash: 'before', review }, { hash: 'after', review }];
+  const gone = { recordId: 'DK-DEMO-001', from, to, sources: [B], quotes: [{ source: B, text: 'dust' }] };
+  const record = { kind: 'mechanism' as const, statement: '示例', credibility: '示例' };
+
+  it('重新处理文档得出的：不再留住撤回的来源', () => {
+    const added = { sources: [A, B], component_slots: [], architectures: [], symptom_tags: [] };
+    const draft = { domain: 'demo-hinge', replaces: 'DK-DEMO-001', record, base: { ...from, added, related: ['DK-DEMO-001'] } };
+    expect(withoutSources(draft, gone)).toEqual({ ...draft, base: { ...draft.base, ...to, added: { ...added, sources: [A] } } });
+  });
+
+  it('同一来源还有别的引文的留着；撤回以前就有人动过的，或去掉后没有来源的，不改', () => {
+    const draft = { domain: 'demo-hinge', replaces: 'DK-DEMO-001', seen: from, record: { ...record, sources: [A, B], source_quotes: [{ source: B, text: 'dust' }, { source: B, text: 'rust' }], source_basis: { texts: { [B]: 'x' } } } };
+    expect(withoutSources(draft, gone)!.record).toMatchObject({ sources: [A, B], source_quotes: [{ source: B, text: 'rust' }] });
+    expect(withoutSources({ ...draft, seen: { ...from, review: { ...review, reviewed_by: '示例' } } }, gone)).toBeUndefined();
+    expect(withoutSources({ ...draft, record: { ...record, sources: [B] } }, gone)).toBeUndefined();
   });
 });

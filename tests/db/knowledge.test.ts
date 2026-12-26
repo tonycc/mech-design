@@ -492,6 +492,91 @@ describe('随来源更新', () => {
     noErrors();
   });
 
+  describe('进入待处理以后，已发布的那一条又有人动过', () => {
+    /** 人改过的一条来源变了，等人决定 */
+    async function asked() {
+      await extract();
+      const { record_id: id } = find('pin 的磨损');
+      copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).statement = '人改过的说法'; });
+      await publish();
+      model.spoil = revise;
+      describeIn(`Door hinge. ${REVISED} ${GAP} ${SAG}`);
+      await publish();
+      await update();
+      const [item] = (await held()).filter((h) => h.draft?.replaces === id);
+      const { record } = item!.draft!;
+      const now = () => records().find((r) => r.record_id === id);
+      const save = (statement = record.statement) => review().editConclusion(item!.id, { version: versionOf(item!), statement, conditions: record.conditions!, value: null, metric: undefined, unit: undefined, sources: record.sources!, requiredMeasure: undefined }, by);
+      return { id, item: item!, now, save, statement: record.statement };
+    }
+
+    it.each<[string, (id: string) => Promise<unknown>]>([
+      ['核对过', (id) => mark(id)],
+      ['更正并发布过', async (id) => {
+        await createReport(db, { targetId: id, description: '示例' } as Parameters<typeof createReport>[1], by);
+        const [report] = (await db.execute<{ id: number }>(sql`select id from error_reports`)).rows;
+        await correctKnowledge({ db, root: copy.root }, report!.id, { statement: '后来更正的说法', conditions: find('人改过').conditions, note: '已核实', contentHash: hashOf(id) }, by);
+        await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
+      }],
+      ['直接改过文件', async (id) => { copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).statement = '后来又改的说法'; }); }],
+    ])('%s的不能换掉，内容和核对都不丢；选“保持原样”能关掉', async (_, touch) => {
+      const { id, item, now, save } = await asked();
+      await touch(id);
+      const before = now();
+      await expect(save()).rejects.toThrow(`${id} 在这之后改过，请先查看现在的内容`);
+      expect(now()).toEqual(before);
+      // 直接改过文件的，页面上看到的也是现在的内容
+      expect((await inDb(id)).statement).toBe(before.statement);
+      await review().dropConclusion(item.id, versionOf(item), by);
+      expect(now()).toEqual(before);
+      expect((await held()).find((h) => h.id === item.id)!.action).toBe('dropped');
+    });
+
+    it('写好以后中断的可以再保存一次；其间核对过的不行', async () => {
+      const { id, item, now, save, statement } = await asked();
+      await save();
+      const reopen = () => db.update(c.reviewItems).set({ action: null, handledBy: null, handledOn: null }).where(eq(c.reviewItems.id, item.id));
+      await reopen();
+      await save();
+      expect(now()).toMatchObject({ statement, reviewed_by: null });
+      await reopen();
+      await mark(id);
+      await expect(save()).rejects.toThrow('在这之后改过');
+      expect(now()).toMatchObject({ reviewed_by: '测试账号' });
+    });
+
+    it('同一次里先撤回了一处引文、又进入待处理的，没有人动过，可以保存', async () => {
+      await extract();
+      const { record_id: id } = find('pin 的磨损');
+      const statement = 'bolt 的磨损来自 rust enters the hole';
+      copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).statement = statement; });
+      await publish();
+      describeIn(`Door hinge. ${WEAR} The bolt wears because rust enters the hole. ${GAP} ${SAG}`);
+      await update();
+      expect(find('bolt').source_quotes).toHaveLength(2);
+      describeIn(`Door hinge. ${GAP} ${SAG}`);
+      await update();
+      expect(find('bolt').source_quotes).toHaveLength(1);
+      const [item] = (await held()).filter((h) => h.draft?.replaces === id);
+      const { record } = item!.draft!;
+      await review().editConclusion(item!.id, { version: versionOf(item!), statement: '改过的说法', conditions: record.conditions!, value: null, metric: undefined, unit: undefined, sources: ['US90000001#1'], requiredMeasure: undefined }, by);
+      expect(records().find((r) => r.record_id === id)).toMatchObject({ statement: '改过的说法' });
+    });
+
+    it('列出时就已核对的可以换掉，换掉以后须重新核对', async () => {
+      await extract();
+      const { record_id: id } = find('不采用带锥度的销轴端部');
+      await mark(id);
+      copy.edit(`${FAMILY}/US90000001.yaml`, (d) => { d.independent_claims[0].elements[1].structure_terms = ['pin_joins_leaves']; });
+      await publish();
+      await update();
+      const [item] = (await held()).filter((h) => h.draft?.replaces === id);
+      const { record } = item!.draft!;
+      await review().editConclusion(item!.id, { version: versionOf(item!), statement: '改过的说法', conditions: record.conditions!, value: null, metric: undefined, unit: undefined, sources: record.sources!, requiredMeasure: undefined }, by);
+      expect(records().find((r) => r.record_id === id)).toMatchObject({ statement: '改过的说法', reviewed_by: null });
+    });
+  });
+
   it('待处理的草稿在人看的时候换成了新的：旧页面上的修改和不收录都拒绝，刷新后才能处理', async () => {
     await extract();
     const { record_id: id } = find('pin 的磨损');
@@ -648,6 +733,46 @@ describe('两个家族说法相同', () => {
     await update();
     expect(pin().statement).toContain('dust');
     expect(await held()).toMatchObject([{ reason: expect.stringContaining('另有别的来源支持原来的说法'), draft: { replaces: id, record: { sources: [A, B], source_quotes: [{ source: A }, { source: B, text: WEAR }] } } }]);
+  });
+
+  describe('进入待处理以后，程序撤回了另一家族的出处', () => {
+    async function asked() {
+      await extract();
+      await extract(TWO);
+      const { record_id: id } = pin();
+      model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: 'The pin wears because grit enters the hole.' }] } : said);
+      describeIn(`Door hinge. The pin wears because grit enters the hole. ${GAP} ${SAG}`);
+      await update();
+      const current = async () => (await held()).find((h) => h.draft!.replaces === id)!;
+      const save = async () => {
+        const item = await current();
+        const { record } = item.draft!;
+        await review().editConclusion(item.id, { version: versionOf(item), statement: record.statement, conditions: record.conditions!, value: null, metric: undefined, unit: undefined, sources: record.sources!, requiredMeasure: undefined }, by);
+      };
+      return { id, current, save };
+    }
+
+    it('不算有人动过：草稿里一并去掉那处出处，仍可以换掉', async () => {
+      const { id, current, save } = await asked();
+      describe2('Strap hinge.');
+      await update();
+      expect(pin()).toMatchObject({ sources: [A], source_quotes: [{ source: A, text: WEAR }] });
+      expect((await current()).draft!.record).toMatchObject({ statement: 'pin 的磨损来自 grit', sources: [A], source_quotes: [{ source: A }], source_basis: { texts: { [A]: expect.any(String) } } });
+      expect(Object.keys((await current()).draft!.record.source_basis!.texts!)).toEqual([A]);
+      await save();
+      expect(pin()).toMatchObject({ record_id: id, statement: 'pin 的磨损来自 grit', sources: [A] });
+      noErrors();
+    });
+
+    it('撤回以前人已经改过的，仍不能换掉', async () => {
+      const { id, save } = await asked();
+      copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).credibility = '人写的说明'; });
+      await publish();
+      describe2('Strap hinge.');
+      await update();
+      await expect(save()).rejects.toThrow('在这之后改过');
+      expect(pin()).toMatchObject({ credibility: '人写的说明', statement: expect.stringContaining('dust') });
+    });
   });
 
   it('人改过的，补充出处后仍算人改过：来源更新时不覆盖，草稿里另一家族的出处也在', async () => {
