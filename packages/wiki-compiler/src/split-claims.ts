@@ -6,6 +6,7 @@ import {
   type ClaimElement, type ComponentSlot, type ModelStep, normalizeSearch, type PatentRecord, type PatentText, stripBlank, StructureTerm, TERM_KINDS,
 } from '@mech-design/shared';
 import { z } from 'zod';
+import { LABEL_KINDS } from './unchecked-slots.ts';
 import { auditQuotes, divergence, foreignQuote, locateMismatch, sliceOriginal } from './verbatim-claim-auditor.ts';
 
 /** 每次都是新的会话 */
@@ -27,6 +28,8 @@ export interface Outcome {
   terms: StructureTerm[];
   /** 这次标出的部位，空的表示确实标不出；没有标或没有完成时为 undefined */
   slots?: string[] | undefined;
+  /** 判断过的部位，没有涉及的也在内 */
+  slotsChecked?: string[] | undefined;
   /** 标注没有完成的原因 */
   slotProblem?: string | undefined;
   /** 标注时调用出错；拆解的结果仍然有效 */
@@ -150,7 +153,7 @@ async function askTwice<S extends z.ZodType>(ask: Ask, step: ModelStep, system: 
 
 const describeTerm = (t: StructureTerm, withKind = true) => [t.id, withKind ? t.kind : '', t.name, t.synonyms.length ? `同义：${t.synonyms.join('、')}` : '', t.includes.length ? `包含：${t.includes.join('、')}` : ''].filter(Boolean).join('｜');
 const callings = (t: StructureTerm) => [t.name, ...t.synonyms, ...(t.short_name ? [t.short_name] : [])].map(normalizeSearch);
-const claimTexts = (text: PatentText, kinds: string[]) => text.claims.filter((c) => kinds.includes(c.kind)).map((c) => `【权利要求 ${c.claim_no}】\n${c.text}`).join('\n\n');
+const claimTexts = (text: PatentText, kinds: readonly string[]) => text.claims.filter((c) => kinds.includes(c.kind)).map((c) => `【权利要求 ${c.claim_no}】\n${c.text}`).join('\n\n');
 
 /** 把回答里的用语对到现有用语；没有的作为候选用语新增 */
 function termsOf(answer: Pick<SplitAnswer, 'new_terms'>, words: Pick<Words, 'terms' | 'ids'>) {
@@ -546,9 +549,9 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
 }
 
 /** 要件没拆成也照样标注，否则新家族会因此查不到 */
-export async function chooseSlots({ title, text, words, ask, onStep }: Pick<SplitTask, 'title' | 'text' | 'words' | 'ask' | 'onStep'>): Promise<Pick<Outcome, 'slots' | 'slotProblem'>> {
+export async function chooseSlots({ title, text, words, ask, onStep }: Pick<SplitTask, 'title' | 'text' | 'ask' | 'onStep'> & { words: Pick<Words, 'slots'> }): Promise<Pick<Outcome, 'slots' | 'slotsChecked' | 'slotProblem'>> {
   const known = new Set(words.slots.map((s) => s.id));
-  const prompt = `专利名称：${title}\n\n权利要求原文：\n${claimTexts(text, ['independent', 'cross_reference', 'to_confirm'])}\n\n部位清单（编号｜名称）：\n${words.slots.map((s) => `${s.id}｜${s.name}`).join('\n')}`;
+  const prompt = `专利名称：${title}\n\n权利要求原文：\n${claimTexts(text, LABEL_KINDS)}\n\n部位清单（编号｜名称）：\n${words.slots.map((s) => `${s.id}｜${s.name}`).join('\n')}`;
   try {
     const { slots } = await askTwice(ask, 'slots', SLOTS, prompt, SlotAnswer, (a) => {
       const wrong = a.slots.filter((s) => !known.has(s));
@@ -556,7 +559,7 @@ export async function chooseSlots({ title, text, words, ask, onStep }: Pick<Spli
     });
     const chosen = words.slots.filter((s) => slots.includes(s.id));
     onStep?.(`标注部位：${chosen.map((s) => s.name).join('、') || '定不下来'}`);
-    return { slots: chosen.map((s) => s.id) };
+    return { slots: chosen.map((s) => s.id), slotsChecked: words.slots.map((s) => s.id) };
   } catch (e) {
     if (!(e instanceof ModelAnswerError)) throw e;
     onStep?.(`标注部位：没有完成。${e.message}`);

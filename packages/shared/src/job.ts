@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-/** fetch 手动抓取；upload 上传专利原件；document 处理上传的论文、标准和手册；retry 自动重试没取全的；status 复查法律状态；members 查找家族新成员；split 重新拆解一件；knowledge 从一个家族提炼设计知识 */
-export const JOB_KINDS = ['fetch', 'upload', 'document', 'retry', 'status', 'members', 'split', 'knowledge'] as const;
+/** fetch 手动抓取；upload 上传专利原件；document 处理上传的论文、标准和手册；retry 自动重试没取全的；status 复查法律状态；members 查找家族新成员；split 重新拆解一件；label 品类增加部位后补标以前入库的家族；knowledge 从一个家族提炼设计知识 */
+export const JOB_KINDS = ['fetch', 'upload', 'document', 'retry', 'status', 'members', 'split', 'label', 'knowledge'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 /** needs_slots 没有写入：没有指明品类，或整个家族标不出部位；closed 不再处理 */
 export const JOB_STATES = ['queued', 'running', 'done', 'needs_slots', 'failed', 'closed'] as const;
@@ -16,7 +16,7 @@ export const JOB_STEP_NAME: Record<JobStep, string> = {
   extract: '提取文字', scan: '识别扫描件', conclusions: '拆成单条结论', review: '复核设计知识', terms: '对应标准用语',
   knowledge: '从说明书提炼', compare: '比对各国要件',
 };
-/** 各类任务依次经过的步骤；新家族没有指明部位的才有“标注部位” */
+/** 各类任务依次经过的步骤；抓取和上传的，新家族没有指明部位才有“标注部位” */
 export const STEPS_OF: Record<JobKind, JobStep[]> = {
   fetch: ['fetch', 'place', 'publish', 'split', 'publish_split'],
   upload: ['fetch', 'place', 'publish', 'split', 'publish_split'],
@@ -25,6 +25,7 @@ export const STEPS_OF: Record<JobKind, JobStep[]> = {
   members: ['fetch', 'publish', 'split', 'publish_split'],
   status: ['check'],
   split: ['split', 'publish_split'],
+  label: ['place', 'publish'],
   knowledge: ['knowledge', 'compare', 'review', 'publish'],
 };
 

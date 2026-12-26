@@ -44,6 +44,7 @@ const returned = (d: any) => Object.assign(d, { parse_state: 'not_split', elemen
 const cases: [name: string, file: string, change: Edit, message: string, also?: [file: string, change: Edit]][] = [
   ['已拆解却写了没有通过的原因', US, (d) => { d.split_problem = '漏拆'; }, '只有未拆解的才写'],
   ['没有原文却标部位待补', US, (d) => { d.parse_state = 'failed'; d.independent_claims = []; d.slots_pending = true; }, '没有原文的不标部位待补'],
+  ['判断过的部位没有写依据', US, (d) => { delete d.slots_checked_claims; }, '须同时填写'],
   ['未拆解却标同模型复核', US, (d) => { d.parse_state = 'not_split'; d.independent_claims = []; d.same_model_review = true; }, '只有已拆解的才标同模型复核'],
   ['引文有错字', US, (d) => { element(d).source_clause_quote += ' x'; }, '引文在原文中找不到'],
   ['引文混入从属权利要求', US, (d) => { element(d).source_clause_quote = 'wherein a bushing surrounds the pin'; }, 'DEPENDENT_CLAIM_POLLUTION'],
@@ -187,6 +188,12 @@ describe('不合格的记录会被拦下', () => {
     // 只有核对人的不报错，页面上仍算没有核对
     copy.edit(US, (d) => { delete d.reviewed_on; });
     expect(errors(copy.root)).toEqual([]);
+  });
+  it('去掉一个没有专利涉及的部位，只提示判断过它的专利，不拦下；还标着它的照样拦下', () => {
+    copy.edit(US, (d) => { d.slots_checked['demo-hinge'].push('gone_slot'); });
+    expect(checkLibrary(readLibrary(copy.root)).map((i) => `${i.level} ${i.message}`)).toEqual([expect.stringMatching(/^warning slots_checked 里的 gone_slot 已不在 demo-hinge 的部位清单里/)]);
+    copy.edit(US, (d) => { d.domain_slots['demo-hinge'].push('gone_slot'); });
+    expect(errors(copy.root).join('\n')).toContain('demo-hinge 没有功能部位 gone_slot');
   });
   it('核对后内容改过，或没有校验值的，只提示、不拦下；只改标准用语的不提示', () => {
     const notes = () => checkLibrary(readLibrary(copy.root)).map((i) => `${i.level} ${i.message}`);

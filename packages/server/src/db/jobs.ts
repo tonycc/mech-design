@@ -14,11 +14,11 @@ import { snapshot, type Tx } from './snapshot.ts';
 type Row = typeof ingestJobs.$inferSelect;
 export type Job = Row & { /** 这个时间以后取到的原件直接用 */ since: Date };
 const OPEN = sql`state in ('queued', 'running', 'failed')`;
-const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : kind === 'document' ? 'extract' : kind === 'knowledge' ? 'knowledge' : 'fetch');
+const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : kind === 'label' ? 'place' : kind === 'document' ? 'extract' : kind === 'knowledge' ? 'knowledge' : 'fetch');
 /** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
 const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
 
-const fresh = (kind: JobKind, request: string, place: Row['place']) => ({ kind, request, place, familyId: kind === 'fetch' || kind === 'upload' || kind === 'document' ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
+const fresh = (kind: JobKind, request: string, place: Row['place']) => ({ kind, request, place, familyId: ['fetch', 'upload', 'document', 'label'].includes(kind) ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
 /** 排队。同一件事已在排队或运行的不重复；以前失败的从头再来，保留运行次数，好让上次没有拆完的接着拆；自动排队的不重开接连中断而停下的，那要由人决定 */
 export async function enqueueJobs(db: Db | Tx, kind: JobKind, requests: string[], place: Row['place'] = {}): Promise<void> {
   for (const request of requests) {
@@ -65,8 +65,8 @@ export async function enqueueFetch(db: Db, request: string, place: Row['place'])
   return (await enqueueManualJob(db, 'fetch', request, place)).updatedPlace;
 }
 
-/** 平台负责人点名要做的：重试没取全的、重新拆解一件，或从一个家族提炼设计知识。失败或接连中断而停下的重新开始；已在排队的沿用；正在运行的返回 false */
-export async function requestJob(db: Db | Tx, kind: 'retry' | 'split' | 'knowledge', request: string, familyId: string, targets: string[] = []): Promise<boolean> {
+/** 平台负责人点名要做的：重试没取全的、重新拆解一件、补标一个品类，或从一个家族提炼设计知识。失败或接连中断而停下的重新开始；已在排队的沿用；正在运行的返回 false */
+export async function requestJob(db: Db | Tx, kind: 'retry' | 'split' | 'label' | 'knowledge', request: string, familyId: string | null, targets: string[] = []): Promise<boolean> {
   const values = { ...fresh(kind, request, {}), familyId, targets, state: 'queued' as const };
   const [row] = await db.insert(ingestJobs).values(values).onConflictDoUpdate({
     target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} <> 'running'`,
@@ -95,7 +95,7 @@ export async function claimJob(db: Db): Promise<Job | undefined> {
   const ready = await sourcesReady(db);
   const [next] = await db.select({ id: ingestJobs.id }).from(ingestJobs)
     .where(and(eq(ingestJobs.state, 'queued'), ready ? undefined : sql`(${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.step} not in ('fetch', 'check'))`))
-    .orderBy(sql`array_position(array['upload', 'fetch', 'document', 'split', 'retry', 'status', 'members', 'knowledge'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
+    .orderBy(sql`array_position(array['upload', 'fetch', 'document', 'split', 'label', 'retry', 'status', 'members', 'knowledge'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
   if (!next) return undefined;
   await db.update(ingestJobs).set({ state: 'running', runs: sql`${ingestJobs.runs} + 1`, problem: null, finishedAt: null }).where(eq(ingestJobs.id, next.id));
   return readJob(db, next.id);
@@ -125,8 +125,8 @@ export const requeueJob = (db: Db, id: number) => db.update(ingestJobs).set({ st
 const summary = {
   id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, state: ingestJobs.state, step: ingestJobs.step, familyId: ingestJobs.familyId, problem: ingestJobs.problem,
   startedAt: ingestJobs.startedAt, finishedAt: ingestJobs.finishedAt,
-  /** 还没有入库的没有名称 */
-  title: sql<string | null>`case when ${ingestJobs.kind} = 'document' then (select u.title from uploaded_files u where u.ref_id = ${ingestJobs.request}) else (select d.title from patent_documents d where d.family_id = ingest_jobs.family_id limit 1) end`,
+  /** 还没有入库的没有名称；补标部位的为品类名称 */
+  title: sql<string | null>`case when ${ingestJobs.kind} = 'document' then (select u.title from uploaded_files u where u.ref_id = ${ingestJobs.request}) when ${ingestJobs.kind} = 'label' then (select v.name from domain_vocabularies v where v.domain_id = ${ingestJobs.request}) else (select d.title from patent_documents d where d.family_id = ingest_jobs.family_id limit 1) end`,
 };
 const LIST_LIMIT = 200;
 /** 没做完的在前，其余按时间，最多 200 个 */
@@ -224,7 +224,7 @@ export const getTodo = (db: Db, on: string) =>
       .where(and(isNotNull(legalStatusChecks.changedFrom), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
     const coverage = await tx.select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot, validUntil: patentCoverage.validUntil }).from(patentCoverage)
       .where(sql`${patentCoverage.validUntil} <= ${on}::date + ${COVERAGE_NOTICE_DAYS}::int`).orderBy(asc(patentCoverage.validUntil), asc(patentCoverage.domainId), asc(patentCoverage.country), asc(patentCoverage.componentSlot));
-    const { missing, kinds, split, slots, conclusions } = await readReview(tx);
+    const { missing, kinds, split, slots, labels, conclusions } = await readReview(tx);
     const one = (kind: string, id: string | number, p: { country: string; publication: string; title: string }, reason: string) => ({ key: `${kind}-${id}`, country: p.country as string | null, name: `${p.publication} ${p.title}`, reason });
     const review = [
       ...missing.map((p) => one('missing', p.docId, p, p.reason)),
@@ -232,6 +232,7 @@ export const getTodo = (db: Db, on: string) =>
       ...split.map((p) => one('split', p.docId, p, p.splitProblem ?? '还没有拆解')),
       ...slots.map((u) => ({ key: `slots-${u.familyId}`, country: null, name: `${u.request} ${u.title}`, reason: u.reason })),
       ...conclusions.map((c) => ({ key: `conclusion-${c.id}`, country: null, name: c.title, reason: c.reason })),
+      ...labels.flatMap((l) => l.families.map((f) => ({ key: `label-${l.domain}-${f.familyId}`, country: null, name: f.title, reason: `还没有标注：${f.slots.join('、')}` }))),
     ];
     const changes = (await pendingChanges(tx)).map(({ id, kind, target, title }) => ({ id, kind, target, title }));
     const handled = changes.filter((c) => c.kind === 'term').map((c) => c.target);

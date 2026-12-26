@@ -114,6 +114,10 @@ export const PatentRecord = z.strictObject({
     ),
   ]),
   domain_slots: z.record(nonEmpty, z.array(nonEmpty)),
+  /** 已由程序按哪些部位判断过，没有涉及的也在内 */
+  slots_checked: z.record(nonEmpty, z.array(nonEmpty)).optional(),
+  /** 判断时依据的各条权利要求的校验值；现在要看的有不在其中的，就算没有判断过 */
+  slots_checked_claims: z.array(z.string().regex(/^[0-9a-f]{12}$/)).min(1).optional(),
   source_url: z.url(),
   /** 相对于所在品类；以 common/ 或 domains/ 开头的相对于仓库。没取到原文的不写 */
   raw_file: nonEmpty.optional(),
@@ -149,6 +153,7 @@ export const PatentRecord = z.strictObject({
   if (!p.raw_file && p.parse_state !== 'not_fetched') ctx.addIssue({ code: 'custom', path: ['raw_file'], message: '没有写明原件' });
   if (p.split_problem && p.parse_state !== 'not_split') ctx.addIssue({ code: 'custom', path: ['split_problem'], message: '只有未拆解的才写没有通过的原因' });
   if (p.slots_pending && (p.parse_state === 'not_fetched' || p.parse_state === 'failed')) ctx.addIssue({ code: 'custom', path: ['slots_pending'], message: '没有原文的不标部位待补' });
+  if (Boolean(p.slots_checked) !== Boolean(p.slots_checked_claims)) ctx.addIssue({ code: 'custom', path: ['slots_checked'], message: '判断过的部位和依据的权利要求须同时填写' });
   if (p.elements_outdated && (p.parse_state !== 'not_split' || !p.independent_claims.length)) ctx.addIssue({ code: 'custom', path: ['elements_outdated'], message: '只有未拆解、保留着上一次结果的才标 elements_outdated' });
   if ((p.reviewed_by || p.reviewed_on || p.reviewed_hash) && p.parse_state !== 'elements_done') ctx.addIssue({ code: 'custom', path: ['reviewed_by'], message: '只有已拆解的才写核对人和日期' });
   if (p.same_model_review && p.parse_state !== 'elements_done' && !p.elements_outdated) ctx.addIssue({ code: 'custom', path: ['same_model_review'], message: '只有已拆解的才标同模型复核' });

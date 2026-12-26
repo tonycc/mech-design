@@ -13,6 +13,15 @@ relations: UNKNOWN
 domain_slots:
   fishing-reel-gear:
     - gear_mesh
+slots_checked:
+  fishing-reel-gear:
+    - main_shaft_axial_datum
+    - main_shaft_bearing_support
+    - shim_adjustment
+    - gear_mesh
+slots_checked_claims:
+  - 558291aa95fb
+  - da6f64553b72
 source_url: https://patents.google.com/patent/US9723825B2/en
 raw_file: raw/patents/US9723825B2.en.b27ef1cd.html
 rights:

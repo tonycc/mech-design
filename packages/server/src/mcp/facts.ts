@@ -64,6 +64,7 @@ export const COMMON_OUTPUT = {
     .describe('没有有效采集记录的部位和国家，查不到专利不代表没有风险；null 表示无法判断，原因见 coverage_note'),
   coverage_note: z.string(),
   families_without_slot: z.number().int().describe('还没有标注部位的专利家族数，按部位查不到它们'),
+  families_not_checked_for_slot: z.number().int().describe('部位是以后新增的，还没有按所涉及的部位标注过的专利家族数，结果里没有它们'),
   notice: z.string().describe('回答时须原样写出'),
 };
 

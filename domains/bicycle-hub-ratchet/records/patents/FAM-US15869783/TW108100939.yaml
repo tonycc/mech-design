@@ -15,6 +15,17 @@ domain_slots:
     - ratchet_engagement
     - ratchet_biasing
     - driver_mounting
+slots_checked:
+  bicycle-hub-ratchet:
+    - ratchet_engagement
+    - ratchet_biasing
+    - driver_mounting
+slots_checked_claims:
+  - b0b54e9670f7
+  - 625bf94fc0c5
+  - eeabee88f84b
+  - 5f44c8daaebf
+  - 4571afd7ed7b
 source_url: https://patents.google.com/patent/TWI841547B/zh
 raw_file: common/raw/patents/TWI841547B.zh.74215998.html
 rights:

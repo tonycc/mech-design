@@ -35,7 +35,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy();
   site = new Site(sampleApps());
@@ -311,6 +311,8 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   const newState = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'US11999999B2'`)).rows[0]?.s;
   expect(newState).toBe('elements_done');
+  // 指明了一处的，拆解时也按全部部位判断过，不会列为待补标
+  expect(readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US11999999B2')!.record.slots_checked).toEqual({ 'demo-hinge': ['pin_joint'] });
 
   // 上传坏专利原件（中国专利给英文机器翻译）：任务失败并明确写明原因
   const badPatent = await call<Api['uploadCreated']>('POST', 'uploads', {

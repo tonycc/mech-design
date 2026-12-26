@@ -131,7 +131,7 @@ describe('门户接口', () => {
   it('按部位和国家列专利：外观设计只给件数；0 件时仍给出未覆盖的国家', async () => {
     const { families } = await get('patents', 'patents', { ...slot, countries: 'US,CN' });
     expect(families.map((f) => [f.patents.map((p) => p.country), f.designs])).toEqual([[['US'], 1]]);
-    expect(await get('patents', 'patents', { ...slot, countries: 'JP' })).toEqual({ families: [], uncovered: ['JP'], unplaced: 0 });
+    expect(await get('patents', 'patents', { ...slot, countries: 'JP' })).toEqual({ families: [], uncovered: ['JP'], unchecked: 0, unplaced: 0 });
   });
   it('已确认失效的只在单独一页列出', async () => {
     expect(await get('expired', 'patents/expired')).toEqual([]);

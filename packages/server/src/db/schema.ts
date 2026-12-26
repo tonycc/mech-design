@@ -51,6 +51,8 @@ export const patentDocuments = pgTable(
     grantState: text('grant_state', { enum: GRANT_STATES }).notNull(),
     relations: jsonb('relations').$type<PatentRecord['relations']>().notNull(),
     domainSlots: jsonb('domain_slots').$type<Record<string, string[]>>().notNull(),
+    /** 所在家族还没有按哪些部位标注过：品类 → 部位。导入时算好，同族各件相同 */
+    slotsUnchecked: jsonb('slots_unchecked').$type<Record<string, string[]>>().notNull().default({}),
     sourceUrl: text('source_url').notNull(),
     evidenceAnchors: jsonb('evidence_anchors').$type<PatentRecord['evidence_anchors']>(),
     /** 与美国版权利要求相比的差异 */

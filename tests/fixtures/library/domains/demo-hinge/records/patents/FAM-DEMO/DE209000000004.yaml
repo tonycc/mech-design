@@ -9,6 +9,11 @@ parse_state: "not_split"
 grant_state: "granted"
 relations: [{parent: "EP90000003.1", type: "branch"}]
 domain_slots: {}
+slots_checked:
+  demo-hinge:
+    - pin_joint
+slots_checked_claims:
+  - b2629edf38f0
 source_url: "https://example.com/DE209000000004U1"
 raw_file: "raw/patents/DE209000000004U1.txt"
 rights:

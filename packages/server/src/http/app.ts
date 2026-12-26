@@ -21,7 +21,7 @@ import {
 } from '../db/portal.ts';
 import { listStalePages } from '../db/wiki.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
-import { listReview, placeFamily, refetchPatent } from '../db/review.ts';
+import { labelDomain, listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
@@ -270,6 +270,10 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       mustRun();
       return placeFamily(db, id(r.params), parse(ChooseSlots, r.body).slots, handler(r));
     });
+    app.post('/api/domains/:id/label', manage, async (r) => {
+      mustRun();
+      return found(await labelDomain(db, id(r.params)));
+    });
     if (reviewer) {
       app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
@@ -351,6 +355,7 @@ export interface Api {
   corrected: { voided: boolean };
   published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
+  domainLabelled: NonNullable<Awaited<ReturnType<typeof labelDomain>>>;
   uploads: Awaited<ReturnType<typeof listUploads>>;
   uploadProcessed: NonNullable<Awaited<ReturnType<typeof processUpload>>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;

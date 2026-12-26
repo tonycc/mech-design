@@ -8,7 +8,7 @@ import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
-import { JOB_KIND, JOB_STATE, JOB_TONE, LOG_LEVEL, timeText } from '../lib/labels.ts';
+import { JOB_KIND, JOB_STATE, JOB_TONE, jobName, LOG_LEVEL, timeText } from '../lib/labels.ts';
 import { pageTitle } from '../lib/state.ts';
 
 const route = useRoute();
@@ -16,7 +16,7 @@ const router = useRouter();
 const { data, error, loading, reload } = useApi<Api['job']>(() => (route.params.id ? { path: `jobs/${String(route.params.id)}` } : null));
 usePolling(() => data.value?.state === 'queued' || data.value?.state === 'running', () => loading.value, reload);
 const { busy, failure, retry, close } = useJobActions(reload);
-watchEffect(() => { if (data.value) pageTitle.value = data.value.request; });
+watchEffect(() => { if (data.value) pageTitle.value = jobName(data.value); });
 
 /** 没有用到的步骤不列；还没走到的照列 */
 const steps = computed(() => {
@@ -78,10 +78,10 @@ const label = (s: { name: JobStep; state: keyof typeof TONE }) => (s.state === '
         <span>{{ JOB_KIND[data.kind] }}</span>
         <span class="tabular">{{ timeText(data.finishedAt ?? data.startedAt) }}</span>
         <RouterLink v-if="data.familyId && data.title" :to="`/family/${encodeURIComponent(data.familyId)}`">{{ data.title }}</RouterLink>
-        <span v-else-if="data.title">{{ data.title }}</span>
+        <span v-else-if="data.title && data.kind !== 'label'">{{ data.title }}</span>
         <span v-if="progress" class="tabular">{{ progress }}</span>
         <div v-if="data.state === 'failed'" class="actions">
-          <ElButton :disabled="busy" @click="close(data.id, data.request)">关闭</ElButton>
+          <ElButton :disabled="busy" @click="close(data.id, jobName(data))">关闭</ElButton>
           <ElButton type="primary" :loading="busy" @click="retry(data.id)">重试</ElButton>
         </div>
         <div v-else-if="data.document?.processed && data.state === 'done'" class="actions">

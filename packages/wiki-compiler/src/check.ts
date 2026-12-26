@@ -170,6 +170,11 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
     if (!known) error(where, `品类 ${domain} 不存在`);
     else for (const s of slots) if (!known.slots.has(s)) error(where, `${domain} 没有功能部位 ${s}`);
   }
+  // 部位可能后来去掉了，没有涉及它的专利不该因此不合格
+  for (const [domain, slots] of Object.entries(record.slots_checked ?? {})) {
+    const gone = slots.filter((s) => !library.vocabularies.get(domain)?.slots.has(s));
+    if (gone.length) warn(where, `slots_checked 里的 ${gone.join('、')} 已不在 ${domain} 的部位清单里；以后要用同一编号表示别的部位，须先从这里删去`);
+  }
 
   checkRights(where, record, error);
   checkClaims(where, record, text, error);
