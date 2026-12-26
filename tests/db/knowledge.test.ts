@@ -291,11 +291,16 @@ describe('与同族其他国家的原文对照', () => {
   });
 
   it('摘抄的不是该国原文，问两次仍不对的不发布', async () => {
-    says('sleeve', { quotes: ['이 문장은 없다'], result: 'same' });
+    let asked = 0;
+    model.other = (x, country) => {
+      if (country !== 'KR' || !x['结论'].startsWith('sleeve')) return undefined;
+      asked++;
+      return { quotes: ['이 문장은 없다'], result: 'same' };
+    };
     await extract();
     expect(find('sleeve')).toBeUndefined();
     expect(await held()).toMatchObject([{ reason: '没有与韩国的原文对照：模型没有给出能用的结果' }]);
-    expect(model.count('versions')).toBe(2);
+    expect(asked).toBe(2);
   });
 
   it('别国没有写到的照常发布，并在日志里写明；没有原文的国家也写明', async () => {
