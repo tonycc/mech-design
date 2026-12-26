@@ -122,6 +122,8 @@ ${NOT_ORDERS}`;
 const SplitAnswer = z.object({ language: z.string().regex(/^[a-z]{2}$/).nullish().catch(undefined), conclusions: z.array(z.unknown()) });
 const ReviewAnswer = z.object({ reviews: z.array(z.unknown()) });
 const OneReview = z.object({ id: z.string().trim(), supported: z.boolean(), problem: z.string().trim().nullish(), same_as: z.string().trim().nullish() });
+/** 指出的编号单独读：别的栏写得不能用时也留下 */
+const OneSame = z.object({ id: z.string().trim(), same_as: z.string().trim() });
 const FixAnswer = z.object({ fixes: z.array(z.object({ id: z.string(), conclusions: z.array(z.unknown()).min(1) })) });
 
 export interface Batch {
@@ -251,9 +253,10 @@ export async function judge(ask: Ask, system: string, context: string, shown: { 
     try {
       const { reviews } = readAnswer(ReviewAnswer, await ask('knowledge_review', { system, prompt: `${context}\n\n要复核的结论：\n${JSON.stringify(left, null, 1)}${last ? `\n\n上一次的回答不能用：${last.message}。请重新回答。` : ''}` }));
       const given = reviews.flatMap((x) => { const one = OneReview.safeParse(x); return one.success ? [one.data] : []; });
+      const pointed = reviews.flatMap((x) => { const one = OneSame.safeParse(x); return one.success ? [one.data] : []; });
       for (const { id } of left) {
         const own = given.filter((x) => x.id === id);
-        const same = own.map((x) => x.same_as).find((x) => known.list.some((k) => k.id === x));
+        const same = pointed.filter((x) => x.id === id).map((x) => x.same_as).find((x) => known.list.some((k) => k.id === x));
         if (same) known.repeats.set(shown.findIndex((x) => x.id === id), same);
         const against = own.filter((x) => !x.supported);
         // 说支持却又写了意见的，不算说清楚

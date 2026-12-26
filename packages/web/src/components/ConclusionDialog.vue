@@ -22,6 +22,9 @@ const nameOf = (source: string) => countryName(versions?.others.find((v) => v.so
 const chosen = ref(versions?.source);
 /** 只换这个家族的那一条，别的来源留着 */
 const choose = (source: string) => { form.sources = form.sources.split('\n').map((s) => (choices.includes(s.trim()) ? source : s)).filter((s, i, all) => all.indexOf(s) === i).join('\n'); };
+/** 与已发布的一条有关的，可以换掉它，也可以另存 */
+const { replaces, base } = props.item.draft;
+const asNew = ref(false);
 const visible = ref(true);
 const saving = ref(false);
 const failure = ref('');
@@ -48,7 +51,7 @@ async function save() {
   saving.value = true;
   try {
     const { statement, conditions, metric, unit, requiredMeasure } = form;
-    await saveApi('PUT', `conclusions/${props.item.id}`, { version: props.item.version, statement, conditions, metric, value, unit: unit ?? '', sources, requiredMeasure });
+    await saveApi('PUT', `conclusions/${props.item.id}`, { version: props.item.version, statement, conditions, metric, value, unit: unit ?? '', sources, requiredMeasure, asNew: asNew.value });
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;
@@ -74,6 +77,7 @@ async function save() {
       </div>
       <ElFormItem label="指标" :error="errors.metric"><ElInput v-model="form.metric" maxlength="100" /></ElFormItem>
       <ElFormItem label="来源（每行一个，写成“编号#权利要求号或页码”）" :error="errors.sources"><ElInput v-model="form.sources" type="textarea" :rows="2" /></ElFormItem>
+      <ElFormItem v-if="base" label="保存为"><ElRadioGroup v-model="asNew"><ElRadio :value="false">换掉 {{ replaces }}</ElRadio><ElRadio :value="true">另存一条</ElRadio></ElRadioGroup></ElFormItem>
       <div class="actions">
         <ElButton :disabled="saving" @click="visible = false">取消</ElButton>
         <ElButton type="primary" native-type="submit" :loading="saving">保存</ElButton>

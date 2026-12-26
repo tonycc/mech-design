@@ -49,6 +49,8 @@ export const ConclusionDraft = z.strictObject({
   domain: z.string().min(1),
   /** 来源变了、要由人决定怎么改的，是哪条已发布的设计知识；修改时换掉它，不收录时它保持原样 */
   replaces: z.string().min(1).optional(),
+  /** 重新处理文档得出的：那一条当时的内容校验值，和修改时要给它留住的别处来源 */
+  base: z.strictObject({ hash: z.string().min(1), sources: z.array(z.string().min(1)) }).optional(),
   quote: z.strictObject({ text: z.string().min(1), where: z.string().min(1), language: z.string().min(1).optional() }).optional(),
   /** 与同族其他国家的原文不一致的，各国是怎么写的 */
   versions: z.strictObject({ /** 这一条原来引的是哪一件 */ source: z.string().min(1), others: z.array(OtherVersion).min(1) }).optional(),
@@ -75,5 +77,7 @@ export const ConclusionEdit = z.strictObject({
   unit: optional(20),
   sources: z.array(z.string().trim().min(1).max(300)).min(1, '请填写来源').max(50, '来源过多'),
   requiredMeasure: optional(1000),
+  /** 不换掉已有的，另存为一条 */
+  asNew: z.boolean().optional(),
 });
 export type ConclusionEdit = z.infer<typeof ConclusionEdit>;

@@ -68,10 +68,10 @@ export const countPageTries = (db: Db, uploadId: number, list: number[]) =>
 export const listConclusions = (db: Db | Tx, uploadId: number) => db.select().from(documentConclusions).where(eq(documentConclusions.uploadId, uploadId)).orderBy(asc(documentConclusions.id));
 /** 以前处理出的结论，连同人对它做过的处理。published 是它对应的设计知识：自动发布的，或由人改好收录的，可能已经从记录里删掉 */
 export async function listEarlier(db: Db | Tx, uploadId: number) {
-  const rows = await db.select({ row: documentConclusions, action: reviewItems.action, target: reviewItems.target, replaces: sql<string | null>`${reviewItems.draft} ->> 'replaces'` }).from(documentConclusions)
+  const rows = await db.select({ row: documentConclusions, action: reviewItems.action, target: reviewItems.target }).from(documentConclusions)
     .leftJoin(reviewItems, eq(reviewItems.id, documentConclusions.reviewItemId)).where(and(eq(documentConclusions.uploadId, uploadId), eq(documentConclusions.settled, true))).orderBy(asc(documentConclusions.id));
-  return rows.map(({ row, action, target, replaces }) => ({
-    ...row, replaces, dropped: action === 'dropped', edited: action === 'edited', /** 在待处理里，还没有人处理 */ open: Boolean(row.reviewItemId) && !action, published: action === 'edited' ? target : row.reviewItemId ? null : row.recordId,
+  return rows.map(({ row, action, target }) => ({
+    ...row, dropped: action === 'dropped', edited: action === 'edited', /** 在待处理里，还没有人处理 */ open: Boolean(row.reviewItemId) && !action, published: action === 'edited' ? target : row.reviewItemId ? null : row.recordId,
   }));
 }
 export type EarlierConclusion = Awaited<ReturnType<typeof listEarlier>>[number];
@@ -121,27 +121,21 @@ export const reserveConclusionIds = (db: Db, chosen: { id: number; recordId: str
 
 export const isProcessed = async (db: Db | Tx, uploadId: number) => Boolean((await getUpload(db, uploadId))?.processedAt);
 export interface DocumentResult {
-  /** 进入待处理的；item 是以前那一条的待处理，换成新的内容，不另列 */
-  held: { id: number; reason: string; draft: ConclusionDraft; item?: number }[];
+  /** 进入待处理的 */
+  held: { id: number; reason: string; draft: ConclusionDraft }[];
   terms: { id: number; terms: NonNullable<DocumentConclusion['terms']> }[];
   /** 换掉以前没有人动过的一条，记录的编号不变 */
   replaced: { id: number; recordId: string }[];
-  /** 不留的：与以前的相同的新结论，和已经被换掉的旧结论。还没有人处理的待处理随它一起关闭 */
+  /** 不留的：与以前的完全相同的新结论，和已经被换掉的旧结论 */
   gone: number[];
 }
 /** 标明这份文件已经处理，并把不合格的结论放进待处理；已经处理过的返回 null */
 export async function finishDocument(tx: Tx, uploadId: number, { held, terms, replaced, gone }: DocumentResult): Promise<number | null> {
   const { rowCount } = await tx.update(uploadedFiles).set({ processedAt: sql`now()` }).where(and(eq(uploadedFiles.id, uploadId), isNull(uploadedFiles.processedAt)));
   if (!rowCount) return null;
-  if (gone.length) {
-    const old = await tx.delete(documentConclusions).where(and(eq(documentConclusions.uploadId, uploadId), inArray(documentConclusions.id, gone))).returning({ item: documentConclusions.reviewItemId });
-    const kept = held.map((h) => h.item);
-    const items = old.flatMap(({ item }) => (item && !kept.includes(item) ? [item] : []));
-    if (items.length) await tx.delete(reviewItems).where(and(inArray(reviewItems.id, items), isNull(reviewItems.action)));
-  }
-  for (const { id, reason, draft, item } of held) {
-    if (item) await tx.update(reviewItems).set({ reason, draft, title: draft.record.statement || '没有写明结论' }).where(and(eq(reviewItems.id, item), isNull(reviewItems.action)));
-    const reviewItemId = item ?? await holdConclusion(tx, reason, draft);
+  if (gone.length) await tx.delete(documentConclusions).where(and(eq(documentConclusions.uploadId, uploadId), inArray(documentConclusions.id, gone)));
+  for (const { id, reason, draft } of held) {
+    const reviewItemId = await holdConclusion(tx, reason, draft);
     await tx.update(documentConclusions).set({ reason, reviewItemId, recordId: null }).where(eq(documentConclusions.id, id));
   }
   for (const { id, recordId } of replaced) await tx.update(documentConclusions).set({ recordId }).where(eq(documentConclusions.id, id));

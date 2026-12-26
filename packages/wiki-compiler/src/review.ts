@@ -171,6 +171,22 @@ const writtenOf = (library: Library, { draft: { domain, record, replaces }, reco
   replaces ? library.knowledge.find((k) => k.record.record_id === replaces) :
   library.knowledge.find((k) => k.record.record_id === recordId && k.packageId === domain && k.record.kind === record.kind && k.record.credibility === record.credibility);
 
+/** 不换掉已有的、另存为一条时写进记录的那一条；预定的编号是已有那一条的，说明以前选的是换掉 */
+const separateOf = (library: Library, { draft: { replaces, ...draft }, recordId }: Parameters<typeof writtenOf>[1]) => writtenOf(library, { draft, recordId: recordId === replaces ? null : recordId });
+
+/** 换掉已有的一条时，留住别处给它补充的来源、引文，和已有的部位、故障现象 */
+function withKept(content: KnowledgeRecord, base: KnowledgeRecord, kept: string[]): KnowledgeRecord {
+  const join = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const { applies_to: to, sub_architecture: sub } = base;
+  return {
+    ...content, sources: join(content.sources, kept), ...tracked(kept, base.source_quotes, base.source_basis),
+    ...(to ? { applies_to: { component_slots: join(content.applies_to?.component_slots, to.component_slots), architectures: join(content.applies_to?.architectures, to.architectures) } } : {}),
+    // 故障现象只用于失效模式
+    ...(content.kind === 'failure_mode' ? { symptom_tags: join(content.symptom_tags, base.symptom_tags) } : {}),
+    ...(sub && !content.sub_architecture ? { sub_architecture: sub } : {}),
+  };
+}
+
 /** 去掉了的来源，引文和校验值也不留；没有引文的不由程序跟踪 */
 function tracked(sources: string[], quotes: KnowledgeRecord['source_quotes'], basis: KnowledgeRecord['source_basis']): Pick<KnowledgeRecord, 'source_quotes' | 'source_basis'> {
   const left = quotes?.filter((q) => sources.includes(q.source)) ?? [];
@@ -195,11 +211,14 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     const { domain, record: draft } = item.draft;
     if (!library.vocabularies.has(domain)) throw new UserError(`没有品类 ${domain}`);
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
-    const written = writtenOf(library, item);
+    const { base } = item.draft;
+    if (edit.asNew && !base) throw new UserError('这一条不能另存，请刷新页面');
+    const replaces = edit.asNew ? undefined : item.draft.replaces;
+    const written = edit.asNew ? separateOf(library, item) : writtenOf(library, item);
     const taken = !written && library.knowledge.some((k) => k.record.record_id === item.recordId);
     const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: _q, source_basis: _b, ...kept } = draft;
-    if (item.draft.replaces && !written) throw new UserError(`${item.draft.replaces} 已经不在记录里，请选“不收录”`);
-    if (item.draft.replaces && Object.values(await pendingKnowledge(options.db, item.draft.replaces)).some(Boolean)) throw new UserError(`${item.draft.replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
+    if (replaces && !written) throw new UserError(`${replaces} 已经不在记录里，请选“${base ? '另存一条' : '不收录'}”`);
+    if (replaces && Object.values(await pendingKnowledge(options.db, replaces)).some(Boolean)) throw new UserError(`${replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
     const parsed = KnowledgeRecord.safeParse({
       ...kept, record_id: written ? written.record.record_id : taken || !item.recordId ? nextRecordId(library, await reservedRecordIds(options.db)) : item.recordId, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
       ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
@@ -209,7 +228,9 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
       ...(draft.kind === 'failure_mode' ? { severity: null } : {}),
     });
     if (!parsed.success) throw new UserError(describeError(parsed.error).join('\n'));
-    const record = parsed.data;
+    const record = replaces && base ? withKept(parsed.data, written!.record, base.sources) : parsed.data;
+    // 内容已经是这次要写的，是上次写好文件后中断的
+    if (replaces && base && ![base.hash, knowledgeHash(library, record)].includes(knowledgeHash(library, written!.record))) throw new UserError(`${replaces} 在这之后改过，请先查看现在的内容`);
     const { record_id: recordId, value, unit } = record;
     const wrong = value === undefined || !unit ? [] : mismatchedValues(record.statement, value, unit);
     // 换成另一国为准的，写的数值也须是那一国的
@@ -234,7 +255,7 @@ export const dropConclusion = (options: ReviewOptions, id: number, version: stri
     if (!item) return null;
     if (item.version !== version) return 'changed';
     // 来源变了、要由人决定的，原来那一条保持原样
-    const written = item.draft.replaces ? undefined : writtenOf(library, item);
+    const written = separateOf(library, item);
     return {
       changes: written ? replaceKnowledge(options.root, written.where, written.record.record_id, null) : new Map(),
       settle: (tx) => closeConclusion(tx, id, { action: 'dropped', target: null }, handler),
