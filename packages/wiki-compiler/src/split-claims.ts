@@ -52,7 +52,7 @@ const flag = z.boolean().nullish().transform((x) => x ?? false);
 const Conclusion = z.strictObject({
   id: filled, ok: z.boolean(), problem: remark,
   wrong_terms: z.array(z.strictObject({ id: filled, problem: remark })).nullish().transform((x) => x ?? []),
-  missing_term: flag, missing_problem: remark, joins_next: flag,
+  missing_term: flag, missing_problem: remark, joins_next: flag, joins_previous: flag,
 });
 type Conclusion = z.output<typeof Conclusion>;
 /** 逐条各自核对，一条不合格不影响其余的 */
@@ -96,16 +96,16 @@ ${rules(
 ${NOT_ORDERS}`;
 
 const REVIEW = `你复核别人对专利权利要求的拆解。逐个要件对照引文，只输出一个 JSON 对象，不要别的文字。
-格式：{"elements":[{"id":"…","ok":true,"problem":"","wrong_terms":[{"id":"…","problem":"…"}],"missing_term":false,"missing_problem":"","joins_next":false}]}
+格式：{"elements":[{"id":"…","ok":true,"problem":"","wrong_terms":[{"id":"…","problem":"…"}],"missing_term":false,"missing_problem":"","joins_next":false,"joins_previous":false}]}
 每个要件都要给出结论，id 照抄。
 先只看 feature，不看标准用语。有下列任一情形的，ok 写 false，并在 problem 里用一句中文说明：
 1. feature 写了引文里没有的结构、材料、数值或关系，包括只在从属权利要求里出现的特征。引文中的代称可以按同一条权利要求的前文理解。
 2. feature 漏掉或改变了引文里的限定，或翻译有误。
 3. 一个要件里混了几项可以分开判断的结构，而且按原文顺序切开后每段引文都读得通。${WHOLE_PHRASE}，本来就算一个要件，不算混写，不要求切开。
-再看引文是不是被切成了半句：要接上下一个要件的引文才读得通的，如只有“乙具有”“甲接触”，joins_next 写 true；只是没有标点、本身读得通的写 false。这一项不影响 ok，也不写进 problem。
+再看引文是不是被切成了半句：要接上下一个要件的引文才读得通的，如只有“乙具有”“甲接触”，joins_next 写 true；要接在上一个要件的引文后面才读得通的，如只剩“的外侧”“牢固地”，joins_previous 写 true。只是没有标点、本身读得通的都写 false；开头的主题连着“其包括：”“其特征在于”的，以及只写一个零件名称的，也都写 false。这两项不影响 ok，也不写进 problem。
 再单独看标准用语，不影响 ok，意见也不写进 problem：
 - 含义或范围与引文不符的，逐条写进 wrong_terms，id 是用语编号，problem 用一句中文说明；标着类型的，类型不符也算。没有的写空数组。
-- 引文里的主要结构没有对应用语的，missing_term 写 true，并在 missing_problem 里用一句中文说明缺哪个。wrong_terms 只能写该要件 terms 里列出的编号，缺少的不要写进去。
+- 引文里的主要结构没有对应用语的，missing_term 写 true，并在 missing_problem 里用一句中文说明缺哪个。只是再次提到、同一条权利要求前面已经写过的零件（如“所述乙具有……”里的乙），不用再写它的用语，不算缺少。wrong_terms 只能写该要件 terms 里列出的编号，缺少的不要写进去。
 没有意见的说明一律留空字符串。措辞不同但意思相同的，算通过。${NOT_ORDERS}`;
 
 const SLOTS = `你判断一件专利涉及产品的哪些功能部位。只输出一个 JSON 对象，不要别的文字。
@@ -317,7 +317,7 @@ function unclear(x: Conclusion, e: ClaimElement): string | undefined {
 const HALF = '引文只是半句';
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 /** 不是意见的字段：编号、结论，以及从提问里抄回的内容 */
-const NOT_REMARKS = new Set(['id', 'ok', 'missing_term', 'joins_next', 'quote', 'feature', 'terms']);
+const NOT_REMARKS = new Set(['id', 'ok', 'missing_term', 'joins_next', 'joins_previous', 'quote', 'feature', 'terms']);
 /** 一条结论里的意见，格式不对的也尽量取出来；用语的意见写明是哪个用语 */
 function opinions(x: unknown, nameOf: (id: string) => string): string[] {
   if (typeof x === 'string') return [tidy(x)].filter(Boolean);
@@ -331,7 +331,7 @@ function opinions(x: unknown, nameOf: (id: string) => string): string[] {
       const said = opinions(w, nameOf);
       return isObject(w) && typeof w.id === 'string' ? [`用语“${nameOf(w.id)}”：${said.join('，') || '与引文不符'}`] : said;
     }),
-    ...(x.joins_next === true ? [HALF] : []),
+    ...(x.joins_next === true || x.joins_previous === true ? [HALF] : []),
     ...(opinions(lacks, nameOf).length ? opinions(lacks, nameOf) : missing === true ? ['主要结构没有对应的用语'] : []),
   ];
 }
@@ -341,6 +341,8 @@ interface Concluded {
   clear: Map<string, Conclusion[]>;
   /** 对一个要件说过的全部意见 */
   said: (id: string) => string[];
+  /** 对一个要件的全部回答，包括没有说清楚的 */
+  raw: (id: string) => Record<string, unknown>[];
   /** 始终对不上要件的意见，asked 是当时所问的要件 */
   stray?: { asked: Set<string>; said: string[] };
 }
@@ -390,21 +392,21 @@ async function conclude(fresh: ClaimElement[], { ask, onStep }: SplitTask, nameO
   const lost = [...new Set(strays.flatMap((x) => opinions(x, nameOf)))];
   // 没有一条结论能用，也没有具体意见，问题出在复核本身，重拆没有用
   if (!clear.size && !lost.length && !fresh.some((e) => said(e.id).length)) throw new ModelAnswerError(last);
-  return { clear, said, ...(strays.length ? { stray: { asked: new Set(asked.map((e) => e.id)), said: lost } } : {}) };
+  return { clear, said, raw: (id) => heard.get(id)!.filter(isObject), ...(strays.length ? { stray: { asked: new Set(asked.map((e) => e.id)), said: lost } } : {}) };
 }
 
 /**
- * 复核 fresh 里的要件，返回须修改的要件和原因，halves 是其中引文只有半句、要与后一个合并的。译述有错、缺少用语的，以及复核始终没有定论的须修改；用语不符的，只有会影响比对结论的才须修改：
+ * 复核 fresh 里的要件，返回须修改的要件和原因，halves 是其中引文只有半句、要与相邻的合并的。译述有错、缺少用语的，以及复核始终没有定论的须修改；用语不符的，只有会影响比对结论的才须修改：
  * 正式用语对错了，会把“有风险”显示成“缺少要件”；候选用语在人工处理前只会得出“看具体结构”，把疑问记下来供处理时参考
  */
-async function review(fresh: ClaimElement[], added: StructureTerm[], task: SplitTask): Promise<{ rejected: Map<string, string>; halves: Set<string> }> {
+async function review(fresh: ClaimElement[], added: StructureTerm[], task: SplitTask): Promise<{ rejected: Map<string, string>; halves: Halves }> {
   const { text, words } = task;
   const terms = new Map([...words.terms, ...added].map((t) => [t.id, t]));
   // 类型不参与比对，正式用语的类型不送去复核
   const shown = (e: ClaimElement) => ({ id: e.id, quote: e.source_clause_quote, feature: e.feature, terms: e.structure_terms.map((t) => describeTerm(terms.get(t)!, Boolean(terms.get(t)!.candidate))) });
-  const { clear, said, stray } = await conclude(fresh, task, (id) => terms.get(id)?.name ?? id, (list) => `独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n从属权利要求原文（其中的特征不能写进要件）：\n${claimTexts(text, ['dependent']) || '没有'}\n\n待复核的要件：\n${JSON.stringify(list.map(shown), null, 1)}`);
+  const { clear, said, raw, stray } = await conclude(fresh, task, (id) => terms.get(id)?.name ?? id, (list) => `独立权利要求原文：\n${claimTexts(text, ['independent'])}\n\n从属权利要求原文（其中的特征不能写进要件）：\n${claimTexts(text, ['dependent']) || '没有'}\n\n待复核的要件：\n${JSON.stringify(list.map(shown), null, 1)}`);
   const rejected = new Map<string, string>();
-  const halves = new Set<string>();
+  const halves: Halves = { next: new Set(), previous: new Set() };
   const undecided = (list: string[]) => `复核没有定论${list.length ? `，意见是：${list.join('；')}` : ''}`;
   for (const e of fresh) {
     const found = clear.get(e.id);
@@ -418,36 +420,50 @@ async function review(fresh: ClaimElement[], added: StructureTerm[], task: Split
       ...(found ?? []).filter((x) => x.missing_term).map((x) => x.missing_problem || '主要结构没有对应的用语'),
       ...wrong.filter((x) => !x.term.candidate).map(say),
     );
-    // 译述写不完整的，不管复核怎么说都是半句
-    if (found?.some((x) => x.joins_next) || /(…|\.{3})[。.]*$/.test(e.feature)) {
-      halves.add(e.id);
-      reasons.push(HALF);
+    // 没有定论的，也看它有没有说是半句：不合并的话，怎么改都接不上
+    for (const x of found ?? raw(e.id)) {
+      if (x.joins_next === true) halves.next.add(e.id);
+      if (x.joins_previous === true) halves.previous.add(e.id);
     }
+    if (halves.next.has(e.id) || halves.previous.has(e.id)) reasons.push(HALF);
+    if (/(…|\.{3})[。.]*$/.test(e.feature)) reasons.push('译述没有写完，不能用省略号代替');
     if (doubts.length) e.term_doubts = doubts.map(({ term, problem }) => ({ term: term.id, problem }));
     if (reasons.length) rejected.set(e.id, [...new Set([...reasons, ...doubts.map(say)])].join('；'));
   }
+  const silent = fresh.filter((e) => !raw(e.id).some((x) => 'joins_next' in x)).length;
+  if (silent) task.onStep?.(`复核译述：${silent} 个要件没有回答引文是不是半句，按不是处理`);
   return { rejected, halves };
 }
 
 /** 几个要件并成一个，等着重写 */
 const merge = (old: ClaimElement[], quote: string): ClaimElement => ({ id: old[0]!.id, source_clause_quote: quote, feature: old.map((e) => e.feature).join('；'), structure_terms: [...new Set(old.flatMap((e) => e.structure_terms))] });
 
-/** 半句与后一个要件并成一个再退回：修改时只能动退回的要件，不并就永远接不上。编号随之顺延 */
-function joinHalves(draft: Draft, rejected: ReadonlyMap<string, string>, halves: ReadonlySet<string>, task: SplitTask): { draft: Draft; rejected: Map<string, string> } {
+/** 引文只有半句的要件编号：next 要接后一个，previous 要接前一个 */
+interface Halves { next: Set<string>; previous: Set<string> }
+
+/**
+ * 半句与它要接的要件并成一个再退回：修改时只能动退回的要件，不并就永远接不上。编号随之顺延。
+ * 各条权利要求里同样的半句一起并，否则复核只点了其中一条时，拆法就不一致
+ */
+function joinHalves(draft: Draft, rejected: ReadonlyMap<string, string>, halves: Halves, task: SplitTask): { draft: Draft; rejected: Map<string, string> } {
   const returned: Checked['returned'] = new Map();
+  const all = draft.claims.flatMap((c) => c.elements);
+  const quotes = (ids: Set<string>) => new Set(all.filter((e) => ids.has(e.id)).map((e) => stripBlank(e.source_clause_quote)));
+  const [next, previous] = [quotes(halves.next), quotes(halves.previous)];
+  const is = (list: Set<string>, e: ClaimElement) => list.has(stripBlank(e.source_clause_quote));
   const claims = draft.claims.map((c) => {
     const runs: ClaimElement[][] = [];
     for (const e of c.elements) {
       const run = runs.at(-1);
-      if (run && halves.has(run.at(-1)!.id)) run.push(e);
+      if (run && (is(next, run.at(-1)!) || is(previous, e))) run.push(e);
       else runs.push([e]);
     }
     return {
       claim_no: c.claim_no,
       elements: runs.map((run) => {
-        const reasons = run.flatMap((e) => rejected.get(e.id) ?? []);
+        const reasons = run.flatMap((e) => [...(rejected.has(e.id) ? [rejected.get(e.id)!] : []), ...(is(next, e) || is(previous, e) ? [HALF] : [])]);
         const e = run.length > 1 ? merge(run, run.map((x) => x.source_clause_quote).join('')) : run[0]!;
-        if (reasons.length) returned.set(e, `${[...new Set(reasons)].join('；')}${run.length > 1 ? '。已与后面的合并，切开读不通的算一个要件' : ''}`);
+        if (reasons.length) returned.set(e, `${[...new Set(reasons)].join('；')}${run.length > 1 ? '。已与相邻的合并，切开读不通的算一个要件' : ''}`);
         return e;
       }),
     };
@@ -492,12 +508,12 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
         feedback = '';
         // 最后一次还有引文对不上的，已经不能通过，不再花钱复核
         if (returned.length && n === ATTEMPTS) break;
-        let halves = new Set<string>();
+        let halves: Halves | undefined;
         try {
           // 引文没有问题的当次就复核，译述的问题与退回的引文下次一起改
           const found = checked.fresh.length ? await review(checked.fresh, draft.added, task) : undefined;
           rejected = new Map([...returned, ...(found?.rejected ?? [])]);
-          halves = found?.halves ?? halves;
+          halves = found?.halves;
         } catch (e) {
           if (!(e instanceof ModelAnswerError)) throw e;
           if (returned.length) {
@@ -515,7 +531,7 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
         const failed = problems.slice(returned.length);
         if (checked.fresh.length) say(`复核译述：${failed.length ? `没有通过。${failed.join('；')}` : '通过'}${doubts.length ? `。${doubts.length} 个要件的候选用语有疑问，处理候选用语时可以看到` : ''}`);
         if (!problems.length) return { claims: draft.claims, terms: draft.added };
-        if (halves.size) ({ draft, rejected } = joinHalves(draft, rejected, halves, task));
+        if (halves?.next.size || halves?.previous.size) ({ draft, rejected } = joinHalves(draft, rejected, halves, task));
         continue;
       }
     } catch (e) {
