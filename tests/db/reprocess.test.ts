@@ -326,6 +326,24 @@ describe('认定是不是同一件事', () => {
     expect(await open()).toEqual([]);
   });
 
+  it('没有数值的也一样：已发布的又得出一次，正等人决定或不收录过的那一条换了说法，不自动发布', async () => {
+    model.spoil = (x) => plain(x, 'A 使磨损加快');
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const first = published(refId);
+    const material = (x: Said, statement: string): Said => ({ ...plain(x, statement), kind: 'material' });
+    model.same = (_, known) => known.find((k) => k.statement.startsWith('A'))?.id;
+    model.spoil = (x) => material(x, 'B 类钢磨损更快');
+    await again(id);
+    expect(await open()).toMatchObject([{ draft: { replaces: first[0].record_id } }]);
+    model.spoil = (x) => [plain(x, 'A 使磨损加快'), material(x, 'C 换钢后加剧磨耗')];
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    while ((await open()).length) await drop();
+    model.spoil = (x) => [plain(x, 'A 使磨损加快'), material(x, 'D 选软钢时寿命下降')];
+    await again(id);
+    expect(published(refId)).toEqual(first);
+  });
+
   it('前后两批都给出同一条，其中一条与原来的逐字相同：另一条进入待处理，不发布', async () => {
     const pages = ['Wear limit is 0.2 mm', 'Gap limit is 3 mm', 'Load limit is 35 N', 'Speed limit is 4 mm', 'Pitch limit is 5 mm'].map((x) => page(x));
     const { id, refId } = await processed(...pages);

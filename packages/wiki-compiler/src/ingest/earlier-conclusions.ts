@@ -181,10 +181,11 @@ export function settle(rows: { row: Fresh; failed: boolean }[], earlier: Earlier
     put(row, asked ? { as: 'repeated', old: asked } : { as: 'doubtful', reason, old, ...(replaces ? { replaces } : {}) });
   };
   /** 与除 own 以外的哪一条分不清。已经发布的又得出一次时，同一批里的其他几条是另外的结论；前后两批给出的仍可能是同一条 */
-  const suspect = (row: Fresh, own?: Earlier): Earlier | undefined => earlier.find((e) => {
+  const suspect = (row: Fresh, own?: Earlier, strict = false): Earlier | undefined => earlier.find((e) => {
     const like = e === own ? undefined : likeness(e, row, false);
     if (!like) return false;
     const by = taken.get(e);
+    if (strict && e.entry) return false;
     if (!e.entry) return !by && (like === 'maybe' || (own !== undefined && e.state !== 'open'));
     return !by || (like === 'same' && (own !== undefined || by.row.batch !== row.batch));
   });
@@ -194,10 +195,10 @@ export function settle(rows: { row: Fresh; failed: boolean }[], earlier: Earlier
     const like = suspect(row, old);
     if (!like) put(row, { as: 'closes', old });
     // 它本来就在等人决定是不是重复，留着那一条
-    else if (old.keys.has(keyOf(row)) || likeness(like, old.row, false)) put(row, { as: 'repeated', old });
+    else if (old.keys.has(keyOf(row)) || likeness(like, old.row, false) === 'same') put(row, { as: 'repeated', old });
     else put(row, { as: 'updates', old, reason: unsure(like) });
   };
-  /** 只能按位置认的 */
+  /** 只能按位置认的。strict 是复核已经指出它像哪一条已发布的，不再与别的已发布的比 */
   const place = (row: Fresh, strict: boolean) => {
     const same = earlier.filter((e) => !e.entry && likeness(e, row, false) === 'same').sort((a, b) => Number(a.state === 'open') - Number(b.state === 'open') || closeness(b.record, row.record) - closeness(a.record, row.record));
     for (const e of same) {
@@ -205,7 +206,7 @@ export function settle(rows: { row: Fresh; failed: boolean }[], earlier: Earlier
       if (e.state !== 'open' || e.row.replaces || (by && outcomes.get(by.row.id)!.as !== 'closes')) return put(row, { as: 'repeated', old: e });
       if (!by) return fulfil(row, e);
     }
-    const like = strict ? undefined : suspect(row);
+    const like = suspect(row, undefined, strict);
     if (like) doubt(row, like, unsure(like));
     else put(row, { as: 'new' });
   };
@@ -227,8 +228,10 @@ export function settle(rows: { row: Fresh; failed: boolean }[], earlier: Earlier
       if (old.row.replaces) {
         if (same) put(row, { as: 'repeated', old });
         else doubt(row, old, `与${nameOf(old)}说的是同一件事，数值不同：${old.record.statement}`, old.row.replaces);
-      } else if (taken.has(old)) unnamed.push({ row, strict: false });
-      else if (same || isNearby(old, row)) fulfil(row, old);
+      } else if (taken.has(old)) {
+        if (likeness(old, row, false) === 'same') doubt(row, old, unsure(old));
+        else unnamed.push({ row, strict: false });
+      } else if (same || isNearby(old, row)) fulfil(row, old);
       else doubt(row, old, `可能与${nameOf(old)}说的是同一件事，所引的原文、数值不同：${old.record.statement}`);
     } else if (!old.entry || old.state === 'kept') {
       if (holds(old, row)) put(row, { as: 'repeated', old });
@@ -239,18 +242,21 @@ export function settle(rows: { row: Fresh; failed: boolean }[], earlier: Earlier
       const held = holds(old, row);
       const sameKind = old.record.kind === row.record.kind;
       const near = samePlace(old.row, row);
+      const differs = () => `可能与${nameOf(old)}说的是同一件事，${[...(sameKind ? [] : ['类型']), ...(near ? [] : ['所引的原文']), ...(held ? (sameKind && near ? ['内容'] : []) : ['数值'])].join('、')}不同：${old.record.statement}`;
       if (by && held) {
-        // 原来的已经有了着落：说的仍是它的不再计入，其余是另外的一条
-        if (likeness(old, row, false) !== 'same') unnamed.push({ row, strict: true });
-        else if (by.exact) put(row, { as: 'repeated', old });
-        else doubt(row, old, unsure(old));
+        // 原来的已经有了着落：说的仍是它的不再计入，有数值而对不上的交给人，其余是另外的一条
+        if (likeness(old, row, false) === 'same') {
+          if (by.exact) put(row, { as: 'repeated', old });
+          else doubt(row, old, unsure(old));
+        } else if (amounts(row.record, false).size) doubt(row, old, differs(), by.exact ? entry.recordId : undefined);
+        else unnamed.push({ row, strict: true });
       } else if (!by && replaces(row)) {
         const closes = openTwin(row);
         put(row, { as: 'replaces', old: { ...old, entry }, ...(closes ? { closes } : {}) });
         taken.set(old, { row, exact: false });
         if (closes) taken.set(closes, { row, exact: false });
       } else if (!by && near && sameKind && held) put(row, { as: 'repeated', old });
-      else doubt(row, old, `可能与${nameOf(old)}说的是同一件事，${[...(sameKind ? [] : ['类型']), ...(near ? [] : ['所引的原文']), ...(held ? [] : ['数值'])].join('、')}不同：${old.record.statement}`, !by || by.exact ? entry.recordId : undefined);
+      else doubt(row, old, differs(), !by || by.exact ? entry.recordId : undefined);
     }
   }
   for (const { row, strict } of unnamed) place(row, strict);
