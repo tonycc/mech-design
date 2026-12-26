@@ -43,11 +43,8 @@ it('一次通过：编号由程序给，部位由模型标', async () => {
 
 const BAD: [string, (a: Answer) => void, string][] = [
   ['漏拆一条权利要求', (a) => { a.claims.pop(); }, '漏拆了独立权利要求 3'],
-  ['漏拆一个要件', (a) => { a.claims[0]!.elements.pop(); }, '不等于全文'],
   ['拆了从属权利要求', (a) => { a.claims.push({ ...a.claims[0]!, claim_no: 2 }); }, '权利要求 2 不是独立权利要求'],
   ['同一条拆了两遍', (a) => { a.claims.push(a.claims[0]!); }, '权利要求 1 重复'],
-  ['混入从属特征', (a) => { a.claims[0]!.elements.push({ ...a.claims[0]!.elements[0]!, quote: claim(2) }); }, 'DEPENDENT_CLAIM_POLLUTION'],
-  ['改写了引文', (a) => { a.claims[0]!.elements[0]!.quote = 'A hinge with a first leaf'; }, '引文在原文中找不到'],
   ['用语不在清单里', (a) => { a.claims[0]!.elements[0]!.terms = ['nope']; }, '用语 nope 不在清单里'],
   ['译述不是中文', (a) => { a.claims[0]!.elements[0]!.feature = 'two leaves'; }, 'feature 不是中文'],
 ];
@@ -61,6 +58,93 @@ it.each(BAD)('%s：带着原因重拆', async (_, change, reason) => {
   expect(out.claims).toBeUndefined();
   // 核对不通过的不送去复核
   expect([bad.count('split'), bad.count('review')]).toEqual([3, 0]);
+});
+
+/** 照提问里给出的引文改好退回的要件；译述带上标记，以便看出改了哪几个 */
+const repair = (prompt: string) => {
+  const items = JSON.parse(prompt.slice(prompt.indexOf('没有通过：\n') + 6)) as { id: string; quote: string; terms: string[]; problem?: string }[];
+  return { fixes: items.filter((x) => x.problem).map((x) => ({ id: x.id, elements: [{ quote: x.quote, feature: '重写的译述', terms: x.terms }] })) };
+};
+const quotesOf = (claims: { elements: { source_clause_quote: string }[] }[]) => claims.map((c) => c.elements.map((e) => e.source_clause_quote).join('').replace(/\s/g, ''));
+
+const MISQUOTED: [string, (a: Answer) => void, string][] = [
+  ['漏拆一个要件', (a) => { a.claims[0]!.elements.pop(); }, '原文对不上'],
+  ['混入从属特征', (a) => { a.claims[0]!.elements.push({ ...a.claims[0]!.elements[0]!, quote: claim(2) }); }, 'DEPENDENT_CLAIM_POLLUTION'],
+  ['改写了引文', (a) => { a.claims[0]!.elements[0]!.quote = 'A hinge with a first leaf'; }, '原文对不上'],
+];
+it.each(MISQUOTED)('%s：只退回对不上的那一段，其余保留', async (_, change, reason) => {
+  const m = model({ split: [changed(change), repair] });
+  const out = await run(m.ask);
+  expect(quotesOf(out.claims!)).toEqual(quotesOf(done.independent_claims));
+  expect(out.claims![1]).toEqual(done.independent_claims[1]);
+  expect(out.claims!.flatMap((c) => c.elements).filter((e) => e.feature === '重写的译述')).toHaveLength(1);
+  expect(m.asked.find((a) => a.prompt.includes('有 problem 的没有通过'))!.prompt).toContain(reason);
+  // 始终改不对的仍不通过
+  const never = model({ split: [changed(change), (p: string) => ({ fixes: repair(p).fixes.map((f) => ({ ...f, elements: [{ ...f.elements[0]!, quote: claim(2) }] })) })] });
+  const bad = await run(never.ask);
+  expect(bad.claims).toBeUndefined();
+  expect(bad.problem).toContain('DEPENDENT_CLAIM_POLLUTION');
+  expect(never.count('split')).toBe(3);
+});
+
+/** 两条独立权利要求只差几个字 */
+const TWINS = ['A hinge comprising: a pin; the sleeve grips the pin; and a round cap.', 'A hinge comprising: a pin; said sleeve grips the pin firmly; and a cap.'];
+const twinText = { ...text, claims: TWINS.map((t, i) => ({ claim_no: i + 1, kind: 'independent' as const, refers_to: [], text: t, hash: textHash(t) })) };
+const twinRecord = { ...record, independent_claim_numbers: [1, 2] };
+const twins = (second: string[]) => ({ claims: [['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a round cap.'], second].map((quotes, i) => ({ claim_no: i + 1, elements: quotes.map((quote) => ({ quote, feature: `译述 ${quote}`, terms: ['two_leaves'] })) })), new_terms: [] });
+
+it.each([
+  ['整句抄自另一条', ['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a cap.'], 'US-C2-F3', 'said sleeve grips the pin firmly;', 'DEPENDENT_CLAIM_POLLUTION'],
+  ['少抄了字，仍是本条的一部分', ['A hinge comprising:', 'a pin;', 'sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F2', 'a pin; said sleeve grips the pin firmly;', '原文对不上'],
+  ['中间漏了一句', ['A hinge comprising:', 'a pin;', 'and a cap.'], 'US-C2-F2', 'a pin; said sleeve grips the pin firmly; and a cap.', '原文对不上'],
+  ['开头漏了一句', ['a pin;', 'said sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F1', 'A hinge comprising: a pin;', '原文对不上'],
+  ['同一句写了两遍', ['A hinge comprising:', 'a pin;', 'a pin;', 'said sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F2', 'a pin;', '原文对不上'],
+  ['前一个少抄了句尾，后一个又抄错', ['A hinge comprising:', 'a pin;', 'said sleeve grips the pin', 'and a round cap.'], 'US-C2-F3', 'said sleeve grips the pin firmly; and a cap.', 'DEPENDENT_CLAIM_POLLUTION'],
+  ['后一个少抄了句首，前一个又抄错', ['A hinge comprising:', 'a round pin;', 'sleeve grips the pin firmly;', 'and a cap.'], 'US-C2-F2', 'a pin; said sleeve grips the pin firmly;', '原文对不上'],
+  ['全部抄自另一条', ['A hinge comprising: a pin; the sleeve grips the pin; and a round cap.'], 'US-C2-F1', TWINS[1]!, 'DEPENDENT_CLAIM_POLLUTION'],
+])('独立权利要求几乎相同，%s：只退回那一段，给出本条原文', async (_, second, id, quote, reason) => {
+  const m = model({ split: [twins(second), repair] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
+  const changedOnes = out.claims!.flatMap((c) => c.elements).filter((e) => e.feature === '重写的译述');
+  expect(changedOnes.map((e) => [e.id, e.source_clause_quote])).toEqual([[id, quote]]);
+  expect(m.asked[2]!.prompt).toContain(reason);
+  // 退回的不带着旧译述送去复核；最后每个要件都复核过，且只复核一次
+  const reviewed = m.asked.filter((a) => a.step === 'review').map((a) => idsIn(a.prompt));
+  expect(reviewed).toHaveLength(2);
+  expect(reviewed[0]).not.toContain(id);
+  expect(reviewed[1]).toEqual([id]);
+  expect(reviewed.flat().sort()).toEqual(out.claims!.flatMap((c) => c.elements.map((e) => e.id)).sort());
+});
+
+it('引文和译述的问题在同一次里一起改；几个修改里只有一个引文不对的，只再退回它', async () => {
+  const answer = twins(['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a cap.']);
+  const half = (p: string) => ({ fixes: repair(p).fixes.map((f) => (f.id === 'US-C2-F3' ? { ...f, elements: [{ ...f.elements[0]!, quote: 'the sleeve grips the pin;' }] } : f)) });
+  const m = model({ split: [answer, half, repair], review: [judge({ ok: false, problem: '漏了限定' }), pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
+  expect(m.asked[2]!.prompt).toContain('漏了限定');
+  expect(repair(m.asked[2]!.prompt).fixes.map((f) => f.id)).toEqual(['US-C1-F1', 'US-C2-F3']);
+  expect(idsIn(m.asked[3]!.prompt)).toEqual(['US-C1-F1']);
+  expect(repair(m.asked[4]!.prompt).fixes.map((f) => f.id)).toEqual(['US-C2-F3']);
+  expect(m.asked[4]!.prompt).toContain('不等于这个要件的引文，原文从“saidsleeve');
+});
+
+const CROSSED = ['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a cap.'];
+it('引文还要改时复核答不好：不停下，没有复核成的下次再复核', async () => {
+  const m = model({ split: [twins(CROSSED), repair], review: ['不是 JSON', '不是 JSON', pass] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
+  expect(m.count('split')).toBe(2);
+  expect(idsIn(m.asked.at(-1)!.prompt).sort()).toEqual(out.claims!.flatMap((c) => c.elements.map((e) => e.id)).sort());
+});
+
+it('最后一次引文仍对不上：不再复核，写明引文的原因', async () => {
+  const still = (p: string) => ({ fixes: repair(p).fixes.map((f) => (f.id === 'US-C2-F3' ? { ...f, elements: [{ ...f.elements[0]!, quote: 'the sleeve grips the pin;' }] } : f)) });
+  const m = model({ split: [twins(CROSSED), still], review: [judge({ ok: false, problem: '漏了限定' })] });
+  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  expect(out.problem).toContain('DEPENDENT_CLAIM_POLLUTION');
+  expect([m.count('split'), m.count('review')]).toEqual([3, 2]);
 });
 
 it('回答不是 JSON、没写完或被拒绝，算这一次没有通过', async () => {
@@ -110,7 +194,7 @@ it.each([
   ['改了别的要件', fix([first], 'US-C1-F2'), '不用修改'],
   ['没有给出修改', { fixes: [] }, '没有给出要件 US-C1-F1 的修改'],
   ['引文与原来的不同', fix([{ ...first, quote: claim(2) }]), 'DEPENDENT_CLAIM_POLLUTION'],
-  ['漏了一段引文', fix([{ ...first, quote: first.quote.slice(0, 10) }]), '不等于全文'],
+  ['漏了一段引文', fix([{ ...first, quote: first.quote.slice(0, 10) }]), '不等于这个要件的引文'],
   ['用语不在清单里', fix([{ ...first, terms: ['nope'] }]), '用语 nope 不在清单里'],
 ])('修改时%s的不接受，带着原因再改', async (_, bad, reason) => {
   const m = model({ split: [good(), bad, fix([first])], review: [judge({ ok: false }), pass] });
@@ -304,10 +388,11 @@ it('标注没有完成与确实标不出分开；出错时拆好的要件仍在'
 
 it('验收用的改坏：只坏一次会重拆成功，每次都坏则不通过', async () => {
   for (const [kind, reason] of [['missing', '漏拆了独立权利要求 3'], ['dependent', 'DEPENDENT_CLAIM_POLLUTION']] as const) {
-    const once = model({});
+    const answers = { split: kind === 'missing' ? [good()] : [good(), repair] };
+    const once = model(answers);
     expect((await run(once.ask, { spoil: { kind, always: false } })).claims).toHaveLength(2);
     expect(once.count('split')).toBe(2);
-    expect((await run(model({}).ask, { spoil: { kind, always: true } })).problem).toContain(reason);
+    expect((await run(model(answers).ask, { spoil: { kind, always: true } })).problem).toContain(reason);
   }
 });
 
