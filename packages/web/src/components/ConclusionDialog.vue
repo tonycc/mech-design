@@ -16,8 +16,12 @@ const form = reactive({
   sources: (record.sources ?? []).join('\n'), requiredMeasure: record.required_measure ?? '',
 });
 /** 各国说法不一致时，以哪一国的原文为准；换了就换来源，引文随之更换 */
-const versions = (props.item.draft.versions ?? []).filter((v) => v.text);
-const own = form.sources;
+const { versions } = props.item.draft;
+const choices = versions ? [versions.source, ...versions.others.filter((v) => v.quotes).map((v) => v.source)] : [];
+const nameOf = (source: string) => countryName(versions?.others.find((v) => v.source === source)?.country ?? source.slice(0, 2));
+const chosen = ref(versions?.source);
+/** 只换这个家族的那一条，别的来源留着 */
+const choose = (source: string) => { form.sources = form.sources.split('\n').map((s) => (choices.includes(s.trim()) ? source : s)).filter((s, i, all) => all.indexOf(s) === i).join('\n'); };
 const visible = ref(true);
 const saving = ref(false);
 const failure = ref('');
@@ -59,8 +63,8 @@ async function save() {
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <ElFormItem label="结论" :error="errors.statement"><ElInput v-model="form.statement" type="textarea" :rows="3" maxlength="2000" /></ElFormItem>
-      <ElFormItem v-if="versions.length" label="以哪一国的原文为准">
-        <ElRadioGroup v-model="form.sources"><ElRadio :value="own">{{ [...new Set((record.sources ?? []).map((s) => countryName(s.slice(0, 2))))].join('、') }}</ElRadio><ElRadio v-for="v in versions" :key="v.source" :value="v.source">{{ countryName(v.country) }}</ElRadio></ElRadioGroup>
+      <ElFormItem v-if="versions" label="以哪一国的原文为准">
+        <ElRadioGroup v-model="chosen" @change="choose(chosen!)"><ElRadio v-for="s in choices" :key="s" :value="s">{{ nameOf(s) }}</ElRadio></ElRadioGroup>
       </ElFormItem>
       <ElFormItem label="适用条件" :error="errors.conditions"><ElInput v-model="form.conditions" maxlength="1000" /></ElFormItem>
       <ElFormItem v-if="failing" label="对应措施" :error="errors.requiredMeasure"><ElInput v-model="form.requiredMeasure" maxlength="1000" /></ElFormItem>

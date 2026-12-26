@@ -44,7 +44,7 @@ export class KnowledgeModel {
     if (special) return special;
     const listed = (mark: string) => { const list = prompt.split(mark)[1]!; return JSON.parse(list.slice(0, list.lastIndexOf('\n]') + 2)) as Item[]; };
     if (step === 'versions') {
-      return reply({ compared: listed('要对照的结论：\n').map((x) => ({ id: x.id, versions: x['要对照的国家'].map((country: string) => ({ country, quote: '', result: 'absent', problem: '', ...this.other?.(x, country, prompt) })) })) });
+      return reply({ compared: listed('要对照的结论：\n').map((x) => ({ id: x.id, versions: x['要对照的国家'].map((country: string) => ({ country, quotes: [], result: 'absent', problem: '', ...this.other?.(x, country, prompt) })) })) });
     }
     if (step === 'review') {
       return reply({ reviews: listed('要复核的结论：\n').flatMap((x) => { const problem = this.judge(x, prompt); return problem === undefined ? [] : [{ id: x.id, supported: problem === null, problem: problem ?? '', same_as: this.same(x, prompt) }]; }) });

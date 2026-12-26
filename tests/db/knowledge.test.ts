@@ -205,14 +205,14 @@ describe('与同族其他国家的原文对照', () => {
   });
 
   it('数值不同的不发布，进入待处理并列出各国原文；其余照常发布', async () => {
-    says('sleeve', { quote: '상기 슬리브의 간극은 0.02 mm이다.', result: 'different', problem: '美国写 0.2 mm，韩国写 0.02 mm' });
+    says('sleeve', { quotes: ['상기 슬리브의 간극은 0.02 mm이다.'], result: 'different', problem: '美国写 0.2 mm，韩国写 0.02 mm' });
     const { job } = await extract();
     expect(find('sleeve')).toBeUndefined();
     expect(find('pin 的磨损')).toBeDefined();
     expect(await held()).toMatchObject([{ reason: '与韩国的原文不一致', draft: { record: { sources: ['US90000001#description'] } } }]);
     const [item] = await held();
-    expect(item!.draft!.versions).toContainEqual(expect.objectContaining({ country: 'KR', source: 'KR1020900000002#description', text: '상기 슬리브의 간극은 0.02 mm이다.', result: 'different', problem: '美国写 0.2 mm，韩国写 0.02 mm' }));
-    expect(item!.draft!.versions).toContainEqual(expect.objectContaining({ country: 'EP', result: 'absent' }));
+    expect(item!.draft!.versions!.others).toContainEqual(expect.objectContaining({ country: 'KR', source: 'KR1020900000002#description', quotes: ['상기 슬리브의 간극은 0.02 mm이다.'], result: 'different', problem: '美国写 0.2 mm，韩国写 0.02 mm' }));
+    expect(item!.draft!.versions!.others).toContainEqual(expect.objectContaining({ country: 'EP', result: 'absent' }));
     expect((await getJob(db, job.id))!.logs.map((l) => l.message).join()).toContain('韩国写 0.02 mm');
     // 不让模型替人决定，也不再重复问
     expect(model.count('fix')).toBe(0);
@@ -222,9 +222,11 @@ describe('与同族其他国家的原文对照', () => {
   });
 
   it('改以另一国为准：引文和校验值换成那一国的，来源没有变时不再提起', async () => {
-    says('sleeve', { quote: '상기 슬리브의 간극은 0.02 mm이다.', result: 'different', problem: '不同' });
+    says('sleeve', { quotes: ['상기 슬리브의 간극은 0.02 mm이다.'], result: 'different', problem: '不同' });
     await extract();
     const [item] = await held();
+    // 只换国家、不改数值的不收
+    await expect(review().editConclusion(item!.id, { version: versionOf(item!), statement: 'sleeve 的间隙取 0.2 mm', conditions: '按韩国文本', metric: 'sleeve_gap', value: 0.2, unit: 'mm', sources: ['KR1020900000002#description'], requiredMeasure: undefined }, by)).rejects.toThrow('韩国的原文里没有 0.2 mm，写的是 0.02 mm');
     const edit = { version: versionOf(item!), statement: 'sleeve 的间隙取 0.02 mm', conditions: '按韩国文本', metric: 'sleeve_gap', value: 0.02, unit: 'mm', sources: ['KR1020900000002#description'], requiredMeasure: undefined };
     await review().editConclusion(item!.id, edit, by);
     noErrors();
@@ -235,20 +237,64 @@ describe('与同族其他国家的原文对照', () => {
     await extract();
     expect(sleeve()).toMatchObject([{ record_id: id, value: 0.02 }]);
     expect((await held()).filter((r) => !r.action)).toEqual([]);
+    // 以后那一国的这句话变了，由人再定
+    copy.edit(`${FAMILY}/KR1020900000002.text.json`, (d) => { d.description = KOREAN.replace('0.02', '0.03'); });
+    await publish();
+    expect((await inDb(id)).source_changed).toBe(true);
+    expect(await update()).toMatchObject({ state: 'done' });
+    expect((await held()).filter((r) => !r.action)).toMatchObject([{ reason: expect.stringContaining('来源已变'), draft: { replaces: id, record: { sources: ['KR1020900000002#description'] } } }]);
+    // 恢复原样的自动关闭
+    copy.edit(`${FAMILY}/KR1020900000002.text.json`, (d) => { d.description = KOREAN; });
+    await publish();
+    expect(await update()).toMatchObject({ state: 'done' });
+    expect((await held()).filter((r) => !r.action)).toEqual([]);
+    expect(sleeve()).toMatchObject([{ record_id: id, value: 0.02 }]);
   });
 
   it('模型说一致，数值却不同的，程序也拦下', async () => {
-    says('sleeve', { quote: '상기 슬리브의 간극은 0.02 mm이다.', result: 'same' });
+    says('sleeve', { quotes: ['상기 슬리브의 간극은 0.02 mm이다.'], result: 'same' });
     await extract();
     expect(find('sleeve')).toBeUndefined();
-    expect((await held())[0]!.draft!.versions).toContainEqual(expect.objectContaining({ country: 'KR', problem: expect.stringContaining('0.02 mm') }));
+    expect((await held())[0]!.draft!.versions!.others).toContainEqual(expect.objectContaining({ country: 'KR', problem: expect.stringContaining('0.02 mm') }));
+  });
+
+  it('失效模式的对应措施也对照', async () => {
+    model.other = (x, country) => (country === 'KR' && x['对应措施'] ? { quotes: ['상기 핀은 먼지로 마모된다.'], result: 'different', problem: '措施不同' } : undefined);
+    await extract();
+    expect(find('leaf 会失效')).toBeUndefined();
+    expect(await held()).toMatchObject([{ reason: '与韩国的原文不一致', draft: { record: { required_measure: expect.any(String) } } }]);
+  });
+
+  it('一国没有给出结果，另一国已查出的不同仍列出来', async () => {
+    model.other = (x, country) => (!x['结论'].startsWith('sleeve') ? undefined : country === 'KR' ? { quotes: ['상기 슬리브의 간극은 0.02 mm이다.'], result: 'different', problem: '不同' } : country === 'EP' ? { quotes: ['not there'], result: 'same' } : undefined);
+    await extract();
+    const [item] = await held();
+    expect(item!.reason).toMatch(/与韩国的原文不一致；没有与欧洲的原文对照/);
+    expect(item!.draft!.versions!.others).toContainEqual(expect.objectContaining({ country: 'KR', result: 'different' }));
+  });
+
+  it('复核时失败过的次数不算到对照上：对照第一次出错只停下，不放弃', async () => {
+    const stop = async (step: string) => {
+      model.special = (s) => (s === step ? failWith(500) : undefined);
+      const failed = await run();
+      expect(failed).toMatchObject({ state: 'failed' });
+      await retryJob(db, failed.job.id);
+    };
+    expect(await requestExtraction(db, FAM)).toBe(true);
+    await stop('review');
+    await stop('review');
+    await stop('versions');
+    model.special = undefined;
+    expect(await run()).toMatchObject({ state: 'done' });
+    expect(await held()).toEqual([]);
+    expect(find('sleeve')).toBeDefined();
   });
 
   it('摘抄的不是该国原文，问两次仍不对的不发布', async () => {
-    says('sleeve', { quote: '이 문장은 없다', result: 'same' });
+    says('sleeve', { quotes: ['이 문장은 없다'], result: 'same' });
     await extract();
     expect(find('sleeve')).toBeUndefined();
-    expect(await held()).toMatchObject([{ reason: expect.stringContaining('没有与同族其他国家的原文对照') }]);
+    expect(await held()).toMatchObject([{ reason: '没有与韩国的原文对照：模型没有给出能用的结果' }]);
     expect(model.count('versions')).toBe(2);
   });
 

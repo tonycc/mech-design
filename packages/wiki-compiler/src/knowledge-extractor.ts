@@ -35,7 +35,8 @@ const AROUND_QUOTE = 1200;
 /** 短到这样还处理不了的，不再分开 */
 const SMALLEST = 2000;
 const REVIEW_AT_ONCE = 8;
-const COMPARE_AT_ONCE = 6;
+/** 每条要附各国的原文，一次多了模型会超时 */
+const COMPARE_AT_ONCE = 3;
 const TERMS_AT_ONCE = 10;
 /** 给复核对照的已有设计知识，最相近的这么多条 */
 const KNOWN_SHOWN = 30;
@@ -77,7 +78,13 @@ interface Source {
   comparisons: Map<string, Comparison>;
   basis: string;
 }
-const basisOf = (doc: Source['doc'], comparisons: Source['comparisons']) => extractionBasis(doc?.id ?? null, doc?.hash ?? null, Object.fromEntries([...comparisons].map(([term, c]) => [term, c.hash])));
+/** cited 是由人改以同族另一国为准的，所引说明书现在的校验值；没有时与以前算的相同，不会让已有的家族都重来 */
+const basisOf = (doc: Source['doc'], comparisons: Source['comparisons'], cited: Record<string, string>) => extractionBasis(doc?.id ?? null, doc?.hash ?? null, { ...Object.fromEntries([...comparisons].map(([term, c]) => [term, c.hash])), ...cited });
+function citedElsewhere(library: Library, family: Family, docId: string | undefined): Record<string, string> {
+  if (!docId) return {};
+  const sources = library.knowledge.flatMap((k) => Object.keys(k.record.source_basis?.texts ?? {})).filter((s) => isOwn(s, family) && patentOf(s) !== docId);
+  return Object.fromEntries([...new Set(sources)].sort().map((s) => { const text = sourceText(library, s); return [s, text ? textHash(text) : GONE]; }));
+}
 function readSource(library: Library, familyId: string, chosen: string | null): Source | undefined {
   const family = library.families.find((f) => f.record.family_id === familyId);
   if (!family) return undefined;
@@ -92,7 +99,7 @@ function readSource(library: Library, familyId: string, chosen: string | null): 
   };
   // 没有正式编号可引的，等查到申请号再写
   const comparisons = new Map(differencesOf(library, family).filter((c) => c.quotes.length).map((c) => [c.term.id, c]));
-  return { library, family, domain, doc, ctx, comparisons, basis: basisOf(doc, comparisons) };
+  return { library, family, domain, doc, ctx, comparisons, basis: basisOf(doc, comparisons, citedElsewhere(library, family, doc?.id)) };
 }
 const passage = (text: string): Passage => ({ no: 1, heading: null, firstLine: null, text });
 const fileOf = ({ domain, family }: Source) => `${domain === COMMON ? COMMON : `domains/${domain}`}/records/knowledge/${family.record.family_id}-extracted.yaml`;
@@ -217,6 +224,12 @@ async function refresh({ db, log }: ExtractOptions, source: Source): Promise<Tod
     const holds = row.term === null ? own.length > 0 && (current.source_quotes ?? []).filter((q) => own.some((o) => o.text === q.text)).every((q) => isIn(sourceText(library, q.source), q.text)) : comparison !== undefined && current.source_basis?.comparison?.hash === basis;
     if (holds && (row.open || row.dropped || !row.settled)) {
       todo.restored.push({ id: row.id, basis, record: draftOf(current), quotes: own });
+      continue;
+    }
+    // 人改以同族另一国为准的，看那一国的原文还在不在
+    const elsewhere = row.term === null && doc !== undefined && (current.source_quotes ?? []).some((q) => isOwn(q.source, family) && patentOf(q.source) !== doc.id);
+    if (elsewhere && !row.open && !row.dropped && sourceState(library, current)?.changed) {
+      reopened.push({ id: row.id, basis, objection: null, reason: '来源已变：所引的原文在现在的说明书里找不到，请按现在的原文修改', record: draftOf(current), quotes: own });
       continue;
     }
     if (row.basis === basis) continue;
@@ -437,7 +450,7 @@ async function review({ db, log, progress }: ExtractOptions, source: Source, tod
     },
     replace: (changes) => replaceExtracted(db, changes),
     // 意思相同是模型说的，合不合并由人决定
-    save: (changes) => saveExtractedReviews(db, changes.map((c) => { const same = c.reviewed ? repeats.get(c.id) : undefined; return same ? { ...c, reason: sameReason(source.library, same) } : c; })),
+    save: (changes) => saveExtractedReviews(db, changes.map((c) => { const same = c.reviewed ? repeats.get(c.id) : undefined; return { ...c, ...(same ? { reason: sameReason(source.library, same) } : {}), /** 接下来与同族原文对照，失败次数另算 */ ...(c.reviewed ? { tries: 0 } : {}) }; })),
     countTry: (rows) => countExtractedTries(db, rows.map((r) => r.id)),
     log, progress, sameModel,
   });
@@ -452,6 +465,8 @@ async function compareWithOthers({ db, log, progress }: ExtractOptions, { family
   const unread = [...new Set(family.patents.map((p) => p.record.country))].filter((c) => c !== own.record.country && !versions.some((v) => v.country === c)
     && !family.patents.some((p) => p.record.country === c && p.text.description && p.record.patent_right_type !== 'design'));
   if (unread.length) log('warn', `${unread.map(countryName).join('、')}没有说明书原文，没有对照`);
+  const partial = versions.filter((v) => v.incomplete);
+  if (partial.length) log('warn', `${partial.map((v) => countryName(v.country)).join('、')}的说明书没有取全，缺的部分没有对照`);
   if (!versions.length) {
     await saveExtractedReviews(db, rows.map(({ id }) => ({ id, versions: [] })));
     return;
@@ -463,19 +478,18 @@ async function compareWithOthers({ db, log, progress }: ExtractOptions, { family
   let [agreed, absent] = [0, 0];
   const { left, failure } = await eachOf(groups, {
     run: async (group) => {
-      const results = await compareVersions(ask, family.record.title, { country: own.record.country, text: doc.text }, versions, group.map((r) => ({ statement: r.record.statement, conditions: r.record.conditions ?? '', quotes: r.quotes.map((q) => q.text) })));
+      const results = await compareVersions(ask, family.record.title, { country: own.record.country, text: doc.text }, versions, group.map((r) => ({ statement: r.record.statement, conditions: r.record.conditions ?? '', measure: r.record.required_measure, quotes: r.quotes.map((q) => q.text) })));
       const saved = group.map((r, i) => {
-        const found = results[i];
-        const reason = found ? differenceOf(found) : '没有与同族其他国家的原文对照：模型没有给出这一条的结果';
-        return { r, found, reason };
+        const { versions: found } = results[i]!;
+        return { r, found, reason: differenceOf(results[i]!) };
       });
-      await saveExtractedReviews(db, saved.map(({ r, found, reason }) => ({ id: r.id, ...(found ? { versions: found } : {}), ...(reason ? { reason } : {}) })));
+      await saveExtractedReviews(db, saved.map(({ r, found, reason }) => ({ id: r.id, versions: found, ...(reason ? { reason } : {}) })));
       await progress();
       const passed = saved.filter((s) => !s.reason);
-      agreed += passed.filter((s) => s.found!.some((v) => v.result === 'same')).length;
-      absent += passed.filter((s) => s.found!.every((v) => v.result === 'absent')).length;
+      agreed += passed.filter((s) => s.found.some((v) => v.result === 'same')).length;
+      absent += passed.filter((s) => s.found.every((v) => v.result === 'absent')).length;
       const wrong = saved.filter((s) => s.reason);
-      if (wrong.length) log('warn', `对照同族原文：${wrong.length} 条没有通过，发布时进入待处理。${wrong.map((s) => `${s.r.record.statement.slice(0, 40)}：${s.found?.flatMap((v) => v.problem ?? []).join('；') || s.reason}`).join('\n')}`);
+      if (wrong.length) log('warn', `对照同族原文：${wrong.length} 条没有通过，发布时进入待处理。${wrong.map((s) => `${s.r.record.statement.slice(0, 40)}：${s.found.flatMap((v) => (v.result === 'different' ? [v.problem!] : [])).join('；') || s.reason}`).join('\n')}`);
     },
     halve: (group) => (group.length > 1 ? halves(group) : undefined),
     tries: (group) => Math.max(...group.map((r) => r.tries)),
@@ -631,7 +645,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
       held: [...held.values()].map(({ row, reason, recordId }) => {
         const replaces = recordId ?? (row.published && entryOf(row.published) ? row.published : undefined);
         const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
-        const versions = row.versions?.some((v) => v.result === 'different') ? { versions: row.versions } : {};
+        const versions = row.versions?.some((v) => v.result === 'different') ? { versions: { source: `${doc!.id}#description`, others: row.versions } } : {};
         return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces } : {}) }, ...(recordId ? { recordId } : {}) };
       }),
       restored: todo.restored,

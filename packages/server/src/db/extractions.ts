@@ -77,7 +77,7 @@ export const replaceExtracted = (db: Db, changes: { old: Extracted; next: Pick<N
       await insert(tx, old.familyId, next.map(({ batch, record, quotes, language, reason, attempts, objection }, i) => ({ batch, record, quotes, language, reason, attempts, objection, term, basis, ...(i ? {} : { recordId, writtenHash, reviewItemId }) })));
     }
   });
-export const saveExtractedReviews = (db: Db, changes: ({ id: number } & Partial<Pick<Extracted, 'reviewed' | 'sameModel' | 'objection' | 'reason' | 'versions'>>)[]) =>
+export const saveExtractedReviews = (db: Db, changes: ({ id: number } & Partial<Pick<Extracted, 'reviewed' | 'sameModel' | 'objection' | 'reason' | 'versions' | 'tries'>>)[]) =>
   db.transaction(async (tx) => {
     for (const { id, ...change } of changes) await tx.update(extractedConclusions).set(change).where(eq(extractedConclusions.id, id));
   });
