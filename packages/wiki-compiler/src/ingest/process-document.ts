@@ -20,7 +20,7 @@ import { type SplitTools, wordsFor } from '../split-family.ts';
 import { eachOf, modelsFor, reviewAll, toStore } from './conclusion-loop.ts';
 import { auditConclusion, type AuditContext, type FoundTerm, reclaim, toDraft, toRecord } from './document-audit.ts';
 import { judgePage, onlyRepeated, pageNames, readPassages } from './document-pages.ts';
-import { type Earlier, earlierOf, knownOf, repeatedIn, rowIdOf, settle, settleFailed } from './earlier-conclusions.ts';
+import { type Earlier, earlierOf, knownOf, nameOf, rowIdOf, settle, settleFailed, twinsIn } from './earlier-conclusions.ts';
 import { verifyFileBytes } from './extract-text.ts';
 import { editKnowledgeFile, nextRecordId } from './manual-knowledge.ts';
 import { PageProblem, type PdfLimits, PdfReader } from './pdf-reader.ts';
@@ -73,6 +73,8 @@ export async function processDocument(options: DocumentOptions, job: Pick<Job, '
   // 上次写入以后、任务结束以前中断的
   if (doc.processedAt) return summary();
 
+  // 没有出处的写不进记录，不等花了钱才发现
+  if (!readLibrary(options.root).references.some((r) => r.record.ref_id === doc.refId)) throw new UserError(`${doc.refId} 的出处已不在记录里，不能处理`);
   enter('extract');
   await extract(options, doc);
   let pages = await listPages(db, doc.id);
@@ -269,15 +271,11 @@ async function readEarlier(db: Db, library: Library, file: File, ctx: AuditConte
   return earlierOf(rows, library, ctx, knowledgeFile(file), guarded);
 }
 
-/** 去掉前后两批都给出的，和以前已经有了的 */
+/** 去掉前后两批都给出的 */
 async function settleRepeats({ db, log }: DocumentOptions, file: File, earlier: Earlier[]): Promise<void> {
   const rows = (await listConclusions(db, file.id)).filter((r) => !r.settled);
-  const had = repeatedIn(earlier, rows);
-  if (had.length) {
-    await replaceConclusions(db, file.id, had, []);
-    log('ok', `${had.length} 条与以前的相同，没有重复收录`);
-  }
-  const { drop, doubtful } = findRepeats(rows.filter((r) => !had.includes(r.id)));
+  const twins = twinsIn(earlier, rows);
+  const { drop, doubtful } = findRepeats(rows.filter((r) => !twins.has(r)));
   if (drop.length) {
     await replaceConclusions(db, file.id, drop, []);
     log('ok', `${drop.length} 条与前后几页给出的相同，没有计入`);
@@ -322,7 +320,9 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
   await reviewAll<DocumentConclusion, Group>({
     list: async () => {
       await settleRepeats(options, file, earlier);
-      return listConclusions(db, file.id);
+      const rows = (await listConclusions(db, file.id)).filter((r) => !r.settled);
+      const twins = twinsIn(earlier, rows);
+      return rows.filter((r) => !twins.has(r));
     },
     group: (rows) => groupsOf(rows, ready),
     name: (g) => pageNames(file.format, g.pages.map((p) => p.no)),
@@ -342,7 +342,9 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
 
 async function match({ db, root, log, progress }: DocumentOptions, file: File, ask: Ask): Promise<void> {
   const all = (await listConclusions(db, file.id)).filter((r) => !r.settled);
-  const outcomes = settle(all.filter((r) => !r.reason), await readEarlier(db, readLibrary(root), file, splitContext(root, file, await listPages(db, file.id))));
+  const earlier = await readEarlier(db, readLibrary(root), file, splitContext(root, file, await listPages(db, file.id)));
+  const twins = twinsIn(earlier, all);
+  const outcomes = settle(all.filter((r) => !r.reason || twins.has(r)), earlier);
   // 与以前的相同、不会收录的，不用对应
   const rows = all.filter((r) => outcomes.get(r.id)?.as !== 'repeated');
   const added = new Map(rows.flatMap((r) => r.terms ?? []).map((t) => [t.id, t]));
@@ -408,7 +410,8 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     const gone: number[] = [];
     /** 旧结论里这次已经有了着落的 */
     const taken = new Set<number>();
-    let repeated = 0;
+    let identical = 0;
+    const repeated: string[] = [];
     const failedAgain: string[] = [];
     const fail = (row: Row, reason: string) => {
       const outcome = settleFailed(row, earlier, taken);
@@ -424,9 +427,14 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
 
     const passing: { row: Row; record: DocumentConclusion['record'] }[] = [];
     const failing: { row: Row; reason: string }[] = [];
+    const twins = twinsIn(earlier, rows);
     for (const row of rows) {
       if (row.recordId && written.has(row.recordId)) {
         chosen.push({ row, recordId: row.recordId });
+        continue;
+      }
+      if (twins.has(row)) {
+        passing.push({ row, record: row.record });
         continue;
       }
       const again = row.reason ? undefined : auditConclusion(reclaim(row), ctx);
@@ -437,9 +445,11 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     const outcomes = settle(passing.map((p) => p.row), earlier);
     for (const { row, record: content } of passing) {
       const outcome = outcomes.get(row.id)!;
+      if ((outcome.as === 'repeated' || outcome.as === 'doubtful') && outcome.old.entry) taken.add(outcome.old.row.id);
       if (outcome.as === 'repeated') {
         gone.push(row.id);
-        repeated++;
+        if (twins.has(row)) identical++;
+        else repeated.push(`${row.record.statement.slice(0, 40)}：与${nameOf(outcome.old)}相同`);
         continue;
       }
       if (outcome.as === 'doubtful') {
@@ -502,7 +512,8 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     });
     if (done === null) return;
     log('ok', chosen.length ? `已发布 ${chosen.length} 条结论${replaced.length ? `，其中 ${replaced.length} 条换掉以前没有核对过的` : ''}` : '没有可以发布的结论');
-    if (repeated) log('ok', `${repeated} 条与以前的说的是同一件事，没有重复收录`);
+    if (identical) log('ok', `${identical} 条与以前的完全相同，没有重复收录`);
+    if (repeated.length) log('ok', `${repeated.length} 条与以前的说的是同一件事，没有重复收录。${repeated.join('\n')}`);
     if (failedAgain.length) log('warn', `${failedAgain.length} 条没有通过检查，同一处原文以前已有结论，保留原来的。${failedAgain.join('\n')}`);
     if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
     if (stale.length) log('warn', staleNote(stale));

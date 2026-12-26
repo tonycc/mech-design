@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
 import type { UploadProcess } from '@mech-design/shared';
 import { approveKnowledge, correctKnowledge, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
@@ -263,6 +263,33 @@ describe('同一句话得出几条', () => {
     expect(published(refId)).toHaveLength(3);
   });
 
+  it('原来的又得出一次、另外多得出一条：原来的不变，多的那条照常发布，不管复核说它像谁', async () => {
+    model.spoil = (x) => plain(x, 'A 使磨损加快');
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+    const [first] = published(refId);
+    model.spoil = (x) => [plain(x, 'C 使温度升高'), plain(x, 'A 使磨损加快')];
+    await again(id);
+    expect(published(refId)).toMatchObject([first, { statement: 'C 使温度升高' }]);
+    // 复核认错了，也不会盖掉原来的
+    model.spoil = (x) => [plain(x, 'E 使间隙变大'), plain(x, 'A 使磨损加快')];
+    model.same = (_, known) => known.find((k) => k.statement[0] === 'A')?.id;
+    await again(id);
+    expect(said(refId)).toEqual(['A 使磨损加快', 'C 使温度升高', 'E 使间隙变大']);
+    expect(await held()).toEqual([]);
+  });
+
+  it('只有复核说是同一件事，引自别处或类型变了的不自动换，等人决定；少了单列数值的留用原来的', async () => {
+    const { id, refId } = await processed(page('Wear limit is 0.2 mm', 'Load limit is 35 N', 'Gap limit is 3 mm'));
+    const first = published(refId);
+    const said = (x: Said) => String(x.statement);
+    reword((x) => (said(x).startsWith('Wear') ? { ...x, quotes: [{ page: 1, text: 'Plain remark a about the demo hinge' }], statement: 'Wear 与铰链有关', value: null, metric: null, unit: null }
+      : said(x).startsWith('Load') ? asMechanism(x) : { ...x, value: null, metric: null, unit: null }));
+    await again(id);
+    expect(published(refId)).toEqual(first);
+    expect((await listReview(db)).conclusions.map((x) => x.draft.replaces)).toEqual([first[0].record_id, first[1].record_id]);
+    expect(await logs()).toContain(`与 ${first[2].record_id} 相同`);
+  });
+
   it('没有通过检查的新结论与已有的不是一回事时，照常进入待处理', async () => {
     model.spoil = (x) => plain(x, 'A 使磨损加快');
     const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
@@ -271,6 +298,17 @@ describe('同一句话得出几条', () => {
     expect(said(refId)).toEqual(['A 使磨损加快']);
     expect(await held()).toMatchObject([{ title: 'Wear 的限值为 0.2 mm' }]);
   });
+});
+
+it('出处已经不在记录里：不花钱就停下说明', async () => {
+  const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
+  const refs = readLibrary(copy.root).references.find((r) => r.record.ref_id === refId)!;
+  const content = parse(readFileSync(copy.path(refs.where), 'utf8'));
+  writeFileSync(copy.path(refs.where), stringify({ ...content, references: content.references.filter((r: { ref_id: string }) => r.ref_id !== refId) }));
+  await processUpload(db, id, 'all');
+  const asked = model.asked.length;
+  expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('出处已不在记录里') });
+  expect(model.asked.length).toBe(asked);
 });
 
 describe('中断与重复点击', () => {

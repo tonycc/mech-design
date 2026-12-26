@@ -87,10 +87,10 @@ export function knownOf(earlier: Earlier[], rows: Pick<Fresh, 'record' | 'quotes
 }
 export const rowIdOf = (known: string) => Number(known.slice(1));
 
-/** 人决定过的、已经发布的，说法完全相同的不用再复核。等在待处理里的除外：这次也许能通过 */
-export function repeatedIn(earlier: Earlier[], rows: Fresh[]): number[] {
+/** 与人决定过的或已经发布的说法完全相同：不用再复核，写入时不计入。等在待处理里的除外，这次也许能通过 */
+export function twinsIn<T extends Fresh>(earlier: Earlier[], rows: T[]): Set<T> {
   const keys = new Set(earlier.flatMap((e) => (e.state === 'open' ? [] : [...e.keys])));
-  return rows.filter((r) => keys.has(keyOf(r))).map((r) => r.id);
+  return new Set(rows.filter((r) => keys.has(keyOf(r))));
 }
 
 export type Settlement =
@@ -102,46 +102,72 @@ export type Settlement =
   | { as: 'replaces'; old: Earlier & { entry: NonNullable<Earlier['entry']> } }
   /** 以前等在待处理里的，这次通过了 */
   | { as: 'closes'; old: Earlier }
-  /** 要由人决定；replaces 是修改时换掉的编号 */
-  | { as: 'doubtful'; reason: string; replaces?: string };
+  /** 要由人决定；replaces 是修改时换掉的编号，old 是已有的那一条 */
+  | { as: 'doubtful'; reason: string; replaces?: string; old: Earlier };
 
-const nameOf = (e: Earlier) => (e.entry ? ` ${e.entry.recordId} ` : e.row.dropped ? '不收录的一条' : e.state === 'open' ? '待处理的一条' : '已从记录里删掉的一条');
+export const nameOf = (e: Earlier) => (e.entry ? ` ${e.entry.recordId} ` : e.row.dropped ? '不收录的一条' : e.state === 'open' ? '待处理的一条' : '已从记录里删掉的一条');
+/** 意思相同是模型说的。自动换掉以前的内容，还须引自同一处、类型相同，原来单列的数值也没有变 */
+const canReplace = ({ row, record }: Earlier, next: Fresh) => samePlace(row, next) && record.kind === next.record.kind && covers(next.record, record)
+  && (record.value === undefined || (next.record.value === record.value && next.record.unit === record.unit && Boolean(next.record.metric)));
+
 /** 通过检查的新结论各怎么办 */
 export function settle(rows: Fresh[], earlier: Earlier[]): Map<number, Settlement> {
   const outcomes = new Map<number, Settlement>();
-  /** 这次换掉的，不再拿来比 */
-  const taken = new Set<Earlier>();
+  /** 已经发布的里，这次又得出或换掉的，和这次通过了的待处理：同一处的其他新结论不是它，不再拿来比。不收录和删掉的一直要比 */
+  const matched = new Set<Earlier>();
+  /** 其中完全相同或已经换掉的：再有说是它的，算另外的一条 */
+  const given = new Set<Earlier>();
+  const match = (e: Earlier) => { if (e.entry) matched.add(e); };
+  const rest: Fresh[] = [];
+  const byKey = new Map<string, Earlier>();
+  for (const e of earlier) for (const key of e.keys) if (e.state !== 'open') byKey.set(key, byKey.get(key) ?? e);
+  for (const row of rows) {
+    const old = byKey.get(keyOf(row));
+    if (!old) rest.push(row);
+    else {
+      match(old);
+      given.add(old);
+      outcomes.set(row.id, { as: 'repeated', old });
+    }
+  }
+
   /** 人看过、没有收录或正等着决定的同一处 */
-  const asked = (row: Fresh) => earlier.find((e) => !taken.has(e) && !e.entry && (e.state === 'open' || e.row.dropped) && e.row.record.kind === row.record.kind && isAlike(e, row));
+  const asked = (row: Fresh) => earlier.find((e) => !matched.has(e) && !e.entry && (e.state === 'open' || e.row.dropped) && e.row.record.kind === row.record.kind && isAlike(e, row));
   const doubt = (row: Fresh, like: Earlier, reason: string, replaces?: string) => {
     const old = like.entry && asked(row);
-    outcomes.set(row.id, old ? { as: 'repeated', old } : { as: 'doubtful', reason, ...(replaces ? { replaces } : {}) });
+    outcomes.set(row.id, old ? { as: 'repeated', old } : { as: 'doubtful', reason, old: like, ...(replaces ? { replaces } : {}) });
   };
   const waiting: { row: Fresh; closes?: Earlier }[] = [];
-  for (const row of rows) {
-    const key = keyOf(row);
-    const twins = earlier.filter((e) => e.keys.has(key));
-    const twin = twins.find((e) => e.state !== 'open') ?? twins[0];
-    const old = twin ?? earlier.find((e) => e.row.id === row.sameAs);
+  for (const row of rest) {
+    const old = earlier.find((e) => e.row.id === row.sameAs) ?? earlier.find((e) => e.state === 'open' && e.keys.has(keyOf(row)));
     if (!old) waiting.push({ row });
     else if (old.state === 'open') {
       // 等人决定要不要换掉已有的，留着那一条
       if (old.row.replaces) outcomes.set(row.id, { as: 'repeated', old });
-      else if (!taken.has(old) && covers(row.record, old.record, false)) {
-        taken.add(old);
+      else if (!matched.has(old) && covers(row.record, old.record, false)) {
+        matched.add(old);
         waiting.push({ row, closes: old });
       } else waiting.push({ row });
-    } else if (twin) outcomes.set(row.id, { as: 'repeated', old });
-    // 旧的一条这次分成了几条
-    else if (taken.has(old)) outcomes.set(row.id, { as: 'new' });
-    else if (old.state === 'free' && old.entry && covers(row.record, old.record)) {
-      taken.add(old);
-      outcomes.set(row.id, { as: 'replaces', old: { ...old, entry: old.entry } });
-    } else if (heldBy(old, row)) outcomes.set(row.id, { as: 'repeated', old });
-    else doubt(row, old, `与${nameOf(old)}说的是同一件事，数值不同：${old.record.statement}`, old.entry?.recordId);
+    } else if (old.state === 'free' && old.entry) {
+      // 旧的一条这次又得出了，或分成了几条
+      const sameKind = old.record.kind === row.record.kind;
+      const near = samePlace(old.row, row);
+      if (given.has(old)) outcomes.set(row.id, { as: 'new' });
+      else if (canReplace(old, row)) {
+        given.add(old);
+        match(old);
+        outcomes.set(row.id, { as: 'replaces', old: { ...old, entry: old.entry } });
+      } else if (near && sameKind && heldBy(old, row)) {
+        match(old);
+        outcomes.set(row.id, { as: 'repeated', old });
+      } else doubt(row, old, `可能与${nameOf(old)}说的是同一件事，${[...(sameKind ? [] : ['类型']), ...(near ? [] : ['所引的原文']), ...(heldBy(old, row) ? [] : ['数值'])].join('、')}不同：${old.record.statement}`, old.entry.recordId);
+    } else if (heldBy(old, row)) {
+      match(old);
+      outcomes.set(row.id, { as: 'repeated', old });
+    } else doubt(row, old, `与${nameOf(old)}说的是同一件事，数值不同：${old.record.statement}`, old.entry?.recordId);
   }
   for (const { row, closes } of waiting) {
-    const like = earlier.find((e) => e.state !== 'open' && !taken.has(e) && e.row.record.kind === row.record.kind && isAlike(e, row));
+    const like = earlier.find((e) => e.state !== 'open' && !matched.has(e) && e.row.record.kind === row.record.kind && isAlike(e, row));
     if (!like) outcomes.set(row.id, closes ? { as: 'closes', old: closes } : { as: 'new' });
     else if (closes) outcomes.set(row.id, { as: 'repeated', old: closes });
     else doubt(row, like, `可能与${nameOf(like)}重复，出自同一处原文：${like.record.statement}`);
