@@ -430,7 +430,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-057
     kind: mechanism
-    statement: 套环上同时形成内轴承面和螺纹部，且二者沿轴向并排布置；调节驱动齿轮与小齿轮啮合时可抑制驱动轴轴向位移，使啮合调节不受轴向位移影响。
+    statement: 套环上同时形成内轴承面和螺纹部，且二者沿轴向并排布置；调节驱动齿轮与小齿轮啮合时可抑制驱动轴的轴晃动，使啮合调节不受轴晃动影响。
     applies_to:
       component_slots:
         - main_shaft_axial_datum
@@ -439,14 +439,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US16113535#description
+      - JP2017191604#description
     source_quotes:
-      - source: US16113535#description
-        text: Furthermore, since both the inner bearing surface 80 a and the first threaded portion 83 are formed on the collar 86 , and the first threaded portion 83 and the inner bearing surface 80 a are disposed side by side in the first axis O 1 direction, when the meshing between the drive gear 61 and the pinion gear 62 is adjusted, it is possible to suppress axial displacement of the drive shaft 60 , and to adjust the meshing without being affected by axial displacement.
+      - source: JP2017191604#description
+        text: さらに、内側軸受面８０ａ及び第１ねじ部８３の両方がカラー８６に形成され、これら内側軸受面８０ａ及び第１ねじ部８３が第１軸線Ｏ１方向に並んで配置されているので、ドライブギア６１とピニオンギア６２との噛み合い調整の際、ドライブ軸６０の軸ブレを抑制することができ、軸ブレに影響されずに噛み合い調整を行うことができる。
     source_basis:
       texts:
-        US16113535#description: ba323ac656e4
-    conditions: 调节驱动齿轮与小齿轮啮合时
+        JP2017191604#description: 51566d3d3c13
+    conditions: 调节驱动齿轮与小齿轮啮合时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、德国文本此处写成轴向位移
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-058
@@ -762,7 +762,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-073
     kind: mechanism
-    statement: 套环上同时形成外轴承面和第一螺纹部，并使两者沿第一轴方向并排布置，可在调节驱动齿轮与小齿轮啮合时抑制驱动轴轴向位移，使调节不受轴向位移影响。
+    statement: 套环上同时形成外轴承面和第一螺纹部，并使两者沿第一轴方向并排布置，可在调节驱动齿轮与小齿轮啮合时抑制驱动轴的轴晃动，使调节不受轴晃动影响。
     applies_to:
       component_slots:
         - main_shaft_axial_datum
@@ -771,14 +771,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US16113535#description
+      - JP2017191604#description
     source_quotes:
-      - source: US16113535#description
-        text: Furthermore, since both the outer bearing surface 81 a and the first threaded portion 83 are formed on the collar 112 and the first threaded portion 83 and the outer bearing surface 81 a are disposed side by side in the first axis O 1 direction, when the meshing between the drive gear 61 and the pinion gear 62 is adjusted, it is possible to suppress axial displacement of the drive shaft 60 , and to adjust the meshing without being affected by axial displacement, in the same manner as in the first embodiment.
+      - source: JP2017191604#description
+        text: さらに、外側軸受面８１ａ及び第１ねじ部８３の両方がカラー１１２に形成され、これら外側軸受面８１ａ及び第１ねじ部８３が第１軸線Ｏ１方向に並んで配置されているので、ドライブギア６１とピニオンギア６２との噛み合い調整の際、第１実施形態と同様に、ドライブ軸６０の軸ブレを抑制することができ、軸ブレに影響されずに噛み合い調整を行うことができる。
     source_basis:
       texts:
-        US16113535#description: ba323ac656e4
-    conditions: 调节驱动齿轮与小齿轮的啮合时。
+        JP2017191604#description: 51566d3d3c13
+    conditions: 调节驱动齿轮与小齿轮的啮合时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、德国文本此处写成轴向位移
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-074
@@ -914,7 +914,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-081
     kind: mechanism
-    statement: 调整部与内轴承面或外轴承面沿第一轴向并排形成时，在调整驱动齿轮与小齿轮的啮合过程中可抑制驱动轴轴向位移，并可在不受轴向位移影响的情况下调整啮合。
+    statement: 调整部与内轴承面或外轴承面沿第一轴向并排形成时，在调整驱动齿轮与小齿轮的啮合过程中可抑制驱动轴的轴晃动，并可在不受轴晃动影响的情况下调整啮合。
     applies_to:
       component_slots:
         - main_shaft_axial_datum
@@ -923,14 +923,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US16113535#description
+      - JP2017191604#description
     source_quotes:
-      - source: US16113535#description
-        text: In this case, since the adjustment portion and the inner bearing surface or the outer bearing surface are formed side by side in the first axial direction, when the meshing between the drive gear and the pinion gear is adjusted, it is possible to suppress axial displacement of the drive shaft, and to adjust meshing without being affected by axial displacement.
+      - source: JP2017191604#description
+        text: この場合には、内側軸受面又は外側軸受面と調整部とが第１軸線方向に並んで形成されているので、ドライブギアとピニオンギアとの噛み合い調整の際、ドライブ軸の軸ブレを抑制することができ、軸ブレに影響されずに噛み合い調整を行うことができる。
     source_basis:
       texts:
-        US16113535#description: ba323ac656e4
-    conditions: 调整部与内轴承面或外轴承面沿第一轴向并排形成，且调整驱动齿轮与小齿轮的啮合时
+        JP2017191604#description: 51566d3d3c13
+    conditions: 调整部与内轴承面或外轴承面沿第一轴向并排形成，且调整驱动齿轮与小齿轮的啮合时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、德国文本此处写成轴向位移
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-082
@@ -960,7 +960,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-083
     kind: mechanism
-    statement: 调整部由第一螺纹部和旋合在第一螺纹部上的第二螺纹部构成时，使轴轴承相对于驱动轴和卷线器主体绕第一轴旋转，就能使驱动轴相对卷线器主体沿第一轴向移动并调整驱动齿轮与小齿轮的啮合。
+    statement: 调整部具备第一螺纹部，被调整部具备与第一螺纹部旋合的第二螺纹部时，使轴轴承相对于驱动轴和卷线器主体绕第一轴旋转，就能使驱动轴相对卷线器主体沿第一轴向移动并调整驱动齿轮与小齿轮的啮合。
     applies_to:
       component_slots:
         - main_shaft_bearing_support
@@ -969,16 +969,16 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US16113535#description
+      - JP2017191604#description
     source_quotes:
-      - source: US16113535#description
-        text: The adjustment portion may comprise a first threaded portion and a second threaded portion screwed onto the first threaded portion, and the adjustment portion can move the drive shaft relative to the reel body in the first axial direction when the shaft bearing is rotated about the first axis with respect to the drive shaft and the reel body.
-      - source: US16113535#description
-        text: In this embodiment, because the first threaded portion and the second threaded portion are screwed and coupled together, it is possible to move the drive shaft relative to the reel body in the first axial direction and to adjust the meshing between the drive gear and the pinion gear by rotating the shaft bearing about the first axis.
+      - source: JP2017191604#description
+        text: 前記調整部は、第１ねじ部を備え、前記被調整部は、前記第１ねじ部に螺合する第２ねじ部を備え、前記調整部は、前記ドライブ軸及び前記リール本体に対して前記軸受を前記第１軸線回りに回転させたときに、前記リール本体に対して前記ドライブ軸を前記第１軸線方向に相対移動させても良い。
+      - source: JP2017191604#description
+        text: この場合には、第１ねじ部と第２ねじ部とをねじ結合させているので、第１軸線回りに軸受を回転操作することで、リール本体に対してドライブ軸を第１軸線方向に相対移動させることができ、ドライブギアとピニオンギアとの噛み合いを調整することができる。
     source_basis:
       texts:
-        US16113535#description: ba323ac656e4
-    conditions: 轴轴承相对于驱动轴和卷线器主体绕第一轴旋转时
+        JP2017191604#description: 51566d3d3c13
+    conditions: 轴轴承相对于驱动轴和卷线器主体绕第一轴旋转时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、德国文本把两个螺纹部都写在调整部上
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-084
@@ -1029,7 +1029,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-086
     kind: mechanism
-    statement: 第二内圈部具有内轴承面时，可将调整部与内轴承面沿第一轴向并排设置，从而在调整驱动齿轮与小齿轮的啮合时有效抑制驱动轴轴向位移。
+    statement: 第二内圈部具有内轴承面时，可将调整部与内轴承面沿第一轴向并排设置，从而在调整驱动齿轮与小齿轮的啮合时有效抑制驱动轴的轴晃动。
     applies_to:
       component_slots:
         - main_shaft_axial_datum
@@ -1038,14 +1038,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US16113535#description
+      - JP2017191604#description
     source_quotes:
-      - source: US16113535#description
-        text: In this embodiment, because the second inner race portion comprises an inner bearing surface, it is possible, for example, to dispose the adjustment portion and the inner bearing surface side by side in the first axial direction, and to effectively suppress axial displacement of the drive shaft when meshing between the drive gear and the pinion gear is adjusted.
+      - source: JP2017191604#description
+        text: この場合には、第２内輪部が内側軸受面を有しているので、例えば調整部と内側軸受面とを第１軸線方向に並んで配置させることができ、ドライブギアとピニオンギアとの噛み合い調整の際、ドライブ軸の軸ブレを効果的に抑制することができる。
     source_basis:
       texts:
-        US16113535#description: ba323ac656e4
-    conditions: 第二内圈部具有内轴承面时
+        JP2017191604#description: 51566d3d3c13
+    conditions: 第二内圈部具有内轴承面时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、德国文本此处写成轴向位移
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-087
@@ -1097,7 +1097,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-089
     kind: mechanism
-    statement: 第二外圈部具有外轴承面时，可将调整部与外轴承面沿第一轴向并排设置，从而在调整驱动齿轮与小齿轮的啮合时有效抑制驱动轴轴向位移。
+    statement: 第二外圈部具有外轴承面时，可将调整部与外轴承面沿第一轴向并排设置，从而在调整驱动齿轮与小齿轮的啮合时有效抑制驱动轴的轴晃动。
     applies_to:
       component_slots:
         - main_shaft_axial_datum
@@ -1106,14 +1106,14 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US16113535#description
+      - JP2017191604#description
     source_quotes:
-      - source: US16113535#description
-        text: In this embodiment, because the second outer race portion includes the outer bearing surface, it is possible, for example, to dispose the adjustment portion and the outer bearing surface side by side in the first axial direction, and to effectively suppress an axial displacement of the drive shaft when the meshing between the drive gear and the pinion gear is adjusted.
+      - source: JP2017191604#description
+        text: この場合には、第２外輪部が外側軸受面を有しているので、例えば調整部と外側軸受面とを第１軸線方向に並んで配置させることができ、ドライブギアとピニオンギアとの噛み合い調整の際、ドライブ軸の軸ブレを効果的に抑制することができる。
     source_basis:
       texts:
-        US16113535#description: ba323ac656e4
-    conditions: 第二外圈部具有外轴承面时
+        JP2017191604#description: 51566d3d3c13
+    conditions: 第二外圈部具有外轴承面时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、德国文本此处写成轴向位移
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-090

@@ -218,7 +218,7 @@ knowledge:
     reviewed_by: null
   - record_id: DK-MAN-013
     kind: mechanism
-    statement: 定位件的凸缘隔着垫圈压向第一轴承内圈，同时第一轴承外圈沿第二轴向抵靠卷线器本体的第一内壁，使驱动轴通过第一轴承相对卷线器本体轴向定位并与小齿轮啮合。
+    statement: 定位件的凸缘隔着垫圈压向第一轴承内圈，同时第一轴承外圈沿第二轴向抵靠卷线器本体的第一内壁，使驱动轴通过第一轴承相对卷线器本体轴向定位，此时驱动齿轮与小齿轮啮合。
     applies_to:
       component_slots:
         - main_shaft_axial_datum
@@ -226,16 +226,16 @@ knowledge:
     symptom_tags: []
     related_records: []
     sources:
-      - US15450987#description
+      - JP2016099944#description
     source_quotes:
-      - source: US15450987#description
-        text: When described in detail, the brim part 41 b presses the washer 42 toward the first inner race 26 b of the first bearing 26 , while the first outer race 26 a of the first bearing 26 contacts the first inner wall 25 c of the reel body 21 in the second axial direction.
-      - source: US15450987#description
-        text: With the positioning structure 40 thus constructed, the drive shaft 10 is positioned with respect to the reel body 21 through the first bearing 26 , and is meshed with the pinion gear 12 .
+      - source: JP2016099944#description
+        text: 詳細には、第２軸方向において、第１軸受２６の第１外輪２６ａが、リールボディ２１の第１内壁部２５ｃに当接した状態で、鍔部４１ｂが座金４２を第１軸受２６の第１内輪２６ｂに向けて押圧する。
+      - source: JP2016099944#description
+        text: このように、位置決め構造４０を構成することによって、駆動ギア１１がピニオンギア１２に噛み合った状態で、駆動軸１０が第１軸受２６を介してリールボディ２１に位置決めされる。
     source_basis:
       texts:
-        US15450987#description: a4aac5a5fb37
-    conditions: 第一轴承外圈与卷线器本体第一内壁接触时
+        JP2016099944#description: 2f8700f7d746
+    conditions: 第一轴承外圈与卷线器本体第一内壁接触时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、欧洲文本写成驱动轴与小齿轮啮合
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-014

@@ -3,13 +3,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeConclusion, type Db, documentTermIds, type Handler, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
-import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, describeError, KnowledgeRecord, type PatentRecord, requiresApproval } from '@mech-design/shared';
+import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval } from '@mech-design/shared';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
+import { otherNumbers } from './compare-versions.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
 import { editKnowledge, mismatchedValues } from './correct-knowledge.ts';
 import { type Changes, countClaims, readGood, rewrite } from './family-records.ts';
 import { appendKnowledge, nextRecordId, replaceKnowledge } from './ingest/manual-knowledge.ts';
 import type { Library, PatentFile } from './library.ts';
+import { sourceText } from './source-basis.ts';
 import { isWaiting } from './split-family.ts';
 import { dropUnusedTerms } from './resolve-term.ts';
 import { importLibrary } from './sync-index.ts';
@@ -177,6 +179,13 @@ function tracked(sources: string[], quotes: KnowledgeRecord['source_quotes'], ba
   return { source_quotes: left, source_basis: { ...(Object.keys(texts).length ? { texts } : {}), ...(basis.comparison ? { comparison: basis.comparison } : {}) } };
 }
 
+/** 来源改成同族另一国的，引文换成那一国的原文 */
+function withVersions({ record: { source_quotes: quotes = [], source_basis: basis }, versions }: ConclusionDraft, sources: string[]): [KnowledgeRecord['source_quotes'], KnowledgeRecord['source_basis']] {
+  const chosen = (versions?.others ?? []).filter((v) => v.quotes && v.hash && sources.includes(v.source) && !quotes.some((q) => q.source === v.source));
+  if (!chosen.length) return [quotes, basis];
+  return [[...quotes, ...chosen.flatMap((v) => v.quotes!.map((text) => ({ source: v.source, text })))], { ...basis, texts: { ...basis?.texts, ...Object.fromEntries(chosen.map((v) => [v.source, v.hash!])) } }];
+}
+
 /** 改好没有通过检查的单条结论，合格的写入并发布。改过不等于核对过，仍标为未经人工核对 */
 export const editConclusion = (options: ReviewOptions, id: number, edit: ConclusionEdit, handler: Handler) =>
   change(options, async (library) => {
@@ -188,12 +197,12 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
     const written = writtenOf(library, item);
     const taken = !written && library.knowledge.some((k) => k.record.record_id === item.recordId);
-    const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: quotes, source_basis: basis, ...kept } = draft;
+    const { metric: _m, value: _v, unit: _u, required_measure: _r, source_quotes: _q, source_basis: _b, ...kept } = draft;
     if (item.draft.replaces && !written) throw new UserError(`${item.draft.replaces} 已经不在记录里，请选“不收录”`);
     if (item.draft.replaces && Object.values(await pendingKnowledge(options.db, item.draft.replaces)).some(Boolean)) throw new UserError(`${item.draft.replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
     const parsed = KnowledgeRecord.safeParse({
       ...kept, record_id: written ? written.record.record_id : taken || !item.recordId ? nextRecordId(library, await reservedRecordIds(options.db)) : item.recordId, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
-      ...tracked(edit.sources, quotes, basis),
+      ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
       ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: edit.metric } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
       ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
       // 严重度只由研发负责人审定时填
@@ -203,6 +212,13 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     const record = parsed.data;
     const { record_id: recordId, value, unit } = record;
     const wrong = value === undefined || !unit ? [] : mismatchedValues(record.statement, value, unit);
+    // 换成另一国为准的，写的数值也须是那一国的
+    const others = item.draft.versions && !edit.sources.includes(item.draft.versions.source) ? item.draft.versions.others.filter((v) => v.quotes && edit.sources.includes(v.source)) : [];
+    for (const v of others) {
+      const text = sourceText(library, v.source) ?? '';
+      const numbers = otherNumbers([record.statement, record.required_measure ?? '', ...(value === undefined || !unit ? [] : [`${value}${unit === '1' ? '' : ` ${unit}`}`])].join('\n'), v.quotes!, { text, language: v.language });
+      if (numbers) throw new UserError(`${countryName(v.country)}的原文里没有 ${numbers.mine}${numbers.other ? `，写的是 ${numbers.other}` : ''}，请按选定的原文改结论`);
+    }
     if (wrong.length) throw new UserError(`结论里写的是 ${wrong.join('、')}，与数值 ${value}${unit === '1' ? '' : ` ${unit}`} 不一致，请改成一致`);
     return {
       changes: written ? replaceKnowledge(options.root, written.where, recordId, record) : appendKnowledge(options.root, domain, record),

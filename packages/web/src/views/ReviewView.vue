@@ -12,6 +12,7 @@ import { CLAIM_KIND, countryName, REVIEW_ACTION } from '../lib/labels.ts';
 import { useAction } from '../lib/review.ts';
 
 type Review = Api['review'];
+type Version = NonNullable<Review['conclusions'][number]['draft']['versions']>['others'][number];
 type Missing = Review['missing'][number];
 type Split = Review['split'][number];
 type Handled = Review['handled'][number];
@@ -109,6 +110,11 @@ const closed = () => {
           <div v-if="c.draft.quote"><p class="muted">{{ c.draft.quote.where }}</p><div class="original" :lang="c.draft.quote.language">{{ c.draft.quote.text }}</div></div>
           <div><b v-if="c.draft.record.value !== undefined" class="tabular">{{ c.draft.record.value }} {{ c.draft.record.unit }}</b><p v-if="c.draft.record.literal_check">{{ c.draft.record.literal_check }}</p><p class="muted">{{ c.draft.record.conditions }}</p><p class="mono">{{ c.draft.record.sources?.join('、') }}</p></div>
         </div>
+        <ElTable v-if="c.draft.versions" :data="c.draft.versions.others" row-key="source" class="data-table">
+          <ElTableColumn label="国家" width="90"><template #default="{ row }: { row: Version }">{{ countryName(row.country) }}</template></ElTableColumn>
+          <ElTableColumn label="原文" min-width="320"><template #default="{ row }: { row: Version }"><span v-if="row.quotes" :lang="row.language" class="quotes">{{ row.quotes.join('\n……\n') }}</span><span v-else class="muted">没有写到</span></template></ElTableColumn>
+          <ElTableColumn label="不同之处" min-width="260"><template #default="{ row }: { row: Version }">{{ row.problem }}</template></ElTableColumn>
+        </ElTable>
         <div class="panel-item"><ElButton type="primary" :disabled="busy" @click="editing = c">修改</ElButton><ElButton :disabled="busy" @click="drop(c)">{{ keeps(c) }}</ElButton></div>
       </section>
       <section v-if="data.split.length" class="content-panel content-panel--flush">
@@ -143,6 +149,7 @@ const closed = () => {
 .pair > div + div { border-left: 1px solid var(--color-border); }
 .pair + .panel-item { border-top: 1px solid var(--color-border); }
 .reason { white-space: normal; }
+.quotes { white-space: pre-line; }
 @media (max-width: 820px) {
   .pair { grid-template-columns: 1fr; }
   .pair > div + div { border-left: 0; }

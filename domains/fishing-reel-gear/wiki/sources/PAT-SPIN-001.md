@@ -17,7 +17,7 @@ records:
   DK-MAN-010: 6515ec17a553
   DK-MAN-011: aac8e91928ee
   DK-MAN-012: 6d137890db43
-  DK-MAN-013: 49dc755feb64
+  DK-MAN-013: aca4a2d1ddff
   DK-MAN-014: 4585a50d1ecc
   DK-MAN-015: f6e7f341e73b
   DK-MAN-016: caf56b4d8055
@@ -425,16 +425,16 @@ Claim 1 要求『相对于第1轴承定位』，Claim 7 改为『沿驱动轴轴
 
     > When described in detail, the positioning structure 40 positions the drive shaft 10 with respect to the first bearing 26 whereby the drive gear 11 and the pinion gear 12 are meshed.
 
-- **机理** 定位件的凸缘隔着垫圈压向第一轴承内圈，同时第一轴承外圈沿第二轴向抵靠卷线器本体的第一内壁，使驱动轴通过第一轴承相对卷线器本体轴向定位并与小齿轮啮合。 [DK-MAN-013]
+- **机理** 定位件的凸缘隔着垫圈压向第一轴承内圈，同时第一轴承外圈沿第二轴向抵靠卷线器本体的第一内壁，使驱动轴通过第一轴承相对卷线器本体轴向定位，此时驱动齿轮与小齿轮啮合。 [DK-MAN-013]
   - 未经人工核对
-  - 适用条件：第一轴承外圈与卷线器本体第一内壁接触时
+  - 适用条件：第一轴承外圈与卷线器本体第一内壁接触时；按日本优先权文本录入，中国、韩国、台湾文本相同；美国、欧洲文本写成驱动轴与小齿轮啮合
   - 可信程度：专利披露，无实测数据；由大模型提炼
-  - 来源：US10278377B2 [US15450987#description]
-  - 引文 [US15450987#description]：
+  - 来源：JP6688678B2 [JP2016099944#description]
+  - 引文 [JP2016099944#description]：
 
-    > When described in detail, the brim part 41 b presses the washer 42 toward the first inner race 26 b of the first bearing 26 , while the first outer race 26 a of the first bearing 26 contacts the first inner wall 25 c of the reel body 21 in the second axial direction.
+    > 詳細には、第２軸方向において、第１軸受２６の第１外輪２６ａが、リールボディ２１の第１内壁部２５ｃに当接した状態で、鍔部４１ｂが座金４２を第１軸受２６の第１内輪２６ｂに向けて押圧する。
 
-    > With the positioning structure 40 thus constructed, the drive shaft 10 is positioned with respect to the reel body 21 through the first bearing 26 , and is meshed with the pinion gear 12 .
+    > このように、位置決め構造４０を構成することによって、駆動ギア１１がピニオンギア１２に噛み合った状態で、駆動軸１０が第１軸受２６を介してリールボディ２１に位置決めされる。
 
 - **机理** 若判定驱动齿轮与小齿轮未处于适当啮合状态，可拆下定位件并改变垫圈厚度和/或垫圈数量后再次判定；因此侧盖保持在卷线器本体上时，仅靠拆装定位结构即可调整两齿轮的啮合状态。 [DK-MAN-014]
   - 未经人工核对

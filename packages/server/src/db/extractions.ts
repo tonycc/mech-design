@@ -77,7 +77,7 @@ export const replaceExtracted = (db: Db, changes: { old: Extracted; next: Pick<N
       await insert(tx, old.familyId, next.map(({ batch, record, quotes, language, reason, attempts, objection }, i) => ({ batch, record, quotes, language, reason, attempts, objection, term, basis, ...(i ? {} : { recordId, writtenHash, reviewItemId }) })));
     }
   });
-export const saveExtractedReviews = (db: Db, changes: ({ id: number } & Partial<Pick<Extracted, 'reviewed' | 'sameModel' | 'objection' | 'reason'>>)[]) =>
+export const saveExtractedReviews = (db: Db, changes: ({ id: number } & Partial<Pick<Extracted, 'reviewed' | 'sameModel' | 'objection' | 'reason' | 'versions' | 'tries'>>)[]) =>
   db.transaction(async (tx) => {
     for (const { id, ...change } of changes) await tx.update(extractedConclusions).set(change).where(eq(extractedConclusions.id, id));
   });
@@ -85,7 +85,7 @@ export const countExtractedTries = (db: Db, ids: number[]) => db.update(extracte
 /** 来源变了，重新核对或修改；reason 是不用再改、直接进入待处理的原因 */
 export const reopenExtracted = (db: Db, rows: { id: number; basis: string; objection: string | null; reason: string | null; record: ConclusionDraft['record']; quotes: Extracted['quotes'] }[]) =>
   db.transaction(async (tx) => {
-    for (const { id, ...change } of rows) await tx.update(extractedConclusions).set({ ...change, absent: false, settled: false, reviewed: false, attempts: 1, tries: 0 }).where(eq(extractedConclusions.id, id));
+    for (const { id, ...change } of rows) await tx.update(extractedConclusions).set({ ...change, absent: false, settled: false, reviewed: false, versions: null, attempts: 1, tries: 0 }).where(eq(extractedConclusions.id, id));
   });
 
 /** 来源恢复了的，照收起以前的样子接着做 */

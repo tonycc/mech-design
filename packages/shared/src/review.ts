@@ -29,6 +29,14 @@ export const ConfirmKinds = z.strictObject({
 export type ConfirmKinds = z.infer<typeof ConfirmKinds>;
 export const ChooseSlots = z.strictObject({ slots: z.array(z.string().min(1), '请选择部位').min(1, '请选择部位').max(100, '部位过多') });
 
+/** 取自一国说明书的结论，在同族另一国的说明书里是怎么写的。absent 是那一国没有写到 */
+export const OtherVersion = z.strictObject({
+  source: z.string().min(1), country: z.string().min(1), language: z.string().min(1), quotes: z.array(z.string().min(1)).min(1).optional(), result: z.enum(['same', 'different', 'absent']), problem: z.string().min(1).optional(),
+  /** 那一国说明书的校验值；改以它为准时随引文写进记录 */
+  hash: z.string().optional(),
+});
+export type OtherVersion = z.infer<typeof OtherVersion>;
+
 /** 修改表单能填的字段，换成能通过检查的值 */
 const FILLED = { record_id: 'x', statement: 'x', conditions: 'x', sources: ['x'], reviewed_by: null };
 const FILLED_FAILURE = { severity: null, required_measure: 'x' };
@@ -42,6 +50,8 @@ export const ConclusionDraft = z.strictObject({
   /** 来源变了、要由人决定怎么改的，是哪条已发布的设计知识；修改时换掉它，不收录时它保持原样 */
   replaces: z.string().min(1).optional(),
   quote: z.strictObject({ text: z.string().min(1), where: z.string().min(1), language: z.string().min(1).optional() }).optional(),
+  /** 与同族其他国家的原文不一致的，各国是怎么写的 */
+  versions: z.strictObject({ /** 这一条原来引的是哪一件 */ source: z.string().min(1), others: z.array(OtherVersion).min(1) }).optional(),
   record: z.strictObject({
     ...KnowledgeRecord.shape,
     /** 单位可能不在允许的单位表内，所以不限 */

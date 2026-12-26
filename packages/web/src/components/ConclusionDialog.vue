@@ -2,6 +2,7 @@
 import { UNITS } from '@mech-design/shared/units';
 import { reactive, ref } from 'vue';
 import { type Api, saveApi } from '../lib/api.ts';
+import { countryName } from '../lib/labels.ts';
 
 const props = defineProps<{ item: Api['review']['conclusions'][number] }>();
 const emit = defineEmits<{ close: [] }>();
@@ -14,6 +15,13 @@ const form = reactive({
   unit: (UNITS as readonly string[]).includes(record.unit ?? '') ? record.unit! : '',
   sources: (record.sources ?? []).join('\n'), requiredMeasure: record.required_measure ?? '',
 });
+/** 各国说法不一致时，以哪一国的原文为准；换了就换来源，引文随之更换 */
+const { versions } = props.item.draft;
+const choices = versions ? [versions.source, ...versions.others.filter((v) => v.quotes).map((v) => v.source)] : [];
+const nameOf = (source: string) => countryName(versions?.others.find((v) => v.source === source)?.country ?? source.slice(0, 2));
+const chosen = ref(versions?.source);
+/** 只换这个家族的那一条，别的来源留着 */
+const choose = (source: string) => { form.sources = form.sources.split('\n').map((s) => (choices.includes(s.trim()) ? source : s)).filter((s, i, all) => all.indexOf(s) === i).join('\n'); };
 const visible = ref(true);
 const saving = ref(false);
 const failure = ref('');
@@ -55,6 +63,9 @@ async function save() {
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <ElFormItem label="结论" :error="errors.statement"><ElInput v-model="form.statement" type="textarea" :rows="3" maxlength="2000" /></ElFormItem>
+      <ElFormItem v-if="versions" label="以哪一国的原文为准">
+        <ElRadioGroup v-model="chosen" @change="choose(chosen!)"><ElRadio v-for="s in choices" :key="s" :value="s">{{ nameOf(s) }}</ElRadio></ElRadioGroup>
+      </ElFormItem>
       <ElFormItem label="适用条件" :error="errors.conditions"><ElInput v-model="form.conditions" maxlength="1000" /></ElFormItem>
       <ElFormItem v-if="failing" label="对应措施" :error="errors.requiredMeasure"><ElInput v-model="form.requiredMeasure" maxlength="1000" /></ElFormItem>
       <div class="pair">

@@ -281,7 +281,7 @@ knowledge:
     source_basis:
       texts:
         US14159735#description: 780da8cc05c7
-    conditions: 驱动力矩施加于塔基支撑体时
+    conditions: 驱动力矩施加于塔基支撑体时；中国文本只写产生驱动转矩时啮合更牢固，没有写随力矩升高而增强
     credibility: 专利披露，无实测数据；由大模型提炼
     reviewed_by: null
   - record_id: DK-MAN-157
