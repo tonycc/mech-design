@@ -503,10 +503,12 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     };
     const drafts = held.map(({ row, reason, related }) => {
       const draft: ConclusionDraft = toDraft(file.domainId, row);
-      const [first] = related;
-      if (!first) return { id: row.id, reason: reason!, draft };
-      const own = first.row.record.sources ?? [];
-      const replaces = first.entry ? { replaces: first.entry.recordId, base: { hash: now({ entry: first.entry }).hash, sources: first.state === 'free' ? [] : now({ entry: first.entry }).record.sources.filter((x) => !own.includes(x)) } } : {};
+      if (!related.length) return { id: row.id, reason: reason!, draft };
+      // 复核指出的可能是待处理或不收录的一条，同一处已发布的仍可以换掉
+      const first = related.find((e) => e.entry);
+      const own = first?.row.record.sources ?? [];
+      const at = first?.entry && now({ entry: first.entry });
+      const replaces = at ? { replaces: first.entry!.recordId, base: { hash: at.hash, sources: first.state === 'free' ? [] : at.record.sources.filter((x) => !own.includes(x)) } } : {};
       return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, ...replaces } };
     });
     const replaced = chosen.filter((c) => c.where).map((c) => ({ id: c.row.id, recordId: c.recordId }));

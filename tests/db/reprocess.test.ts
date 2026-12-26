@@ -497,6 +497,28 @@ describe('处理与已发布的一条有关的', () => {
     expect(await waiting()).toEqual([]);
   });
 
+  it('复核指出的是待处理或不收录的那一条，同一处已发布的仍可以换掉，也可以另存', async () => {
+    const { id, refId, first, next } = await asked(0.3);
+    await next();
+    const speak = (...values: [number, string][]) => {
+      model.special = (step, prompt) => (step === 'conclusions' && !prompt.includes('没有通过的结论') ? reply({ language: 'en', conclusions: values.map(([v, text]) => wear({ kind: 'baseline', conditions: '', slots: [], symptoms: [] }, v, text)) }) : undefined);
+      model.same = (_, known) => known.find((k) => k.statement.startsWith('Wear 不宜超过 0.3 mm'))?.id;
+    };
+    speak([0.3, 'Wear 最多为 0.3 mm']);
+    await again(id);
+    await drop();
+    speak([0.3, 'Wear 须小于 0.3 mm']);
+    await again(id);
+    const [a, b] = await waiting();
+    expect([a!.draft.replaces, b!.draft.replaces]).toEqual([first.record_id, first.record_id]);
+    expect(a!.reason).toMatch(/^可能与 在待处理里的一条、DK-MAN-\d+（已发布）/);
+    expect(b!.reason).toMatch(/^可能与 不收录的一条、DK-MAN-\d+（已发布）/);
+    await edit(a!, true);
+    expect(published(refId)).toEqual([first]);
+    await edit(b!);
+    expect(published(refId)).toMatchObject([{ record_id: first.record_id, statement: 'Wear 须小于 0.3 mm' }]);
+  });
+
   it('原来那一条已经从记录里删掉的不能换，可以另存；与已发布的无关的没有“另存”', async () => {
     const { refId, next } = await asked(0.3);
     const [item] = await next();
