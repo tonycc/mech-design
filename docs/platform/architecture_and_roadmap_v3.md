@@ -252,6 +252,11 @@ domains/fishing-reel-gear/
 
 数据取自 Google Patents，未与各国官方登记簿核对。
 
+**格式定稿（2026-12-26）**：再用两个品类 6 个家族的入库样本检验，出 16 道题，覆盖多条独立权利要求、同族各国范围不同、择一写法、角度与尺寸限定、功能限定、写明“无”与没有写到、未拆解和未取到原文。方案先用文字描述，每题比两遍：先只给专利记录，再加上权利要求和说明书全文。没有一个要件是只看记录判断不了、加上全文才能判断的；“无法判断”的都是方案没有写清。形态学选型表和法律状态矩阵所需的信息记录里都有。专利记录格式就此定稿，以后只新增可选项，不改必填项。检验同时确认：
+
+- 记录只管专利一侧。方案没有写清的（如只写“滚动轴承”，没有写明是滚子还是球），由结构清单的待补问题解决（4.2 节）。
+- 各国对同一结构的候选用语没有合并时，选型表会把本应“要件齐全”的件列为“看具体结构”，不会误列为“缺少要件”。用于结构方案前，先在“标准用语”页转正或合并。
+
 ```yaml
 ---
 # records/patents/PAT-SPIN-001/family.yaml：家族共用信息和成员清单，每个家族一份
@@ -278,7 +283,7 @@ parse_state: "elements_done"               # elements_done | not_split（已抓�
 grant_state: "granted"                     # granted | published_only（只公开、未见授权）| unknown
 relations: "UNKNOWN"                       # 母案、分案、继续申请；公开源没有给出时写 UNKNOWN，不能写“无”；母案未公开、为美国临时申请或国际申请的，另注 outside_family
 domain_slots:                              # 按件标注，适用的品类和各品类涉及的部位全部列出
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/US10278377B2/en"
 raw_file: "raw/patents/US10278377B2.pdf"
 evidence_anchors:
@@ -357,7 +362,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/JP6688678B2/ja"
 raw_file: "raw/patents/JP6688678B2.pdf"
 rights:
@@ -400,7 +405,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/EP3245868B1/en"
 raw_file: "raw/patents/EP3245868B1.pdf"
 rights:                                      # EP 授权后按国生效，入库时每个国家一条
@@ -464,7 +469,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/KR102723803B1/ko"
 raw_file: "raw/patents/KR102723803B1.pdf"
 rights:
@@ -511,7 +516,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/TWI698175B/zh"
 raw_file: "raw/patents/TWI698175B.pdf"
 rights:
@@ -563,7 +568,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 domain_slots:
-  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment"]
+  fishing-reel-gear: ["main_shaft_axial_datum", "main_shaft_bearing_support", "shim_adjustment", "gear_mesh"]
 source_url: "https://patents.google.com/patent/CN107410235B/zh"
 raw_file: "raw/patents/CN107410235B.pdf"
 rights:

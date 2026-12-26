@@ -4,7 +4,7 @@ page: 来源阅读
 id: PAT-SPIN-001
 title: 纺车轮主齿轴相对主机身第一轴承的端部轴向定位机构
 records:
-  CN201710261438.9: 4ec6f11a3ecd
+  CN201710261438.9: fd137cacf565
   DK-MAN-001: f3647bcb59c4
   DK-MAN-002: 76b5973a6cc2
   DK-MAN-003: c8ded8cef98b
@@ -44,13 +44,14 @@ records:
   DK-SPIN-004: a1b5182cc541
   DK-SPIN-005: 19d933705c50
   DK-SPIN-006: 8ee96ea3d96e
-  EP17163454.6: eec496ac945f
-  JP2016099944: 1be71fa5ac57
-  KR1020170026074: ff88893a5df8
+  EP17163454.6: 6cae3cfbc954
+  JP2016099944: 1e928a80094c
+  KR1020170026074: 35a863ecec82
   PAT-SPIN-001: 2c4317650a63
-  TW106107984: df5147bdc0ee
-  US15450987: 579047f8d096
+  TW106107984: e1d7ce40ad69
+  US15450987: 5f1f6a4e6246
   domain/fishing-reel-gear: ec39bf6e4655
+  slot/fishing-reel-gear/gear_mesh: 535f8ab8edfb
   slot/fishing-reel-gear/main_shaft_axial_datum: 80d01634e6a4
   slot/fishing-reel-gear/main_shaft_bearing_support: 4c19c89fd72c
   slot/fishing-reel-gear/shim_adjustment: 63c297ea56a7
@@ -72,7 +73,7 @@ records:
 查出 0 件只表示库里没有，不代表没有风险。灯号是产品方的结论，只比字面，缺少要件的仍要看等同侵权。未经专利代理人审核，外观设计未筛查。
 
 - 权利人：Shimano Inc. (Kei Saito)
-- 部位：渔轮齿轮传动 [主轴轴向定位](<../components/主轴轴向定位.md>)、渔轮齿轮传动 [主轴轴承支撑](<../components/主轴轴承支撑.md>)、渔轮齿轮传动 [垫片调隙](<../components/垫片调隙.md>)
+- 部位：渔轮齿轮传动 [主轴轴向定位](<../components/主轴轴向定位.md>)、渔轮齿轮传动 [主轴轴承支撑](<../components/主轴轴承支撑.md>)、渔轮齿轮传动 [垫片调隙](<../components/垫片调隙.md>)、渔轮齿轮传动 [齿轮啮合](<../components/齿轮啮合.md>)
 - 同族 6 件：CN107410235B、EP3245868B1、JP6688678B2、KR102723803B1、TWI698175B、US10278377B2
 
 ## CN107410235B [CN201710261438.9]

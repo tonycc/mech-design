@@ -132,7 +132,7 @@ citations:                        # 节选
   forward: [JP6979785B2, US11350617B2]
 source: {name: google_patents, observed_at: 2026-12-22}
 
-# 每个申请一条；六件涉及的部位相同：main_shaft_axial_datum、main_shaft_bearing_support、shim_adjustment
+# 每个申请一条；六件涉及的部位相同：main_shaft_axial_datum、main_shaft_bearing_support、shim_adjustment、gear_mesh
 documents:
   - {doc_id: US15450987, effective_publication: US10278377B2}
   - {doc_id: JP2016099944, effective_publication: JP6688678B2}
