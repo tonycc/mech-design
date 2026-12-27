@@ -56,6 +56,18 @@ dialog{border:0;border-radius:10px;padding:20px;width:min(480px,92vw);box-shadow
 .demo{margin:8px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:8px 10px;border:1px dashed var(--color-warning);border-radius:8px;background:var(--color-warning-light);font-size:13px}.demo select{width:100%;order:3;min-height:30px}
 .login+.demo{position:fixed;left:8px;bottom:8px;width:224px}.login{display:grid;place-items:center;min-height:90vh}.login form{background:var(--color-bg-base);border:1px solid var(--color-border);border-radius:10px;padding:28px;width:340px}.login h1{margin:0 0 20px;font-size:22px;color:var(--color-text-heading)}.login .btn{width:100%;text-align:center}
 .setup{display:grid;justify-items:center;align-content:start;gap:16px;min-height:100vh;padding:48px 16px 120px}.setup>*{width:min(720px,100%)}.setup h1{margin:0;font-size:22px;color:var(--color-text-heading)}.setup .line{margin:0}.setup .act{margin:0;align-items:center}.setup .act .l{margin-right:auto}.setup+.demo{position:fixed;left:8px;bottom:8px;width:224px}
+.init{display:grid;grid-template-columns:minmax(420px,46%) 1fr;min-height:100vh;background:var(--color-bg-base)}
+.sheet{position:sticky;top:0;height:100vh;padding:18px;background:var(--color-primary-dark);color:#fff}.sheet>div{height:100%;display:flex;flex-direction:column;border:1.5px solid #fff}
+.sheet svg{flex:1;min-height:0;width:100%;padding:12px;fill:none;stroke:#fff;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.sheet .part{opacity:.38;stroke-width:1.2;stroke-dasharray:5 5}.sheet .part .h{display:none}.sheet .part.done{opacity:1;stroke-width:2;stroke-dasharray:none}.sheet .part.done .h{display:inline}.sheet .part.on{opacity:.85}
+.sheet .fresh{animation:fit .7s cubic-bezier(.2,.8,.2,1)}@keyframes fit{from{opacity:0;transform:translate(var(--dx,0),var(--dy,0))}}
+.sheet .bal circle{stroke-width:1.4}.sheet .bal line{stroke-width:1.2}.sheet .bal text{fill:#fff;stroke:none;font:600 15px Inter,sans-serif;text-anchor:middle;dominant-baseline:central}.sheet .bal.on circle{fill:#fff}.sheet .bal.on text{fill:var(--color-primary-dark)}
+.parts{display:grid;grid-template-columns:1fr 1.15fr;border-top:1.5px solid #fff}.parts .ttl{display:grid;align-content:end;padding:16px 18px;font-size:20px;font-weight:700;line-height:1.35}
+.parts ol{list-style:none;margin:0;padding:0;border-left:1.5px solid #fff}.parts li{display:grid;grid-template-columns:40px 1fr auto;align-items:center;min-height:38px;border-top:1px solid #ffffff73}.parts li:first-child{border-top:0}.parts li>*{padding:0 12px}.parts li>:first-child{align-self:stretch;display:grid;place-items:center;padding:0;border-right:1px solid #ffffff73;font-variant-numeric:tabular-nums}.parts .on{background:#fff;color:var(--color-primary-dark);font-weight:600}
+.fill{display:grid;align-content:center;padding:48px clamp(24px,7vw,112px) 96px}.fill form,.fill>div{width:100%;max-width:520px}.fill h1{margin:0 0 28px;color:var(--color-text-heading);font-size:30px;line-height:1.25;letter-spacing:-.01em}.fill .f{margin-bottom:20px}.fill input,.fill select{min-height:44px}.fill .btn,.fill .btn2{min-height:44px;padding:0 22px}.fill .act{justify-content:flex-start;margin-top:32px}.fill .act .btn{order:-1}.fill .code{font:600 22px/1 var(--mono);min-height:56px;letter-spacing:.04em}
+.fill .use{display:grid;grid-template-columns:auto 1fr auto;gap:0 16px;align-items:center;margin:0}.fill .use>*{margin:0;padding:6px 0;min-height:50px;display:flex;align-items:center}.fill .use select{width:100%;min-height:38px}.fill .sum{display:grid;grid-template-columns:auto 1fr;gap:14px 28px;margin:0;font-size:15px}.fill .sum dt{color:var(--color-text-secondary)}.fill .sum dd{margin:0;color:var(--color-text-heading);font-weight:600}
+.init+.demo{position:fixed;right:8px;bottom:8px;width:224px}
+@media(max-width:900px){.init{grid-template-columns:1fr;align-content:start}.sheet{position:static;height:auto;padding:10px}.sheet svg{display:none}.parts{border-top:0}.parts .ttl{font-size:16px;padding:12px}.fill{align-content:start;padding:32px 20px 120px}.fill h1{font-size:24px;margin-bottom:20px}}
 .sh{padding:16px;font:13px/1.8 var(--mono);background:var(--color-bg-subtle);overflow-wrap:anywhere}.sh label{display:flex;flex-wrap:wrap;gap:0 10px;align-items:center;margin:6px 0}.sh input{flex:1 1 220px;font:inherit}.sh .ok{color:var(--color-success-strong)}.sh .bad{color:var(--color-danger-strong)}.sh .btn{margin-top:8px;font-family:inherit}
 .scrim{position:fixed;z-index:25;inset:0;background:#05101885}
 .sub{padding:9px 16px;border-top:1px solid var(--color-border);background:var(--color-bg-page);color:var(--color-text-secondary);font-size:12px;font-weight:600}.head+.sub{border-top:0}
@@ -148,7 +160,7 @@ const go=h=>{if(location.hash.slice(1)===h)render();else location.hash=h};
 const href=()=>(location.hash.slice(1)||'home').split('/').map(x=>{try{return decodeURIComponent(x)}catch{return x}});
 let keepQ='';
 function render(top=true){
- if(['install','setup'].includes(href()[0])){$('#root').innerHTML=`<div class="setup">${href()[0]==='install'?install():setup()}</div>${demo()}`;scrollTo(0,0);return}
+ if(['install','setup'].includes(href()[0])){$('#root').innerHTML=(href()[0]==='install'?`<div class="setup">${install()}</div>`:setup())+demo();FRESH='';scrollTo(0,0);return}
  if(!me()){$('#root').innerHTML=`<div class="login"><form id="login"><h1>机械设计平台</h1><label class="f"><span>账号</span><select name="u">${S.accounts.filter(a=>a.on).map(a=>`<option>${esc(a.name)}</option>`).join('')}</select></label><button class="btn">登录</button></form></div>${demo()}`;return}
  const[v,a,b]=href(),r=role(),P=r==='platform',y=scrollY,ny=$('nav')?.scrollTop||0,cur={job:'jobs',home:P?'home':'kb',scheme:'kb',intel:'kb',diagnose:'kb',search:'kb',patent:'kb',status:'kb',slot:'kb',source:'kb'}[v]||v;
  $('#root').innerHTML=`<aside><div class="logo"><i>${ico('method')}</i>机械设计<span>管理平台</span></div><nav aria-label="主导航">${NAV.filter(g=>!g[2]||P).map(([t,items])=>`<section><button class="gl" data-act="fold" data-id="${t}" aria-expanded="${!S.fold[t]}">${t}</button>${S.fold[t]?'':items.filter(x=>!x[2]||P).map(([k,n])=>k?`<a href="#${k}" ${cur===k?'aria-current="page"':''}>${ico(k)}${n}${badge(k)}</a>`:`<div class="off">${ico(k)}${n}<span>未开放</span></div>`).join('')}</section>`).join('')}</nav>${demo()}</aside>
@@ -261,8 +273,8 @@ const ACT={
 const RULE='pattern="[a-z][a-z0-9_\\-]*" title="小写字母开头，可用数字、下划线和连字符" autocomplete="off"';
 const pairOf=(t,k,ex)=>`<div class="grid2">${fld(t+'名称',`<input name="${k}n" required placeholder="${ex[0]}">`)}${fld('编号（保存后不能改）',`<input class="mono" name="${k}i" required ${RULE} placeholder="${ex[1]}">`)}</div>`;
 const DOMF=()=>pairOf('品类','d',['如：纺车轮','spinning-reel'])+pairOf('第一个部位','s',['如：齿轮副','gear_pair']);
-const bad=(msg)=>{const f=$('#dlg[open] form')||$('.setup form');f.querySelector('.warn')?.remove();f.querySelector('.act').insertAdjacentHTML('beforebegin',`<div class="warn bad" role="alert">${msg}</div>`);return false};
-const addDom=v=>{const n=v.dn.trim(),m=v.sn.trim();if(!n||!m)return bad('名称不能为空');if(DATA.some(d=>d.name===n))return bad(`已有品类“${esc(n)}”`);if(DATA.some(d=>d.id===v.di)||v.di==='common')return bad(`编号 ${esc(v.di)} 已被使用`);DATA.push({id:v.di,name:n,main:[],countries:[],terms:[],families:[],coverage:[],knowledge:[],newFamilies:[],schemes:[],slots:[{id:v.si,name:m}]});reshape()};
+const bad=(msg)=>{const f=$('#dlg[open] form')||$('#wiz');f.querySelector('.warn')?.remove();f.querySelector('.act').insertAdjacentHTML('beforebegin',`<div class="warn bad" role="alert">${msg}</div>`);return false};
+const addDom=v=>{const n=v.dn.trim(),m=v.sn.trim();if(!n||!m)return bad('名称不能为空');if(DATA.some(d=>d.name===n))return bad(`已有品类“${esc(n)}”`);if(DATA.some(d=>d.id===v.di)||v.di==='common')return bad(`编号 ${esc(v.di)} 已被使用`);S.setup.skip=S.setup.skip.filter(x=>x!=='dom');DATA.push({id:v.di,name:n,main:[],countries:[],terms:[],families:[],coverage:[],knowledge:[],newFamilies:[],schemes:[],slots:[{id:v.si,name:m}]});reshape()};
 Object.assign(ACT,{
  newdom(){ask('新增品类',DOMF(),'保存',addDom)},
  newslot(b){const d=domBy(b.dataset.id);ask('增加部位',`<p>${esc(d.name)}</p>`+pairOf('部位','s',['如：轴承支撑','bearing_support']),'保存',v=>{const n=v.sn.trim();if(!n)return bad('名称不能为空');if(d.slots.some(s=>s.name===n))return bad(`已有部位“${esc(n)}”`);if(d.slots.some(s=>s.id===v.si))return bad(`编号 ${esc(v.si)} 已被使用`);d.slots.push({id:v.si,name:n});reshape();const k=unmarked(d,v.si).length;if(k)setTimeout(()=>ask('已增加部位',`<p>有 ${k} 个以前入库的专利家族还没有按“${esc(n)}”标注，已列入待处理。</p>`,'去补标',()=>{go('check')}))})},
@@ -271,41 +283,49 @@ Object.assign(ACT,{
 });
 
 /* 安装：先在服务器的命令行里回答几项，再到浏览器里按引导填写。原型不安装任何东西 */
-const ENVS={ok:'服务器正常',port:'端口被占用',net:'不能访问外网',docker:'没有 Docker'};let ENV='ok',TERM=0,ANS={},NOTE='';
+const ENVS={ok:'服务器正常',port:'端口被占用',net:'不能访问外网',docker:'没有 Docker'};let ENV='ok',TERM=0,ANS={};
 const CODE='示例-初始化码';
-const QS=[['host','访问地址（域名或 IP）','192.168.1.20'],['port','端口','8080'],['data','数据存放位置','/srv/mech-design/data'],['backup','备份位置','/srv/mech-design/backup'],['keep','备份保留天数','30'],['cert','HTTPS 证书位置（没有就留空）','']];
+const QS=[['host','访问地址（域名或 IP）','192.168.1.20'],['port','端口','8080'],['data','数据存放位置','/srv/mech-design/data'],['backup','备份位置','/srv/mech-design/backup'],['keep','备份保留天数','30'],['cert','HTTPS 证书位置（没有就留空）',''],['proxy','外网代理（能直连就留空）','']];
 function install(){const ok=t=>`<div class="ok">✓ ${t}</div>`,no=(t,h)=>`<div class="bad">✕ ${t}</div><div>　${h}</div>`,stop=ENV!=='ok';
- const checks=ENV==='docker'?no('没有找到 Docker','请先安装 Docker 24 以上版本，再运行同一条命令'):ok('Docker 27.3')+ok('硬盘剩余 412 GB')+(ENV==='port'?no('端口 8080 已被 nginx 占用','请停用它，或在命令后加 --port 8081 换一个端口'):ok('端口 8080 可用'))+(ENV==='net'?no('不能访问 patents.google.com','采集专利要用外网。请让网络管理员放行，再运行同一条命令'):ok('可以访问外网'));
+ const checks=ENV==='docker'?no('没有找到 Docker','请先安装 Docker 24 以上版本，再运行同一条命令'):ok('Docker 27.3')+ok('硬盘剩余 412 GB')+(ENV==='port'?no('端口 8080 已被 nginx 占用','请停用它，或在命令后加 --port 8081 换一个端口'):ok('端口 8080 可用'))+(ENV==='net'?no('不能访问 patents.google.com','采集专利要访问外网。请让网络管理员放行，或在命令后加 --proxy 填写代理地址'):ok('可以访问外网'));
  const url=`https://${ANS.host||'192.168.1.20'}${':'+(ANS.port||8080)}`.replace('https',ANS.cert?'https':'http');
- return`<h1>在服务器上安装</h1><section class="card"><div class="sh"><div>$ curl -fsSL https://&lt;下载地址&gt;/install.sh | sh</div>${!TERM?`<button class="btn" data-act="runinstall">运行</button>`:`<br>检查服务器${checks}${stop?'<br><div class="bad">没有安装，服务器没有改动</div>':`<br>${TERM===1?`<form id="term"><div>直接回车使用默认值</div>${QS.map(([k,t,d])=>`<label>${t}<input name="${k}" value="${esc(ANS[k]??d)}" ${k==='port'?'type="number" min="1" max="65535" required':k==='keep'?'type="number" min="1" required':k==='cert'?'':'required'}></label>`).join('')}<button class="btn">继续</button></form>`:`${QS.map(([k,t])=>`<div>${t}：${esc(ANS[k])||'没有填'}</div>`).join('')}<br>${ok('已生成数据库密码和大模型密钥的主密钥')}${ok('已启动数据库、门户和后台任务')}${ok('已设为开机自动启动')}${ok('已安排每天 02:00 备份')}<br><div>请在浏览器打开 ${esc(url)}</div><div>初始化码 ${CODE}</div>`}`}`}</div></section>${TERM===2&&!stop?'<div class="act"><button class="btn" data-act="tosetup">在浏览器打开</button></div>':''}`}
-const SKIP={model:['大模型','models'],use:['各步骤使用的模型','models'],net:['数据源','sources'],dom:['第一个品类','domains']};
-const WIZ=[['code','初始化码'],['acct','账号'],['model','大模型'],['use','各步骤的模型'],['net','专利网站'],['dom','品类与部位']];
-function setup(){const w=S.setup,i=w.step,k=WIZ[i]?.[0],skip=w.skip,d=w.data||={};
- const bar=`<ol class="line">${WIZ.map(([x,t],n)=>`<li class="${n===i?'on':n<i&&!skip.includes(x)?'ok':''}">${t}${n<i&&skip.includes(x)?'（跳过）':''}</li>`).join('')}</ol>`;
- if(!k)return`<h1>配置完成</h1>${bar}<section class="card">${table2([['平台负责人',esc(d.acct?.n)],['大模型',skip.includes('model')?tag('未设置'):esc(d.model?.name)],['各步骤的模型',skip.includes('use')?tag('未设置'):tag('可用')],['专利网站',skip.includes('net')?tag('没有检查'):tag('可用')],['品类',skip.includes('dom')?tag('未设置'):esc(d.dom)]]).replace('<table>','<table>')}</section><div class="act"><button class="btn" data-act="enter">进入平台</button></div>`;
- const body={code:()=>fld('安装完成时显示的初始化码',`<input name="code" class="mono" required autocomplete="off" value="${CODE}">`),
-  acct:()=>fld('姓名',`<input name="n" required value="${esc(d.acct?.n)}">`)+fld('账号',`<input name="u" required pattern="[a-z][a-z0-9_.]*" title="小写字母开头" autocomplete="username" value="${esc(d.acct?.u)}">`)+`<div class="grid2">${fld('密码（至少 10 位）','<input name="p" type="password" minlength="10" required autocomplete="new-password">')}${fld('再输一次','<input name="q" type="password" required autocomplete="new-password">')}</div>`,
-  model:()=>fld('名称',`<input name="name" required value="${esc(d.model?.name)}">`)+fld('接口',sel('api',['OpenAI 兼容','Anthropic','Gemini'],d.model?.api))+fld('地址',`<input name="url" type="url" required value="${esc(d.model?.url)}" placeholder="https://">`)+fld('密钥','<input name="key" type="password" autocomplete="off" placeholder="原型不保存密钥">')+fld('模型',`<input name="model" required value="${esc(d.model?.model)}">`),
-  use:()=>skip.includes('model')?'<div class="warn">还没有填写大模型，这一步只能先跳过。</div>':`<div class="scroll" style="margin:-16px"><table><thead><tr><th>步骤</th><th>模型</th></tr></thead><tbody>${Object.keys(S.use).map(x=>`<tr><td>${x}</td><td><select aria-label="${x}"><option>${esc(d.model?.name)}</option><option>未设置</option></select>${/^复核/.test(x)?'　'+tag('同模型复核'):''}</td></tr>`).join('')}</tbody></table></div>`,
-  net:()=>`<div class="scroll" style="margin:-16px"><table><tbody><tr><td>Google Patents</td><td class="mono">https://patents.google.com</td><td>${tag(NOTE==='net'?'可用':'没有检查')}</td></tr></tbody></table></div>`,
-  dom:DOMF}[k]();
- const next={code:'继续',acct:'继续',model:'测试并继续',use:'继续',net:NOTE==='net'?'继续':'检查',dom:'完成'}[k],can=i>1,no=k==='use'&&skip.includes('model');
- return`<h1>首次配置</h1>${bar}<form id="wiz" class="card"><div class="head"><h2>${WIZ[i][1]}</h2></div><div class="body">${body}</div><div class="body act">${i>2?'<button type="button" class="btn2 l" data-act="wizback">上一步</button>':''}${can?'<button type="button" class="btn2" data-act="wizskip">跳过</button>':''}<button class="btn" ${no?'disabled':''}>${next}</button></div></form>`}
-const step=(n,k,skipped)=>{const w=S.setup;w.skip=w.skip.filter(x=>x!==k);if(skipped)w.skip.push(k);if(k==='model'&&skipped&&!w.skip.includes('use'))w.skip.push('use');w.step+=n;NOTE='';save();render()};
+ return`<h1>在服务器上安装</h1><section class="card"><div class="sh"><div>$ curl -fsSL https://&lt;下载地址&gt;/install.sh | sh</div>${!TERM?`<button class="btn" data-act="runinstall">运行</button>`:`<br>检查服务器${checks}${stop?'<br><div class="bad">没有安装，服务器没有改动</div>':`<br>${TERM===1?`<form id="term"><div>直接回车使用默认值</div>${QS.map(([k,t,d])=>`<label>${t}<input name="${k}" value="${esc(ANS[k]??d)}" ${k==='port'?'type="number" min="1" max="65535" required':k==='keep'?'type="number" min="1" required':['cert','proxy'].includes(k)?'':'required'}></label>`).join('')}<button class="btn">继续</button></form>`:`${QS.map(([k,t])=>`<div>${t}：${esc(ANS[k])||'没有填'}</div>`).join('')}<br>${ok('已生成数据库密码和大模型密钥的主密钥')}${ok('已启动数据库、门户和后台任务')}${ok('已设为开机自动启动')}${ok('已安排每天 02:00 备份')}<br><div>请在浏览器打开 ${esc(url)}</div><div>初始化码 ${CODE}</div>`}`}`}</div></section>${TERM===2&&!stop?'<div class="act"><button class="btn" data-act="tosetup">在浏览器打开</button></div>':''}`}
+const SKIP={model:['大模型','models'],use:['各步骤使用的模型','models'],dom:['第一个品类','domains']};
+const WIZ=[['code','初始化码'],['acct','账号'],['model','大模型'],['use','各步骤的模型']];let FRESH='';
+/* 左侧的装配图：每完成一步装上一个零件，跳过的仍是虚线 */
+function sheet(){const w=S.setup,is=(k,n)=>(n<w.step&&!w.skip.includes(k)?'done':n===w.step?'on':'')+(FRESH===k?' fresh':''),c=n=>is(WIZ[n][0],n);
+ const both=f=>f(1)+f(-1),y=(m,v)=>220-m*v,rc=(m,x,w,lo,hi,h='')=>`<path d="M${x} ${y(m,lo)}V${y(m,hi)}H${x+w}V${y(m,lo)}Z" ${h}/>`;
+ const shaft=`<path d="M52 208l6-6H132V192H388V202H462l6 6V232l-6 6H388V248H132V238H58l-6-6Z"/><path d="M58 202V238M462 202V238M132 202V238M388 202V238"/>`;
+ const bearing=both(m=>[92,388].map(x=>rc(m,x,40,18,64)+`<circle cx="${x+20}" cy="${y(m,41)}" r="11"/><path d="M${x} ${y(m,32)}H${x+11}M${x+29} ${y(m,32)}H${x+40}M${x} ${y(m,50)}H${x+11}M${x+29} ${y(m,50)}H${x+40}"/>`).join(''));
+ const gear=both(m=>`<path d="M206 ${y(m,28)}V${y(m,58)}H236V${y(m,96)}H212V${y(m,136)}H308V${y(m,96)}H284V${y(m,58)}H314V${y(m,28)}Z"/><path class="h" d="M206 ${y(m,28)}V${y(m,58)}H236V${y(m,96)}H212V${y(m,122)}H308V${y(m,96)}H284V${y(m,58)}H314V${y(m,28)}Z" fill="url(#ha)" stroke="none"/><path d="M212 ${y(m,122)}H308"/>`);
+ const box=both(m=>{const d=`M92 ${y(m,64)}H76V${y(m,184)}H444V${y(m,64)}H372V${y(m,84)}H420V${y(m,162)}H100V${y(m,84)}H148V${y(m,64)}Z`;return`<path class="h" d="${d}" fill="url(#hb)" stroke="none"/><path d="${d}"/>`});
+ const bal=(n,x,y,tx,ty)=>{const r=16,l=Math.hypot(tx-x,ty-y);return`<g class="bal ${n-1===w.step?'on':''}"><line x1="${x+(tx-x)*r/l}" y1="${y+(ty-y)*r/l}" x2="${tx}" y2="${ty}"/><circle cx="${x}" cy="${y}" r="${r}"/><text x="${x}" y="${y}">${n}</text></g>`};
+ return`<div class="sheet"><div><svg viewBox="0 0 540 440" aria-hidden="true"><defs><pattern id="ha" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V9" stroke-width="1.1" opacity=".75"/></pattern><pattern id="hb" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><path d="M0 0V12" stroke-width="1.1" opacity=".75"/></pattern></defs>
+ <path d="M24 220H500" stroke-width="1.2" stroke-dasharray="22 5 4 5"/><g class="part ${c(0)}" style="--dx:-60px">${shaft}</g><g class="part ${c(1)}" style="--dx:50px">${bearing}</g><g class="part ${c(2)}" style="--dx:-50px">${gear}</g><g class="part ${c(3)}" style="--dy:-40px">${box}</g>
+ ${bal(1,512,268,464,226)}${bal(2,512,150,424,166)}${bal(3,30,130,220,112)}${bal(4,30,60,84,66)}</svg>
+ <div class="parts"><div class="ttl">机械设计<br>管理平台</div><ol>${WIZ.map(([k,t],n)=>`<li ${n===w.step?'class="on" aria-current="step"':''}><span>${n+1}</span><span>${t}</span><span>${n<w.step?(w.skip.includes(k)?'跳过':'完成'):''}</span></li>`).join('')}</ol></div></div></div>`}
+const useOf=d=>Object.keys(S.use).forEach(x=>{if(d.use?.[x]===undefined)(d.use||={})[x]=/^复核/.test(x)?d.models.length-1:0});
+function setup(){const w=S.setup,k=WIZ[w.step]?.[0],skip=w.skip,d=w.data||={},wrap=h=>`<div class="init">${sheet()}<main class="fill">${h}</main></div>`;
+ if(!k)return wrap(`<div><h1>可以开始使用了</h1><dl class="sum"><dt>平台负责人</dt><dd>${esc(d.acct?.n)}</dd><dt>大模型</dt><dd>${skip.includes('model')?'以后配置':esc(d.models.map(m=>m.name).join('、'))}</dd><dt>各步骤的模型</dt><dd>${skip.includes('use')?'以后配置':'已设置'}</dd></dl><div class="act"><button class="btn" data-act="enter">进入平台</button></div></div>`);
+ const m=d.models?.[0]||{},body={code:()=>fld('安装完成时显示的初始化码',`<input name="code" class="code" required autocomplete="off" value="${CODE}">`),
+  acct:()=>`<div class="grid2">${fld('姓名',`<input name="n" required value="${esc(d.acct?.n)}">`)}${fld('账号',`<input name="u" required pattern="[a-z][a-z0-9_.]*" title="小写字母开头" autocomplete="username" value="${esc(d.acct?.u)}">`)}${fld('密码（至少 10 位）','<input name="p" type="password" minlength="10" required autocomplete="new-password">')}${fld('再输一次','<input name="q" type="password" required autocomplete="new-password">')}</div>`,
+  model:()=>`<div class="grid2">${fld('名称',`<input name="name" required value="${esc(m.name)}">`)}${fld('接口',sel('api',['OpenAI 兼容','Anthropic','Gemini'],m.api))}</div>`+fld('地址',`<input name="url" type="url" required value="${esc(m.url)}" placeholder="https://">`)+`<div class="grid2">${fld('密钥','<input name="key" type="password" autocomplete="off" placeholder="原型不保存密钥">')}${fld('模型',`<input name="model" required value="${esc(m.model)}">`)}</div>`,
+  use:()=>{useOf(d);const u=d.use,same=x=>x==='复核译述'?u[x]===u['拆解要件']:x==='复核设计知识'&&u[x]===u['提炼设计知识'];return`<div class="use">${Object.keys(S.use).map(x=>`<span>${x}</span><span><select data-wuse="${x}" aria-label="${x}">${d.models.map((m,n)=>`<option value="${n}" ${u[x]===n?'selected':''}>${esc(m.name)}</option>`).join('')}</select></span><span>${same(x)?tag('同模型复核'):''}</span>`).join('')}</div><button type="button" class="a" style="margin-top:14px" data-act="wizmodel">再加一个大模型</button>`}}[k]();
+ return wrap(`<form id="wiz"><h1>${{code:'确认是你在安装',acct:'建立平台负责人账号',model:'接入大模型',use:'给各步骤选模型'}[k]}</h1>${body}<div class="act"><button class="btn">${{code:'继续',acct:'继续',model:'测试并继续',use:'完成'}[k]}</button>${w.step>1?'<button type="button" class="btn2" data-act="wizskip">以后再配</button>':''}${w.step>2?'<button type="button" class="btn2" data-act="wizback">上一步</button>':''}</div></form>`)}
+const step=(n,k,skipped)=>{const w=S.setup;w.skip=w.skip.filter(x=>x!==k);if(skipped)w.skip.push(k);if(k==='model'&&skipped){if(!w.skip.includes('use'))w.skip.push('use');w.step++}w.step+=n;FRESH=n>0&&!skipped?k:'';save();render()};
 Object.assign(ACT,{
  toinstall(){ENV='ok';TERM=0;ANS={};S.user=null;S.setup={step:0,skip:[]};save();go('install')},
  runinstall(){TERM=1;render()},tosetup(){go('setup')},
  wizback(){step(-1,WIZ[S.setup.step][0])},wizskip(){step(1,WIZ[S.setup.step][0],true)},
- enter(){const a=S.setup.data.acct;if(!S.accounts.some(x=>x.name===a.n))S.accounts.push({name:a.n,role:'platform',on:true});S.user=a.n;save();go('home')}
+ enter(){const a=S.setup.data.acct;if(!S.accounts.some(x=>x.name===a.n))S.accounts.push({name:a.n,role:'platform',on:true});if(!DATA.some(d=>!ORIG[d.id]))S.setup.skip.push('dom');S.user=a.n;save();go('home')},
+ wizmodel(){const d=S.setup.data;ask('新增大模型',fld('名称','<input name="name" required>')+fld('接口',sel('api',['OpenAI 兼容','Anthropic','Gemini']))+fld('地址','<input name="url" type="url" required placeholder="https://">')+fld('密钥','<input name="key" type="password" autocomplete="off" placeholder="原型不保存密钥">')+fld('模型','<input name="model" required>'),'测试并保存',({key,...m})=>{if(d.models.some(x=>x.name===m.name))return bad('已有同名的大模型');d.models.push(m);for(const x in d.use)if(/^复核/.test(x))d.use[x]=d.models.length-1})}
 });
 document.addEventListener('submit',e=>{const f=e.target,v=Object.fromEntries(new FormData(f));
  if(f.id==='term'){ANS=v;TERM=2;render()}
  if(f.id!=='wiz')return;const w=S.setup,k=WIZ[w.step][0],d=w.data||={};
  if(k==='code'&&v.code.trim()!==CODE)return bad('初始化码不对。可在服务器上运行 mech-design setup-code 重新生成');
  if(k==='acct'){if(v.p!==v.q)return bad('两次输入的密码不同');if(S.accounts.some(a=>a.name===v.n.trim()))return bad('已有同名账号');d.acct={n:v.n.trim(),u:v.u}}
- if(k==='model'){const{key,...m}=v;d.model=m}
- if(k==='net'&&NOTE!=='net'){NOTE='net';render();return}
- if(k==='dom'){if(addDom(v)===false)return;d.dom=v.dn.trim()}
+ if(k==='model'){const{key,...m}=v;d.models=[m,...(d.models||[]).slice(1)]}
  step(1,k)});
 const tog=(k,c)=>{const a=scope()[k],i=a.indexOf(c);i<0?a.push(c):a.splice(i,1);save();render(false)};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-go],[data-act]');if(!b)return;if(b.dataset.go)go(b.dataset.go);else ACT[b.dataset.act](b)});
@@ -315,6 +335,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(f.closest('dialog'))r
  if(f.id==='diag')go('diagnose/'+encodeURIComponent(v.get('q').trim()));});
 document.addEventListener('change',e=>{const t=e.target;
  if(t.id==='as'){S.user=t.value||null;save();if(['install','setup'].includes(href()[0]))location.hash='home';else render()}
+ if(t.dataset.wuse){S.setup.data.use[t.dataset.wuse]=+t.value;save();render(false)}
  if('env' in t.dataset){ENV=t.value;TERM=0;render()}
  if(t.dataset.add&&t.value){scope()[t.dataset.add].push(t.value);save();render(false)}});
 addEventListener('hashchange',()=>{const v=href()[0];if(v!=='publish')PUB=null;render()});
