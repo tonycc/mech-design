@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connect, migrateAll } from '@mech-design/server';
+import { appliedMigrations, connect, isNewer, migrateAll } from '@mech-design/server';
 import { importAtStart } from './import-at-start.ts';
 import { useProxy } from './outbound.ts';
 import { portalApp } from './portal-app.ts';
@@ -17,6 +17,7 @@ const https = certs && existsSync(join(certs, 'fullchain.pem')) ? { cert: readFi
 useProxy();
 mkdirSync(root, { recursive: true });
 const { db, close } = connect();
+if (isNewer(await appliedMigrations(db))) throw new Error('现有的数据来自更新的版本，这一版程序不能使用。请安装那一版或更新的版本');
 await migrateAll(db, { collection: true });
 if (!(await importAtStart(db, root))) {
   await close();

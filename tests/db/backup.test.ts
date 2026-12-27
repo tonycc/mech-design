@@ -1,0 +1,208 @@
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { BusyError, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, holdLock, isNewer, migrateAll, schema } from '@mech-design/server';
+import { type BackupPlace, backupIfDue, checkBackup, checkLibrary, hashFile, importRecords, listBackups, listFiles, poolPath, readLibrary, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN } from '../library.ts';
+
+// 本机没有装 pg_dump 时跳过；CI 里必须有
+const tools = spawnSync('pg_dump', ['--version']).status === 0 || Boolean(process.env.REQUIRE_PGROONGA);
+const admin = connect();
+const search = await hasPgroonga(admin.db);
+const name = `mech_test_${randomBytes(4).toString('hex')}`;
+const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${name}` }).href;
+const RECORD = `${DOMAIN}/records/knowledge/basics.yaml`;
+const RAW = `${DOMAIN}/raw/uploads/paper.txt`;
+let db: Db;
+let close: () => Promise<void>;
+let copy: Copy;
+let home: string;
+let place: BackupPlace;
+const reopen = () => { ({ db, close } = connect(url)); };
+const text = (file: string) => readFileSync(copy.path(file), 'utf8');
+const files = () => listFiles(copy.root).filter((f) => !f.startsWith('private/')).map((f) => `${f} ${text(f)}`);
+const take = (more: Partial<BackupPlace> = {}) => takeBackup({ db, root: copy.root, place: { ...place, ...more } });
+const restore = async (at: string) => {
+  await close();
+  try {
+    return await restoreBackup({ dir: place.dir, name: at, root: copy.root, certs: place.certs, databaseUrl: url, owner: place.owner });
+  } finally {
+    reopen();
+  }
+};
+/** 当作几天以前的 */
+const age = (at: string, to: string) => { renameSync(join(place.dir, at), join(place.dir, to)); return to; };
+const problems = async () => Object.fromEntries((await getTodo(db, '2026-12-28')).background.map((b) => [b.kind, b.message]));
+
+beforeAll(async () => {
+  await admin.db.execute(sql`create database ${sql.identifier(name)}`);
+  reopen();
+  await migrateAll(db, { withoutSearch: !search, collection: true });
+});
+beforeEach(async () => {
+  copy = new Copy();
+  home = mkdtempSync(join(tmpdir(), 'mech-backup-'));
+  for (const d of ['store', 'certs']) mkdirSync(join(home, d));
+  writeFileSync(join(home, 'certs/privkey.pem'), 'key');
+  place = { dir: join(home, 'store'), certs: join(home, 'certs'), databaseUrl: url, keepDays: 30, owner: 'this', settings: { MODEL_KEY_SECRET: 'secret' }, version: 'v9.9.9' };
+  mkdirSync(copy.path(`${DOMAIN}/raw/uploads`), { recursive: true });
+  writeFileSync(copy.path(RAW), '原件');
+  await db.delete(c.uploadedFiles);
+  await db.insert(c.uploadedFiles).values({ refId: 'REF-900', domainId: 'demo-hinge', kind: 'paper', path: RAW, sha256: (await hashFile(copy.path(RAW))).sha256, title: '示例' });
+  await db.delete(schema.errorReports);
+  await db.insert(schema.errorReports).values({ targetType: 'knowledge', targetId: 'DK-DEMO-001', description: '数值不对', reportedBy: '甲', reportedOn: '2026-12-27', status: 'open' });
+  expect((await importRecords({ db, root: copy.root })).result).not.toBeNull();
+});
+afterEach(() => {
+  copy.dispose();
+  rmSync(home, { recursive: true, force: true });
+});
+afterAll(async () => {
+  await close();
+  for (const n of [name, `${name}_restoring`]) await admin.db.execute(sql`drop database if exists ${sql.identifier(n)}`);
+  await admin.close();
+});
+
+describe.skipIf(!tools)('备份与恢复', () => {
+  it('恢复后知识文件、数据库、原件和证书都和备份时相同', async () => {
+    const before = files();
+    const at = await take();
+    expect(readManifest(place.dir, at).version).toBe('v9.9.9');
+    expect(readFileSync(join(place.dir, at, 'settings.env'), 'utf8')).toBe("MODEL_KEY_SECRET='secret'\n");
+    expect(statSync(join(place.dir, at)).mode & 0o777).toBe(0o700);
+
+    appendFileSync(copy.path(RECORD), '\n# 改过');
+    writeFileSync(copy.path(`${DOMAIN}/records/knowledge/extra.yaml`), 'knowledge: []\n');
+    // 备份以后新增的家族，恢复后不能留下空目录，否则会当成缺了记录
+    mkdirSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW`));
+    writeFileSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW/family.yaml`), 'x');
+    writeFileSync(copy.path(`${DOMAIN}/raw/uploads/later.txt`), '后来的原件');
+    rmSync(copy.path(RAW));
+    writeFileSync(join(home, 'certs/privkey.pem'), 'other');
+    await db.delete(schema.errorReports);
+    await db.delete(schema.wikiPages);
+    await db.execute(sql`create table added_later (id int)`);
+
+    const result = await restore(at);
+    expect(result.notes).toEqual([]);
+    expect(result).toMatchObject({ originals: 1 });
+    expect(result.patents).toBeGreaterThan(0);
+    expect(files()).toEqual(before);
+    expect(checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error')).toEqual([]);
+    expect(text(`private/before-restore/${DOMAIN}/raw/uploads/later.txt`)).toBe('后来的原件');
+    expect(readFileSync(join(home, 'certs/privkey.pem'), 'utf8')).toBe('key');
+    expect(await db.$count(schema.errorReports)).toBe(1);
+    expect(await db.$count(schema.wikiPages)).toBeGreaterThan(0);
+    expect((await db.execute(sql`select to_regclass('added_later') as t`)).rows[0]).toEqual({ t: null });
+    // 恢复的库照常能用
+    await migrateAll(db, { withoutSearch: !search, collection: true });
+    if (search) expect((await db.execute(sql`select 1 from pg_indexes where indexdef like '%pgroonga%'`)).rowCount).toBeGreaterThan(0);
+  });
+
+  it('备份时就缺的原件和没有发布的改动要写明', async () => {
+    rmSync(copy.path(RAW));
+    await db.delete(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-001'));
+    const { notes } = await restore(await take());
+    expect(notes.join()).toContain(`备份时就已经缺少或变了：${RAW}`);
+    expect(notes.join()).toContain('启动时会补上：DK-DEMO-001');
+  });
+
+  it('备份缺少或损坏时不恢复，原来的内容不变；下次备份会补好', async () => {
+    const at = await take();
+    const { sha256 } = readManifest(place.dir, at).files.find((f) => f.path.endsWith(RAW))!;
+    writeFileSync(poolPath(place.dir, sha256), '坏了');
+    appendFileSync(copy.path(RECORD), '\n# 改过');
+    await expect(restore(at)).rejects.toThrow(`不完整，缺少或损坏：library/${RAW}`);
+    expect(text(RECORD)).toContain('# 改过');
+    renameSync(join(place.dir, at), join(place.dir, '20200101-020000'));
+    await take({ keepDays: 100_000 });
+    await expect(checkBackup(place.dir, '20200101-020000')).resolves.toBeTruthy();
+    writeFileSync(join(place.dir, '20200101-020000/database.dump'), '');
+    await expect(checkBackup(place.dir, '20200101-020000')).rejects.toThrow('database.dump');
+    await expect(checkBackup(place.dir, '20200102-020000')).rejects.toThrow('没有备份 20200102-020000');
+  });
+
+  it('来自更新版本的备份不恢复', async () => {
+    const at = await take();
+    const path = join(place.dir, at, 'manifest.json');
+    const manifest = readManifest(place.dir, at);
+    expect(isNewer(manifest.migrations)).toBe(false);
+    writeFileSync(path, JSON.stringify({ ...manifest, migrations: { ...manifest.migrations, tables: Date.now() * 2 } }));
+    await expect(checkBackup(place.dir, at)).rejects.toThrow('来自更新的版本 v9.9.9');
+  });
+
+  it('只删超过保留天数的，别的备份还要用的文件留着', async () => {
+    writeFileSync(copy.path(`${DOMAIN}/raw/uploads/old.txt`), '只在旧备份里');
+    const old = age(await take(), '20200101-020000');
+    const only = readManifest(place.dir, old).files.find((f) => f.path.endsWith('old.txt'))!.sha256;
+    rmSync(copy.path(`${DOMAIN}/raw/uploads/old.txt`));
+    const at = await take();
+    expect(listBackups(place.dir)).toEqual([at]);
+    expect(existsSync(poolPath(place.dir, only))).toBe(false);
+    await expect(checkBackup(place.dir, at)).resolves.toBeTruthy();
+    expect(readdirSync(place.dir).filter((n) => n.endsWith('.part'))).toEqual([]);
+  });
+
+  it('旧备份的清单坏了时照样备份，清理不了的列入待办；没有备份用到的文件清理掉', async () => {
+    const old = age(await take(), `${new Date().getFullYear()}0101-020000`);
+    writeFileSync(join(place.dir, old, 'manifest.json'), '{');
+    const at = await take({ keepDays: 9999 });
+    expect(listBackups(place.dir)).toContain(at);
+    const orphan = poolPath(place.dir, 'ab'.repeat(32));
+    mkdirSync(join(orphan, '..'), { recursive: true });
+    writeFileSync(orphan, '');
+    const options = { db, root: copy.root, split: { secret: undefined }, backup: { ...place, keepDays: 9999 } };
+    expect(await runBackground(options, 'backup')).toBe(false);
+    expect((await problems()).backup).toContain(`请删除备份位置里的 ${old} 目录`);
+    expect(existsSync(orphan)).toBe(true);
+    rmSync(join(place.dir, old), { recursive: true });
+    expect(await runBackground(options, 'backup')).toBe(true);
+    expect(existsSync(orphan)).toBe(false);
+    await expect(checkBackup(place.dir, at)).resolves.toBeTruthy();
+  });
+
+  it('只读的原件也能备份', async () => {
+    chmodSync(copy.path(RAW), 0o444);
+    await expect(checkBackup(place.dir, await take())).resolves.toBeTruthy();
+  });
+
+  it('同一个备份位置只归一套环境：恢复出另一套后，原来的不再写入', async () => {
+    const at = await take();
+    await restoreBackup({ dir: place.dir, name: at, root: copy.root, databaseUrl: url, owner: 'other' });
+    await close();
+    reopen();
+    await expect(take()).rejects.toThrow('正由另一套环境使用');
+    expect(listBackups(place.dir)).toEqual([at]);
+    age(at, '20200101-020000');
+    await expect(take({ owner: 'other' })).resolves.toBeTruthy();
+  });
+
+  it('每天凌晨 2 点以后备份一次，错过的补上', async () => {
+    const due = (now: Date) => backupIfDue({ db, root: copy.root, place, now });
+    const first = await due(new Date(2026, 11, 28, 1));
+    expect(first).not.toBeNull();
+    age(first!, '20261227-020003');
+    expect(await due(new Date(2026, 11, 28, 1, 59))).toBeNull();
+    expect(await due(new Date(2026, 11, 28, 2, 1))).not.toBeNull();
+  });
+
+  it('正在改动记录时先不备份；没有备份成功或和数据同一块硬盘时列入待办，好了以后去掉', async () => {
+    await holdLock(db, 'fetch', async () => { await expect(take()).rejects.toThrow(BusyError); });
+    const options = { db, root: copy.root, split: { secret: undefined } };
+    const lost = { ...options, backup: { ...place, dir: join(home, 'none') } };
+    expect(await runBackground(lost, 'backup')).toBe(false);
+    expect((await problems()).backup).toContain('备份位置读不到');
+    expect(await runBackground({ ...options, backup: place }, 'backup')).toBe(true);
+    expect(await runBackground({ ...options, backup: place }, 'backup_disk')).toBe(false);
+    const left = await problems();
+    expect(left.backup).toBeUndefined();
+    expect(left.backup_disk).toContain('同一块硬盘');
+    // 开发环境没有备份位置
+    expect(await runBackground(options, 'backup_disk')).toBe(true);
+    expect(await problems()).toEqual({});
+  });
+});

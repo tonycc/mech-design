@@ -47,9 +47,16 @@ export const saveRaw = (db: Db, file: typeof rawFiles.$inferInsert) =>
 /** 别的操作正占着锁，过一会儿再来就行 */
 export class BusyError extends UserError {}
 
-const LOCK = "hashtext('mech-design:fetch')";
+const LOCKS = { fetch: '正在抓取或改动记录，请等它结束后再试', backup: '正在备份，请等它结束后再试' };
 /** 抓取和改动 records/ 的操作，同一时间只允许一个；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
-export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promise<T>): Promise<T> {
+export const withFetchLock = <T>(db: Db, run: (alive: () => void) => Promise<T>): Promise<T> =>
+  holdLock(db, 'fetch', async (alive) => {
+    await requeueInterrupted(db);
+    return run(alive);
+  });
+/** 只占着锁，不读写任何表：备份以前版本的数据库时也能用 */
+export async function holdLock<T>(db: Db, name: keyof typeof LOCKS, run: (alive: () => void) => Promise<T>): Promise<T> {
+  const key = `hashtext('mech-design:${name}')`;
   const client = await (db as Db & { $client: Pool }).$client.connect();
   let lost = false;
   // 借出的连接没有监听时，数据库重启会让整个进程退出
@@ -58,16 +65,15 @@ export async function withFetchLock<T>(db: Db, run: (alive: () => void) => Promi
   const alive = () => { if (lost) throw new UserError('数据库连接断开，操作已中止，请在数据库恢复后再试'); };
   let locked = false;
   try {
-    locked = (await client.query<{ ok: boolean }>(`select pg_try_advisory_lock(${LOCK}) as ok`)).rows[0]!.ok;
-    if (!locked) throw new BusyError('正在抓取或改动记录，请等它结束后再试');
-    await requeueInterrupted(db);
+    locked = (await client.query<{ ok: boolean }>(`select pg_try_advisory_lock(${key}) as ok`)).rows[0]!.ok;
+    if (!locked) throw new BusyError(LOCKS[name]);
     return await run(alive);
   } catch (e) {
     // 已经写明原因的照原样给出，如“记录已改好，但没有发布”
     if (!(e instanceof UserError)) alive();
     throw e;
   } finally {
-    if (locked && !lost) await client.query(`select pg_advisory_unlock(${LOCK})`).catch(onError);
+    if (locked && !lost) await client.query(`select pg_advisory_unlock(${key})`).catch(onError);
     if (!lost) client.off('error', onError);
     client.release(lost);
   }

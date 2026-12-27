@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
@@ -19,3 +20,23 @@ export async function migrateAll(db: Db, options: { withoutSearch?: boolean; col
   if (!options.withoutSearch) await migrate(db, { migrationsFolder: folder('search'), migrationsTable: 'migrations_search' });
   if (options.collection) await migrate(db, { migrationsFolder: folder('collection'), migrationsTable: 'migrations_collection' });
 }
+
+/** 每一套迁移做到了哪一步，用迁移生成的时间表示；还没有建表的没有这一项 */
+export type Applied = Record<string, number>;
+export async function appliedMigrations(db: Db): Promise<Applied> {
+  const applied: Applied = {};
+  for (const name of ['tables', 'search', 'collection']) {
+    const table = `drizzle.migrations_${name}`;
+    const { rows: [found] } = await db.execute<{ found: boolean }>(sql`select to_regclass(${table}) is not null as found`);
+    if (!found!.found) continue;
+    const { rows: [last] } = await db.execute<{ at: string | null }>(sql`select max(created_at) as at from ${sql.raw(table)}`);
+    applied[name] = Number(last!.at ?? 0);
+  }
+  return applied;
+}
+/** 数据库来自更新的版本，这一版程序不认识它的表结构 */
+export const isNewer = (applied: Applied): boolean =>
+  Object.entries(applied).some(([name, at]) => {
+    const { entries } = JSON.parse(readFileSync(`${folder(name)}/meta/_journal.json`, 'utf8')) as { entries: { when: number }[] };
+    return at > Math.max(...entries.map((e) => e.when));
+  });

@@ -27,8 +27,10 @@ COPY deploy/server deploy/server
 RUN chmod a+rX . ./*.* NOTICE && chmod -R a+rX packages scripts deploy
 
 FROM node:22.24.0-bookworm-slim
-# 没有嵌入字体的中文 PDF 画成图片时要用
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-noto-cjk && rm -rf /var/lib/apt/lists/*
+# 没有嵌入字体的中文 PDF 画成图片时要用中文字体。备份用的 pg_dump 要和数据库同一版本，系统自带的旧，从 PostgreSQL 官方取
+ADD --chmod=644 https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/postgresql.asc
+RUN echo 'deb [signed-by=/usr/share/keyrings/postgresql.asc] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' >/etc/apt/sources.list.d/postgresql.list \
+  && apt-get update && apt-get install -y --no-install-recommends fonts-noto-cjk postgresql-client-16 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production NODE_NO_WARNINGS=1 HOME=/tmp
 COPY --from=program /app ./

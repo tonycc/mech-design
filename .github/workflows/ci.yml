@@ -37,6 +37,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - name: pg_dump 和 pg_restore 用数据库容器里的，和镜像里一样是 16 版；机器自带的更新，恢复不到 16
+        run: |
+          mkdir "$RUNNER_TEMP/pg"
+          for tool in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE %s %s "$@"\n' "${{ job.services.db.id }}" "$tool" > "$RUNNER_TEMP/pg/$tool"
+          done
+          chmod +x "$RUNNER_TEMP"/pg/*
+          echo "$RUNNER_TEMP/pg" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pg/pg_restore" --version | grep ' 16\.'
       - run: pnpm test:db
       - name: 迁移文件与表定义一致
         run: |

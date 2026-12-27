@@ -1,6 +1,6 @@
 #!/bin/sh
 # 在服务器上安装机械设计管理平台：检查服务器，问几项设置，启动后给出网址和初始化码。
-# 重复运行时沿用原来的设置和数据，不重新生成密码和密钥。全部写在函数里，最后一行才运行：没有下载全时什么也不做
+# 已经安装过的，沿用原来的设置和数据升级到这一版，没有成功时退回；--restore 从备份恢复。全部写在函数里，最后一行才运行：没有下载全时什么也不做
 set -eu
 
 # 发布时由 release.yml 填上那一版的镜像；源代码里留空
@@ -18,6 +18,8 @@ usage() {
   --cert <目录>         HTTPS 证书所在目录，里面有 fullchain.pem 和 privkey.pem
   --proxy <地址>        访问外网用的代理，如 http://10.0.0.5:3128
   --dir <目录>          安装目录，默认 /srv/mech-design
+  --restore <备份位置>  在新的环境里恢复最近一次备份，设置也沿用备份里的
+  --at <编号>           恢复指定的一次，如 20261228-020005
   --yes                 不询问，没有给出的都用默认值
   --skip-net-check      不检查能否访问专利网站
   --image <镜像>        使用指定的镜像
@@ -32,7 +34,7 @@ stop() { echo "$1" >&2; exit 1; }
 need_value() { [ "$1" -ge 2 ] || stop "$2 后面没有填写内容。运行 sh install.sh --help 查看用法"; }
 
 parse_args() {
-  HOST='' PORT='' DATA='' BACKUP='' KEEP='' CERT='' PROXY='' DIR='' IMAGE='' PROJECT=mech-design-server
+  HOST='' PORT='' DATA='' BACKUP='' KEEP='' CERT='' PROXY='' DIR='' IMAGE='' PROJECT=mech-design-server RESTORE='' AT=''
   ASK=1 NET=1 BUILD='' CERT_GIVEN='' PROXY_GIVEN=''
   while [ $# -gt 0 ]; do
     case $1 in
@@ -42,7 +44,7 @@ parse_args() {
       --help | -h) usage; exit 0 ;;
     esac
     case $1 in
-      --host | --port | --data | --backup | --keep | --cert | --proxy | --dir | --image | --project) need_value $# "$1" ;;
+      --host | --port | --data | --backup | --keep | --cert | --proxy | --dir | --image | --project | --restore | --at) need_value $# "$1" ;;
       *) usage >&2; stop "不认识的选项 $1" ;;
     esac
     case $1 in
@@ -56,9 +58,15 @@ parse_args() {
       --dir) DIR=$2 ;;
       --image) IMAGE=$2 ;;
       --project) PROJECT=$2 ;;
+      --restore) RESTORE=$2 ;;
+      --at) AT=$2 ;;
     esac
     shift 2
   done
+  [ -z "$BUILD" ] || [ -z "$IMAGE" ] || stop '--build 和 --image 只能用一个'
+  [ -z "$AT" ] || [ -n "$RESTORE" ] || stop '--at 要和 --restore 一起用'
+  # 恢复时设置都用备份里的
+  [ -z "$RESTORE" ] || ASK=''
   # curl … | sh 时标准输入是脚本本身，要从终端读
   if [ -n "$ASK" ] && ! (: </dev/tty) 2>/dev/null; then ASK=''; echo '没有终端可以询问，没有给出的设置都用默认值'; fi
 }
@@ -78,13 +86,16 @@ time_zone() {
 }
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # .env 里的设置要以文件为准：终端里导出过同名变量时，docker compose 会先用终端里的
+# USE 指明用哪个目录里的程序，默认为安装目录；TRIAL 为试运行，只有服务器自己能访问，也不运行任务
 compose() (
-  unset PROJECT IMAGE APP_USER HTTP_HOST HTTP_PORT DATA_DIR BACKUP_DIR BACKUP_KEEP_DAYS OUTBOUND_PROXY OUTBOUND_NO_PROXY TZ DB_PASSWORD MODEL_KEY_SECRET
+  use=${USE:-$DIR}
+  unset PROJECT IMAGE APP_USER HTTP_BIND HTTP_HOST HTTP_PORT DATA_DIR BACKUP_DIR BACKUP_KEEP_DAYS OUTBOUND_PROXY OUTBOUND_NO_PROXY TZ DB_PASSWORD MODEL_KEY_SECRET
   unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
-  docker compose --env-file "$DIR/.env" -f "$DIR/compose.yaml" "$@"
+  if [ -n "${TRIAL:-}" ]; then HTTP_BIND=127.0.0.1:; export HTTP_BIND; fi
+  docker compose --env-file "$use/.env" -f "$use/compose.yaml" "$@"
 )
-# 读出已保存的一项设置
-saved() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$DIR/.env"; }
+# saved <名称> [文件]：读出已保存的一项设置
+saved() { sed -n "s/^$1='\(.*\)'\$/\1/p" "${2:-$DIR/.env}"; }
 
 # 这几项写进 .env 时用单引号
 valid_text() { case $1 in *"'"* | *'
@@ -190,7 +201,7 @@ questions() {
     [ -n "$FAILED" ] || break
     DATA='' FAILED=''
   done
-  ask BACKUP '备份位置' "$DIR/backup" valid_dir '请填写以 / 开头的目录，不能有单引号'
+  ask BACKUP '备份位置，最好在另一块硬盘或网络存储' "$DIR/backup" valid_dir '请填写以 / 开头的目录，不能有单引号'
   ask KEEP '备份保留天数' 30 valid_number '请填写大于 0 的天数'
   if [ -n "$CERT_GIVEN" ]; then valid_cert "$CERT" || stop "${CERT} 里没有能读取的 fullchain.pem 和 privkey.pem。没有安装，服务器没有改动"
   else ask CERT 'HTTPS 证书所在目录（没有就留空）' '' valid_cert '目录里要有能读取的 fullchain.pem 和 privkey.pem'; fi
@@ -212,9 +223,11 @@ get_image() {
   if [ -n "$BUILD" ]; then
     src=$(cd "$(dirname "$0")/.." && pwd)
     [ -f "$src/deploy/Dockerfile" ] || stop '--build 只能在下载的源代码里使用：sh deploy/install.sh --build'
-    IMAGE=${IMAGE:-mech-design:local}
     echo '正在构建镜像，第一次要几分钟'
-    docker build -q -f "$src/deploy/Dockerfile" -t "$IMAGE" "$src" >/dev/null || stop "镜像没有构建成功。没有${1:-安装，服务器没有改动}"
+    built=$(BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q -f "$src/deploy/Dockerfile" -t mech-design:build "$src") || stop "镜像没有构建成功。没有${1:-安装，服务器没有改动}"
+    # 每次构建的名称不同，升级没有成功时才能退回原来的
+    IMAGE=mech-design:local-$(printf %.12s "${built#sha256:}")
+    docker tag mech-design:build "$IMAGE"
   elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo '正在下载程序'
     docker pull -q "$IMAGE" >/dev/null || stop "下载不了 ${IMAGE}。下载由 Docker 自己联网，不用上面填的代理；服务器要走代理的，请在 /etc/docker/daemon.json 里填写 {\"proxies\": {\"https-proxy\": \"代理地址\"}} 并重启 Docker，再运行同一条命令。没有${1:-安装，服务器没有改动}"
@@ -228,16 +241,24 @@ copy_cert() {
   [ "$(id -u)" != 0 ] || chown -R 1000:1000 "$1"
 }
 
-# 从镜像里取出，和程序是同一版
+# write_program <目录>：从镜像里取出，和程序是同一版。取完整了再换上
 write_program() {
-  for f in compose.yaml mech-design; do docker run --rm --entrypoint cat "$IMAGE" "/app/deploy/server/$f" >"$DIR/$f"; done
-  chmod +x "$DIR/mech-design"
+  for f in compose.yaml mech-design; do docker run --rm --entrypoint cat "$IMAGE" "/app/deploy/server/$f" >"$1/$f.part"; done
+  chmod +x "$1/mech-design.part"
+  for f in compose.yaml mech-design; do mv "$1/$f.part" "$1/$f"; done
+}
+# use_image <原来的 .env> <新的>：只换镜像
+use_image() {
+  (umask 077; LINE="IMAGE='$IMAGE'" awk '/^IMAGE=/ {print ENVIRON["LINE"]; next} {print}' "$1" >"$2.part")
+  mv "$2.part" "$2"
 }
 
 write_files() {
-  mkdir -p "$DIR" "$DATA/db" "$DATA/library" "$DATA/certs" "$BACKUP" || stop '不能建立这些目录，请用 sudo 运行同一条命令，或换一个位置'
-  write_program
+  mkdir -p "$DIR" "$DATA/db" "$DATA/library" "$DATA/certs" || stop '不能建立这些目录，请用 sudo 运行同一条命令，或换一个位置'
+  write_program "$DIR"
   [ -z "$CERT" ] || copy_cert "$DATA/certs"
+  # 恢复数据以前不能启动
+  [ -z "$RESTORE" ] || echo "$AT" >"$DIR/.restoring"
   if [ "$(id -u)" = 0 ]; then
     app_user=1000:1000
     chown -R "$app_user" "$DATA/library" "$DATA/certs"
@@ -255,18 +276,195 @@ BACKUP_DIR='$BACKUP'
 BACKUP_KEEP_DAYS='$KEEP'
 OUTBOUND_PROXY='$PROXY'
 # 不走代理的域名，用逗号分开。内网 IP 和不带点的主机名本来就不走
-OUTBOUND_NO_PROXY=''
-TZ='$(time_zone)'
+OUTBOUND_NO_PROXY='${OLD_NO_PROXY:-}'
+TZ='${OLD_TZ:-$(time_zone)}'
 DB_PASSWORD='$(random_hex 24)'
-MODEL_KEY_SECRET='$(random_hex 32)'
+MODEL_KEY_SECRET='${OLD_SECRET:-$(random_hex 32)}'
 ENV
   )
   mv "$DIR/.env.part" "$DIR/.env"
-  ok '已生成数据库密码和大模型密钥的主密钥'
+  if [ -n "$RESTORE" ]; then ok '已生成数据库密码，大模型密钥的主密钥沿用备份里的'; else ok '已生成数据库密码和大模型密钥的主密钥'; fi
 }
 
+# 运行一次性的程序，结果从标准输出返回，出错的原因留在 install.log
+once() { compose run --rm --no-deps -T "$@" 2>"$DIR/install.log" </dev/null; }
+# 只留程序自己说的，不要 docker 的进度
+why() { grep -v -E '^ *(Container|Network|Volume|\[\+\]) ' "$DIR/install.log" | tail -5 >&2 || true; }
+
+# 找到要恢复的备份，沿用其中的设置
+read_backup() {
+  RESTORE=${RESTORE%/}
+  valid_dir "$RESTORE" || stop '备份位置须以 / 开头，不能有单引号'
+  STORE=$RESTORE/$PROJECT/store
+  [ -r "$STORE" ] || stop "$RESTORE 里没有 $PROJECT 的备份，或当前账号不能读取。请填写安装时的备份位置，或用 sudo 运行；另装过一套的，用 --project 指明名称"
+  [ -n "$AT" ] || AT=$(ls "$STORE" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort | tail -1)
+  [ -n "$AT" ] && [ -r "$STORE/$AT/settings.env" ] || stop "$RESTORE 里没有${AT:+编号为 $AT 的}备份"
+  old=$STORE/$AT/settings.env
+  HOST=${HOST:-$(saved HTTP_HOST "$old")} PORT=${PORT:-$(saved HTTP_PORT "$old")} DATA=${DATA:-$(saved DATA_DIR "$old")} KEEP=${KEEP:-$(saved BACKUP_KEEP_DAYS "$old")}
+  [ -n "$PROXY_GIVEN" ] || PROXY=$(saved OUTBOUND_PROXY "$old")
+  PROXY_GIVEN=1 BACKUP=$RESTORE
+  OLD_NO_PROXY=$(saved OUTBOUND_NO_PROXY "$old") OLD_TZ=$(saved TZ "$old") OLD_SECRET=$(saved MODEL_KEY_SECRET "$old")
+  ok "恢复备份 ${AT}，数据存放在 $DATA"
+}
+check_backup() {
+  echo '正在核对备份'
+  docker run --rm --user 0 -e BACKUP_STORE=/backup --mount "type=bind,source=$STORE,target=/backup,readonly" "$IMAGE" node scripts/restore.ts --check "$AT" || stop '没有恢复，服务器没有改动'
+  ok '备份完整'
+}
+restore_data() {
+  echo '正在恢复'
+  "$DIR/mech-design" prepare-backup
+  # 从别处拷来的备份，归属可能不同
+  store=$(saved BACKUP_DIR)/$(saved PROJECT)/store
+  [ "$(id -u)" != 0 ] || chown -R "$(saved APP_USER)" "$store" || stop "不能更改 $store 里文件的归属，没有恢复。处理好以后重新运行同一条命令"
+  compose up -d --wait db >/dev/null 2>"$DIR/install.log" || { why; stop '数据库没有启动，没有恢复。排除以上问题后重新运行同一条命令'; }
+  result=$(once -e RESTORE_CERTS=/restored-certs -v "$(saved DATA_DIR)/certs:/restored-certs" jobs node scripts/restore.ts "$(cat "$DIR/.restoring")") || { why; stop '没有恢复成功。排除以上问题后重新运行同一条命令'; }
+  [ -z "$CERT" ] || copy_cert "$(saved DATA_DIR)/certs"
+  rm "$DIR/.restoring"
+  ok '已恢复，知识文件、数据库和原件都已核对'
+  echo "$result" | sed 's/^/　/'
+  echo '　以后也备份到这里；原来的那套如果还在运行，会停止备份，请给它换一个备份位置'
+}
+
+# 门户能访问，后台任务也一直在运行
+healthy() {
+  compose up -d --wait --wait-timeout 600 >/dev/null 2>"$DIR/install.log" || return 1
+  sleep "${MECH_SETTLE:-8}"
+  [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$(compose ps -aq jobs)")" = 'true 0' ]
+}
+# copy_program <从> <到>
+copy_program() {
+  for f in .env compose.yaml mech-design; do cp -p "$1/$f" "$2/$f.part"; mv "$2/$f.part" "$2/$f"; done
+}
+
+# 升级和退回在后台独立做完：断开连接或关掉终端都不会停在半路，这里只显示进度
+boot() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || /usr/sbin/sysctl -n kern.bootsessionuuid; }
+running() { [ -r "$DIR/.upgrade.pid" ] && [ "$(sed 1d "$DIR/.upgrade.pid")" = "$(boot)" ] && kill -0 "$(sed -n 1p "$DIR/.upgrade.pid")" 2>/dev/null; }
+detached() {
+  rm -f "$DIR/.upgrade.status"
+  : >"$DIR/upgrade.log"
+  # 单独一组，按 Ctrl+C 时不会打断它
+  set -m 2>/dev/null || true
+  (
+    trap '' INT HUP TERM
+    trap 'echo $? >"$DIR/.upgrade.status"' EXIT
+    "$@"
+  ) >"$DIR/upgrade.log" 2>&1 </dev/null &
+  { echo $!; boot; } >"$DIR/.upgrade.pid"
+  set +m 2>/dev/null || true
+  follow
+}
+follow() {
+  trap cancel INT
+  shown=0
+  while :; do
+    going=''
+    [ -e "$DIR/.upgrade.status" ] || ! running || going=1
+    lines=$(wc -l <"$DIR/upgrade.log")
+    if [ "$lines" -gt "$shown" ]; then sed -n "$((shown + 1)),${lines}p" "$DIR/upgrade.log"; shown=$((lines)); fi
+    [ -n "$going" ] || break
+    sleep "${MECH_SETTLE:-1}" || true
+  done
+  trap - INT
+  rm -f "$DIR/.upgrade.pid"
+  [ "$(cat "$DIR/.upgrade.status" 2>/dev/null)" = 0 ] || exit 1
+}
+# 建立 .upgrade/go 的一方说了算：升级先建的就不能取消，这里先建的就不升级
+cancel() {
+  if mkdir "$DIR/.upgrade/go" 2>/dev/null; then stop '已取消，仍使用原来的版本。后台任务做完手上的以后会自动接着运行'; fi
+  echo '已经开始更换，不能取消，请等它做完'
+}
+
+# 升级的中间状态都在 .upgrade：new 是新版程序，old 是旧版程序；有 backup 时已经开始更换，里面是更换前那次备份的编号
+clear_upgrade() { rm -f "$DIR/.upgrade/backup"; rm -rf "$DIR/.upgrade"; }
+stop_app() { compose stop portal jobs >/dev/null 2>&1 && [ -z "$(compose ps -q --status running portal jobs)" ]; }
+go_back() {
+  up=$DIR/.upgrade
+  echo '正在退回原来的版本'
+  USE=$up/new
+  if ! stop_app || ! compose up -d --wait db >/dev/null 2>"$DIR/install.log" || ! once jobs node scripts/restore.ts "$(cat "$up/backup")" >/dev/null; then
+    why
+    stop "没有退回成功，内容都在备份 $(cat "$up/backup") 里。排除以上问题后重新运行同一条命令，会先退回再升级"
+  fi
+  USE=''
+  copy_program "$up/old" "$DIR"
+  # 从这里起旧版会写入新内容，不能再退回一次
+  clear_upgrade
+  compose up -d --wait --wait-timeout 600 >/dev/null 2>"$DIR/install.log" || { why; stop "程序和内容已退回，但没有启动成功。排除以上问题后运行 $DIR/mech-design start"; }
+  rm -f "$DIR/install.log"
+  ok "已退回 $(saved IMAGE)，内容和升级前一样"
+}
+# give_up <原因>：还没有更换，重新启动原来的版本
+give_up() {
+  USE=''
+  compose up -d --wait >/dev/null 2>&1 || stop "$1；原来的版本也没有启动，请运行 $DIR/mech-design start"
+  clear_upgrade
+  stop "$1，仍使用原来的版本"
+}
+
+version_of() { echo "${1##*:}" | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p'; }
+upgrade() {
+  up=$DIR/.upgrade
+  before=$(saved IMAGE)
+  from=$(version_of "$before") to=$(version_of "$IMAGE")
+  if [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ] && [ "$(printf '%s\n' "$from" "$to" | sort -V | tail -1)" = "$from" ]; then
+    stop "正在使用 v$from，不能换成更早的 v$to"
+  fi
+  if [ -n "$ASK" ]; then
+    printf '%s' "从 $before 升级到 ${IMAGE}？升级时暂时不能访问，会先等正在运行的任务做完（Y/n）：" >/dev/tty
+    IFS= read -r answer </dev/tty || answer=n
+    case $answer in '' | [Yy]*) ;; *) stop '没有升级' ;; esac
+  fi
+  # 从源代码构建的已经备好
+  [ -n "$BUILD" ] || get_image '升级，正在用的不受影响'
+  rm -rf "$up"
+  (umask 077; mkdir -p "$up/new" "$up/old")
+  copy_program "$DIR" "$up/old"
+  use_image "$DIR/.env" "$up/new/.env"
+  write_program "$up/new"
+  "$up/new/mech-design" prepare-backup || stop '没有升级，正在用的不受影响'
+  USE=$up/new
+  once jobs node scripts/backup.ts --check >/dev/null || { why; stop '没有升级，正在用的不受影响'; }
+  USE=''
+  echo '等正在运行的任务做完，最多 1 小时；按 Ctrl+C 取消。断开连接不影响升级，再运行同一条命令可以接着看进度'
+  detached replace
+}
+replace() {
+  compose stop -t 3600 jobs >/dev/null 2>&1 || true
+  mkdir "$up/go" 2>/dev/null || give_up '已取消'
+  echo '正在备份，这时起暂时不能访问'
+  stop_app || give_up '门户或后台任务停不下来，没有升级'
+  USE=$up/new
+  name=$(once jobs node scripts/backup.ts) && [ -n "$name" ] || { why; give_up '没有备份成功，没有升级'; }
+  USE=''
+  ok "已备份，编号 $name"
+  echo "$name" >"$up/backup.part"
+  mv "$up/backup.part" "$up/backup"
+
+  echo '正在换成新版并试运行'
+  copy_program "$up/new" "$DIR"
+  TRIAL=1
+  if ! healthy; then
+    why
+    compose logs --tail 20 portal jobs || true
+    TRIAL=''
+    echo '✕ 新版没有启动成功'
+    go_back
+    stop '没有升级'
+  fi
+  TRIAL=''
+  # 试运行通过，以后写入的内容要保留，不再退回
+  clear_upgrade
+  ok "已升级到 $IMAGE"
+  start
+}
+# 装成功过，或已经建了账号：第一次启动太慢时没有记下装成功，后来也可能一直在用
+in_use() { [ -e "$DIR/.installed" ] || [ "$(compose exec -T db psql -U postgres -d mech_design -Atc 'select exists (select 1 from users)' 2>/dev/null </dev/null)" = t ]; }
+
 start() {
-  echo '正在启动，第一次要几分钟'
+  # v0.1.0 还不能备份
+  ! grep -q prepare-backup "$DIR/mech-design" || "$DIR/mech-design" prepare-backup || stop '没有启动。排除以上问题后重新运行同一条命令，会沿用已填的设置'
+  if [ -e "$DIR/.installed" ]; then echo '正在启动'; else echo '正在启动，第一次要几分钟'; fi
   compose up -d --wait --wait-timeout 600 >/dev/null 2>"$DIR/install.log" || {
     tail -5 "$DIR/install.log" >&2
     compose logs --tail 20 portal >&2 || true
@@ -310,18 +508,28 @@ main() {
   [ -n "$IMAGE$BUILD" ] || IMAGE=$RELEASE_IMAGE
   if [ -e "$DIR/.env" ]; then
     [ -r "$DIR/.env" ] || stop "读不到 $DIR/.env，请用 sudo 运行同一条命令"
+    [ -z "$RESTORE" ] || [ -e "$DIR/.restoring" ] || stop "$DIR 已经安装过，不能恢复到这里。请换一个安装目录，或先停用并移走原来的"
     echo "$DIR 已经安装过，沿用原来的设置。要改设置，请编辑其中的 .env，再运行 $DIR/mech-design start；更换证书用 --cert"
     check_docker
     [ -z "$FAILED" ] || exit 1
-    if [ ! -e "$DIR/.installed" ] && [ -n "$IMAGE$BUILD" ]; then
+    if running; then
+      echo '上次的升级还在进行，接着显示进度'
+      follow
+      finish
+      return
+    fi
+    if [ -e "$DIR/.upgrade/backup" ]; then echo '上次升级没有做完'; detached go_back; fi
+    if ! in_use && [ -n "$IMAGE$BUILD" ]; then
       # 上次没有启动成功，换成这次的程序再试
       get_image '更换程序'
-      write_program
-      (umask 077; sed "s|^IMAGE=.*|IMAGE='$IMAGE'|" "$DIR/.env" >"$DIR/.env.part")
-      mv "$DIR/.env.part" "$DIR/.env"
-    elif [ -n "$IMAGE" ] && [ "$IMAGE" != "$(saved IMAGE)" ]; then
-      echo "　仍使用 $(saved IMAGE)，没有换成 ${IMAGE}"
+      write_program "$DIR"
+      use_image "$DIR/.env" "$DIR/.env"
+    elif [ -z "$CERT" ] && [ -n "$IMAGE$BUILD" ]; then
+      [ -z "$BUILD" ] || get_image '升级，正在用的不受影响'
+      if [ "$IMAGE" != "$(saved IMAGE)" ]; then upgrade; finish; return; fi
+      ok "已经是 $IMAGE"
     fi
+    if [ -e "$DIR/.restoring" ]; then restore_data; CERT=''; fi
     if [ -n "$CERT" ]; then
       valid_cert "$CERT" || stop "${CERT} 里没有能读取的 fullchain.pem 和 privkey.pem。证书没有更换"
       copy_cert "$(saved DATA_DIR)/certs"
@@ -336,6 +544,7 @@ main() {
   [ -n "$IMAGE$BUILD" ] || stop '没有指明用哪一版程序。请从 GitHub 的发布页下载 install.sh，或在源代码里运行 sh deploy/install.sh --build，或用 --image 指明镜像'
 
   echo '检查服务器'
+  [ -z "$RESTORE" ] || read_backup
   check_docker
   check_disk "${DATA:-$DIR}"
   if [ -n "$PORT" ] && ! valid_port "$PORT"; then bad "端口 $PORT 不正确" '端口是 1 到 65535 的数字'
@@ -352,7 +561,9 @@ main() {
   questions
   echo
   get_image
+  [ -z "$RESTORE" ] || check_backup
   write_files
+  [ -z "$RESTORE" ] || restore_data
   start
   finish
 }

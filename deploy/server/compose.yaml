@@ -17,10 +17,12 @@ x-app: &app
     OUTBOUND_NO_PROXY: ${OUTBOUND_NO_PROXY}
     TZ: ${TZ}
   volumes:
-    - type: bind
+    - &library
+      type: bind
       source: ${DATA_DIR}/library
       target: /data/library
-    - type: bind
+    - &certs
+      type: bind
       source: ${DATA_DIR}/certs
       target: /data/certs
       read_only: true
@@ -45,7 +47,8 @@ services:
     logging: *logging
   portal:
     <<: *app
-    ports: ["${HTTP_PORT}:8080"]
+    # 升级试运行时 HTTP_BIND 为 127.0.0.1:，别人还访问不了
+    ports: ["${HTTP_BIND:-}${HTTP_PORT}:8080"]
     depends_on:
       db: {condition: service_healthy}
     healthcheck:
@@ -58,6 +61,20 @@ services:
   jobs:
     <<: *app
     command: ["node", "scripts/jobs.ts"]
+    # 备份时要存下全部设置
+    env_file: [.env]
+    environment:
+      <<: *env
+      BACKUP_STORE: /backup
+      TRIAL: ${HTTP_BIND:-}
+    volumes:
+      - *library
+      - *certs
+      - type: bind
+        source: ${BACKUP_DIR}/${PROJECT}/store
+        target: /backup
+        # 开机时网络存储没有连上，也要让后台任务运行：Docker 会另建一个目录，容器所用的账号写不进去，备份失败并列入待办
+        bind: {create_host_path: true}
     stop_grace_period: 1m
     depends_on:
       portal: {condition: service_healthy}

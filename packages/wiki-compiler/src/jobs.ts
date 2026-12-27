@@ -4,6 +4,7 @@ import {
   beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, hasUnpublished, holdJob, type Job, logJob, duePublications, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
+import { backupIfDue, type BackupPlace, checkBackupDisk } from './backup.ts';
 import { isBlocked, withRecords } from './commit-records.ts';
 import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
@@ -27,6 +28,8 @@ export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' |
   onPublish?: () => void;
   /** 写入文档的结论时，抓取锁被占用最多等多少毫秒 */
   waitMs?: number;
+  /** 备份到哪里；开发环境不备份 */
+  backup?: BackupPlace;
   /** 读 PDF 的上限，测试时改小 */
   pdf?: PdfLimits;
 }
@@ -318,6 +321,8 @@ const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknow
   schedule: ({ db, root }) => enqueueScheduled(db, root),
   publish: publishClosed,
   knowledge: ({ db, root }) => enqueueChanged(db, root),
+  backup: async ({ db, root, backup }) => { if (backup) await backupIfDue({ db, root, place: backup }); },
+  backup_disk: async ({ root, backup }) => { if (backup) checkBackupDisk(root, backup); },
 };
 /** 做一项后台工作。出错时记下原因，列入待办，不影响其他任务；返回是否正常 */
 export async function runBackground(options: JobOptions, kind: BackgroundKind): Promise<boolean> {
