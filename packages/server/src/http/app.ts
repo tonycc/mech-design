@@ -30,7 +30,7 @@ import { listManualSources, listUploads, type UploadedFile } from '../db/uploads
 import { createMcpToken, listMcpCalls, listMcpTokens, revokeMcpToken } from '../db/mcp-tokens.ts';
 import { mcpEndpoint } from '../mcp/server.ts';
 import { runTool, toolSpec } from '../mcp/tools.ts';
-import { guard, limitTries } from './auth.ts';
+import { guard, limitTries, loginKey } from './auth.ts';
 
 /** 按本机时区取今天；用 UTC 的话，早上 8 点前会差一天 */
 const localToday = () => {
@@ -125,11 +125,11 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
 
   const id = (params: unknown) => (params as { id: string }).id;
   const attempt = limitTries();
-  /** 与登录分开计数，免得没登录的人试错几次，就让本人改不了密码 */
+  /** 与登录分开计数，免得在登录页试错几次，就让本人改不了密码 */
   const attemptChange = limitTries();
   app.post('/api/login', { config: { allow: 'public' } }, async (r, reply) => {
     const { username, password } = parse(LoginInput, r.body);
-    const { user, token } = await attempt(username, () => logIn(db, username, password));
+    const { user, token } = await attempt(loginKey(r, username), () => logIn(db, username, password));
     cookie.keep(reply, token);
     return user;
   });

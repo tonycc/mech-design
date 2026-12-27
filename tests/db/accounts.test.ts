@@ -57,10 +57,10 @@ afterAll(async () => {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 /** 一个浏览器：记住自己的 cookie */
-function browser(on = app) {
+function browser(on = app, remoteAddress = '127.0.0.1') {
   let cookie = '';
   const call = async (method: Method, path: string, payload?: object, headers: Record<string, string> = {}) => {
-    const r = await on.inject({ method, url: `/api/${path}`, headers: { ...headers, ...(cookie ? { cookie } : {}) }, ...(payload ? { payload } : {}) });
+    const r = await on.inject({ method, url: `/api/${path}`, remoteAddress, headers: { ...headers, ...(cookie ? { cookie } : {}) }, ...(payload ? { payload } : {}) });
     const set = r.headers['set-cookie'];
     if (set) cookie = String(set).split(';')[0]!;
     return { status: r.statusCode, body: r.json(), setCookie: set ? String(set) : null };
@@ -201,6 +201,17 @@ describe('登录', () => {
     }
     expect(await browser().logIn('engineer', PASSWORD.engineer)).toMatchObject({ status: 429, body: { message: '密码错误次数过多，请 1 分钟后再试' } });
     await as('rd_lead');
+  });
+  it('一台电脑输错不锁住别的电脑，别处登录成功也不清掉它的次数；换请求头绕不过去', async () => {
+    const [wrong, other] = [browser(app, '192.0.2.10'), browser(app, '192.0.2.11')];
+    for (let i = 0; i < 5; i++) expect((await wrong.logIn('engineer', 'wrong-password')).status).toBe(401);
+    expect((await other.logIn('engineer', PASSWORD.engineer)).status).toBe(200);
+    const again = (headers: Record<string, string>, from = wrong) => from.call('POST', 'login', { username: 'Engineer', password: PASSWORD.engineer }, headers);
+    expect((await again({})).status).toBe(429);
+    for (const name of ['x-forwarded-for', 'x-real-ip', 'forwarded']) expect((await again({ [name]: '192.0.2.99' })).status).toBe(429);
+    // 同一个地址的两种写法算同一台
+    expect((await again({}, browser(app, '::ffff:192.0.2.10'))).status).toBe(429);
+    expect((await wrong.logIn('rd-lead', PASSWORD.rd_lead)).status).toBe(200);
   });
   it('退出后原来的 cookie 不能再用', async () => {
     const b = await as('engineer');

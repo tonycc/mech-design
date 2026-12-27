@@ -83,12 +83,16 @@ function readCookie(header: string | undefined, name: string): string | undefine
   return undefined;
 }
 
+/** 登录按来源和账号一起计数，一台电脑输错不会锁住别的电脑上的同一个账号。
+ *  只取连接的地址，不认 X-Forwarded-For，否则换个请求头就能一直试。Docker Desktop 上所有访问都是同一个地址，这时等于只按账号计数，所以不能只按来源限制 */
+export const loginKey = (request: FastifyRequest, username: string) => JSON.stringify([request.socket.remoteAddress?.replace(/^::ffff:/, ''), username]);
+
 const TRIES = 5;
 const WAIT_MS = 60_000;
 /** 记的账号太多时先忘掉最早的，免得占满内存 */
 const REMEMBERED = 10_000;
 
-/** 同一个 key 连续错 5 次，等 1 分钟。不存在的账号也一样，免得能试出哪些账号存在。请求都从本机转来，按来源地址限制没有用 */
+/** 同一个 key 连续错 5 次，等 1 分钟。不存在的账号也一样，免得能试出哪些账号存在 */
 export function limitTries(now: () => number = Date.now) {
   const tries = new Map<string, { count: number; until: number }>();
   return async <T>(key: string, work: () => Promise<T>): Promise<T> => {
