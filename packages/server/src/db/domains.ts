@@ -1,6 +1,6 @@
 // “品类与部位”页的清单，以及采集库里还有哪些内容在用某个品类或部位
 
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
 import { ingestJobs, labelFailures, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { vocabulariesOf } from './portal.ts';
@@ -28,6 +28,9 @@ export const listDomains = (db: Db) =>
       return { id: v.domainId, name: v.name, slots, terms: v.structureTerms.length, removable: !familiesOf() && !covered.length && !knowledge.some((k) => k.domainId === v.domainId) };
     });
   });
+
+/** 上传和导入清单不占抓取锁，用它与删除错开：排任务的占共用的，拿到后须重新确认品类和部位还在；删除的占独用的。随事务结束放开 */
+export const lockDomains = (tx: Tx, mode: 'using' | 'removing') => tx.execute(sql`select ${sql.raw(mode === 'using' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock')}(hashtext('mech-design:domains'))`);
 
 /** 采集库里还有内容在用这个品类或部位时，返回不能删除的原因 */
 export async function domainInUse(tx: Tx, domain: string, slot: string | null): Promise<string | undefined> {

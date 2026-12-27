@@ -116,10 +116,10 @@ export const rebuildPages = (place: Place): Promise<{ pages: number }> =>
     return { pages: changes.size };
   });
 
-/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起写入，随后发布。noStale 用于生成版本：写入期间有页面过期的，不发布 */
-export const commitRecords = <T>(place: Held, changes: Changes, options: Commit<T> & { noStale?: boolean; onPublished?: (stale: string[]) => void }): Promise<T | null> =>
+/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起写入，随后发布。noStale 用于生成版本：写入期间有页面过期的，不发布；noDomains 用于删除品类：允许一个品类也不剩 */
+export const commitRecords = <T>(place: Held, changes: Changes, options: Commit<T> & { noStale?: boolean; noDomains?: boolean; onPublished?: (stale: string[]) => void }): Promise<T | null> =>
   commit(place, changes, options, '发布', async (tx) => {
-    const { stale } = await importLibrary(tx, readLibrary(place.root), { noStale: options.noStale });
+    const { stale } = await importLibrary(tx, readLibrary(place.root), { noStale: options.noStale, noDomains: options.noDomains });
     options.onPublished?.(stale);
   });
 

@@ -1,11 +1,11 @@
 import { claimContentHash, compactNumber, searchText, withConfirmedKinds } from '@mech-design/shared';
 import { type Db, schema, UserError } from '@mech-design/server';
-import { getTableColumns, type InferInsertModel, sql } from 'drizzle-orm';
+import { getTableColumns, type InferInsertModel, ne, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { checkLibrary, expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { awaited } from './family-records.ts';
-import type { Library } from './library.ts';
+import { COMMON, type Library } from './library.ts';
 import { sourceState } from './source-basis.ts';
 import { uncheckedSlots } from './unchecked-slots.ts';
 import { inspectPages, type PageState } from './weaver-linter.ts';
@@ -58,7 +58,7 @@ export const importPages = (db: Db, library: Library) => db.transaction(async (t
  * 把整套知识导入数据库，只写知识表。全部在一个事务里完成：任何一处不合格就整体不导入。
  * 导入后知识表与文件完全一致，文件里已删除的记录也会从库里删除。
  */
-export async function importLibrary(db: Db | Tx, library: Library, { noStale = false }: { noStale?: boolean | undefined } = {}) {
+export async function importLibrary(db: Db | Tx, library: Library, { noStale = false, noDomains = false }: { noStale?: boolean | undefined; noDomains?: boolean | undefined } = {}) {
   const errors = checkLibrary(library).filter((i) => i.level === 'error');
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
@@ -194,6 +194,7 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
     const s = schema;
     // 新装的系统两边都没有；只有文件里没有，多半是目录放错或丢失
     if (!patents.length && !library.knowledge.length && ((await tx.$count(s.patentDocuments)) || (await tx.$count(s.designKnowledge)))) throw new Error('没有找到任何记录，未导入');
+    if (!noDomains && library.vocabularies.size === 1 && (await tx.$count(s.domainVocabularies, ne(s.domainVocabularies.domainId, COMMON)))) throw new Error('没有找到任何品类，未导入');
     const prune = {
       vocabularies: await put(tx, s.domainVocabularies, [s.domainVocabularies.domainId], vocabularies),
       patents: await put(tx, s.patentDocuments, [s.patentDocuments.docId], documents),

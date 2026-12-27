@@ -2,7 +2,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { type Db, domainInUse, type DomainManager, forgetLabels, UserError } from '@mech-design/server';
+import { type Db, domainInUse, type DomainManager, forgetLabels, lockDomains, UserError } from '@mech-design/server';
 import type { ComponentSlot, PatentRecord } from '@mech-design/shared';
 import { Document, parse, parseDocument, type YAMLMap, type YAMLSeq } from 'yaml';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
@@ -10,6 +10,9 @@ import { type Changes, readGood, removeEmpty, rewrite } from './family-records.t
 import { COMMON, type Library, readLibrary } from './library.ts';
 import { uncheckedSlots } from './unchecked-slots.ts';
 import { foldName } from './wiki-files.ts';
+
+/** 页面上能填写的几项；其余都是人写进文件的 */
+const OWN_KEYS = ['name', 'component_slots', 'structure_terms'];
 
 type Place = { db: Db; root: string };
 const domainDir = (domain: string) => `domains/${domain}`;
@@ -51,8 +54,12 @@ function contentOn(root: string, library: Library, domain: string, slot: string 
   if (library.families.some((f) => (slot === null && own(f.packageId)) || f.patents.some((p) => (slot === null ? p.record.domain_slots[domain]?.length : p.record.domain_slots[domain]?.includes(slot))))) return '已有专利';
   if (library.knowledge.some((k) => (slot === null ? own(k.packageId) : (own(k.packageId) || k.packageId === COMMON) && k.record.applies_to?.component_slots.includes(slot)))) return '已有设计知识';
   if (library.coverage.some((c) => own(c.packageId) && (slot === null || c.record.component_slot === slot))) return '已有采集记录';
-  if (slot === null) return undefined;
-  const { structure_options: options } = parse(readFileSync(join(root, schemaFile(domain)), 'utf8')) as { structure_options?: { component_slots?: string[] }[] };
+  const schema = parse(readFileSync(join(root, schemaFile(domain)), 'utf8')) as Record<string, unknown> & { structure_options?: { component_slots?: string[] }[] };
+  if (slot === null) {
+    const written = Object.keys(schema).filter((key) => !OWN_KEYS.includes(key) && !(Array.isArray(schema[key]) && !schema[key].length));
+    return written.length ? `${schemaFile(domain)} 里有人写的 ${written.join('、')}` : undefined;
+  }
+  const options = schema.structure_options;
   return Array.isArray(options) && options.some((o) => o.component_slots?.includes(slot)) ? '已有结构选项' : undefined;
 }
 
@@ -74,10 +81,10 @@ function dropEmptyDirs(root: string, domain: string): void {
 export function domainManager(place: Place): DomainManager {
   const { root } = place;
   /** 抓取等操作占着记录时稍等 */
-  const run = <T>(work: (library: Library, save: (changes: Changes, settle?: (tx: Tx) => Promise<object>) => Promise<void>) => Promise<T>) =>
-    withRecords(place, (alive) => work(readGood(root), async (changes, settle = async () => ({})) => {
+  const run = <T>(work: (library: Library, save: (changes: Changes, settle?: (tx: Tx) => Promise<object>, noDomains?: boolean) => Promise<void>) => Promise<T>) =>
+    withRecords(place, (alive) => work(readGood(root), async (changes, settle = async () => ({}), noDomains = false) => {
       mustPass(root, changes);
-      await commitRecords({ ...place, alive }, changes, { settle, words: { action: '保存', untouched: '品类与部位没有改动' } });
+      await commitRecords({ ...place, alive }, changes, { settle, noDomains, words: { action: '保存', untouched: '品类与部位没有改动' } });
     }), 5_000);
   const domainsOf = (library: Library) => [...library.vocabularies].map(([id, v]) => ({ id, name: v.name }));
 
@@ -127,6 +134,8 @@ export function domainManager(place: Place): DomainManager {
       if (slot === null) {
         const others = otherFiles(root, library, domain);
         refuse(others.length ? `${domainDir(domain)}/ 里还有别的文件：${others.slice(0, 3).join('、')}${others.length > 3 ? ` 等 ${others.length} 个` : ''}` : undefined);
+        // 检查用的副本也会带上空目录，须先清掉
+        dropEmptyDirs(root, domain);
         // 人改过的页面平时不动，这里连同目录一起删
         changes = new Map([schemaFile(domain), ...library.pages.filter((p) => p.packageId === domain).map((p) => p.where)].map((f) => [f, null]));
       } else {
@@ -134,11 +143,11 @@ export function domainManager(place: Place): DomainManager {
         changes = editSchema(root, domain, (_, slots) => { slots.items = slots.items.filter((s) => s.get('id') !== slot); });
       }
       await save(changes, async (tx) => {
+        await lockDomains(tx, 'removing');
         refuse(await domainInUse(tx, domain, slot));
         await forgetLabels(tx, domain, slot);
-        if (slot === null) dropEmptyDirs(root, domain);
         return {};
-      });
+      }, slot === null);
       return {};
     }),
   };

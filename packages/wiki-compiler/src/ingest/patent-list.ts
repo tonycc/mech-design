@@ -1,6 +1,6 @@
 // 导入专利号清单：逐个校验并排入抓取任务队列
 
-import { type Db, enqueueManualJob, patentSources, UserError } from '@mech-design/server';
+import { type Db, enqueueManualJob, lockDomains, patentSources, UserError } from '@mech-design/server';
 import { parsePatentList, type PatentListImport } from '@mech-design/shared';
 import { checkRequest } from '../fetch-family.ts';
 import { notMember } from '../patent-number.ts';
@@ -37,6 +37,8 @@ export async function importPatentList(
   await patentSources(db);
 
   const jobs = await db.transaction(async (tx) => {
+    await lockDomains(tx, 'using');
+    checkRequest(root, numbers[0]!, { domain: input.domain, slots: input.slots });
     const queued: ImportedPatentJob[] = [];
     for (const number of numbers) {
       const { id } = await enqueueManualJob(tx, 'fetch', number, {

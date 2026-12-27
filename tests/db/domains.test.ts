@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, schema } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, lockDomains, migrateAll, schema } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { addTerms, domainManager, importLibrary, importRecords, readLibrary, stalePages } from '@mech-design/wiki-compiler';
+import { addTerms, domainManager, importLibrary, importPatentList, importRecords, readLibrary, stalePages, uploadFile } from '@mech-design/wiki-compiler';
 import { write } from '../../packages/wiki-compiler/src/family-records.ts';
 import { fetchFamily } from '../held.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
@@ -191,7 +191,15 @@ it('没有内容的品类：最后一个部位不能单独删，目录里有别�
   await db.insert(c.uploadedFiles).values({ refId: 'REF-001', domainId: 'demo-latch', kind: 'paper', title: '虚构文献', sourceUrl: 'https://example.test/' } as typeof c.uploadedFiles.$inferInsert);
   expect(await refused('DELETE', 'domains/demo-latch')).toContain('已有上传的文件或登记的出处');
   await db.delete(c.uploadedFiles);
-  // 人改过的页面随品类一起删，不留下空目录
+  // 人写在品类定义里的内容
+  const file = 'domains/demo-latch/domain_schema.yaml';
+  const plain = text(file);
+  writeFileSync(copy.path(file), `${plain}parameters:\n  - {id: bolt_length, name: 插杆长度, type: number, unit: mm}\n`);
+  expect(await refused('DELETE', 'domains/demo-latch')).toContain('有人写的 parameters');
+  writeFileSync(copy.path(file), plain);
+  // 人改过的页面和别处留下的空目录随品类一起删
+  mkdirSync(copy.path('domains/demo-latch/records/knowledge'), { recursive: true });
+  mkdirSync(copy.path('domains/demo-latch/wiki/assets'), { recursive: true });
   writeFileSync(copy.path('domains/demo-latch/wiki/legal_status.md'), `${text('domains/demo-latch/wiki/legal_status.md')}\n改过`);
   await ok('DELETE', 'domains/demo-latch');
   expect(existsSync(copy.path('domains/demo-latch'))).toBe(false);
@@ -235,6 +243,39 @@ it('发布不成功时，文件和目录都还原', async () => {
   expect([text(file), text(page)]).toEqual(before);
   expect(existsSync(copy.path('domains/demo-lock'))).toBe(false);
   expect(await db.select().from(schema.domainVocabularies)).toHaveLength(3);
+});
+
+it('只建了品类、还没有内容时，品类目录丢失也不导入，不会清空', async () => {
+  empty();
+  await importRecords({ db, root: copy.root });
+  await ok('POST', 'domains', LATCH);
+  rmSync(copy.path('domains'), { recursive: true });
+  await expect(importRecords({ db, root: copy.root })).rejects.toThrow('没有找到任何品类');
+  expect(await list()).toHaveLength(1);
+});
+
+it('正在删除品类时上传或导入清单：等删除完再确认，品类没有了就不保存，也不留下目录', async () => {
+  await publish();
+  await ok('POST', 'domains', LATCH);
+  await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
+  const place = { db, root: copy.root, runsJobs: true };
+  let waiting!: Promise<PromiseSettledResult<unknown>[]>;
+  await db.transaction(async (tx) => {
+    await lockDomains(tx, 'removing');
+    waiting = Promise.allSettled([
+      uploadFile(place, { kind: 'patent', domain: 'demo-latch', slots: [], publication: 'US10000001B2', fileName: 'a.txt', contentBase64: Buffer.from('虚构原件').toString('base64') } as Parameters<typeof uploadFile>[1]),
+      importPatentList(place, { domain: 'demo-latch', slots: [], numbers: 'US10000001B2', query: '虚构检索式' }),
+    ]);
+    // 两个都已通过最初的检查，正等着锁
+    await vi.waitFor(async () => {
+      const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`);
+      expect(rows[0]!.n).toBe(2);
+    }, 5_000);
+    rmSync(copy.path('domains/demo-latch'), { recursive: true });
+  });
+  for (const r of await waiting) expect(r).toMatchObject({ status: 'rejected', reason: { message: '没有品类 demo-latch' } });
+  expect(existsSync(copy.path('domains/demo-latch'))).toBe(false);
+  expect([await db.$count(c.uploadedFiles), await db.$count(c.ingestJobs)]).toEqual([0, 0]);
 });
 
 it('只有平台负责人能管理', async () => {
