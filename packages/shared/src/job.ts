@@ -45,6 +45,6 @@ export type ScheduleUpdate = z.infer<typeof ScheduleUpdate>;
 /** 采集记录到期前多少天提醒重新检索 */
 export const COVERAGE_NOTICE_DAYS = 14;
 
-/** 后台除了运行任务还要做的：把没取全的、来源变了要重新提炼的和定期任务排上队，补发布已关闭任务写入的内容 */
-export const BACKGROUND_KINDS = ['retry', 'schedule', 'publish', 'knowledge'] as const;
+/** 后台除了运行任务还要做的：登记抓取期间上传的出处，把没取全的、来源变了要重新提炼的和定期任务排上队，补发布已关闭任务写入的内容 */
+export const BACKGROUND_KINDS = ['references', 'retry', 'schedule', 'publish', 'knowledge'] as const;
 export type BackgroundKind = (typeof BACKGROUND_KINDS)[number];

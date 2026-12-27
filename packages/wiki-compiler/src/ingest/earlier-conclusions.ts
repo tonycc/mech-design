@@ -4,7 +4,7 @@ import type { EarlierConclusion } from '@mech-design/server';
 import { type ConclusionDraft, KnowledgeRecord } from '@mech-design/shared';
 import type { Library } from '../library.ts';
 import { auditConclusion, type AuditContext, type Checked, reclaim, toRecord } from './document-audit.ts';
-import { measures } from './measures.ts';
+import { gradesIn, measures } from './measures.ts';
 import { BATCH_PAGES, keyOf, type Known, pairsOf, samePlace } from './split-document.ts';
 
 type Content = Checked['record'];
@@ -93,10 +93,10 @@ function closeness(a: Pick<Content, 'statement'>, b: Pick<Content, 'statement'>)
   const [x, y] = [pairsOf(a.statement), pairsOf(b.statement)];
   return [...x].filter((p) => y.has(p)).length / Math.max(1, x.size, y.size);
 }
-/** 数值和结论、条件、措施里写到的全部数量，连同单位 */
-const amounts = (record: Content) => new Set([
+/** 数值和结论、条件、措施里写到的全部数量，连同单位；牌号也算 */
+const amounts = (record: Content) => new Set([...gradesIn(textOf(record)), ...[
   ...(record.value === undefined ? [] : [{ value: record.value, unit: record.unit ?? '1' }]), ...measures(textOf(record), { own: true }),
-].map(({ value, unit }) => `${value} ${unit}`));
+].map(({ value, unit }) => `${value} ${unit}`)]);
 /** a 写到的数量包括了 b 的全部 */
 function covers(a: Content, b: Content): boolean {
   const own = amounts(a);

@@ -4,7 +4,7 @@ import {
   ConclusionDraft, type DocumentKind, describeError, KnowledgeRecord, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
 } from '@mech-design/shared';
 import { locate, pageName, type Passage, whereOf } from './document-pages.ts';
-import { type DecimalStyle, decimalStyle, equationNumbers, glosses, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
+import { type DecimalStyle, decimalStyle, equationNumbers, glosses, strangeGrades, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
 
 /** 从文档能得出的类型。结构方案和规避参考不从文档生成 */
 export const CONCLUSION_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'term'] as const;
@@ -146,8 +146,8 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       if (spot.cut) problems.push(`引文从“${spot.cut}”中间截断，须把数字、正负号和单位抄全`);
       const end = spot.at + spot.text.length;
       const inside = spots.filter((s) => s.at >= spot.at && s.end <= end);
-      const have = inside.filter((s) => s.needs <= end || s.unit === '1');
-      halves.push(...inside.filter((s) => !have.includes(s)).map((s) => page.text.slice(s.at, s.needs)));
+      const have = inside.filter((s) => (s.needs <= end && (s.since ?? s.at) >= spot.at) || s.unit === '1');
+      halves.push(...inside.filter((s) => !have.includes(s)).map((s) => page.text.slice(s.since ?? s.at, s.needs)));
       sources.push({ page, at: spot.at, text: spot.text, style, have, measure: Boolean(forMeasure) });
       quotes.push({ page: no, where: ctx.patent ? 'description' : whereOf(ctx.format, page, spot), text: spot.text, ...(forMeasure ? { measure: true } : {}) });
       continue;
@@ -240,6 +240,9 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
         g.other.forEach((m) => glossed.add(m));
       }
     }
+    // 牌号不当作数量，但要与原文相同
+    const strange = strangeGrades(own, from.map((s) => s.text));
+    if (strange.length) problems.push(`${name}里的牌号 ${list(strange)} 不在${where}`);
     const cited = equationNumbers(own);
     const numbered = new Set(cited.length ? from.flatMap((s) => [...knownEquations(s.page.text)]) : []);
     const lost = cited.filter((n) => !numbered.has(n));

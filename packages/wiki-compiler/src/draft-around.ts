@@ -6,7 +6,7 @@ import { ISO_COUNTRIES } from '@mech-design/shared/country-codes';
 import { z } from 'zod';
 import type { Comparison } from './claim-differences.ts';
 import type { Checked } from './ingest/document-audit.ts';
-import { measures } from './ingest/measures.ts';
+import { measures, strangeGrades } from './ingest/measures.ts';
 import { judge, type Known, knownText, SAME_AS } from './ingest/split-document.ts';
 import { type Ask, readAnswer } from './split-claims.ts';
 
@@ -65,6 +65,8 @@ export function checkAround(c: Comparison, statement: string, lacking?: string[]
   const quoted = c.quotes.flatMap((q) => measures(q.text)).map((m) => `${m.value} ${m.unit}`);
   const foreign = measures(statement, { own: true }).filter((m) => !m.counted && !quoted.includes(`${m.value} ${m.unit}`));
   if (foreign.length) problems.push(`结论里的 ${foreign.map((m) => m.text).join('、')} 不在引文里`);
+  const strange = strangeGrades(statement, c.quotes.map((q) => q.text));
+  if (strange.length) problems.push(`结论里的牌号 ${strange.join('、')} 不在引文里`);
   if (lacking) {
     const has = claimsWith(c, 'has');
     const wrong = lacking.filter((x) => !has.includes(x));

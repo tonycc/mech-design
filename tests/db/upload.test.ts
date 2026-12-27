@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listManualSources, listUnregistered, migrateAll, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
 import {
-  createManualKnowledge, fetchNow, importLibrary, importPatentList, type JobOptions, readLibrary, runNext, uploadFile,
+  createManualKnowledge, fetchNow, importLibrary, importPatentList, type JobOptions, readLibrary, registerUploads, runBackground, runNext, uploadFile,
 } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
@@ -551,7 +551,6 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
   deRec.grant_state = 'published_only';
   deRec.rights[0].public_source_status = 'PENDING';
   deRec.rights[0].status_light = 'YELLOW';
-  const { writeFileSync } = await import('node:fs');
   const { stringify } = await import('yaml');
   writeFileSync(deYamlPath, stringify(deRec, { lineWidth: 0 }));
   copy.pages();
@@ -581,4 +580,85 @@ it('专利号清单拦截不认识的国家代码', async () => {
   });
   expect(unknown.status).toBe(400);
   expect(unknown.body.message).toContain('不认识的国家或地区代码');
+});
+
+describe('抓取或拆解占用记录时上传', () => {
+  const file = (n: number, more: object = {}) => ({
+    domain: 'demo-hinge', kind: 'handbook' as const, slots: [], fileName: `guide-${n}.txt`, contentBase64: Buffer.from(`Guide ${n}`).toString('base64'), title: `手册 ${n}`, authorOrPublisher: '示例出版社', edition: '2025', ...more,
+  });
+  const link = { domain: 'demo-hinge', kind: 'product_literature' as const, slots: [], title: '样册', authorOrPublisher: '示例厂', edition: '2025', url: 'https://vendor.example.test/busy' };
+  const upload = (input: Parameters<typeof uploadFile>[1], runsJobs = true) => uploadFile({ db, root: copy.root, runsJobs, waitMs: 0 }, input);
+  const refs = () => readLibrary(copy.root).references.map((r) => r.record.ref_id);
+
+  it('先存下原件并排队，占用结束后登记出处再处理；没有登记以前不处理，也不能引用', async () => {
+    const before = refs();
+    const held = await withFetchLock(db, () => Promise.all([upload(file(1)), upload(file(2)), upload(link)]));
+    expect(new Set(held.map((h) => h.upload.refId)).size).toBe(3);
+    expect(held.map((h) => Boolean(h.jobId))).toEqual([true, true, false]);
+    for (const [i, h] of held.slice(0, 2).entries()) expect(readFileSync(copy.path(h.upload.path!), 'utf8')).toBe(`Guide ${i + 1}`);
+    expect(refs()).toEqual(before);
+    expect((await listManualSources(db)).references.map((r) => r.refId)).not.toContain(held[0]!.upload.refId);
+    expect(await runNext(options())).toBeUndefined();
+    // 同一份再传一次仍拦下
+    await withFetchLock(db, () => expect(upload(file(1, { fileName: 'again.txt' }))).rejects.toThrow('已有同一文件'));
+
+    let published = 0;
+    expect(await runBackground({ ...options(), onPublish: () => { published++; } }, 'references')).toBe(true);
+    expect(published).toBe(1);
+    expect(refs()).toEqual(expect.arrayContaining(held.map((h) => h.upload.refId)));
+    expect(await listUnregistered(db)).toEqual([]);
+    // 没有设置模型，但已轮到它处理
+    expect(await runNext(options())).toMatchObject({ job: { kind: 'document' }, state: 'failed', problem: expect.stringContaining('模型') });
+    expect(await registerUploads({ db, root: copy.root })).toBe(0);
+  });
+
+  it('写入出处以后、发布以前中断的，接着做完，不重复登记', async () => {
+    const { upload: held } = await withFetchLock(db, () => upload(file(3)));
+    await registerUploads({ db, root: copy.root });
+    await db.update(c.uploadedFiles).set({ registered: false }).where(eq(c.uploadedFiles.id, held.id));
+    expect(await registerUploads({ db, root: copy.root })).toBe(1);
+    expect(refs().filter((r) => r === held.refId)).toHaveLength(1);
+  });
+
+  it('同时登记同一链接，只存一份', async () => {
+    const results = await withFetchLock(db, () => Promise.allSettled([1, 2, 3].map(() => upload(link))));
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected', 'rejected']);
+    for (const r of results) if (r.status === 'rejected') expect(String(r.reason)).toContain('已经登记过');
+  });
+
+  it('一份不合格的不影响其余', async () => {
+    const [first, bad, last] = await withFetchLock(db, async () => [await upload(file(6)), await upload(file(7)), await upload(file(8))]);
+    await db.update(c.uploadedFiles).set({ title: '' }).where(eq(c.uploadedFiles.id, bad!.upload.id));
+    await expect(registerUploads({ db, root: copy.root })).rejects.toThrow(`${bad!.upload.refId}`);
+    expect(refs()).toEqual(expect.arrayContaining([first!.upload.refId, last!.upload.refId]));
+    expect(refs()).not.toContain(bad!.upload.refId);
+    expect((await listUnregistered(db)).map((x) => x.id)).toEqual([bad!.upload.id]);
+  });
+
+  it('等着登记时，人另写了一条同编号的出处：不当作这一份', async () => {
+    const { upload: held } = await withFetchLock(db, () => upload(file(9)));
+    const path = copy.path('domains/demo-hinge/records/knowledge/references.yaml');
+    const was = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    await registerUploads({ db, root: copy.root });
+    writeFileSync(path, readFileSync(path, 'utf8').replace('手册 9', '另一份资料'));
+    await db.update(c.uploadedFiles).set({ registered: false }).where(eq(c.uploadedFiles.id, held.id));
+    await expect(registerUploads({ db, root: copy.root })).rejects.toThrow('已被另一条出处占用');
+    expect(await listUnregistered(db)).toHaveLength(1);
+    if (was !== null) writeFileSync(path, was);
+  });
+
+  it('品类不存在的不存；记录不合格时留在队里并列入待办；不运行任务的门户请人稍后再试', async () => {
+    await withFetchLock(db, () => expect(upload(file(4, { domain: 'no-such' }))).rejects.toThrow('没有品类'));
+    await withFetchLock(db, () => expect(upload(file(4), false)).rejects.toThrow('正在抓取或改动记录'));
+    expect(await db.$count(c.uploadedFiles)).toBe(0);
+    await withFetchLock(db, () => upload(file(5)));
+    // 出处的内容通不过检查
+    await db.update(c.uploadedFiles).set({ title: '' });
+    expect(await runBackground(options(), 'references')).toBe(false);
+    expect(await db.select().from(c.backgroundProblems)).toMatchObject([{ kind: 'references', message: expect.stringContaining('没有登记') }]);
+    expect(await runNext(options())).toBeUndefined();
+    await db.update(c.uploadedFiles).set({ title: '手册' });
+    expect(await runBackground(options(), 'references')).toBe(true);
+    expect(await db.$count(c.backgroundProblems)).toBe(0);
+  });
 });
