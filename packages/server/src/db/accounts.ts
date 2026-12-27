@@ -26,7 +26,7 @@ export const SESSION_DAYS = 7;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** 账号不存在与密码错误，提示和耗时都一样；密码正确才说明已停用 */
-export async function logIn(db: Db, username: string, password: string): Promise<Session> {
+export async function logIn(db: Db, username: string, password: string, secure = false): Promise<Session> {
   const [saved] = await db.select().from(users).where(eq(users.username, username));
   const matched = await verifyPassword(password, saved?.passwordHash);
   const wrong = () => Object.assign(new UserError('账号或密码不正确'), { statusCode: 401 });
@@ -36,11 +36,13 @@ export async function logIn(db: Db, username: string, password: string): Promise
     const [user] = await tx.select().from(users).where(eq(users.id, saved.id)).for('update');
     if (!user || user.passwordHash !== saved.passwordHash) throw wrong();
     if (user.disabledAt) throw Object.assign(new UserError('账号已停用，请联系平台负责人'), { statusCode: 401 });
-    return newSession(tx, { id: user.id, username: user.username, displayName: user.displayName, role: user.role });
+    return newSession(tx, { id: user.id, username: user.username, displayName: user.displayName, role: user.role }, secure);
   });
 }
-export async function newSession(tx: Tx, user: SessionUser): Promise<Session> {
-  const token = randomBytes(32).toString('base64url');
+/** 用 https 时签发的令牌以它开头。以前用 http 时签发的可能已被别人看到，配置证书后不再认 */
+export const SECURE_TOKEN = 's.';
+export async function newSession(tx: Tx, user: SessionUser, secure: boolean): Promise<Session> {
+  const token = (secure ? SECURE_TOKEN : '') + randomBytes(32).toString('base64url');
   await tx.delete(userSessions).where(lte(userSessions.expiresAt, sql`now()`));
   await tx.insert(userSessions).values({ tokenHash: tokenHash(token), userId: user.id, expiresAt: sql`now() + make_interval(days => ${SESSION_DAYS})` });
   return { user, token };

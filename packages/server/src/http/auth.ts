@@ -1,6 +1,6 @@
 import { can, type Permission } from '@mech-design/shared';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { findSession, type Session, SESSION_DAYS } from '../db/accounts.ts';
+import { findSession, SECURE_TOKEN, type Session, SESSION_DAYS } from '../db/accounts.ts';
 import { type Db, UserError } from '../db/client.ts';
 import { findMcpToken } from '../db/mcp-tokens.ts';
 
@@ -43,7 +43,7 @@ export function guard(app: FastifyInstance, db: Db, cookie: string, secure = fal
   });
   const authorize = async (request: FastifyRequest, token: string | undefined) => {
     const { allow } = request.routeOptions.config;
-    const user = token && (await findSession(db, token));
+    const user = token && (!secure || token.startsWith(SECURE_TOKEN)) && (await findSession(db, token));
     if (!token || !user) throw refuse(401, '请先登录');
     request.session = { user, token };
     // 没有这个地址时，登录后才说没有找到
@@ -83,21 +83,27 @@ function readCookie(header: string | undefined, name: string): string | undefine
   return undefined;
 }
 
+/** 登录按来源和账号一起计数，一台电脑输错不会锁住别的电脑上的同一个账号。
+ *  只取连接的地址，不认 X-Forwarded-For，否则换个请求头就能一直试。Docker Desktop 上所有访问都是同一个地址，这时等于只按账号计数，所以不能只按来源限制 */
+export const loginKey = (request: FastifyRequest, username: string) => JSON.stringify([request.socket.remoteAddress?.replace(/^::ffff:/, ''), username]);
+
 const TRIES = 5;
+/** 同一个账号不分来源，1 分钟内最多试这么多次，免得换着地址一直试。远多于 5，一台电脑用不完，锁不住别人 */
+export const ACCOUNT_TRIES = 50;
 const WAIT_MS = 60_000;
 /** 记的账号太多时先忘掉最早的，免得占满内存 */
 const REMEMBERED = 10_000;
 
-/** 同一个 key 连续错 5 次，等 1 分钟。不存在的账号也一样，免得能试出哪些账号存在。请求都从本机转来，按来源地址限制没有用 */
-export function limitTries(now: () => number = Date.now) {
+/** 同一个 key 连续错 5 次，等 1 分钟。不存在的账号也一样，免得能试出哪些账号存在。fixed 表示从第一次起满 1 分钟就重新计，不因为后面又试而延长 */
+export function limitTries(now: () => number = Date.now, { max = TRIES, fixed = false } = {}) {
   const tries = new Map<string, { count: number; until: number }>();
   return async <T>(key: string, work: () => Promise<T>): Promise<T> => {
     let mine = tries.get(key);
     if (!mine || mine.until <= now()) mine = { count: 0, until: 0 };
-    if (mine.count >= TRIES) throw refuse(429, '密码错误次数过多，请 1 分钟后再试');
+    if (mine.count >= max) throw refuse(429, '密码错误次数过多，请 1 分钟后再试');
     // 先记一次再核对，同时发来的多个请求也不能多试
+    if (!fixed || mine.count === 0) mine.until = now() + WAIT_MS;
     mine.count += 1;
-    mine.until = now() + WAIT_MS;
     tries.delete(key);
     tries.set(key, mine);
     if (tries.size > REMEMBERED) tries.delete(tries.keys().next().value!);
