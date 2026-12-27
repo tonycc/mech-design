@@ -15,6 +15,7 @@ let taken: Server | undefined;
 const docker = (version = '27.1.0') => {
   writeFileSync(join(root, 'bin/docker'), `#!/bin/sh
 echo "$*" >>'${root}/calls'
+echo "\${DB_PASSWORD-}\${DATA_DIR-}\${PROJECT-}\${COMPOSE_PROJECT_NAME-}" >>'${root}/leaked'
 case "$*" in
   version*) echo '${version}' ;;
   *'cat '*'/compose.yaml') cat '${SERVER}/compose.yaml' ;;
@@ -24,8 +25,13 @@ esac
 `);
   chmodSync(join(root, 'bin/docker'), 0o755);
 };
-const run = (args: string[] = [], script = readFileSync(SCRIPT, 'utf8')) => {
-  const r = spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root } });
+/** 假的 df，免得结果随本机的硬盘变化 */
+const disk = (gb: string) => {
+  writeFileSync(join(root, 'bin/df'), `#!/bin/sh\necho head\necho "disk 1 1 $((${gb} * 1048576)) 1% /"\n`);
+  chmodSync(join(root, 'bin/df'), 0o755);
+};
+const run = (args: string[] = [], script = readFileSync(SCRIPT, 'utf8'), env: Record<string, string> = {}) => {
+  const r = spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), ...env } });
   return { status: r.status, text: r.stdout + r.stderr };
 };
 const settings = () => readFileSync(join(dir, '.env'), 'utf8');
@@ -35,6 +41,7 @@ beforeEach(() => {
   dir = join(root, 'srv/mech');
   mkdirSync(join(root, 'bin'));
   docker();
+  disk('100');
 });
 afterEach(async () => {
   await new Promise((done) => (taken ? taken.close(done) : done(null)));
@@ -61,6 +68,31 @@ it('重复运行时设置、密码和主密钥都不变', () => {
   expect(settings()).toBe(before);
 });
 
+it('终端里导出过同名变量时，仍以 .env 为准', () => {
+  const env = { DB_PASSWORD: 'shell-', DATA_DIR: '/shell', COMPOSE_PROJECT_NAME: 'shell', PROJECT: 'shell' };
+  expect(run([], undefined, env).status).toBe(0);
+  const calls = readFileSync(join(root, 'calls'), 'utf8').trim().split('\n');
+  const leaked = readFileSync(join(root, 'leaked'), 'utf8').split('\n');
+  const compose = calls.flatMap((c, i) => (c.startsWith('compose --env-file') ? [leaked[i]] : []));
+  expect(compose.length).toBeGreaterThan(1);
+  expect(compose.join('')).toBe('');
+  const status = spawnSync(join(dir, 'mech-design'), ['status'], { encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin`, ...env } });
+  expect(status.status).toBe(0);
+  expect(readFileSync(join(root, 'leaked'), 'utf8').split('\n').at(-2)).toBe('');
+});
+
+it('重复运行时用 --cert 更换证书；文件不对时保留原来的', () => {
+  const certs = join(root, 'certs');
+  mkdirSync(certs);
+  const put = (text: string) => { for (const f of ['fullchain.pem', 'privkey.pem']) writeFileSync(join(certs, f), text); };
+  put('old');
+  expect(run(['--cert', certs]).text).toContain('https://');
+  put('new');
+  expect(run(['--cert', certs]).text).toContain('已更换证书');
+  expect(run(['--cert', root]).text).toContain('证书没有更换');
+  expect(readFileSync(join(dir, 'data/certs/privkey.pem'), 'utf8')).toBe('new');
+});
+
 it('有数据库却没有它的密码时不安装，免得换了密码打不开', () => {
   mkdirSync(join(dir, 'data/db/base'), { recursive: true });
   const { status, text } = run();
@@ -80,6 +112,9 @@ it('端口被占用时写明怎么解决', async () => {
 
 it.each([
   ['Docker 太旧', () => docker('20.10.0'), [], '版本太旧'],
+  ['硬盘不够', () => disk('3'), [], '硬盘只剩 3 GB'],
+  ['访问地址带了端口', () => {}, ['--host', 'a.example.com:8443'], '只能填域名或 IP'],
+  ['代理在本机上', () => {}, ['--proxy', 'http://127.0.0.1:3128'], '容器里连不上'],
   ['访问地址带了 http://', () => {}, ['--host', 'http://a'], '只能填域名或 IP'],
   ['端口不是数字', () => {}, ['--port', '80a'], '端口 80a 不正确'],
   ['数据目录带引号', () => {}, ['--data', "/a'b"], '不能有单引号'],

@@ -54,7 +54,8 @@ export async function loadSession() {
   const mine = ++asked;
   sessionError.value = '';
   try {
-    setupStep.value ??= (await fetchApi<Api['setup']>('setup')).step;
+    // 配置完就不会再变；没配完的可能已在别的标签页往下配
+    if (setupStep.value !== 'done') setupStep.value = (await fetchApi<Api['setup']>('setup')).step;
     const now = await fetchApi<Api['session']>('session');
     if (mine === asked) enter(now);
   } catch (e) {
@@ -65,7 +66,7 @@ export async function loadSession() {
 }
 /** 同一浏览器的标签页共用登录，一个登录或退出后，其他的重新核对 */
 const tabs = new BroadcastChannel('mech-design:session');
-tabs.onmessage = () => { setupStep.value = undefined; void loadSession(); };
+tabs.onmessage = () => void loadSession();
 
 export async function logIn(username: string, password: string) {
   const now = await saveApi<Api['session']>('POST', 'login', { username, password });

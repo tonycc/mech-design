@@ -11,6 +11,8 @@ x-app: &app
     MODEL_KEY_SECRET: ${MODEL_KEY_SECRET}
     LIBRARY_ROOT: /data/library
     TLS_DIR: /data/certs
+    # 浏览器的 cookie 不分端口，同一台服务器装两套时要分开
+    SESSION_COOKIE: mech_session_${HTTP_PORT}
     OUTBOUND_PROXY: ${OUTBOUND_PROXY}
     OUTBOUND_NO_PROXY: ${OUTBOUND_NO_PROXY}
     TZ: ${TZ}
@@ -51,6 +53,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 24
+      # 知识多时导入要几分钟，导入完才能访问
+      start_period: 10m
   jobs:
     <<: *app
     command: ["node", "scripts/jobs.ts"]

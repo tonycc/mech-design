@@ -74,16 +74,23 @@ time_zone() {
   echo "${zone:-Asia/Shanghai}"
 }
 random_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
-compose() { docker compose --env-file "$DIR/.env" -f "$DIR/compose.yaml" "$@"; }
+# .env 里的设置要以文件为准：终端里导出过同名变量时，docker compose 会先用终端里的
+compose() (
+  unset PROJECT IMAGE APP_USER HTTP_HOST HTTP_PORT DATA_DIR BACKUP_DIR BACKUP_KEEP_DAYS OUTBOUND_PROXY OUTBOUND_NO_PROXY TZ DB_PASSWORD MODEL_KEY_SECRET
+  unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES
+  docker compose --env-file "$DIR/.env" -f "$DIR/compose.yaml" "$@"
+)
+# 读出已保存的一项设置
+saved() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$DIR/.env"; }
 
 # 这几项写进 .env 时用单引号
 valid_text() { case $1 in *"'"* | *'
 '*) return 1 ;; esac; }
 valid_dir() { case $1 in /*) valid_text "$1" ;; *) return 1 ;; esac; }
-valid_host() { case $1 in '' | *[!A-Za-z0-9.:_-]*) return 1 ;; esac; }
+valid_host() { case $1 in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac; }
 valid_number() { case $1 in '' | 0* | *[!0-9]* | ??????*) return 1 ;; esac; }
 valid_port() { valid_number "$1" && [ "$1" -le 65535 ]; }
-valid_proxy() { case $1 in '') return 0 ;; http://?* | https://?*) valid_text "$1" ;; *) return 1 ;; esac; }
+valid_proxy() { case $1 in '') return 0 ;; *://localhost* | *://127.* | *@localhost* | *@127.* | *'[::1]'*) return 1 ;; http://?* | https://?*) valid_text "$1" ;; *) return 1 ;; esac; }
 valid_cert() { [ -z "$1" ] || { valid_dir "$1" && [ -r "$1/fullchain.pem" ] && [ -r "$1/privkey.pem" ]; }; }
 
 port_owner() {
@@ -102,17 +109,26 @@ free_port() {
   done
   echo 8080
 }
-# 能连上就行，对方返回什么不管
-reachable() {
+# 能连上就行，对方返回什么不管。只用这里给出的代理：终端里设的代理，装好的程序用不到
+reachable() (
+  unset http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY
   if command -v curl >/dev/null; then curl -sS -o /dev/null --max-time 15 ${1:+--proxy "$1"} https://patents.google.com/ 2>/dev/null
   else https_proxy=$1 wget -q -T 15 -O /dev/null https://patents.google.com/ 2>/dev/null; fi
-}
+)
 check_net() {
   [ -n "$NET" ] || return 0
   if reachable "$PROXY"; then ok '可以访问专利网站'; else
     bad '不能访问 patents.google.com' '采集专利要访问外网。请让网络管理员放行，或在命令后加 --proxy 填写代理地址；以后再处理的加 --skip-net-check'
     return 1
   fi
+}
+
+PROXY_RULE='代理地址须以 http:// 或 https:// 开头，不能是 localhost 或 127.0.0.1（容器里连不上，请填服务器的内网 IP）'
+# 不能直连时，把终端里设的代理作为默认值
+env_proxy() {
+  [ -n "$NEED_PROXY" ] || return 0
+  p=${https_proxy:-${HTTPS_PROXY:-}}
+  ! valid_proxy "$p" || echo "$p"
 }
 
 check_docker() {
@@ -125,10 +141,11 @@ check_docker() {
   ok "Docker $version"
 }
 check_disk() {
-  at=$DIR
+  at=$1
+  case $at in /*) ;; *) return 0 ;; esac
   while [ ! -d "$at" ]; do at=$(dirname "$at"); done
   free=$(df -Pk "$at" | awk 'NR==2{print int($4/1048576)}')
-  if [ "$free" -ge 20 ]; then ok "硬盘剩余 $free GB"; else bad "硬盘只剩 $free GB" "$at 所在的硬盘至少要有 20 GB，请清理，或加 --dir 换一个位置"; fi
+  if [ "$free" -ge 20 ]; then ok "硬盘剩余 $free GB"; else bad "硬盘只剩 $free GB" "$at 所在的硬盘至少要有 20 GB，请清理，或换一个数据存放位置"; fi
 }
 
 # ask <变量> <说明> <默认值> <检查> <不合格时的说法>
@@ -161,16 +178,28 @@ questions() {
     ! port_free "$PORT" || break
     PORT='' FAILED=''
   done
-  ask DATA '数据存放位置' "$DIR/data" valid_dir '请填写以 / 开头的目录，不能有单引号'
+  data_checked=${DATA:-$DIR/data}
+  while :; do
+    ask DATA '数据存放位置' "$DIR/data" valid_dir '请填写以 / 开头的目录，不能有单引号'
+    [ "$DATA" != "$data_checked" ] || break
+    FAILED=''
+    check_disk "$DATA"
+    [ -n "$FAILED" ] || break
+    DATA='' FAILED=''
+  done
   ask BACKUP '备份位置' "$DIR/backup" valid_dir '请填写以 / 开头的目录，不能有单引号'
   ask KEEP '备份保留天数' 30 valid_number '请填写大于 0 的天数'
   if [ -n "$CERT_GIVEN" ]; then valid_cert "$CERT" || stop "${CERT} 里没有能读取的 fullchain.pem 和 privkey.pem。没有安装，服务器没有改动"
   else ask CERT 'HTTPS 证书所在目录（没有就留空）' '' valid_cert '目录里要有能读取的 fullchain.pem 和 privkey.pem'; fi
-  if [ -n "$PROXY_GIVEN" ]; then valid_proxy "$PROXY" || stop '代理地址须以 http:// 或 https:// 开头。没有安装，服务器没有改动'
-  else
-    ask PROXY '外网代理（能直连就留空）' '' valid_proxy '代理地址须以 http:// 或 https:// 开头'
-    [ -z "$PROXY" ] || check_net || stop '没有安装，服务器没有改动'
-  fi
+  while [ -z "$PROXY_GIVEN" ]; do
+    ask PROXY '外网代理（能直连就留空）' "$(env_proxy)" valid_proxy "$PROXY_RULE"
+    if [ -z "$PROXY" ]; then
+      [ -z "$NEED_PROXY" ] || stop '不能访问专利网站，也没有填写代理。以后再处理的，在命令后加 --skip-net-check。没有安装，服务器没有改动'
+      break
+    fi
+    ! check_net || break
+    PROXY='' FAILED=''
+  done
   if [ -d "$DATA/db" ] && [ -n "$(ls -A "$DATA/db" 2>/dev/null || echo 读不到)" ]; then
     stop "$DATA/db 里已有数据库，但 $DIR/.env 里没有它的密码。请把原来的 .env 放回 ${DIR}，或换一个数据存放位置。没有安装，服务器没有改动"
   fi
@@ -190,14 +219,17 @@ get_image() {
   ok '程序已备好'
 }
 
+# 复制一份：证书目录里常是指向别处的链接，容器里打不开
+copy_cert() {
+  (umask 077; cat "$CERT/fullchain.pem" >"$1/fullchain.pem"; cat "$CERT/privkey.pem" >"$1/privkey.pem")
+  [ "$(id -u)" != 0 ] || chown -R 1000:1000 "$1"
+}
+
 write_files() {
   mkdir -p "$DIR" "$DATA/db" "$DATA/library" "$DATA/certs" "$BACKUP" || stop '不能建立这些目录，请用 sudo 运行同一条命令，或换一个位置'
   for f in compose.yaml mech-design; do docker run --rm --entrypoint cat "$IMAGE" "/app/deploy/server/$f" >"$DIR/$f"; done
   chmod +x "$DIR/mech-design"
-  if [ -n "$CERT" ]; then
-    # 复制一份：证书目录里常是指向别处的链接，容器里打不开
-    (umask 077; cat "$CERT/fullchain.pem" >"$DATA/certs/fullchain.pem"; cat "$CERT/privkey.pem" >"$DATA/certs/privkey.pem")
-  fi
+  [ -z "$CERT" ] || copy_cert "$DATA/certs"
   if [ "$(id -u)" = 0 ]; then
     app_user=1000:1000
     chown -R "$app_user" "$DATA/library" "$DATA/certs"
@@ -242,14 +274,13 @@ start() {
 
 finish() {
   tool=$DIR/mech-design
-  link=/usr/local/bin/mech-design
+  link=${MECH_BIN_DIR:-/usr/local/bin}/mech-design
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$tool" ]; then tool=mech-design
   elif [ ! -e "$link" ] && [ ! -L "$link" ] && ln -s "$tool" "$link" 2>/dev/null; then tool=mech-design; fi
-  value() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$DIR/.env"; }
   scheme=http
-  [ ! -e "$(value DATA_DIR)/certs/fullchain.pem" ] || scheme=https
+  [ ! -e "$(saved DATA_DIR)/certs/fullchain.pem" ] || scheme=https
   echo
-  echo "请在浏览器打开 $scheme://$(value HTTP_HOST):$(value HTTP_PORT)"
+  echo "请在浏览器打开 $scheme://$(saved HTTP_HOST):$(saved HTTP_PORT)"
   status=0
   code=$(compose exec -T portal node scripts/setup-code.ts 2>/dev/null) || status=$?
   case $status in
@@ -262,15 +293,22 @@ finish() {
 
 main() {
   parse_args "$@"
-  FAILED=''
+  FAILED='' NEED_PROXY=''
   DIR=${DIR:-$(default_dir)}
   valid_dir "$DIR" || stop '安装目录须以 / 开头，不能有单引号'
   case $PROJECT in '' | [!a-z0-9]* | *[!a-z0-9_-]*) stop '--project 只能用小写字母、数字、- 和 _' ;; esac
   if [ -e "$DIR/.env" ]; then
     [ -r "$DIR/.env" ] || stop "读不到 $DIR/.env，请用 sudo 运行同一条命令"
-    echo "$DIR 已经安装过，沿用原来的设置。要改设置，请编辑其中的 .env，再运行 $DIR/mech-design start"
+    echo "$DIR 已经安装过，沿用原来的设置。要改设置，请编辑其中的 .env，再运行 $DIR/mech-design start；更换证书用 --cert"
     check_docker
     [ -z "$FAILED" ] || exit 1
+    if [ -n "$CERT" ]; then
+      valid_cert "$CERT" || stop "${CERT} 里没有能读取的 fullchain.pem 和 privkey.pem。证书没有更换"
+      copy_cert "$(saved DATA_DIR)/certs"
+      # 证书在门户启动时读取
+      compose stop portal >/dev/null 2>&1
+      ok '已更换证书'
+    fi
     start
     finish
     return
@@ -279,10 +317,14 @@ main() {
 
   echo '检查服务器'
   check_docker
-  check_disk
+  check_disk "${DATA:-$DIR}"
   if [ -n "$PORT" ] && ! valid_port "$PORT"; then bad "端口 $PORT 不正确" '端口是 1 到 65535 的数字'
   elif [ -n "$PORT" ] || [ -z "$ASK" ]; then ! port_free "${PORT:-8080}" || ok "端口 ${PORT:-8080} 可用"; fi
-  check_net || true
+  if [ -n "$PROXY_GIVEN" ] && ! valid_proxy "$PROXY"; then bad "代理 $PROXY 不能用" "$PROXY_RULE"
+  elif [ -n "$NET" ] && [ -n "$ASK" ] && [ -z "$PROXY_GIVEN" ] && ! reachable ''; then
+    NEED_PROXY=1
+    echo '　不能直接访问专利网站，稍后请填写外网代理'
+  else check_net || true; fi
   if [ -z "$FAILED" ] && [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
     bad "这台服务器上已经装了一套 $PROJECT" "它不在 ${DIR}。请加 --dir 指明原来的安装目录；要另装一套，加 --project 换一个名称"
   fi

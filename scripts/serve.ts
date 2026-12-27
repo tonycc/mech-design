@@ -22,7 +22,7 @@ if (!(await importAtStart(db, root))) {
   await close();
   process.exit(1);
 }
-const app = portalApp({ db, root, runsJobs: true, setup: true, webRoot, https });
+const app = portalApp({ db, root, runsJobs: true, setup: true, webRoot, https, ...(process.env.SESSION_COOKIE ? { sessionCookie: process.env.SESSION_COOKIE } : {}) });
 await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8080) });
 console.log('门户已启动');
 

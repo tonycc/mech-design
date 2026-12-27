@@ -53,7 +53,7 @@ function open(at: number) {
 /** 没有选过的给出默认：复核的步骤用后加的那个，免得自己复核自己 */
 function suggest({ models, steps }: Api['models']) {
   for (const s of MODEL_STEPS) {
-    const id = steps[s] ?? (REVIEW_OF[s] ? models.at(-1) : models[0])?.id;
+    const id = uses[s] ?? steps[s] ?? (REVIEW_OF[s] ? models.at(-1) : models[0])?.id;
     if (id) uses[s] = id;
   }
 }
@@ -95,7 +95,8 @@ const added = () => run(async () => {
   const before = saved.value?.models.length;
   await loadModels();
   const { models, steps } = saved.value!;
-  if (models.length !== before) for (const s of MODEL_STEPS) if (REVIEW_OF[s] && !steps[s]) uses[s] = models.at(-1)!.id;
+  // 新加的先用来复核原来自己复核自己的步骤，其余已选的不动
+  if (models.length !== before) for (const s of MODEL_STEPS) if (!steps[s] && reviewsItself(models, uses, s)) uses[s] = models.at(-1)!.id;
 });
 const saveUses = () => run(async () => {
   for (const s of MODEL_STEPS) if (uses[s]) await saveApi('PUT', `model-steps/${s}`, { modelId: uses[s] });
