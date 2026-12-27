@@ -43,7 +43,7 @@ export async function checkSetupCode(db: Db | Tx, code: string): Promise<void> {
 }
 
 /** 建账号并登录，初始化码随之失效。没有填姓名的显示账号 */
-export async function createFirstLead(db: Db, { code, username, displayName, password }: FirstAccount): Promise<Session> {
+export async function createFirstLead(db: Db, { code, username, displayName, password }: FirstAccount, secure = false): Promise<Session> {
   // 先核对初始化码，免得谁都能让服务器反复计算密码
   await checkSetupCode(db, code);
   const passwordHash = await hashPassword(password);
@@ -54,7 +54,7 @@ export async function createFirstLead(db: Db, { code, username, displayName, pas
       .returning({ id: users.id, username: users.username, displayName: users.displayName, role: users.role });
     if (!user) throw new UserError(`账号 ${username} 已经有了，请换一个`);
     await tx.update(setupState).set({ codeHash: null });
-    return newSession(tx, user);
+    return newSession(tx, user, secure);
   });
 }
 

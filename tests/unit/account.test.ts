@@ -33,3 +33,15 @@ it('连续错 5 次后等 1 分钟；中间成功一次就重新计', async () =
   now = 60_000;
   await attempt('a', async () => {});
 });
+
+it('固定时段的，后面又试也不延长', async () => {
+  let now = 0;
+  const attempt = limitTries(() => now, { max: 2, fixed: true });
+  const bad = () => attempt('a', () => Promise.reject(new Error('密码不对')));
+  await expect(bad()).rejects.toThrow('密码不对');
+  now = 59_000;
+  await expect(bad()).rejects.toThrow('密码不对');
+  await expect(bad()).rejects.toMatchObject({ statusCode: 429 });
+  now = 60_000;
+  await attempt('a', async () => {});
+});

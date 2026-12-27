@@ -120,7 +120,13 @@ describe('首次配置', () => {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', join(dir, 'key'), '-out', join(dir, 'cert')], { stdio: 'ignore' });
     const https = open({ https: { cert: readFileSync(join(dir, 'cert')), key: readFileSync(join(dir, 'key')) } });
     rmSync(dir, { recursive: true });
-    expect((await call('POST', 'login', { username: 'lead', password }, '', https)).setCookie).toContain('; Secure');
+    const login = (await call('POST', 'login', { username: 'lead', password }, '', https)).setCookie!;
+    expect(login).toContain('; Secure');
+    // 配置证书以前的登录是用 http 传的，不再认；换后重新登录的能用
+    const session = (cookie: string, on?: typeof https) => call('GET', 'session', undefined, cookie.split(';')[0]!, on);
+    expect((await session(plain.setCookie!)).status).toBe(200);
+    expect((await session(plain.setCookie!, https)).status).toBe(401);
+    expect((await session(login, https)).status).toBe(200);
   });
 
   it('没有配的大模型列在待办', async () => {

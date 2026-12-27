@@ -213,6 +213,15 @@ describe('登录', () => {
     expect((await again({}, browser(app, '::ffff:192.0.2.10'))).status).toBe(429);
     expect((await wrong.logIn('rd-lead', PASSWORD.rd_lead)).status).toBe(200);
   });
+  it('换着地址试同一个账号，总数也有上限；别的账号不受影响', async () => {
+    const from = (i: number) => browser(app, `192.0.2.${i}`);
+    for (let i = 1; i <= 10; i++) {
+      const tries = await Promise.all(Array.from({ length: 5 }, () => from(i).logIn('engineer', 'wrong-password')));
+      expect(tries.map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
+    }
+    expect((await from(11).logIn('engineer', PASSWORD.engineer)).status).toBe(429);
+    expect((await from(11).logIn('rd-lead', PASSWORD.rd_lead)).status).toBe(200);
+  }, 60_000);
   it('退出后原来的 cookie 不能再用', async () => {
     const b = await as('engineer');
     const old = b.cookie();
