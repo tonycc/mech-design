@@ -36,6 +36,8 @@ export function addTerms(root: string, changes: Changes, packageId: string, term
   const file = termsFile(packageId);
   const doc = parseDocument(changes.get(file) ?? readFileSync(join(root, file), 'utf8'));
   const list = doc.get('structure_terms') as YAMLSeq;
+  // 新品类写的是 []，不改的话全部用语会排在一行里
+  if (!list.items.length) list.flow = false;
   for (const { id, kind, name, key } of terms) list.add(doc.createNode({ id, kind, name, key, candidate: true }, { flow: true }));
   changes.set(file, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
 }

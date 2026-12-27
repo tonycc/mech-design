@@ -62,7 +62,6 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
   const errors = checkLibrary(library).filter((i) => i.level === 'error');
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
-  if (!patents.length && !library.knowledge.length) throw new Error('没有找到任何记录，未导入');
 
   const symptomNames = new Map([...library.vocabularies.values()].flatMap((v) => v.symptoms).map((s) => [s.id, s.name]));
   const namesOf = (tags: string[]) => tags.map((t) => symptomNames.get(t));
@@ -193,6 +192,8 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
   const deleted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`);
     const s = schema;
+    // 新装的系统两边都没有；只有文件里没有，多半是目录放错或丢失
+    if (!patents.length && !library.knowledge.length && ((await tx.$count(s.patentDocuments)) || (await tx.$count(s.designKnowledge)))) throw new Error('没有找到任何记录，未导入');
     const prune = {
       vocabularies: await put(tx, s.domainVocabularies, [s.domainVocabularies.domainId], vocabularies),
       patents: await put(tx, s.patentDocuments, [s.patentDocuments.docId], documents),

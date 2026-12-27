@@ -4,7 +4,7 @@ import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { BACKGROUND, CHANGE_KIND, countryName, JOB_KIND, jobName } from '../lib/labels.ts';
-import { domainName, slotName } from '../lib/state.ts';
+import { catalog, domainName, domains, slotName } from '../lib/state.ts';
 
 interface Item { key: string; kind: string; what: string; why: string; to?: string; action?: string }
 const { data, error, loading, reload } = useApi<Api['todo']>(() => ({ path: 'todo' }));
@@ -14,6 +14,7 @@ const groups = computed(() => {
   if (!data.value) return [];
   const { background, jobs, review, terms, statuses, coverage, reports, changes } = data.value;
   return [
+    ...(catalog.value && !domains.value.length ? [{ name: '待配置', tone: 'warning' as const, items: [{ key: 'first-domain', kind: '待配置', what: '第一个品类', why: '', to: '/domains', action: '新增' } as Item] }] : []),
     { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${jobName(j)}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
     { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: r.reason, to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },

@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
 import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
+import { listDomains } from '../db/domains.ts';
 import { processUpload } from '../db/documents.ts';
 import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
@@ -54,6 +55,15 @@ export interface Reviewer {
   dropConclusion: (id: number, version: string, handler: Handler) => Promise<object | null>;
 }
 
+/** 管理品类和部位，立即生效，由启动方传入。slot 为空时指品类本身；没有这个品类或部位时返回 null */
+export interface DomainManager {
+  create: (input: DomainCreate) => Promise<object>;
+  /** unchecked 是以前入库、还没有按新部位标注的家族数 */
+  addSlot: (domain: string, input: SlotCreate) => Promise<{ unchecked: number } | null>;
+  rename: (domain: string, slot: string | null, name: string) => Promise<object | null>;
+  remove: (domain: string, slot: string | null) => Promise<object | null>;
+}
+
 /** 审定，以及发布或撤回攒着的改动，由启动方传入 */
 export interface Publisher {
   approve: (recordId: string, input: KnowledgeApproval, handler: Handler) => Promise<object | null>;
@@ -63,8 +73,8 @@ export interface Publisher {
   rebuild: () => Promise<{ pages: number }>;
 }
 
-/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, publisher, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
+/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
@@ -77,6 +87,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
   /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
   correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<{ voided: boolean } | null>;
+  domainManager?: DomainManager;
   publisher?: Publisher;
   modelSecret?: string | undefined;
   sessionCookie?: string;
@@ -274,6 +285,16 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       mustRun();
       return found(await labelDomain(db, id(r.params)));
     });
+    if (domainManager) {
+      const slotId = (params: unknown) => (params as { slot: string }).slot;
+      app.get('/api/domains', manage, () => listDomains(db));
+      app.post('/api/domains', manage, (r) => domainManager.create(parse(DomainCreate, r.body)));
+      app.put('/api/domains/:id', manage, async (r) => found(await domainManager.rename(id(r.params), null, parse(Rename, r.body).name)));
+      app.delete('/api/domains/:id', manage, async (r) => found(await domainManager.remove(id(r.params), null)));
+      app.post('/api/domains/:id/slots', manage, async (r) => found(await domainManager.addSlot(id(r.params), parse(SlotCreate, r.body))));
+      app.put('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.rename(id(r.params), slotId(r.params), parse(Rename, r.body).name)));
+      app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params))));
+    }
     if (reviewer) {
       app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
@@ -340,6 +361,8 @@ export interface Api {
   status: Awaited<ReturnType<typeof getStatusMatrix>>;
   search: Awaited<ReturnType<typeof searchLibrary>>;
   failures: Awaited<ReturnType<typeof findFailures>>;
+  domains: Awaited<ReturnType<typeof listDomains>>;
+  slotAdded: { unchecked: number };
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
   models: Awaited<ReturnType<typeof listModels>>;
   modelIds: Awaited<ReturnType<typeof listModelIds>>;
