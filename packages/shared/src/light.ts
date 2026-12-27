@@ -17,7 +17,7 @@ export const CUSTOMER_REASONS = ['客户查册失效', '客户查册有效', '�
 /** 客户查得失效，但登记后专利又有新的公开文本（例如后来授权了） */
 export const CHECK_OUTDATED = { light: 'YELLOW', reason: '客户查册后有新的公开文本，须重新核对' } as const;
 
-/** 产品方与客户，或客户自己的几条查册结论不一致 */
+/** 知识库与客户，或客户自己的几条查册结论不一致 */
 export const CHECKS_DISAGREE = { light: 'YELLOW', reason: '查册结论不一致', conflict: true } as const;
 
 type Patent = { parseState: (typeof PARSE_STATES)[number] };
@@ -25,8 +25,8 @@ type Right = { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialReg
 
 /**
  * 显示用的灯号和原因。没有要件可比的一律黄灯，即使记录里是红灯；白灯只来自人工查册，不改动。
- * customer 是客户自行查册的结论：与产品方的查册结论不一致时显示黄灯并标出 conflict；
- * 产品方没有查册时以客户为准，但客户查得有效也只在已授权、已拆解要件时才显示红灯。
+ * customer 是客户自行查册的结论：与知识库的查册结论不一致时显示黄灯并标出 conflict；
+ * 知识库没有查册时以客户为准，但客户查得有效也只在已授权、已拆解要件时才显示红灯。
  */
 export function explainLight(patent: Patent, right: Right, customer?: { statusLight: StatusLight } | null): { light: StatusLight; reason: string; conflict?: true } {
   const product = productLight(patent, right);

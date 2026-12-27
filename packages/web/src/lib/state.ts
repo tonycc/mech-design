@@ -44,6 +44,8 @@ export async function loadCatalog() {
     catalogError.value = (e as Error).message;
   }
 }
+/** 新装的系统还没有配置完时停在哪一步；undefined 表示还没有问过服务端 */
+export const setupStep = ref<Api['setup']['step'] | undefined>();
 export const sessionError = ref('');
 /** 只认最后一次问到的结果 */
 let asked = 0;
@@ -52,6 +54,7 @@ export async function loadSession() {
   const mine = ++asked;
   sessionError.value = '';
   try {
+    setupStep.value ??= (await fetchApi<Api['setup']>('setup')).step;
     const now = await fetchApi<Api['session']>('session');
     if (mine === asked) enter(now);
   } catch (e) {
@@ -62,11 +65,19 @@ export async function loadSession() {
 }
 /** 同一浏览器的标签页共用登录，一个登录或退出后，其他的重新核对 */
 const tabs = new BroadcastChannel('mech-design:session');
-tabs.onmessage = () => void loadSession();
+tabs.onmessage = () => { setupStep.value = undefined; void loadSession(); };
 
 export async function logIn(username: string, password: string) {
   const now = await saveApi<Api['session']>('POST', 'login', { username, password });
   asked += 1;
+  enter(now);
+  tabs.postMessage('login');
+}
+/** 用初始化码建第一个账号，建好就登录 */
+export async function createFirstAccount(input: { code: string; username: string; displayName: string; password: string }) {
+  const now = await saveApi<Api['session']>('POST', 'setup/account', input);
+  asked += 1;
+  setupStep.value = 'models';
   enter(now);
   tabs.postMessage('login');
 }

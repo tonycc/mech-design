@@ -38,6 +38,12 @@ export const AccountCreate = z.strictObject({
 });
 export type AccountCreate = z.infer<typeof AccountCreate>;
 
+/** 新装系统的初始化码：去掉分隔和大小写，容易看错的字母按数字算 */
+export const SetupCode = z.string('请填写初始化码').trim().min(1, '请填写初始化码').max(100, '初始化码不正确').transform((s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'));
+/** 首次配置时建的平台负责人账号，姓名可以不填 */
+export const FirstAccount = z.strictObject({ code: SetupCode, username: AccountCreate.shape.username, displayName: z.string().trim().max(50, '姓名最多 50 个字').default(''), password: Password });
+export type FirstAccount = z.output<typeof FirstAccount>;
+
 export const AccountState = z.strictObject({ enabled: z.boolean('请选择启用或停用') });
 export const PasswordReset = z.strictObject({ password: Password });
 export const PasswordChange = z.strictObject({ current: LoginInput.shape.password, password: Password });

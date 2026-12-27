@@ -119,7 +119,7 @@ it('整个家族都标不出部位的不写入，列入待处理；指明部位�
   expect((await get<'patents'>('patents?domain=demo-hinge&slot=pin_joint&countries=US')).unplaced).toBe(1);
   expect((await get<'slot'>('slot?domain=demo-hinge&slot=pin_joint&countries=US')).unplaced).toBe(1);
   expect((await get<'structure'>('structures/ST-DEMO-001?countries=US')).unplaced).toBe(1);
-  // 客户数据库没有这张表
+  // 没有采集功能时没有这张表
   expect((await get<'slot'>('slot?domain=demo-hinge&slot=pin_joint&countries=US', false)).unplaced).toBe(0);
 
   expect((await fetchFamily('US10000001B2', options(), placed)).state).toBe('done');
@@ -127,7 +127,7 @@ it('整个家族都标不出部位的不写入，列入待处理；指明部位�
 });
 
 it('没有设置模型：指明部位的照常发布，拆解停下并说明；没指明的不写入', async () => {
-  await expect(fetchFamily('US10000001B2', options(), hinge)).rejects.toThrow(/“拆解要件”还没有设置大模型[\s\S]*--slots/);
+  await expect(fetchFamily('US10000001B2', options(), hinge)).rejects.toThrow(/“拆解要件”还没有设置大模型[\s\S]*排除问题后重试/);
   expect(existsSync(copy.path(DIR))).toBe(false);
   await fetchFamily('US10000001B2', options(), placed);
   const result = await waiting([FAM]);

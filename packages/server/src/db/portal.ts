@@ -24,8 +24,8 @@ const { searchText: _p, description: _d, ...patentFields } = getTableColumns(pat
 /** 品类排在前面，通用部分最后 */
 export async function vocabulariesOf(tx: Tx) {
   const rows = await tx.select().from(domainVocabularies).orderBy(sql`${domainVocabularies.domainId} = 'common'`, domainVocabularies.domainId);
-  if (!rows.length) throw new UserError('知识库还没有导入，请先运行 pnpm records:import');
-  if (rows.some((v) => !v.name)) throw new UserError('数据库已升级，请先运行 pnpm records:import 重新导入');
+  if (!rows.length) throw new UserError('知识库还没有导入，请重新启动门户');
+  if (rows.some((v) => !v.name)) throw new UserError('数据库已升级，请重新启动门户');
   return rows;
 }
 

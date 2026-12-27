@@ -69,7 +69,7 @@ const add = async (change: object = {}, key = KEY) => {
   return (await send('POST', 'models', { settings: settings(change), ...(key ? { key } : {}) })).body;
 };
 
-it('客户数据库的门户不开放大模型', async () => {
+it('没有采集功能的门户不开放大模型', async () => {
   const customer = signedIn(buildApp({ db }), db);
   try {
     for (const [method, path, body] of [['GET', 'models'], ['POST', 'models', { settings: settings() }], ['POST', 'model-ids', {}], ['POST', 'model-trials', trial()], ['PUT', 'models/1', {}], ['DELETE', 'models/1', { revision: 1 }], ['POST', 'models/1/test', { revision: 1 }], ['PUT', 'model-steps/split', { modelId: null }]] as [Method, string, object?][]) {

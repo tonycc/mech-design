@@ -85,7 +85,7 @@ it('增加部位以后列出以前入库的家族；按它查询时注明件数�
   await addSlot(['end_stop', '开度限位']);
   expect(await labels()).toEqual([{ domain: 'demo-hinge', name: '合页（虚构示例）', families: [{ familyId: 'FAM-DEMO', title: expect.any(String), slots: ['开度限位'], reason: null }], job: null }]);
   expect((await call<Api['todo']>('GET', 'todo')).body.review).toContainEqual(expect.objectContaining({ key: 'label-demo-hinge-FAM-DEMO', reason: '还没有标注：开度限位' }));
-  // 客户环境不能补标，也要知道查不全
+  // 没有采集功能时不能补标，也要知道查不全
   for (const collection of [true, false]) {
     for (const path of ['slot', 'patents']) {
       expect((await call('GET', `${path}?${slot('end_stop')}&countries=US`, { collection })).body.unchecked).toBe(1);

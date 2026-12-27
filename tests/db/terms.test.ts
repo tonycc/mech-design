@@ -262,7 +262,7 @@ it('现有记录不合格，或正在抓取时，不保存', async () => {
   await refused('conical_pin_tip', null, '权利要求总数应为 5');
 });
 
-it('不在采集环境时没有这些接口', async () => {
+it('没有采集功能时没有这些接口', async () => {
   const customer = signedIn(buildApp({ db, resolveTerm: () => Promise.reject(new Error('不应调用')) }), db);
   expect((await customer.inject({ url: '/api/terms' })).statusCode).toBe(404);
   expect((await customer.inject({ method: 'PUT', url: '/api/terms/conical_pin_tip', payload: { into: null, sameScope: false } })).statusCode).toBe(404);

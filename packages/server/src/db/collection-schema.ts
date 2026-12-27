@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-// 产品方采集环境的表，不随产品发布，也不进客户数据库；迁移单独放在 migrations/collection
+// 采集、处理和发布用的表，只管理过程，知识以 records/ 为准；迁移单独放在 migrations/collection
 
 export const dataSources = pgTable(
   'data_sources',
@@ -214,8 +214,7 @@ export const reviewItems = pgTable(
 );
 
 /**
- * 每次“发布更新”一行，版本号从 1 起递增。版本由产品方发布时产生，发布人和改动清单也只供内部查看，
- * 所以不进客户数据库；知识包只带走版本号
+ * 每次“发布更新”一行，版本号从 1 起递增；发布人和改动清单只供内部查看
  */
 export const releases = pgTable('releases', {
   version: integer('version').primaryKey(),

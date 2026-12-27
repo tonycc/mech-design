@@ -1,4 +1,4 @@
-// 报告错误：任何人都能报，平台负责人处理。客户环境同样可用
+// 报告错误：任何人都能报，平台负责人处理
 
 import { recordHash, type ReportCreate, type ReportStatus, type ReportTarget } from '@mech-design/shared';
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
@@ -108,7 +108,7 @@ export const listReports = (db: Db) =>
     return rows.map(({ targetType, ...r }) => ({ ...r, targetId: (targetType === 'patent' && renamed.get(r.targetId)) || r.targetId }));
   });
 
-/** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除。collection 为 true 时另附待发布的更正，客户数据库没有这张表 */
+/** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除。collection 为 true 时另附待发布的更正 */
 export const listReportsToHandle = (db: Db, collection = false) =>
   snapshot(db, async (tx) => {
     const rows = await tx.select({ ...shown, targetType: errorReports.targetType, domainId: errorReports.domainId, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));

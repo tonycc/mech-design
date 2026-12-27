@@ -33,7 +33,7 @@ interface Contract<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false; error: Parameters<typeof describeError>[0] };
 }
 
-/** 启动时检查领域包的 9 项资产。raw/ 只在产品方编译时检查，这里不查 */
+/** 启动时检查领域包的 9 项资产。raw/ 在处理和发布时检查，这里不查 */
 export async function inspectDomain(dir: string, { solverTimeoutMs = SOLVER_TIMEOUT_MS } = {}): Promise<DomainReport> {
   const problems: DomainProblem[] = [];
   const report = (asset: DomainAsset, message: string) => problems.push({ asset, message });

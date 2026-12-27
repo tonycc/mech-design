@@ -140,7 +140,7 @@ export async function createManualKnowledge(
       await importLibrary(db, readLibrary(root));
     } catch (e) {
       console.error(e);
-      throw new UserError('记录已写入文件，但未能发布到门户。请排除报错后运行 pnpm records:import');
+      throw new UserError('记录已写入文件，但未能发布到门户。请排除门户日志里的报错后重新启动门户');
     }
     return { recordId, kind: input.kind, source };
   });

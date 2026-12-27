@@ -443,7 +443,7 @@ describe('停用设计知识', () => {
   });
 });
 
-it('客户环境能报告、回复和停用，没有更正；重新导入后都还在', async () => {
+it('没有采集功能时能报告、回复和停用，没有更正；重新导入后都还在', async () => {
   const customer = buildApp({ db, today: () => TODAY, correctKnowledge: () => Promise.reject(new Error('不应调用')) });
   try {
     expect((await call('engineer', 'POST', 'reports', { targetId: FAILURE, description: '示例' }, customer)).status).toBe(200);
@@ -451,14 +451,14 @@ it('客户环境能报告、回复和停用，没有更正；重新导入后都�
     expect(body.canCorrect).toBe(false);
     const { id } = body.reports[0];
     expect((await call('platform_lead', 'PUT', `reports/${id}/correction`, { statement: '新', conditions: '新', note: '示例', contentHash: 'x' }, customer)).status).toBe(404);
-    expect((await call('platform_lead', 'PUT', `reports/${id}`, { result: 'transferred', note: '已转给产品方' }, customer)).status).toBe(200);
+    expect((await call('platform_lead', 'PUT', `reports/${id}`, { result: 'transferred', note: '已转给维护人' }, customer)).status).toBe(200);
     expect((await call('rd_lead', 'PUT', `knowledge/${FAILURE}/state`, { enabled: false }, customer)).status).toBe(200);
     const kept = async () => [await db.select().from(schema.errorReports), await db.select().from(schema.domainOverrides)];
     const before = await kept();
     expect(before.map((rows) => rows.length)).toEqual([1, 1]);
     await importLibrary(db, readLibrary(copy.root));
     expect(await kept()).toEqual(before);
-    // 知识包里去掉这一条后再导入，停用记录仍在，也仍能恢复
+    // 知识库里去掉这一条后再导入，停用记录仍在，也仍能恢复
     copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; });
     await importLibrary(db, readLibrary(copy.root));
     expect(await kept()).toEqual(before);

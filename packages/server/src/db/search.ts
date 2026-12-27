@@ -49,7 +49,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
   checkCountries(countries);
   return snapshot(db, async (tx) => {
     const vocabularies = await tx.select().from(domainVocabularies).orderBy(domainVocabularies.domainId);
-    if (!vocabularies.length) throw new UserError('知识库还没有导入，请先运行 pnpm records:import');
+    if (!vocabularies.length) throw new UserError('知识库还没有导入，请重新启动门户');
     const expanded = words.map((w) => expand(w, vocabularies.flatMap((v) => v.structureTerms)));
 
     const symptoms = vocabularies.flatMap((v) => v.symptomTags);

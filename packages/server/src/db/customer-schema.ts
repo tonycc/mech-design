@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { type AnyPgColumn, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-// 客户自己的数据：导入知识包不读也不写这些表，也不加指向知识表的外键，知识包删掉某件专利后这里照样保留
+// 客户自己的数据：导入知识时不读也不写这些表，也不加指向知识表的外键，知识库删掉某件专利后这里照样保留
 
 const OVERRIDE_KINDS = ['knowledge_disabled'] as const;
 
@@ -139,3 +139,11 @@ export const domainOverrides = pgTable(
     filled('override_set_by_filled', t.setBy),
   ],
 );
+
+/** 新装系统的首次配置，只有一行。没有这一行的（开发环境、以前装的）不用配置 */
+export const setupState = pgTable('setup_state', {
+  id: integer('id').primaryKey().default(1),
+  /** 初始化码的校验值；建好第一个平台负责人账号后清空 */
+  codeHash: text('code_hash'),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+}, (t) => [check('setup_state_single', sql`${t.id} = 1`)]);

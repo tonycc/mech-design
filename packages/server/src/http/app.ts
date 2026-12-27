@@ -2,9 +2,9 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
-import fastify, { type FastifyRequest } from 'fastify';
+import fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
 import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
@@ -23,6 +23,7 @@ import {
 import { listStalePages } from '../db/wiki.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
 import { labelDomain, listReview, placeFamily, refetchPatent } from '../db/review.ts';
+import { checkSetupCode, createFirstLead, finishSetup, type SetupStep, setupStep } from '../db/setup.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
@@ -73,8 +74,8 @@ export interface Publisher {
   rebuild: () => Promise<{ pages: number }>;
 }
 
-/** 门户的接口，只监听本机地址。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 只在产品方的采集环境打开，客户数据库没有这些表。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, modelSecret, sessionCookie = 'mech_session', today = localToday }: {
+/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
@@ -90,11 +91,15 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   domainManager?: DomainManager;
   publisher?: Publisher;
   modelSecret?: string | undefined;
+  /** 新装的系统先在页面上完成首次配置 */
+  setup?: boolean;
+  /** 证书和私钥；有的话只用 https 访问 */
+  https?: { cert: Buffer; key: Buffer } | undefined;
   sessionCookie?: string;
   today?: () => string;
 }) {
-  const app = fastify({ routerOptions: { maxParamLength: 200 } });
-  const cookie = guard(app, db, sessionCookie);
+  const app: FastifyInstance = fastify({ routerOptions: { maxParamLength: 200 }, ...(https ? { https } : {}) });
+  const cookie = guard(app, db, sessionCookie, Boolean(https));
   const needs = (allow: Permission) => ({ config: { allow } });
   const [view, report, check, approve, manage] = [needs('view'), needs('report'), needs('check'), needs('approve'), needs('manage')];
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
@@ -113,7 +118,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     }
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
     console.error(describeError(error));
-    return reply.code(500).send({ message: `${request.method === 'GET' ? '读取' : '保存'}失败，请查看启动门户的窗口里的报错` });
+    return reply.code(500).send({ message: `${request.method === 'GET' ? '读取' : '保存'}失败，请查看门户的日志` });
   });
 
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ message: '没有找到' }));
@@ -128,6 +133,24 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     cookie.keep(reply, token);
     return user;
   });
+  // 登录前就要知道是先配置还是先登录；安装程序也用它判断门户有没有启动好
+  app.get('/api/setup', { config: { allow: 'public' } }, async (): Promise<Api['setup']> => ({ step: setup ? await setupStep(db) : 'done' }));
+  if (setup) {
+    // 初始化码有 80 位随机数，试不出来，所以不限次数，免得别人把正在安装的人挡在外面
+    app.post('/api/setup/code', { config: { allow: 'public' } }, async (r) => {
+      await checkSetupCode(db, parse(z.strictObject({ code: SetupCode }), r.body).code);
+      return {};
+    });
+    app.post('/api/setup/account', { config: { allow: 'public' } }, async (r, reply) => {
+      const { user, token } = await createFirstLead(db, parse(FirstAccount, r.body));
+      cookie.keep(reply, token);
+      return user;
+    });
+    app.put('/api/setup/finish', manage, async () => {
+      await finishSetup(db);
+      return {};
+    });
+  }
   app.get('/api/session', view, async (r) => r.session!.user);
   app.post('/api/logout', view, async (r, reply) => {
     await logOut(db, r.session!.token);
@@ -206,7 +229,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.get('/api/patents/expired', view, () => listExpired(db));
   app.get('/api/patents/:id', view, async (r) => found(await getPatent(db, id(r.params))));
   const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
-  /** 登记本公司查册：保存后立即生效，不进知识包 */
+  /** 登记本公司查册：保存后立即生效，不写进 records/ */
   app.post('/api/patents/:id/customer-checks/:country', check, async (r) => {
     const { docId, country } = checkKey(r.params);
     const saved = await createCustomerCheck(db, docId, country, parse(CustomerCheckCreate, r.body));
@@ -253,7 +276,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     app.get('/api/todo', manage, () => getTodo(db, today()));
     app.get('/api/jobs', manage, (r) => listJobs(db, parse(Kinds, r.query).kinds));
     app.get('/api/jobs/:id', manage, async (r) => found(await getJob(db, parse(RowId, id(r.params)))));
-    const mustRun = () => { if (!runsJobs) throw new UserError('这里不运行任务，请用 pnpm dev 启动门户，不加 --demo'); };
+    const mustRun = () => { if (!runsJobs) throw new UserError('这里不运行任务。开发环境请用 pnpm dev 启动门户，不加 --demo'); };
     app.post('/api/jobs/:id/retry', manage, async (r) => {
       mustRun();
       return found(await retryJob(db, parse(RowId, id(r.params))));
@@ -340,6 +363,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
 
 /** 接口地址与返回内容，供页面取类型 */
 export interface Api {
+  setup: { step: SetupStep };
   session: SessionUser;
   accounts: Awaited<ReturnType<typeof listAccounts>>;
   catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean; stale: string[] };

@@ -80,7 +80,7 @@ export async function placeNewFamily(
   const waiting = [...records].filter(([, r]) => isWaiting(r));
   onPlace?.();
   if (!waiting.length) return { title, reason: '没有可供标注的权利要求', claim: null };
-  const again = '家族还没有写入。排除问题后重试，不会重新抓取；也可以重新运行抓取命令，用 --slots 直接指明部位';
+  const again = '家族还没有写入。排除问题后重试，不会重新抓取';
   let problem = '';
   try {
     const { ask } = await modelAsk(db, split!, alive);

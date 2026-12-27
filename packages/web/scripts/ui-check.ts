@@ -11,7 +11,7 @@ const TOKENS: Record<string, string> = {
   '--color-bg-base': '#ffffff', '--color-bg-page': '#f9fafb', '--color-bg-subtle': '#f3f4f6',
   '--color-border': '#e5e7eb', '--color-border-strong': '#d1d5db',
   '--color-text-heading': '#111827', '--color-text-primary': '#374151', '--color-text-secondary': '#6b7280', '--color-text-muted': '#9ca3af',
-  '--color-primary': '#2563eb', '--color-primary-light': '#eff6ff',
+  '--color-primary': '#2563eb', '--color-primary-light': '#eff6ff', '--color-primary-dark': '#1d4ed8',
   '--color-success': '#10b981', '--color-success-light': '#ecfdf5', '--color-success-strong': '#047857',
   '--color-warning': '#f59e0b', '--color-warning-light': '#fffbeb', '--color-warning-strong': '#b45309',
   '--color-danger': '#ef4444', '--color-danger-light': '#fef2f2', '--color-danger-strong': '#dc2626',

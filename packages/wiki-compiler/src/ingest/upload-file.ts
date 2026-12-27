@@ -97,7 +97,7 @@ export async function uploadFile(
   }
 
   if (input.kind === 'patent') {
-    if (!runsJobs) throw new UserError('这里不运行任务，请用 pnpm dev 启动门户，不加 --demo');
+    if (!runsJobs) throw new UserError('这里不运行任务。开发环境请用 pnpm dev 启动门户，不加 --demo');
     const publication = cleanNumber(input.publication ?? '');
     if (!publication) throw new UserError(`“${input.publication}”不像公开号。请填写带国家代码的公开号，如 US1234567B2`);
     const excluded = notMember(publication);
@@ -236,7 +236,7 @@ export async function uploadFile(
       await importLibrary(db, readLibrary(root));
     } catch (e) {
       console.error(e);
-      throw new UserError('文件与出处已保存，但未能发布到门户。请排除报错后运行 pnpm records:import');
+      throw new UserError('文件与出处已保存，但未能发布到门户。请排除门户日志里的报错后重新启动门户');
     }
     return { upload, jobId: upload.jobId };
   }, WAIT_MS);

@@ -37,7 +37,7 @@ const webRoot = mkdtempSync(join(tmpdir(), 'mech-web-'));
 const refuse = () => Promise.reject(new Error('不应调用'));
 /** 打开全部可选功能，免得漏掉路由 */
 const fullApp = (on: Db) => buildApp({
-  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, publisher: { approve: refuse, publish: refuse, withdraw: refuse, rebuild: refuse }, modelSecret: undefined,
+  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { approve: refuse, publish: refuse, withdraw: refuse, rebuild: refuse }, modelSecret: undefined,
 });
 
 beforeAll(async () => {
@@ -90,6 +90,10 @@ const LEAD: Role[] = ['platform_lead'];
 /** 每条接口归谁用，与程序里的声明分开写，两边要对得上 */
 const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'POST /api/login': 'public',
+  'GET /api/setup': 'public',
+  'POST /api/setup/code': 'public',
+  'POST /api/setup/account': 'public',
+  'PUT /api/setup/finish': ['platform_lead'],
   'GET /api/session': ALL, 'POST /api/logout': ALL, 'PUT /api/session/password': ALL,
   'GET /api/catalog': ALL, 'GET /api/knowledge': ALL, 'GET /api/slot': ALL, 'GET /api/structures/:id': ALL, 'GET /api/patents': ALL, 'GET /api/patents/expired': ALL,
   'GET /api/patents/:id': ALL, 'GET /api/families/:id': ALL, 'GET /api/status': ALL, 'GET /api/search': ALL, 'GET /api/failures': ALL,
@@ -117,13 +121,14 @@ describe('每条路由的权限', () => {
     const [method, url] = route.split(' ') as [Method, string];
     return app.inject({ method, url: url.replace(/:\w+/g, '0'), headers: { cookie }, ...(method === 'GET' ? {} : { payload: {} }) });
   };
-  it('已注册的接口与上表一致，没有登录的除登录外一律 401', async () => {
+  it('已注册的接口与上表一致，没有登录的除登录和首次配置外一律 401', async () => {
     await app.ready();
     const routes = [...new Set(app.routes.map((r) => `${r.method} ${r.url}`))].filter((r) => !r.startsWith('HEAD '));
     expect(routes.filter((r) => !r.endsWith(' /*')).sort()).toEqual(Object.keys(EXPECTED).sort());
     for (const { method, url } of app.routes.filter((r) => r.url.startsWith('/api/') || r.url === '/mcp')) {
       const { statusCode } = await app.inject({ method: method as Method, url: url.replace(/:\w+/g, '0'), ...(method === 'GET' || method === 'HEAD' ? {} : { payload: {} }) });
-      expect([method, url, statusCode]).toEqual([method, url, url === '/api/login' ? 400 : 401]);
+      const open = EXPECTED[`${method === 'HEAD' ? 'GET' : method} ${url}`] === 'public';
+      expect([method, url, statusCode]).toEqual([method, url, !open ? 401 : method === 'GET' || method === 'HEAD' ? 200 : 400]);
     }
   });
   it.each(ROLES)('%s 只能用自己角色的接口，其余 403', async (role) => {
@@ -152,7 +157,7 @@ describe('每条路由的权限', () => {
     bad.get('/api/forgotten', async () => ({}));
     await expect(bad.ready()).rejects.toThrow('路由没有声明权限：GET /api/forgotten');
   });
-  it('客户环境没有采集的接口，但能管理账号', async () => {
+  it('没有采集功能时没有采集的接口，但能管理账号', async () => {
     const customer = buildApp({ db });
     const lead = browser(customer);
     await lead.logIn('platform-lead', PASSWORD.platform_lead);

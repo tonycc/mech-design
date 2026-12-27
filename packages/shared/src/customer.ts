@@ -3,7 +3,7 @@ import { STATUS_LIGHTS } from './patent.ts';
 
 const filled = (what: string) => z.string(`请填写${what}`).trim().min(1, `请填写${what}`).max(200, `${what}最多 200 个字`);
 
-/** 客户自行查册的结论，按“专利 × 国家”一条；只对本客户生效，不进知识包 */
+/** 客户自行查册的结论，按“专利 × 国家”一条；保存后立即生效，不写进 records/ */
 export const CustomerCheckInput = z.strictObject({
   statusLight: z.enum(STATUS_LIGHTS, '请选择查册结论'),
   registerName: filled('登记簿'),

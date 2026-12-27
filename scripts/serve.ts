@@ -1,0 +1,35 @@
+// 安装后的门户：建表、导入 records/、打开页面和接口。后台任务另由 jobs.ts 运行。出错就退出，由 Docker 重新启动
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { connect, migrateAll } from '@mech-design/server';
+import { importAtStart } from './import-at-start.ts';
+import { useProxy } from './outbound.ts';
+import { portalApp } from './portal-app.ts';
+
+const root = process.env.LIBRARY_ROOT;
+if (!root) throw new Error('没有设置 LIBRARY_ROOT，即知识文件所在的目录');
+const webRoot = fileURLToPath(new URL('../packages/web/dist', import.meta.url));
+if (!existsSync(join(webRoot, 'index.html'))) throw new Error('没有页面文件，请先运行 pnpm --filter @mech-design/web build');
+const certs = process.env.TLS_DIR;
+const https = certs && existsSync(join(certs, 'fullchain.pem')) ? { cert: readFileSync(join(certs, 'fullchain.pem')), key: readFileSync(join(certs, 'privkey.pem')) } : undefined;
+
+useProxy();
+mkdirSync(root, { recursive: true });
+const { db, close } = connect();
+await migrateAll(db, { collection: true });
+if (!(await importAtStart(db, root))) {
+  await close();
+  process.exit(1);
+}
+const app = portalApp({ db, root, runsJobs: true, setup: true, webRoot, https });
+await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? 8080) });
+console.log('门户已启动');
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    // 第三方工具可能一直连着，不等它们
+    setTimeout(() => process.exit(), 5_000).unref();
+    void app.close().then(close).finally(() => process.exit());
+  });
+}

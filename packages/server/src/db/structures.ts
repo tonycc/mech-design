@@ -98,7 +98,7 @@ export async function findBySymptom(db: Db, { symptom, countries, on }: SymptomQ
   return snapshot(db, async (tx) => {
     const vocabularies = await tx.select().from(domainVocabularies);
     // 升级后还没重新导入时，这一列全是空的
-    if (!vocabularies.some((v) => v.symptomTags.length)) throw new UserError('库里还没有故障现象，请先运行 pnpm records:import');
+    if (!vocabularies.some((v) => v.symptomTags.length)) throw new UserError('还没有登记故障现象，查不了');
     const owner = vocabularies.find((v) => v.symptomTags.some((t) => t.id === symptom));
     const tag = owner?.symptomTags.find((t) => t.id === symptom);
     if (!owner || !tag) throw new UserError(`故障现象 ${symptom} 没有登记`);

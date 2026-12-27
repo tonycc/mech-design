@@ -1,0 +1,32 @@
+#!/bin/sh
+# 管理装在这台服务器上的机械设计管理平台
+set -eu
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+cd "$(dirname "$self")"
+[ -r .env ] || { echo "读不到 $(pwd)/.env，请用安装时的账号或 sudo 运行" >&2; exit 1; }
+compose() { docker compose --env-file .env -f compose.yaml "$@"; }
+case ${1:-} in
+  status) compose ps ;;
+  logs) shift; compose logs --tail 200 "$@" ;;
+  start) compose up -d --wait ;;
+  stop) compose stop ;;
+  restart) compose restart portal jobs ;;
+  setup-code) compose exec -T portal node scripts/setup-code.ts ;;
+  reset-password)
+    [ $# -eq 2 ] || { echo "用法：mech-design reset-password <账号>" >&2; exit 1; }
+    compose exec -T portal node scripts/reset-password.ts "$2" ;;
+  *)
+    cat <<'HELP'
+用法：mech-design <命令>
+  status                    查看运行情况
+  logs [portal|jobs|db]     查看日志，加 -f 持续显示
+  start | stop | restart    启动、停止、重新启动
+  setup-code                重新生成初始化码
+  reset-password <账号>     忘记密码时换成随机密码
+HELP
+    [ $# -eq 0 ] || exit 1 ;;
+esac

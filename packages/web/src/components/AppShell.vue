@@ -22,7 +22,7 @@ const parent = computed(() => (props.denied ? undefined : route.meta.back ?? (ro
 /** 直接打开链接时没有上一页，回到上级 */
 const back = () => (window.history.state?.back ? router.back() : router.push(parent.value ?? '/kb'));
 
-/** 采集环境的管理页面 */
+/** 采集、处理和维护的管理页面 */
 const collects = computed(() => Boolean(catalog.value?.collection) && can('manage'));
 const groups = computed(() => [
   ...(collects.value ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),

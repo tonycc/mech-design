@@ -17,7 +17,7 @@ export async function importPatentList(
   { db, root, runsJobs }: { db: Db; root: string; runsJobs: boolean },
   input: PatentListImport,
 ): Promise<{ jobs: ImportedPatentJob[]; query: string }> {
-  if (!runsJobs) throw new UserError('这里不运行任务，请用 pnpm dev 启动门户，不加 --demo');
+  if (!runsJobs) throw new UserError('这里不运行任务。开发环境请用 pnpm dev 启动门户，不加 --demo');
   const { numbers, invalid } = parsePatentList(input.numbers);
   if (invalid.length) {
     const sample = invalid.slice(0, 8).join('、');
