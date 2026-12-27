@@ -1,7 +1,7 @@
-// mech-design backup 和升级前用：立即备份一次，显示名称。--check 只看能不能备份，以及这一版程序能不能用现有的数据库；--list 列出已有的
+// mech-design backup 和升级前用：立即备份一次，显示名称。--check 只看能不能备份，以及这一版程序能不能用现有的数据库；--claim 以后由这套环境用这个备份位置；--list 列出已有的
 import { accessSync, constants } from 'node:fs';
 import { appliedMigrations, connect, describeError, isNewer, UserError } from '@mech-design/server';
-import { listBackups, readManifest, takeBackup } from '@mech-design/wiki-compiler';
+import { claimPlace, databaseName, listBackups, needRestoreSpace, readManifest, takeBackup } from '@mech-design/wiki-compiler';
 import { backupPlace } from './backup-place.ts';
 
 const [option] = process.argv.slice(2);
@@ -12,8 +12,11 @@ const { db, close } = connect();
 try {
   if (option === '--list') {
     for (const name of listBackups(place.dir)) console.log(`${name}  ${readManifest(place.dir, name).version}`);
+  } else if (option === '--claim') {
+    await claimPlace(place);
   } else if (option === '--check') {
     if (isNewer(await appliedMigrations(db))) throw new UserError('现有的数据来自更新的版本，不能换成这一版');
+    await needRestoreSpace(db, databaseName(place.databaseUrl), root);
     listBackups(place.dir);
     try {
       accessSync(place.dir, constants.W_OK);

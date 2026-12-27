@@ -17,7 +17,11 @@ compose() (
 )
 saved() { sed -n "s/^$1='\(.*\)'\$/\1/p" .env; }
 # 升级或恢复做到一半时启动，新写入的内容会在退回或恢复时丢失
-finished() { [ ! -e .upgrade/backup ] && [ ! -e .restoring ] || fail '上次升级或恢复没有做完，请再运行一次当时的安装命令'; }
+boot() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || /usr/sbin/sysctl -n kern.bootsessionuuid; }
+finished() {
+  if [ -r .upgrade.pid ] && [ "$(sed 1d .upgrade.pid)" = "$(boot)" ] && kill -0 "$(sed -n 1p .upgrade.pid)" 2>/dev/null; then fail "正在升级，进度见 $(pwd)/upgrade.log"; fi
+  [ ! -e .upgrade/backup ] && [ ! -e .restoring ] || fail '上次升级或恢复没有做完，请再运行一次当时的安装命令'
+}
 # prepare_backup <目录>：外层只有管理员能进，里面一层归容器所用的账号，供它写入
 prepare_backup() {
   outer=$1/$(saved PROJECT)
@@ -58,7 +62,9 @@ case ${1:-} in
       mv .env.part .env
       echo "以前的备份还在 ${old}，不会自动移过来"
     fi
-    compose up -d --wait
+    # 网络存储重新连上以后，要重新建立容器才看得到
+    compose up -d --wait --force-recreate jobs
+    compose exec -T jobs node scripts/backup.ts --claim
     exec "./$(basename "$self")" backup ;;
   prepare-backup) prepare_backup "$(saved BACKUP_DIR)" ;;
   upgrade)

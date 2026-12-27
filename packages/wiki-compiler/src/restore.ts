@@ -1,11 +1,11 @@
 // 从备份恢复数据库、知识文件和原件。先核对备份是完整的，再改动；升级没有成功要退回时也用它
 import { createReadStream, existsSync } from 'node:fs';
-import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { collectionSchema, connect, type Db, isNewer, schema, UserError } from '@mech-design/server';
 import { isNotNull, sql } from 'drizzle-orm';
-import { type BackupFile, DUMP, hashFile, listBackups, listFiles, type Manifest, poolPath, readManifest, runPg } from './backup.ts';
+import { type BackupFile, claimPlace, databaseName, DUMP, hashFile, listBackups, listFiles, type Manifest, needRestoreSpace, poolPath, readManifest, runPg } from './backup.ts';
 import { checkLibrary } from './check.ts';
 import { knowledgeHash } from './content-hash.ts';
 import { readLibrary } from './library.ts';
@@ -26,14 +26,15 @@ export async function checkBackup(dir: string, name: string): Promise<Manifest> 
 }
 
 /** 先恢复到另一个库，成功后再换上，中途出错时原来的库不变 */
-async function restoreDatabase(url: string, dump: string): Promise<void> {
-  const target = decodeURIComponent(new URL(url).pathname.slice(1));
+async function restoreDatabase(url: string, dump: string, root: string): Promise<void> {
+  const target = databaseName(url);
   const at = (name: string) => Object.assign(new URL(url), { pathname: `/${encodeURIComponent(name)}` }).href;
   const temporary = `${target}_restoring`;
   const [a, b] = [sql.identifier(temporary), sql.identifier(target)];
   const { db, close } = connect(at('postgres'));
   try {
     await db.execute(sql`drop database if exists ${a} with (force)`);
+    await needRestoreSpace(db, target, root);
     await db.execute(sql`create database ${a} template template0`);
     const { child, finished } = runPg('pg_restore', ['--exit-on-error', '--no-owner', '--dbname', temporary], at(temporary));
     child.stdout.resume();
@@ -47,11 +48,26 @@ async function restoreDatabase(url: string, dump: string): Promise<void> {
   }
 }
 
-/** 让目录里的文件与备份时完全相同，多出来的删掉；多出来的原件保留 */
+/** 多出来的文件移到这里，供人查看；不进 Git，也不当作知识读取 */
+const EXTRA = 'private/before-restore';
+
+/** 空目录会被当成缺了记录 */
+async function removeEmpty(path: string, top = true): Promise<void> {
+  for (const e of await readdir(path, { withFileTypes: true })) if (e.isDirectory()) await removeEmpty(join(path, e.name), false);
+  if (!top && !(await readdir(path)).length) await rmdir(path);
+}
+
+/** 让目录里的文件与备份时完全相同，多出来的移走 */
 async function restoreFiles(dir: string, files: BackupFile[], prefix: string, root: string): Promise<void> {
   const wanted = files.filter((f) => f.path.startsWith(prefix)).map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
   const kept = new Set(wanted.map((f) => f.path));
-  for (const path of listFiles(root)) if (!kept.has(path) && !path.split('/').includes('raw')) await rm(join(root, path), { force: true });
+  for (const path of listFiles(root)) {
+    if (kept.has(path) || path.startsWith('private/')) continue;
+    const extra = join(root, EXTRA, path);
+    await mkdir(dirname(extra), { recursive: true });
+    await rename(join(root, path), extra);
+  }
+  if (existsSync(root)) await removeEmpty(root);
   for (const { path, sha256 } of wanted) {
     const target = join(root, path);
     if (existsSync(target) && (await hashFile(target)).sha256 === sha256) continue;
@@ -90,11 +106,16 @@ async function verify(db: Db, root: string): Promise<RestoreResult> {
 }
 
 /** 须先停下门户和后台任务。可以重复运行 */
-export async function restoreBackup({ dir, name, root, certs, databaseUrl }: { dir: string; name: string; root: string; certs?: string | undefined; databaseUrl: string }): Promise<RestoreResult> {
+export async function restoreBackup({ dir, name, root, certs, databaseUrl, owner }: { dir: string; owner: string; name: string; root: string; certs?: string | undefined; databaseUrl: string }): Promise<RestoreResult> {
   const { files } = await checkBackup(dir, name);
-  await restoreDatabase(databaseUrl, join(dir, name, DUMP));
+  await restoreDatabase(databaseUrl, join(dir, name, DUMP), root);
   await restoreFiles(dir, files, 'library/', root);
-  if (certs) await restoreFiles(dir, files, 'certs/', certs);
+  if (certs) {
+    for (const f of listFiles(certs)) await rm(join(certs, f), { force: true });
+    await restoreFiles(dir, files, 'certs/', certs);
+  }
+  // 以后由这套环境往这里备份
+  await claimPlace({ dir, owner });
   const { db, close } = connect(databaseUrl);
   try {
     return await verify(db, root);

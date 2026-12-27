@@ -33,10 +33,10 @@ async function runJobs(root: string) {
         if (signal.aborted) break;
         if (Date.now() < nextAt[kind]) continue;
         const ok = await runBackground(options, kind);
-        // 备份要读全部原件，没有成功的隔一小时再来
-        if (!ok && kind === 'backup') nextAt[kind] = Date.now() + 3_600_000;
+        // 备份要读全部原件，清理要读全部清单，都隔一小时再来
+        if (kind === 'backup') nextAt[kind] = Date.now() + 3_600_000;
         // 自动重试和重新提炼要读全部记录，出错的也不会马上恢复，都不必太频繁
-        else if (!ok || kind === 'retry' || kind === 'knowledge') nextAt[kind] = Date.now() + 60_000;
+        else if (!ok || kind === 'retry' || kind === 'knowledge' || kind === 'backup_disk') nextAt[kind] = Date.now() + 60_000;
       }
       if (!signal.aborted) ran = Boolean(await runNext(options));
       last = '';

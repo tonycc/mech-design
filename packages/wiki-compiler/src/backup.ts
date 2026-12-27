@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { copyFile, mkdir, open, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, open, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -18,6 +18,8 @@ export interface BackupPlace {
   certs?: string | undefined;
   databaseUrl: string;
   keepDays: number;
+  /** 这套环境的标识。从备份恢复出另一套时，两套不能往同一处备份 */
+  owner: string;
   /** 恢复时要沿用的设置，含主密钥 */
   settings: Record<string, string>;
   /** 程序版本 */
@@ -88,9 +90,21 @@ const sync = async (path: string) => {
   await file.sync().finally(() => file.close());
 };
 
+class NoSpace extends UserError {
+  constructor() { super('备份位置的硬盘满了，没有备份成功。请清理硬盘，或在服务器上运行 mech-design backup-dir <目录> 换一个备份位置'); }
+}
+const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 async function needSpace(dir: string, bytes: number): Promise<void> {
   const { bavail, bsize } = await statfs(dir);
-  if (bavail * bsize < bytes + SPARE) throw new UserError('备份位置的硬盘快满了，没有备份。请清理硬盘，或换一个备份位置');
+  if (bavail * bsize < bytes + SPARE) throw new NoSpace();
+}
+const databaseSize = async (db: Db) => Number((await db.execute<{ bytes: string }>(sql`select pg_database_size(current_database()) as bytes`)).rows[0]!.bytes);
+/** 恢复时先建一个新库再换上，数据所在的硬盘要放得下两份。升级前也先看，免得退不回来。name 为现在的库，可以没有 */
+export async function needRestoreSpace(db: Db, name: string, root: string): Promise<void> {
+  const { rows: [now] } = await db.execute<{ bytes: string }>(sql`select pg_database_size(datname) as bytes from pg_database where datname = ${name}`);
+  const [bytes, { bavail, bsize }] = [Number(now?.bytes ?? 0), await statfs(root)];
+  const lacking = bytes * 1.2 + SPARE - bavail * bsize;
+  if (lacking > 0) throw new UserError(`数据所在的硬盘空间不够，退回或恢复时放不下数据库，还差 ${gb(lacking)} GB`);
 }
 
 /** 存入共用的文件。已有的重新核对，坏了的换掉。清单以复制后的内容为准；复制时又变了的再来一次 */
@@ -103,6 +117,8 @@ async function store(dir: string, source: string, path: string): Promise<BackupF
     await mkdir(dirname(target), { recursive: true });
     const part = `${target}.part`;
     await copyFile(source, part);
+    // 原文件只读时，副本也只读，写不进去
+    await chmod(part, 0o600);
     await sync(part);
     if ((await hashFile(part)).sha256 === found.sha256) {
       await rename(part, target);
@@ -113,12 +129,13 @@ async function store(dir: string, source: string, path: string): Promise<BackupF
   throw new UserError(`${path} 复制后内容不一致，没有备份成功。请检查备份位置的硬盘`);
 }
 
+export const databaseName = (url: string): string => decodeURIComponent(new URL(url).pathname.slice(1));
 /** 运行 pg_dump 或 pg_restore；连接信息只从环境变量传入，不出现在进程列表里 */
 export function runPg(program: 'pg_dump' | 'pg_restore', args: string[], url: string) {
-  const { hostname, port, username, password, pathname } = new URL(url);
+  const { hostname, port, username, password } = new URL(url);
   const child = spawn(program, args, {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, PGHOST: decodeURIComponent(hostname), PGPORT: port || '5432', PGUSER: decodeURIComponent(username), PGPASSWORD: decodeURIComponent(password), PGDATABASE: decodeURIComponent(pathname.slice(1)) },
+    env: { PATH: process.env.PATH, PGHOST: decodeURIComponent(hostname), PGPORT: port || '5432', PGUSER: decodeURIComponent(username), PGPASSWORD: decodeURIComponent(password), PGDATABASE: databaseName(url) },
   });
   let problem = '';
   child.stderr.on('data', (d: Buffer) => { problem = (problem + d.toString()).slice(-2000); });
@@ -149,57 +166,84 @@ export async function takeBackup({ db, root, place }: Place, waitMs = 0): Promis
   const { dir } = place;
   try {
     return await holdLock(db, 'backup', async (alive) => {
-      listBackups(dir);
-      // 上次没有做完的
-      for (const n of await readdir(dir)) if (n.endsWith('.part')) await rm(join(dir, n), { recursive: true, force: true });
-      const name = nameOf(new Date());
-      const part = join(dir, `${name}.part`);
-      await mkdir(part, { mode: 0o700 });
-      const { rows: [size] } = await db.execute<{ bytes: string }>(sql`select pg_database_size(current_database()) as bytes`);
-      await needSpace(dir, Number(size!.bytes));
-      const files: BackupFile[] = [];
-      const add = async (base: string, prefix: string, wanted: (path: string) => boolean = () => true) => {
-        for (const file of listFiles(base)) {
-          const path = `${prefix}/${file}`;
-          if (wanted(path)) files.push(await store(dir, join(base, file), path));
-        }
-      };
-      // 数据库和知识文件须是同一时刻的，占着抓取锁一起取。没有做完的改动也照样备份，恢复后启动时会还原
-      const taken = await untilFree(waitMs, () => holdLock(db, 'fetch', async (held) => {
-        const migrations = await appliedMigrations(db);
-        const database = await dump(place.databaseUrl, join(part, DUMP));
-        await add(root, 'library', (p) => !RAW.test(p));
-        held();
-        return { migrations, database };
-      }));
-      // 原件只增不改，放开锁以后再取，数据库里登记过的都已经在了
-      for (const file of listFiles(root)) {
-        const path = `library/${file}`;
-        if (!RAW.test(path)) continue;
-        try {
-          files.push(await store(dir, join(root, file), path));
-        } catch (e) {
-          // 上传没有成功而删掉的
-          if (code(e) !== 'ENOENT' || existsSync(join(root, file))) throw e;
-        }
-      }
-      if (place.certs) await add(place.certs, 'certs');
-      const settings = Object.entries(place.settings).map(([k, v]) => `${k}='${v}'\n`).join('');
-      await writeFile(join(part, 'settings.env'), settings, { mode: 0o600 });
-      const manifest: Manifest = { format: 1, version: place.version, ...taken, files };
-      await writeFile(join(part, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
-      for (const f of ['settings.env', 'manifest.json']) await sync(join(part, f));
-      alive();
-      await rename(part, join(dir, name));
-      await prune(dir, place.keepDays);
+      await checkOwner(place);
+      const run = () => copyAll({ db, root, place }, alive, waitMs);
+      const name = await run().catch(async (e: unknown) => {
+        if (!(e instanceof NoSpace) && code(e) !== 'ENOSPC') throw e;
+        // 腾出超过保留天数的和没有用到的，再试一次
+        await prune(dir, place.keepDays);
+        return run();
+      });
+      // 备份已经做好，旧的没有清理掉不算失败，由 backupIfDue 列入待办
+      await prune(dir, place.keepDays).catch((e: Error) => console.error(e.message));
       return name;
     });
   } catch (e) {
-    if (e instanceof UserError || !code(e)) throw e;
-    if (code(e) === 'ENOSPC') throw new UserError('备份位置的硬盘满了，没有备份成功。请清理硬盘，或换一个备份位置');
-    if (['EACCES', 'EPERM', 'EROFS'].includes(code(e)!)) throw new UserError(`没有备份成功：${(e as NodeJS.ErrnoException).path ?? '备份位置'} 不能读写。请在服务器上运行 mech-design backup-dir 重新设置备份位置`);
-    throw new UserError(`没有备份成功：${(e as Error).message}`);
+    throw explain(e);
   }
+}
+
+/** 文件读写出错时写明原因和下一步 */
+function explain(e: unknown): unknown {
+  if (e instanceof UserError || !code(e)) return e;
+  if (code(e) === 'ENOSPC') return new NoSpace();
+  if (['EACCES', 'EPERM', 'EROFS'].includes(code(e)!)) return new UserError(`${(e as NodeJS.ErrnoException).path ?? '备份位置'} 不能读写。备份位置是网络存储的，请确认已经连上，再在服务器上运行 mech-design backup-dir`);
+  return new UserError(`没有备份成功：${(e as Error).message}`);
+}
+
+/** 备份位置归哪套环境用。没有写明的归第一个来备份的 */
+async function checkOwner({ dir, owner }: BackupPlace): Promise<void> {
+  listBackups(dir);
+  const path = join(dir, 'owner');
+  if (!existsSync(path)) await writeFile(path, owner, { mode: 0o600 });
+  else if (readFileSync(path, 'utf8') !== owner) throw new UserError('这个备份位置正由另一套环境使用，没有备份。请在服务器上运行 mech-design backup-dir <目录> 换一个；确认另一套已经停用的，不写目录就接着用这里');
+}
+export const claimPlace = ({ dir, owner }: Pick<BackupPlace, 'dir' | 'owner'>): Promise<void> => writeFile(join(dir, 'owner'), owner, { mode: 0o600 });
+
+async function copyAll({ db, root, place }: Place, alive: () => void, waitMs: number): Promise<string> {
+  const { dir } = place;
+  // 上次没有做完的
+  for (const n of await readdir(dir)) if (n.endsWith('.part')) await rm(join(dir, n), { recursive: true, force: true });
+  const name = nameOf(new Date());
+  const part = join(dir, `${name}.part`);
+  await mkdir(part, { mode: 0o700 });
+  await needSpace(dir, await databaseSize(db));
+  const files: BackupFile[] = [];
+  const add = async (base: string, prefix: string, wanted: (path: string) => boolean = () => true) => {
+    for (const file of listFiles(base)) {
+      const path = `${prefix}/${file}`;
+      if (wanted(path)) files.push(await store(dir, join(base, file), path));
+    }
+  };
+  // 数据库和知识文件须是同一时刻的，占着抓取锁一起取。没有做完的改动也照样备份，恢复后启动时会还原
+  const taken = await untilFree(waitMs, () => holdLock(db, 'fetch', async (held) => {
+    const migrations = await appliedMigrations(db);
+    const database = await dump(place.databaseUrl, join(part, DUMP));
+    await add(root, 'library', (p) => !RAW.test(p));
+    held();
+    return { migrations, database };
+  }));
+  // 原件只增不改，放开锁以后再取，数据库里登记过的都已经在了
+  for (const file of listFiles(root)) {
+    const path = `library/${file}`;
+    if (!RAW.test(path)) continue;
+    try {
+      files.push(await store(dir, join(root, file), path));
+    } catch (e) {
+      // 上传没有成功而删掉的
+      if (code(e) !== 'ENOENT' || existsSync(join(root, file))) throw e;
+    }
+  }
+  if (place.certs) await add(place.certs, 'certs');
+  const settings = Object.entries(place.settings).map(([k, v]) => `${k}='${v}'\n`).join('');
+  await writeFile(join(part, 'settings.env'), settings, { mode: 0o600 });
+  const manifest: Manifest = { format: 1, version: place.version, ...taken, files };
+  await writeFile(join(part, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
+  for (const f of ['settings.env', 'manifest.json']) await sync(join(part, f));
+  alive();
+  await checkOwner(place);
+  await rename(part, join(dir, name));
+  return name;
 }
 
 async function untilFree<T>(waitMs: number, run: () => Promise<T>): Promise<T> {
@@ -216,23 +260,34 @@ async function untilFree<T>(waitMs: number, run: () => Promise<T>): Promise<T> {
 
 const dateOf = (name: string) => new Date(+name.slice(0, 4), +name.slice(4, 6) - 1, +name.slice(6, 8), +name.slice(9, 11), +name.slice(11, 13), +name.slice(13, 15));
 
-/** 删掉超过保留天数的备份，再删没有哪次备份用到的文件。最近一次始终保留；有清单读不出来时一个文件也不删 */
+/** 删掉超过保留天数的备份，再删没有哪次备份用到的文件。最近一次始终保留；有清单读不出来时，共用的文件一个也不删 */
 async function prune(dir: string, keepDays: number): Promise<void> {
-  const names = listBackups(dir);
   const oldest = Date.now() - keepDays * 86_400_000;
-  const expired = names.slice(0, -1).filter((n) => dateOf(n).getTime() < oldest);
-  if (!expired.length) return;
-  const used = new Set(names.filter((n) => !expired.includes(n)).flatMap((n) => readManifest(dir, n).files.map((f) => f.sha256)));
-  for (const n of expired) await rm(join(dir, n), { recursive: true, force: true });
-  for (const file of listFiles(join(dir, 'files'))) if (!used.has(file.slice(3))) await rm(join(dir, 'files', file), { force: true });
+  for (const n of listBackups(dir).slice(0, -1)) if (dateOf(n).getTime() < oldest) await rm(join(dir, n), { recursive: true, force: true });
+  const used = new Set<string>();
+  for (const n of listBackups(dir)) {
+    try {
+      for (const f of readManifest(dir, n).files) used.add(f.sha256);
+    } catch (e) {
+      throw new UserError(`${(e as Error).message}，没有清理旧备份用过的文件。这次备份已经不能用，请删除备份位置里的 ${n} 目录`);
+    }
+  }
+  const pool = join(dir, 'files');
+  if (!existsSync(pool)) return;
+  for (const sub of await readdir(pool)) for (const file of await readdir(join(pool, sub))) if (!used.has(file)) await rm(join(pool, sub, file), { force: true });
 }
 
-/** 最近一个凌晨 2 点以后还没有备份过，就备份一次；停机期间错过的，恢复后补上 */
-export async function backupIfDue(options: Place & { now?: Date }): Promise<string | null> {
-  const now = options.now ?? new Date();
+/** 最近一个凌晨 2 点以后还没有备份过，就备份一次；停机期间错过的，恢复后补上。备份过的只清理旧的，清理不了时抛错 */
+export async function backupIfDue({ now = new Date(), ...options }: Place & { now?: Date }): Promise<string | null> {
+  const { db, place } = options;
   const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() < HOUR ? 1 : 0), HOUR);
-  const last = listBackups(options.place.dir).at(-1);
-  return last && dateOf(last) >= due ? null : takeBackup(options);
+  const last = listBackups(place.dir).at(-1);
+  if (!last || dateOf(last) < due) return takeBackup(options);
+  await holdLock(db, 'backup', async () => {
+    await checkOwner(place);
+    await prune(place.dir, place.keepDays);
+  }).catch((e: unknown) => { throw explain(e); });
+  return null;
 }
 
 /** 备份和数据在同一块硬盘时抛错，列入待办 */

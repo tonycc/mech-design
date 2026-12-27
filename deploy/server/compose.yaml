@@ -73,6 +73,8 @@ services:
       - type: bind
         source: ${BACKUP_DIR}/${PROJECT}/store
         target: /backup
+        # 开机时网络存储没有连上，也要让后台任务运行：Docker 会另建一个目录，容器所用的账号写不进去，备份失败并列入待办
+        bind: {create_host_path: true}
     stop_grace_period: 1m
     depends_on:
       portal: {condition: service_healthy}

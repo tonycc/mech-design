@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BusyError, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, holdLock, isNewer, migrateAll, schema } from '@mech-design/server';
-import { type BackupPlace, backupIfDue, checkBackup, hashFile, importRecords, listBackups, listFiles, poolPath, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
+import { type BackupPlace, backupIfDue, checkBackup, checkLibrary, hashFile, importRecords, listBackups, listFiles, poolPath, readLibrary, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 
 // 本机没有装 pg_dump 时跳过；CI 里必须有
@@ -24,12 +24,12 @@ let home: string;
 let place: BackupPlace;
 const reopen = () => { ({ db, close } = connect(url)); };
 const text = (file: string) => readFileSync(copy.path(file), 'utf8');
-const files = () => listFiles(copy.root).map((f) => `${f} ${text(f)}`);
+const files = () => listFiles(copy.root).filter((f) => !f.startsWith('private/')).map((f) => `${f} ${text(f)}`);
 const take = (more: Partial<BackupPlace> = {}) => takeBackup({ db, root: copy.root, place: { ...place, ...more } });
 const restore = async (at: string) => {
   await close();
   try {
-    return await restoreBackup({ dir: place.dir, name: at, root: copy.root, certs: place.certs, databaseUrl: url });
+    return await restoreBackup({ dir: place.dir, name: at, root: copy.root, certs: place.certs, databaseUrl: url, owner: place.owner });
   } finally {
     reopen();
   }
@@ -48,7 +48,7 @@ beforeEach(async () => {
   home = mkdtempSync(join(tmpdir(), 'mech-backup-'));
   for (const d of ['store', 'certs']) mkdirSync(join(home, d));
   writeFileSync(join(home, 'certs/privkey.pem'), 'key');
-  place = { dir: join(home, 'store'), certs: join(home, 'certs'), databaseUrl: url, keepDays: 30, settings: { MODEL_KEY_SECRET: 'secret' }, version: 'v9.9.9' };
+  place = { dir: join(home, 'store'), certs: join(home, 'certs'), databaseUrl: url, keepDays: 30, owner: 'this', settings: { MODEL_KEY_SECRET: 'secret' }, version: 'v9.9.9' };
   mkdirSync(copy.path(`${DOMAIN}/raw/uploads`), { recursive: true });
   writeFileSync(copy.path(RAW), '原件');
   await db.delete(c.uploadedFiles);
@@ -77,6 +77,10 @@ describe.skipIf(!tools)('备份与恢复', () => {
 
     appendFileSync(copy.path(RECORD), '\n# 改过');
     writeFileSync(copy.path(`${DOMAIN}/records/knowledge/extra.yaml`), 'knowledge: []\n');
+    // 备份以后新增的家族，恢复后不能留下空目录，否则会当成缺了记录
+    mkdirSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW`));
+    writeFileSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW/family.yaml`), 'x');
+    writeFileSync(copy.path(`${DOMAIN}/raw/uploads/later.txt`), '后来的原件');
     rmSync(copy.path(RAW));
     writeFileSync(join(home, 'certs/privkey.pem'), 'other');
     await db.delete(schema.errorReports);
@@ -88,6 +92,8 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(result).toMatchObject({ originals: 1 });
     expect(result.patents).toBeGreaterThan(0);
     expect(files()).toEqual(before);
+    expect(checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error')).toEqual([]);
+    expect(text(`private/before-restore/${DOMAIN}/raw/uploads/later.txt`)).toBe('后来的原件');
     expect(readFileSync(join(home, 'certs/privkey.pem'), 'utf8')).toBe('key');
     expect(await db.$count(schema.errorReports)).toBe(1);
     expect(await db.$count(schema.wikiPages)).toBeGreaterThan(0);
@@ -139,6 +145,40 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(existsSync(poolPath(place.dir, only))).toBe(false);
     await expect(checkBackup(place.dir, at)).resolves.toBeTruthy();
     expect(readdirSync(place.dir).filter((n) => n.endsWith('.part'))).toEqual([]);
+  });
+
+  it('旧备份的清单坏了时照样备份，清理不了的列入待办；没有备份用到的文件清理掉', async () => {
+    const old = age(await take(), `${new Date().getFullYear()}0101-020000`);
+    writeFileSync(join(place.dir, old, 'manifest.json'), '{');
+    const at = await take({ keepDays: 9999 });
+    expect(listBackups(place.dir)).toContain(at);
+    const orphan = poolPath(place.dir, 'ab'.repeat(32));
+    mkdirSync(join(orphan, '..'), { recursive: true });
+    writeFileSync(orphan, '');
+    const options = { db, root: copy.root, split: { secret: undefined }, backup: { ...place, keepDays: 9999 } };
+    expect(await runBackground(options, 'backup')).toBe(false);
+    expect((await problems()).backup).toContain(`请删除备份位置里的 ${old} 目录`);
+    expect(existsSync(orphan)).toBe(true);
+    rmSync(join(place.dir, old), { recursive: true });
+    expect(await runBackground(options, 'backup')).toBe(true);
+    expect(existsSync(orphan)).toBe(false);
+    await expect(checkBackup(place.dir, at)).resolves.toBeTruthy();
+  });
+
+  it('只读的原件也能备份', async () => {
+    chmodSync(copy.path(RAW), 0o444);
+    await expect(checkBackup(place.dir, await take())).resolves.toBeTruthy();
+  });
+
+  it('同一个备份位置只归一套环境：恢复出另一套后，原来的不再写入', async () => {
+    const at = await take();
+    await restoreBackup({ dir: place.dir, name: at, root: copy.root, databaseUrl: url, owner: 'other' });
+    await close();
+    reopen();
+    await expect(take()).rejects.toThrow('正由另一套环境使用');
+    expect(listBackups(place.dir)).toEqual([at]);
+    age(at, '20200101-020000');
+    await expect(take({ owner: 'other' })).resolves.toBeTruthy();
   });
 
   it('每天凌晨 2 点以后备份一次，错过的补上', async () => {

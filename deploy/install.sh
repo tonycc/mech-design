@@ -63,6 +63,7 @@ parse_args() {
     esac
     shift 2
   done
+  [ -z "$BUILD" ] || [ -z "$IMAGE" ] || stop '--build 和 --image 只能用一个'
   [ -z "$AT" ] || [ -n "$RESTORE" ] || stop '--at 要和 --restore 一起用'
   # 恢复时设置都用备份里的
   [ -z "$RESTORE" ] || ASK=''
@@ -225,7 +226,7 @@ get_image() {
     echo '正在构建镜像，第一次要几分钟'
     built=$(BUILDX_NO_DEFAULT_ATTESTATIONS=1 docker build -q -f "$src/deploy/Dockerfile" -t mech-design:build "$src") || stop "镜像没有构建成功。没有${1:-安装，服务器没有改动}"
     # 每次构建的名称不同，升级没有成功时才能退回原来的
-    IMAGE=${IMAGE:-mech-design:local-$(printf %.12s "${built#sha256:}")}
+    IMAGE=mech-design:local-$(printf %.12s "${built#sha256:}")
     docker tag mech-design:build "$IMAGE"
   elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo '正在下载程序'
@@ -313,12 +314,16 @@ check_backup() {
 restore_data() {
   echo '正在恢复'
   "$DIR/mech-design" prepare-backup
+  # 从别处拷来的备份，归属可能不同
+  store=$(saved BACKUP_DIR)/$(saved PROJECT)/store
+  [ "$(id -u)" != 0 ] || chown -R "$(saved APP_USER)" "$store" || stop "不能更改 $store 里文件的归属，没有恢复。处理好以后重新运行同一条命令"
   compose up -d --wait db >/dev/null 2>"$DIR/install.log" || { why; stop '数据库没有启动，没有恢复。排除以上问题后重新运行同一条命令'; }
   result=$(once -e RESTORE_CERTS=/restored-certs -v "$(saved DATA_DIR)/certs:/restored-certs" jobs node scripts/restore.ts "$(cat "$DIR/.restoring")") || { why; stop '没有恢复成功。排除以上问题后重新运行同一条命令'; }
   [ -z "$CERT" ] || copy_cert "$(saved DATA_DIR)/certs"
   rm "$DIR/.restoring"
   ok '已恢复，知识文件、数据库和原件都已核对'
   echo "$result" | sed 's/^/　/'
+  echo '　以后也备份到这里；原来的那套如果还在运行，会停止备份，请给它换一个备份位置'
 }
 
 # 门户能访问，后台任务也一直在运行
@@ -332,25 +337,70 @@ copy_program() {
   for f in .env compose.yaml mech-design; do cp -p "$1/$f" "$2/$f.part"; mv "$2/$f.part" "$2/$f"; done
 }
 
+# 升级和退回在后台独立做完：断开连接或关掉终端都不会停在半路，这里只显示进度
+boot() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || /usr/sbin/sysctl -n kern.bootsessionuuid; }
+running() { [ -r "$DIR/.upgrade.pid" ] && [ "$(sed 1d "$DIR/.upgrade.pid")" = "$(boot)" ] && kill -0 "$(sed -n 1p "$DIR/.upgrade.pid")" 2>/dev/null; }
+detached() {
+  rm -f "$DIR/.upgrade.status"
+  : >"$DIR/upgrade.log"
+  # 单独一组，按 Ctrl+C 时不会打断它
+  set -m 2>/dev/null || true
+  (
+    trap '' INT HUP TERM
+    trap 'echo $? >"$DIR/.upgrade.status"' EXIT
+    "$@"
+  ) >"$DIR/upgrade.log" 2>&1 </dev/null &
+  { echo $!; boot; } >"$DIR/.upgrade.pid"
+  set +m 2>/dev/null || true
+  follow
+}
+follow() {
+  trap cancel INT
+  shown=0
+  while :; do
+    going=''
+    [ -e "$DIR/.upgrade.status" ] || ! running || going=1
+    lines=$(wc -l <"$DIR/upgrade.log")
+    if [ "$lines" -gt "$shown" ]; then sed -n "$((shown + 1)),${lines}p" "$DIR/upgrade.log"; shown=$((lines)); fi
+    [ -n "$going" ] || break
+    sleep "${MECH_SETTLE:-1}" || true
+  done
+  trap - INT
+  rm -f "$DIR/.upgrade.pid"
+  [ "$(cat "$DIR/.upgrade.status" 2>/dev/null)" = 0 ] || exit 1
+}
+# 建立 .upgrade/go 的一方说了算：升级先建的就不能取消，这里先建的就不升级
+cancel() {
+  if mkdir "$DIR/.upgrade/go" 2>/dev/null; then stop '已取消，仍使用原来的版本。后台任务做完手上的以后会自动接着运行'; fi
+  echo '已经开始更换，不能取消，请等它做完'
+}
+
 # 升级的中间状态都在 .upgrade：new 是新版程序，old 是旧版程序；有 backup 时已经开始更换，里面是更换前那次备份的编号
+clear_upgrade() { rm -f "$DIR/.upgrade/backup"; rm -rf "$DIR/.upgrade"; }
+stop_app() { compose stop portal jobs >/dev/null 2>&1 && [ -z "$(compose ps -q --status running portal jobs)" ]; }
 go_back() {
   up=$DIR/.upgrade
   echo '正在退回原来的版本'
   USE=$up/new
-  compose stop portal jobs >/dev/null 2>&1 || true
-  if ! compose up -d --wait db >/dev/null 2>"$DIR/install.log" || ! once jobs node scripts/restore.ts "$(cat "$up/backup")" >/dev/null; then
+  if ! stop_app || ! compose up -d --wait db >/dev/null 2>"$DIR/install.log" || ! once jobs node scripts/restore.ts "$(cat "$up/backup")" >/dev/null; then
     why
     stop "没有退回成功，内容都在备份 $(cat "$up/backup") 里。排除以上问题后重新运行同一条命令，会先退回再升级"
   fi
   USE=''
   copy_program "$up/old" "$DIR"
   # 从这里起旧版会写入新内容，不能再退回一次
-  rm -rf "$up"
+  clear_upgrade
   compose up -d --wait --wait-timeout 600 >/dev/null 2>"$DIR/install.log" || { why; stop "程序和内容已退回，但没有启动成功。排除以上问题后运行 $DIR/mech-design start"; }
   rm -f "$DIR/install.log"
   ok "已退回 $(saved IMAGE)，内容和升级前一样"
 }
-cancel() { trap '' INT; compose up -d --wait >/dev/null 2>&1 || true; stop '已取消，仍使用原来的版本'; }
+# give_up <原因>：还没有更换，重新启动原来的版本
+give_up() {
+  USE=''
+  compose up -d --wait >/dev/null 2>&1 || stop "$1；原来的版本也没有启动，请运行 $DIR/mech-design start"
+  clear_upgrade
+  stop "$1，仍使用原来的版本"
+}
 
 version_of() { echo "${1##*:}" | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p'; }
 upgrade() {
@@ -376,21 +426,16 @@ upgrade() {
   USE=$up/new
   once jobs node scripts/backup.ts --check >/dev/null || { why; stop '没有升级，正在用的不受影响'; }
   USE=''
-
-  echo '等正在运行的任务做完，最多 1 小时；按 Ctrl+C 取消升级'
-  trap cancel INT
-  compose stop -t 3600 jobs >/dev/null 2>&1 || cancel
-  # 从这里起不能中途退出，断开连接也继续做完
-  trap '' INT HUP TERM
+  echo '等正在运行的任务做完，最多 1 小时；按 Ctrl+C 取消。断开连接不影响升级，再运行同一条命令可以接着看进度'
+  detached replace
+}
+replace() {
+  compose stop -t 3600 jobs >/dev/null 2>&1 || true
+  mkdir "$up/go" 2>/dev/null || give_up '已取消'
   echo '正在备份，这时起暂时不能访问'
-  compose stop portal >/dev/null 2>&1 || true
+  stop_app || give_up '门户或后台任务停不下来，没有升级'
   USE=$up/new
-  name=$(once jobs node scripts/backup.ts) && [ -n "$name" ] || {
-    why
-    USE=''
-    compose up -d --wait >/dev/null 2>&1 || stop "没有备份成功，没有升级；原来的版本也没有启动，请运行 $DIR/mech-design start"
-    stop '没有备份成功，没有升级，仍使用原来的版本'
-  }
+  name=$(once jobs node scripts/backup.ts) && [ -n "$name" ] || { why; give_up '没有备份成功，没有升级'; }
   USE=''
   ok "已备份，编号 $name"
   echo "$name" >"$up/backup.part"
@@ -401,7 +446,7 @@ upgrade() {
   TRIAL=1
   if ! healthy; then
     why
-    compose logs --tail 20 portal jobs >&2 || true
+    compose logs --tail 20 portal jobs || true
     TRIAL=''
     echo '✕ 新版没有启动成功'
     go_back
@@ -409,9 +454,12 @@ upgrade() {
   fi
   TRIAL=''
   # 试运行通过，以后写入的内容要保留，不再退回
-  rm -rf "$up"
+  clear_upgrade
   ok "已升级到 $IMAGE"
+  start
 }
+# 装成功过，或已经建了账号：第一次启动太慢时没有记下装成功，后来也可能一直在用
+in_use() { [ -e "$DIR/.installed" ] || [ "$(compose exec -T db psql -U postgres -d mech_design -Atc 'select exists (select 1 from users)' 2>/dev/null </dev/null)" = t ]; }
 
 start() {
   # v0.1.0 还不能备份
@@ -464,15 +512,22 @@ main() {
     echo "$DIR 已经安装过，沿用原来的设置。要改设置，请编辑其中的 .env，再运行 $DIR/mech-design start；更换证书用 --cert"
     check_docker
     [ -z "$FAILED" ] || exit 1
-    if [ -e "$DIR/.upgrade/backup" ]; then echo '上次升级没有做完'; go_back; fi
-    if [ ! -e "$DIR/.installed" ] && [ -n "$IMAGE$BUILD" ]; then
+    if running; then
+      echo '上次的升级还在进行，接着显示进度'
+      follow
+      finish
+      return
+    fi
+    if [ -e "$DIR/.upgrade/backup" ]; then echo '上次升级没有做完'; detached go_back; fi
+    if ! in_use && [ -n "$IMAGE$BUILD" ]; then
       # 上次没有启动成功，换成这次的程序再试
       get_image '更换程序'
       write_program "$DIR"
       use_image "$DIR/.env" "$DIR/.env"
     elif [ -z "$CERT" ] && [ -n "$IMAGE$BUILD" ]; then
       [ -z "$BUILD" ] || get_image '升级，正在用的不受影响'
-      if [ "$IMAGE" != "$(saved IMAGE)" ]; then upgrade; else ok "已经是 $IMAGE"; fi
+      if [ "$IMAGE" != "$(saved IMAGE)" ]; then upgrade; finish; return; fi
+      ok "已经是 $IMAGE"
     fi
     if [ -e "$DIR/.restoring" ]; then restore_data; CERT=''; fi
     if [ -n "$CERT" ]; then
