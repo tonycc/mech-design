@@ -27,12 +27,23 @@ usePolling(() => Boolean(data.value?.missing.some((m) => m.job) || data.value?.l
 const { busy, failure, act } = useAction();
 const total = computed(() => (data.value ? data.value.missing.length + data.value.kinds.length + data.value.split.length + data.value.slots.length + data.value.conclusions.length + data.value.labels.reduce((n, l) => n + l.families.length, 0) : 0));
 
+/** 表格要过几帧才画出各行，等页面高度连着几帧不变；最多等 30 帧 */
+async function settled() {
+  let height = -1;
+  for (let frames = 0, same = 0; frames < 30 && same < 3; frames++) {
+    await new Promise(requestAnimationFrame);
+    const now = document.documentElement.scrollHeight;
+    same = now === height ? same + 1 : 0;
+    height = now;
+  }
+}
 // 从待办点进来的，滚动到那一条
 let sought = false;
 watch(data, async () => {
   if (sought || !data.value || !route.query.at) return;
   sought = true;
   await nextTick();
+  await settled();
   document.getElementById(String(route.query.at))?.scrollIntoView({ block: 'center' });
 });
 
@@ -141,8 +152,8 @@ const closed = () => {
           </ElTableColumn>
         </ElTable>
       </section>
-      <section v-for="l in data.labels" :id="`labels-${l.domain}`" :key="l.domain" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">{{ l.name }}　待补标部位 {{ l.families.length }}</h2><RouterLink v-if="l.job" :to="`/jobs/${l.job}`" class="end">正在补标</RouterLink><ElButton v-else type="primary" class="end" :disabled="busy" @click="label(l.domain)">全部补标</ElButton></div>
+      <section v-for="l in data.labels" :key="l.domain" class="content-panel content-panel--flush">
+        <div :id="`labels-${l.domain}`" class="panel-header"><h2 class="panel-title">{{ l.name }}　待补标部位 {{ l.families.length }}</h2><RouterLink v-if="l.job" :to="`/jobs/${l.job}`" class="end">正在补标</RouterLink><ElButton v-else type="primary" class="end" :disabled="busy" @click="label(l.domain)">全部补标</ElButton></div>
         <ElTable :data="l.families" row-key="familyId" class="data-table">
           <ElTableColumn label="专利家族" min-width="260"><template #default="{ row }: { row: Label['families'][number] }"><RouterLink :id="`label-${l.domain}-${row.familyId}`" :to="`/family/${encodeURIComponent(row.familyId)}`">{{ row.title }}</RouterLink></template></ElTableColumn>
           <ElTableColumn label="部位" min-width="200"><template #default="{ row }: { row: Label['families'][number] }">{{ row.slots.join('、') }}</template></ElTableColumn>
