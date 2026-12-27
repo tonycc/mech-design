@@ -83,6 +83,8 @@ describe('与另一国对照', () => {
     expect(otherNumbers('传动比取 1.5', ['Das Verhältnis ist 15.'], v)).toEqual({ mine: '1.5', other: '15' });
     expect(otherNumbers('载荷 1234 N', ['Die Last ist 1.234 N.'], v)).toBeUndefined();
     expect(otherNumbers('用 3 个螺钉', ['drei Schrauben'], v)).toBeUndefined();
+    expect(otherNumbers('用 7075-T6 制成', ['aus 7050-T6'], v)).toEqual({ mine: '7075-T6', other: '7050-T6' });
+    for (const same of ['aus 7075–T6', 'aus 7075 T6']) expect(otherNumbers('用 7075-T6 制成', [same], v)).toBeUndefined();
   });
 });
 

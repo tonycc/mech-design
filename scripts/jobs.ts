@@ -17,7 +17,7 @@ const tell = (message: FromJobs, sent = () => {}) => (parent ? void parent(messa
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队 */
 async function runJobs(root: string) {
   let last = '';
-  const nextAt: Record<BackgroundKind, number> = { retry: 0, schedule: 0, publish: 0, knowledge: 0 };
+  const nextAt: Record<BackgroundKind, number> = { references: 0, retry: 0, schedule: 0, publish: 0, knowledge: 0 };
   while (!signal.aborted) {
     let ran = false;
     const { db, close } = connect();

@@ -6,7 +6,7 @@ import { countryName, type OtherVersion, stripBlank, textHash } from '@mech-desi
 import { z } from 'zod';
 import { isTemporary } from './claim-differences.ts';
 import { locate } from './ingest/document-pages.ts';
-import { decimalStyle, measures } from './ingest/measures.ts';
+import { decimalStyle, gradesIn, measures, strangeGrades } from './ingest/measures.ts';
 import type { Family, PatentFile } from './library.ts';
 import { type Ask, readAnswer } from './split-claims.ts';
 
@@ -87,9 +87,10 @@ export function otherNumbers(written: string, quotes: string[], version: Pick<Ve
     // 写法分不清的，数字一样就不能说不同
     && !theirs.some((t) => t.unclear && digits(t.text) === digits(m.text))
     && (m.unit === '1' || theirs.some((t) => t.unit === m.unit) || !theirs.some((t) => t.unit !== '1')));
-  if (!lacking.length) return undefined;
+  const grades = strangeGrades(written, quotes);
+  if (!lacking.length && !grades.length) return undefined;
   const units = new Set(lacking.map((m) => m.unit));
-  return { mine: [...new Set(lacking.map((m) => m.text))].join('、'), other: theirs.filter((t) => units.has(t.unit)).map((t) => t.text).join('、') };
+  return { mine: [...new Set(lacking.map((m) => m.text)), ...grades].join('、'), other: [...theirs.filter((t) => units.has(t.unit)).map((t) => t.text), ...(grades.length ? quotes.flatMap(gradesIn) : [])].join('、') };
 }
 
 /** 逐条与各国对照。一条能用的结果都没有时抛出 ModelAnswerError */
