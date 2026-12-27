@@ -42,7 +42,7 @@ function byCountry(head: string[], { all: countries, scope }: Columns, rows: { c
   return table([...head, ...columns.map((c) => c.names.join('、'))], [{ cells: ['采集范围', ...head.slice(1).map(() => '')] }, ...rows].map((r, i) => [...r.cells, ...columns.map((c) => c.cells[i]!)]));
 }
 const bullet = (...items: (string | false | undefined)[]) => items.filter(Boolean).map((x) => `- ${x as string}`).join('\n');
-const FOOT = '查出 0 件只表示库里没有，不代表没有风险。灯号是产品方的结论，只比字面，缺少要件的仍要看等同侵权。未经专利代理人审核，外观设计未筛查。';
+const FOOT = '查出 0 件只表示库里没有，不代表没有风险。灯号按知识库的记录得出，不含本公司自行查册，只比字面，缺少要件的仍要看等同侵权。未经专利代理人审核，外观设计未筛查。';
 
 /** 一件专利里页面用得到的内容；校验值只算这些，改了注释、原件路径等不算变化 */
 function patentView(patent: PatentFile) {

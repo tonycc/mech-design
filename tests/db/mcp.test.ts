@@ -441,7 +441,7 @@ it('页面上试查得到同样的内容，参数不对的说明原因，不计�
   expect((await request('engineer', 'POST', 'mcp/tools/save_candidate_scheme', {})).body.message).toBe('没有这个工具');
   expect((await request('platform_lead', 'GET', 'mcp/calls')).body.total).toBe(before + 1);
 });
-it('客户数据库没有采集环境的表时也能用', async () => {
+it('没有采集用的表时也能用', async () => {
   const plain = buildApp({ db, today: () => '2026-12-23' });
   const r = await plain.inject({ method: 'POST', url: '/mcp', headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' }, payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'navigate_domain_wiki', arguments: {} } } });
   expect(r.statusCode).toBe(200);

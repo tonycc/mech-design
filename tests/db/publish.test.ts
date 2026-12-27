@@ -810,7 +810,7 @@ describe('过期的页面', () => {
   }, 40_000);
 });
 
-it('客户的库没有采集环境的表，查看、报告、回复和停用照常；没有审定和发布', async () => {
+it('没有采集用的表时，查看、报告、回复和停用照常；没有审定和发布', async () => {
   const customer = await newDatabase(false);
   const { root } = copy;
   const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } });

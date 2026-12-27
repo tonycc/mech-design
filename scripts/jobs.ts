@@ -1,15 +1,18 @@
-// 门户的后台任务，由 portal.ts 启动；代码改动后做完手上的任务，再换新进程
+// 门户的后台任务。开发环境由 portal.ts 启动，代码改动后做完手上的任务，再换新进程；安装后单独运行，由 Docker 重新启动
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BusyError, connect, SECRET_VARIABLE } from '@mech-design/server';
 import { BACKGROUND_KINDS, type BackgroundKind } from '@mech-design/shared';
 import { type JobOptions, runBackground, runNext } from '@mech-design/wiki-compiler';
 import type { FromJobs, ToJobs } from './job-runner.ts';
+import { useProxy } from './outbound.ts';
 
 const root = process.env.LIBRARY_ROOT;
-if (!root) throw new Error('没有指明记录所在的目录。后台任务由 pnpm dev 启动，不单独运行');
+if (!root) throw new Error('没有设置 LIBRARY_ROOT，即知识文件所在的目录');
 const finishing = new AbortController();
 const { signal } = finishing;
-const tell = (message: FromJobs, sent = () => {}) => void process.send?.(message, sent);
+/** 由 portal.ts 启动的才有 */
+const parent = process.send?.bind(process);
+const tell = (message: FromJobs, sent = () => {}) => (parent ? void parent(message, sent) : sent());
 
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队 */
 async function runJobs(root: string) {
@@ -47,12 +50,20 @@ async function runJobs(root: string) {
   tell('done', () => process.exit());
 }
 
+useProxy();
 process.on('message', (message: ToJobs) => {
   if (message === 'start') void runJobs(root);
   else finishing.abort();
 });
 // 门户被强行结束时跟着退出，不留在后台
 process.on('disconnect', () => process.exit());
-// 按 Ctrl+C 时由 portal.ts 统一结束
-process.on('SIGINT', () => {});
-tell('ready');
+if (parent) {
+  // 按 Ctrl+C 时由 portal.ts 统一结束
+  process.on('SIGINT', () => {});
+  tell('ready');
+} else {
+  // 做完手上的任务再退出；Docker 等不及强行结束的，下次启动后接着做
+  for (const name of ['SIGINT', 'SIGTERM'] as const) process.once(name, () => finishing.abort());
+  console.log('后台任务已启动');
+  void runJobs(root);
+}

@@ -7,10 +7,7 @@ settings:
 importers:
 
   .:
-    devDependencies:
-      '@mech-design/engine':
-        specifier: workspace:*
-        version: link:packages/engine
+    dependencies:
       '@mech-design/server':
         specifier: workspace:*
         version: link:packages/server
@@ -20,6 +17,13 @@ importers:
       '@mech-design/wiki-compiler':
         specifier: workspace:*
         version: link:packages/wiki-compiler
+      undici:
+        specifier: ^6.29.0
+        version: 6.29.2
+    devDependencies:
+      '@mech-design/engine':
+        specifier: workspace:*
+        version: link:packages/engine
       '@modelcontextprotocol/client':
         specifier: ^2.6.0
         version: 2.6.0
@@ -1818,6 +1822,10 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
+    engines: {node: '>=18.17'}
+
   unplugin-utils@0.3.2:
     resolution: {integrity: sha512-xVToRh2CTmLk2HnEG7ac4rl1MJTT3RFkpS8B++/SnB0kXvuaavD+n3m/vrzyWQOdJNSZQACnbz01pnppbwV5BA==}
     engines: {node: '>=20.19.0'}
@@ -3350,6 +3358,8 @@ snapshots:
   ufo@1.6.4: {}
 
   undici-types@6.21.0: {}
+
+  undici@6.29.2: {}
 
   unplugin-utils@0.3.2:
     dependencies:

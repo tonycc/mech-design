@@ -26,11 +26,14 @@
     "accounts:reset": "node --env-file-if-exists=deploy/.env scripts/reset-password.ts",
     "domains:check": "node packages/engine/src/cli.ts"
   },
-  "devDependencies": {
-    "@mech-design/engine": "workspace:*",
+  "dependencies": {
     "@mech-design/server": "workspace:*",
     "@mech-design/shared": "workspace:*",
     "@mech-design/wiki-compiler": "workspace:*",
+    "undici": "^6.29.0"
+  },
+  "devDependencies": {
+    "@mech-design/engine": "workspace:*",
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.0.0",
     "drizzle-orm": "^0.45.4",

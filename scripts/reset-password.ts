@@ -1,9 +1,9 @@
-// 忘记密码时在本机重设：换成随机密码，原来的登录全部失效
+// 忘记密码时在本机或服务器上重设：换成随机密码，原来的登录全部失效
 import { connect, describeError, resetPasswordLocally, UserError } from '@mech-design/server';
 
 const [username, ...rest] = process.argv.slice(2);
 if (!username || rest.length) {
-  console.error('用法：pnpm accounts:reset <账号>');
+  console.error('用法：pnpm accounts:reset <账号>，安装后用 mech-design reset-password <账号>');
   process.exit(1);
 }
 const { db, close } = connect();

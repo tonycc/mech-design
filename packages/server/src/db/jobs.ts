@@ -1,10 +1,10 @@
 // 任务的排队、进度和结果；定期任务和待办
 
-import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
+import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, MODEL_STEPS, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
-import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, schedules } from './collection-schema.ts';
+import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules } from './collection-schema.ts';
 import { getDocumentResult } from './documents.ts';
 import { getExtractionResult, lastExtraction } from './extractions.ts';
 import { readReview } from './review.ts';
@@ -242,5 +242,7 @@ export const getTodo = (db: Db, on: string) =>
       return names.length ? [{ domain: v.domainId, names }] : [];
     });
     const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
-    return { background, jobs, review, terms, statuses, coverage, reports, changes };
+    const chosen = (await tx.select({ step: modelSteps.step }).from(modelSteps)).map((s) => s.step);
+    const models = { none: !(await tx.$count(modelSettings)), steps: MODEL_STEPS.filter((s) => !chosen.includes(s)) };
+    return { background, jobs, review, terms, statuses, coverage, reports, changes, models };
   });

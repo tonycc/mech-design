@@ -21,7 +21,7 @@ beforeAll(async () => {
   await admin.db.execute(sql`create database ${sql.identifier(name)}`);
   ({ db, close } = connect(url.href));
   await migrateAll(db, { withoutSearch: !search });
-  // 客户数据库没有采集环境的表，登记查册不依赖它们
+  // 没有采集用的表，登记查册不依赖它们
   app = signedIn(buildApp({ db, today: () => '2026-12-23' }), db, 'rd_lead');
   await importLibrary(db, readLibrary(DEMO));
 });
@@ -65,11 +65,11 @@ const right = async (docId: string, country: string) => (await get('patent', `pa
 const expired = async () => (await get('expired', 'patents/expired')).flatMap((f) => f.patents.map((p) => [p.docId, p.country, p.reason]));
 const KR = 'KR1020900000002';
 const slot = 'domain=demo-hinge&slot=pin_joint';
-/** 产品方已查册 KR 件失效 */
+/** 知识库已查册 KR 件失效 */
 const withVerified = async (use: () => Promise<void>) => {
   const copy = new Copy();
   try {
-    copy.edit(`${FAMILY}/${KR}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: 'WHITE', official_register_verified: true, checked_by: '产品方', checked_on: '2026-12-01' }); });
+    copy.edit(`${FAMILY}/${KR}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: 'WHITE', official_register_verified: true, checked_by: '知识库', checked_on: '2026-12-01' }); });
     await importLibrary(db, readLibrary(copy.root));
     await use();
   } finally {
@@ -102,7 +102,7 @@ describe('客户数据表的约束', () => {
 });
 
 describe('登记本公司查册', () => {
-  it('保存后立即生效，可以修改，撤销后恢复产品方结果', async () => {
+  it('保存后立即生效，可以修改，撤销后恢复知识库结果', async () => {
     const before = await right(KR, 'KR');
     expect([before.customers, before.conflict]).toEqual([[], false]);
     await put(KR, 'KR');
@@ -155,13 +155,13 @@ describe('灯号在各处一致', () => {
     expect(await right('US90000001', 'US')).toMatchObject({ light: 'RED', reason: '客户查册有效' });
     expect(await right('CN209000000005', 'CN')).toMatchObject({ light: 'YELLOW', reason: '已授权，未拆解' });
   });
-  it('与产品方查册不一致时显示黄灯，给出两份结论，不再列入已失效；一致时照旧', async () => {
+  it('与知识库查册不一致时显示黄灯，给出两份结论，不再列入已失效；一致时照旧', async () => {
     await withVerified(async () => {
       expect(await expired()).toEqual([[KR, 'KR', '已查册失效']]);
       await put(KR, 'KR', { statusLight: 'RED' });
       expect(await right(KR, 'KR')).toMatchObject({
         light: 'YELLOW', reason: '查册结论不一致', conflict: true,
-        product: { light: 'WHITE', reason: '已查册失效' }, checkedBy: '产品方', customers: [{ statusLight: 'RED', checkedBy: '示例查册人' }],
+        product: { light: 'WHITE', reason: '已查册失效' }, checkedBy: '知识库', customers: [{ statusLight: 'RED', checkedBy: '示例查册人' }],
       });
       expect(await expired()).toEqual([]);
       expect((await get('patents', `patents?${slot}&countries=KR`)).families.flatMap((f) => f.patents.map((p) => p.reason))).toEqual(['查册结论不一致']);
@@ -184,7 +184,7 @@ describe('灯号在各处一致', () => {
   });
 });
 
-it('重新导入知识后，账号、报告的错误和客户查册都原样保留，知识包里已没有的专利也一样', async () => {
+it('重新导入知识后，账号、报告的错误和客户查册都原样保留，知识库里已没有的专利也一样', async () => {
   await db.insert(schema.users).values({ username: 'lead', displayName: '示例账号', role: 'rd_lead', passwordHash: 'x' });
   await db.insert(schema.errorReports).values({ targetType: 'patent', targetId: KR, description: '示例错误', reportedBy: 'lead', reportedOn: '2026-12-20', status: 'open' });
   await put(KR, 'KR', { statusLight: 'RED' });
@@ -234,7 +234,7 @@ describe('专利换编号后', () => {
     }
   };
   const verified = (id: string, light: string) => (copy: Copy) =>
-    void copy.edit(`${FAMILY}/${id}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: light, official_register_verified: true, checked_by: '产品方', checked_on: '2026-12-01' }); });
+    void copy.edit(`${FAMILY}/${id}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: light, official_register_verified: true, checked_by: '知识库', checked_on: '2026-12-01' }); });
   const rows = () => db.select().from(schema.customerRegisterChecks).orderBy(schema.customerRegisterChecks.docId, schema.customerRegisterChecks.country);
   const add = (docId: string, country: string, change: Partial<typeof schema.customerRegisterChecks.$inferInsert> = {}) =>
     db.insert(schema.customerRegisterChecks).values({ ...check, statusLight: 'WHITE', docId, country, ...change });
@@ -271,7 +271,7 @@ describe('专利换编号后', () => {
     expect(await rows()).toEqual(stored);
     expect(await unsettled()).toEqual([]);
   });
-  it('产品方已查册的，照旧比较两份结论', async () => {
+  it('知识库已查册的，照旧比较两份结论', async () => {
     await numbered({ [US]: OLD }, verified(US, 'WHITE'));
     await put(OLD, 'US', { statusLight: 'RED' });
     await numbered({}, verified(US, 'WHITE'));
@@ -442,7 +442,7 @@ describe('专利换编号后', () => {
       await put(US, 'US');
       expect([await lights(US, 'US'), await unsettled()]).toEqual([['WHITE', '客户查册失效', false], []]);
     });
-    it('产品方也查得失效的，同样要重新核对', async () => {
+    it('知识库也查得失效的，同样要重新核对', async () => {
       await numbered({}, verified(US, 'WHITE'));
       await put(US, 'US');
       await publish([OLD, A1]);
@@ -538,7 +538,7 @@ describe('专利换编号后', () => {
     const DE = 'DE209000000004';
     await numbered({}, (copy) => {
       verified(DE, 'WHITE')(copy);
-      copy.edit(`${FAMILY}/${EP}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: 'WHITE', official_register_verified: true, checked_by: '产品方', checked_on: '2026-12-01' }); });
+      copy.edit(`${FAMILY}/${EP}.yaml`, (d) => { Object.assign(d.rights[0], { status_light: 'WHITE', official_register_verified: true, checked_by: '知识库', checked_on: '2026-12-01' }); });
     });
     await alsoIn(DE, 'DE-OLD');
     await alsoIn(EP, 'DE-OLD');

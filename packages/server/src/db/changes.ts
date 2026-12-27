@@ -1,4 +1,4 @@
-// 待发布的改动和版本。改动先存在采集环境的库里，发布时才写进 records/，见 wiki-compiler 的 publish-changes.ts
+// 待发布的改动和版本。改动先存在库里，发布时才写进 records/，见 wiki-compiler 的 publish-changes.ts
 
 import { type ChangeKind, type ChangeOf, type RecordChange, recordHash, requiresApproval } from '@mech-design/shared';
 import { and, asc, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';

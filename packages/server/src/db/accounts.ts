@@ -36,11 +36,14 @@ export async function logIn(db: Db, username: string, password: string): Promise
     const [user] = await tx.select().from(users).where(eq(users.id, saved.id)).for('update');
     if (!user || user.passwordHash !== saved.passwordHash) throw wrong();
     if (user.disabledAt) throw Object.assign(new UserError('账号已停用，请联系平台负责人'), { statusCode: 401 });
-    const token = randomBytes(32).toString('base64url');
-    await tx.delete(userSessions).where(lte(userSessions.expiresAt, sql`now()`));
-    await tx.insert(userSessions).values({ tokenHash: tokenHash(token), userId: user.id, expiresAt: sql`now() + make_interval(days => ${SESSION_DAYS})` });
-    return { user: { id: user.id, username: user.username, displayName: user.displayName, role: user.role }, token };
+    return newSession(tx, { id: user.id, username: user.username, displayName: user.displayName, role: user.role });
   });
+}
+export async function newSession(tx: Tx, user: SessionUser): Promise<Session> {
+  const token = randomBytes(32).toString('base64url');
+  await tx.delete(userSessions).where(lte(userSessions.expiresAt, sql`now()`));
+  await tx.insert(userSessions).values({ tokenHash: tokenHash(token), userId: user.id, expiresAt: sql`now() + make_interval(days => ${SESSION_DAYS})` });
+  return { user, token };
 }
 
 /** 每次请求都查一次：会话过期、账号停用后立即返回 null */

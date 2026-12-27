@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MODEL_STEP_NAME } from '@mech-design/shared/model';
 import { computed } from 'vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
@@ -12,9 +13,14 @@ const now = new Date();
 const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 const groups = computed(() => {
   if (!data.value) return [];
-  const { background, jobs, review, terms, statuses, coverage, reports, changes } = data.value;
+  const { background, jobs, review, terms, statuses, coverage, reports, changes, models } = data.value;
+  const missing: Item[] = [
+    ...(models.none ? [{ key: 'models', kind: '待配置', what: '大模型', why: '', to: '/models', action: '配置' }] : []),
+    ...(models.steps.length && !models.none ? [{ key: 'model-steps', kind: '待配置', what: '各步骤的模型', why: models.steps.map((s) => MODEL_STEP_NAME[s]).join('、'), to: '/models', action: '配置' }] : []),
+    ...(catalog.value && !domains.value.length ? [{ key: 'first-domain', kind: '待配置', what: '第一个品类', why: '', to: '/domains', action: '新增' }] : []),
+  ];
   return [
-    ...(catalog.value && !domains.value.length ? [{ name: '待配置', tone: 'warning' as const, items: [{ key: 'first-domain', kind: '待配置', what: '第一个品类', why: '', to: '/domains', action: '新增' } as Item] }] : []),
+    ...(missing.length ? [{ name: '待配置', tone: 'warning' as const, items: missing }] : []),
     { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${jobName(j)}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
     { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: r.reason, to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },
@@ -36,7 +42,7 @@ const items = computed(() => groups.value.flatMap((g) => g.items.map((i) => ({ .
       <section class="content-panel content-panel--flush">
         <ElTable :data="items" row-key="key" class="data-table" empty-text="没有待办">
           <ElTableColumn label="类型" width="130"><template #default="{ row }: { row: (typeof items)[number] }"><StatusTag :tone="row.tone">{{ row.kind }}</StatusTag></template></ElTableColumn>
-          <ElTableColumn label="内容" min-width="320"><template #default="{ row }: { row: (typeof items)[number] }"><div class="stack-cell"><span>{{ row.what }}</span><span class="muted why">{{ row.why }}</span></div></template></ElTableColumn>
+          <ElTableColumn label="内容" min-width="320"><template #default="{ row }: { row: (typeof items)[number] }"><div class="stack-cell"><span>{{ row.what }}</span><span v-if="row.why" class="muted why">{{ row.why }}</span></div></template></ElTableColumn>
           <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof items)[number] }"><RouterLink v-if="row.to" :to="row.to" :aria-label="`${row.action ?? '查看'} ${row.what}`">{{ row.action ?? '查看' }}</RouterLink></template></ElTableColumn>
         </ElTable>
       </section>

@@ -17,6 +17,7 @@ export * from './db/reports.ts';
 export * as schema from './db/schema.ts';
 export * from './db/review.ts';
 export * from './db/search.ts';
+export * from './db/setup.ts';
 export * from './db/structures.ts';
 export * from './db/portal.ts';
 export * from './db/terms.ts';

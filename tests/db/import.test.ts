@@ -285,7 +285,7 @@ describe('结构和故障现象', () => {
   });
   it('升级后还没重新导入时，提示先导入', async () => {
     await db.update(schema.domainVocabularies).set({ symptomTags: [] });
-    await expect(findBySymptom(db, { symptom: 'leaf_sagging', countries: [], on: ask.on })).rejects.toThrow('请先运行 pnpm records:import');
+    await expect(findBySymptom(db, { symptom: 'leaf_sagging', countries: [], on: ask.on })).rejects.toThrow('还没有登记故障现象');
   });
   it('从故障现象查到失效模式、结构和专利；没有登记的报错', async () => {
     const found = await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US', 'KR'], on: '2026-12-23' });

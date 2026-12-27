@@ -8,11 +8,12 @@ import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts, schema, UserError } from '@mech-design/server';
-import { addTerms, importRecords, writePages } from '@mech-design/wiki-compiler';
+import { collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts } from '@mech-design/server';
+import { addTerms, writePages } from '@mech-design/wiki-compiler';
 import { ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
+import { importAtStart } from './import-at-start.ts';
 import { jobRunner } from './job-runner.ts';
 import { ensureModelSecret } from './model-secret.ts';
 
@@ -123,27 +124,9 @@ await migrateAll(db, { collection: true });
 const libraryRoot = demo ? demoLibrary() : ROOT;
 // 演示的副本每次重新生成，上次没有写完的不用还原
 if (demo) await db.delete(collectionSchema.recordsCommits);
-/** 没有导入的原因 */
-let problems: string[] = [];
-try {
-  const { issues, result } = await importRecords({ db, root: libraryRoot });
-  problems = issues.filter((i) => i.level === 'error').map((e) => `${e.where}  ${e.message}`);
-  if (result) console.log(`已导入：专利 ${result.written.patents} 件、设计知识与结构 ${result.written.knowledge} 条`);
-} catch (e) {
-  if (!(e instanceof UserError)) throw e;
-  problems = [e.message];
-}
-if (problems.length) {
-  console.error('没有导入：');
-  for (const p of problems) console.error(`  ${p}`);
-  const kept = await db.select({ name: schema.domainVocabularies.name }).from(schema.domainVocabularies);
-  // 旧版本导入的内容没有中文名，新版页面打不开
-  if (!kept.length || kept.some((v) => !v.name)) {
-    console.error(kept.length ? '库里是旧版本导入的内容，新版门户打不开。请先处理以上问题再启动。' : '库里还没有内容，请先处理以上问题再启动。');
-    await close();
-    process.exit(1);
-  }
-  console.error('门户继续显示上次导入的内容。');
+if (!(await importAtStart(db, libraryRoot))) {
+  await close();
+  process.exit(1);
 }
 
 await close();

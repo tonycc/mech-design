@@ -2,6 +2,8 @@
 
 精密机械设计智能体平台。方案以 `docs/platform/architecture_and_roadmap_v3.md`（v3.4）为准，首个领域包的方案见 `docs/projects/reel_transmission_project_v0.1.md`。
 
+整套系统（含采集和处理）装在客户服务器，安装和运行见 `deploy/`；本机只用于开发，里面都是测试数据。
+
 任务和进度见 `docs/tasks.md`，不用 GitHub Issues。开始或完成一项任务、发现新工作时，在同一次改动里更新它。开发做完只标“待验收”，由用户按“怎么验收”操作确认后才标“完成”。
 
 ## 常用命令
@@ -20,12 +22,13 @@ pnpm patents:parse    # 解析已保存的专利页，与 .text.json 核对；--
 pnpm patents:fetch    # <公开号> 抓取整个家族，写入 records/ 并发布；新家族另加 --domain，部位由大模型标注，也可用 --slots 指明；--retry 立即重试没取全的
 pnpm patents:split    # 拆解还没拆的专利，补标没有标完的部位；加公开号或家族编号只拆这些，以前没有通过的也重拆
 pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ 里的真实专利页
-pnpm db:migrate       # 只建知识库的表；采集环境的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
+pnpm db:migrate       # 只建知识库的表；采集和处理用的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
 pnpm wiki:build       # 人改了 records/ 后重新生成 Wiki 页面并发布；--check 只检查，不写入，不需要数据库
 pnpm records:import   # 检查通过后导入数据库
+sh deploy/install.sh --build  # 从源代码构建镜像并安装一整套，和客户服务器上一样；用 --port、--dir、--project 与已有的分开
 ```
 
-改了 `packages/server/src/db/` 的 `schema.ts`（知识库）或 `collection-schema.ts`（采集环境，不进客户数据库）后，运行 `pnpm db:generate --name <说明>` 生成迁移；手写的加 `--custom`，并用 `--only tables` 或 `--only collection` 指明写给哪一套。已合并的迁移不改，只新增。
+改了 `packages/server/src/db/` 的 `schema.ts`（知识库）或 `collection-schema.ts`（采集和处理用）后，运行 `pnpm db:generate --name <说明>` 生成迁移；手写的加 `--custom`，并用 `--only tables` 或 `--only collection` 指明写给哪一套。已合并的迁移不改，只新增。
 
 ## 规则
 

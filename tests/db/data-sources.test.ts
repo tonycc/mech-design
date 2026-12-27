@@ -47,7 +47,7 @@ const put = async (id: number | string, payload: object) => {
 /** 按最新版本修改 */
 const change = async (id: number, settings: object) => put(id, { revision: (await list()).find((s) => s.id === id)?.revision ?? 1, settings });
 
-it('客户数据库不建采集环境的表，门户也不开放数据源', async () => {
+it('没有采集功能时不建采集用的表，门户也不开放数据源', async () => {
   expect([customerHasTable, await hasTable()]).toEqual([false, true]);
   const customer = signedIn(buildApp({ db }), db);
   try {

@@ -77,7 +77,7 @@ export class PdfReader {
       const onMessage = (reply: PdfReply) => {
         if (reply.id !== id) return;
         if ('result' in reply) finish(() => resolve(reply.result));
-        else finish(() => reject(reply.unavailable ? new UserError(`本机画不出 PDF 页面，没有继续：${reply.problem}。请重新运行 pnpm install 后再试`) : new PageProblem(reply.problem)));
+        else finish(() => reject(reply.unavailable ? new UserError(`本机画不出 PDF 页面，没有继续：${reply.problem}。画页面的组件没有装好，请重新安装后再试`) : new PageProblem(reply.problem)));
       };
       const onExit = () => lose('读取时占用内存过多或程序出错，已停下');
       const timer = setTimeout(() => lose(`超过 ${Math.round(timeout / 1000)} 秒没有读完`), timeout);

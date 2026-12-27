@@ -1,0 +1,63 @@
+# 安装在客户服务器上的整套系统。由 install.sh 放进安装目录，设置都在同一目录的 .env 里
+name: ${PROJECT}
+
+x-app: &app
+  image: ${IMAGE}
+  user: ${APP_USER}
+  init: true
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgres://postgres:${DB_PASSWORD}@db:5432/mech_design
+    MODEL_KEY_SECRET: ${MODEL_KEY_SECRET}
+    LIBRARY_ROOT: /data/library
+    TLS_DIR: /data/certs
+    # 浏览器的 cookie 不分端口，同一台服务器装两套时要分开
+    SESSION_COOKIE: mech_session_${HTTP_PORT}
+    OUTBOUND_PROXY: ${OUTBOUND_PROXY}
+    OUTBOUND_NO_PROXY: ${OUTBOUND_NO_PROXY}
+    TZ: ${TZ}
+  volumes:
+    - type: bind
+      source: ${DATA_DIR}/library
+      target: /data/library
+    - type: bind
+      source: ${DATA_DIR}/certs
+      target: /data/certs
+      read_only: true
+  logging: &logging
+    options: {max-size: 10m, max-file: "5"}
+
+services:
+  db:
+    image: groonga/pgroonga:4.1.1-debian-16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mech_design
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - type: bind
+        source: ${DATA_DIR}/db
+        target: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 5s
+      retries: 24
+    logging: *logging
+  portal:
+    <<: *app
+    ports: ["${HTTP_PORT}:8080"]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "scripts/portal-health.ts"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      # 知识多时导入要几分钟，导入完才能访问
+      start_period: 10m
+  jobs:
+    <<: *app
+    command: ["node", "scripts/jobs.ts"]
+    stop_grace_period: 1m
+    depends_on:
+      portal: {condition: service_healthy}

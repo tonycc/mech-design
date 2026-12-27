@@ -51,7 +51,7 @@ function restore(root: string, files: collectionSchema.FileChange[]): void {
     rmSync(join(root, KEPT), { recursive: true, force: true });
   } catch (e) {
     console.error(e);
-    throw new NotRestored(`${files.map((f) => f.file).join('、')} 没能还原，里面可能还是没有生效的内容。请排除启动门户的窗口里的报错后再试，下次操作时会先还原`);
+    throw new NotRestored(`${files.map((f) => f.file).join('、')} 没能还原，里面可能还是没有生效的内容。请排除门户日志里的报错后再试，下次操作时会先还原`);
   }
 }
 
@@ -67,7 +67,7 @@ const recoverRecords = ({ db, root }: Place): Promise<string[] | null> =>
     return open.files.map((f) => f.file);
   });
 
-/** 占着抓取锁读取、改动或发布 records/，先还原上次没有生效的改动。客户数据库没有采集环境的表，也不改记录，直接运行。锁被占用时最多等 waitMs 毫秒 */
+/** 占着抓取锁读取、改动或发布 records/，先还原上次没有生效的改动。没有采集用的表时不会改记录，直接运行。锁被占用时最多等 waitMs 毫秒 */
 export async function withRecords<T>(place: Place, run: (alive: () => void) => Promise<T>, waitMs = 0): Promise<T> {
   const { rows } = await place.db.execute<{ found: boolean }>(sql`select to_regclass('records_commits') is not null as found`);
   if (!rows[0]!.found) return run(() => {});
@@ -159,7 +159,7 @@ async function commit<T>({ db, root, alive }: Held, changes: Changes, { settle, 
   } catch (e) {
     if (!opened && e instanceof UserError) throw e;
     if (!(e instanceof UserError)) console.error(describeError(e));
-    if (!opened) throw new UserError(`没有${verb}成功，${untouched}。请排除启动门户的窗口里的报错后再试`);
+    if (!opened) throw new UserError(`没有${verb}成功，${untouched}。请排除门户日志里的报错后再试`);
     let restored: string[] | null;
     try {
       alive();
@@ -176,7 +176,7 @@ async function commit<T>({ db, root, alive }: Held, changes: Changes, { settle, 
     if (written && !restored) return written.result;
     if (e instanceof StalePages) throw e;
     if (e instanceof UserError) throw new UserError(`没有${verb}成功，记录已还原${still}。${e.message}`);
-    if (!written) throw new UserError(`没有${verb}成功，${untouched}。请排除启动门户的窗口里的报错后再试`);
-    throw new UserError(`没有${verb}成功，记录已还原${still}。请排除启动门户的窗口里的报错后再试`);
+    if (!written) throw new UserError(`没有${verb}成功，${untouched}。请排除门户日志里的报错后再试`);
+    throw new UserError(`没有${verb}成功，记录已还原${still}。请排除门户日志里的报错后再试`);
   }
 }

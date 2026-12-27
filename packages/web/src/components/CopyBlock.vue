@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus';
+import { ref } from 'vue';
 
 const props = defineProps<{ text: string; label: string }>();
+const shown = ref<HTMLElement>();
 async function copy() {
-  try {
-    await navigator.clipboard.writeText(props.text);
-    ElMessage.success('已复制');
-  } catch {
-    // 不是 https 或浏览器不允许时用不了剪贴板
-    ElMessage.error('没有复制成功，请选中文字后手动复制');
-  }
+  // 用内网 IP 以 http 访问时浏览器不给剪贴板，改为选中后复制
+  const done = navigator.clipboard ? await navigator.clipboard.writeText(props.text).then(() => true, () => false) : copySelected();
+  if (done) ElMessage.success('已复制');
+  else ElMessage.error('没有复制成功，请选中文字后手动复制');
+}
+function copySelected() {
+  getSelection()?.selectAllChildren(shown.value!);
+  return document.execCommand('copy');
 }
 </script>
 
 <template>
   <div class="block">
-    <pre class="mono">{{ text }}</pre>
+    <pre ref="shown" class="mono">{{ text }}</pre>
     <button type="button" class="text-link" :aria-label="`复制${label}`" @click="copy">复制</button>
   </div>
 </template>

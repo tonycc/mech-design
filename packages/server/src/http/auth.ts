@@ -31,7 +31,7 @@ function sameOrigin({ headers }: FastifyRequest): boolean {
 }
 
 /** 所有请求先过这里：没有声明权限的路由不能启动，没有登录的一律拒绝。cookie 的名称由启动方指定：同一台电脑上不同端口的门户共用 cookie，重名会互相顶掉 */
-export function guard(app: FastifyInstance, db: Db, cookie: string) {
+export function guard(app: FastifyInstance, db: Db, cookie: string, secure = false) {
   const declared: { method: string; url: string; config?: { allow?: Access } }[] = [];
   app.decorate('routes', declared);
   app.decorateRequest('session', null);
@@ -68,7 +68,7 @@ export function guard(app: FastifyInstance, db: Db, cookie: string) {
     if (request.session && !['GET', 'HEAD'].includes(request.method)) await authorize(request, request.session.token);
   });
   const write = (reply: FastifyReply, value: string, maxAge: number) =>
-    reply.header('set-cookie', `${cookie}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`);
+    reply.header('set-cookie', `${cookie}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`);
   return {
     keep: (reply: FastifyReply, token: string) => write(reply, token, SESSION_DAYS * 86_400),
     clear: (reply: FastifyReply) => write(reply, '', 0),

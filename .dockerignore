@@ -1,0 +1,14 @@
+# 只放程序：知识、原件、密钥和测试数据都不进镜像
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!LICENSE*
+!NOTICE*
+!packages
+!scripts
+!deploy
+deploy/.env*
+**/node_modules
+**/dist
+**/.DS_Store

@@ -64,7 +64,7 @@ function outdate(record: PatentRecord): PatentRecord {
 function needsText({ parse_state }: PatentRecord) {
   if (parse_state === 'failed' || parse_state === 'not_fetched') throw new UserError('这一件没有取到完整的原文，请先重新抓取');
 }
-const needsRunner = ({ runsJobs }: ReviewOptions) => { if (!runsJobs) throw new UserError('这里不运行任务，不能重新拆解。请用 pnpm dev 启动门户，不加 --demo'); };
+const needsRunner = ({ runsJobs }: ReviewOptions) => { if (!runsJobs) throw new UserError('这里不运行任务，不能重新拆解。开发环境请用 pnpm dev 启动门户，不加 --demo'); };
 async function requestSplit(tx: Tx, { doc_id, family_id, effective_publication }: PatentRecord) {
   // 编号可能在排队期间更换，另以公开号指明
   if (!(await requestJob(tx, 'split', doc_id, family_id, [doc_id, effective_publication]))) throw new UserError('正在重新拆解，请等它结束');

@@ -39,7 +39,7 @@ export type ComponentSlot = z.infer<typeof ComponentSlot>;
 export const SymptomTag = z.strictObject({ id, name: nonEmpty });
 export type SymptomTag = z.infer<typeof SymptomTag>;
 
-/** 编译知识包只需要这几项，领域包其余内容未齐时也能先入库专利 */
+/** 知识库只需要这几项，领域包其余内容未齐时也能先入库专利 */
 export const DomainVocabulary = z.looseObject({
   name: nonEmpty,
   component_slots: z.array(ComponentSlot).min(1),

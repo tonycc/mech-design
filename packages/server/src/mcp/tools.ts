@@ -20,7 +20,7 @@ import { architecturesOf, checkSlots, citedDocs, COMMON_OUTPUT, coverageOf, grou
 
 export interface ToolContext {
   db: Db;
-  /** 产品方的采集环境才有还没标注部位的家族 */
+  /** 没有采集功能时查不到还没标注部位的家族 */
   collection: boolean;
   /** 判断采集记录是否过期的日期，格式 YYYY-MM-DD */
   today: () => string;

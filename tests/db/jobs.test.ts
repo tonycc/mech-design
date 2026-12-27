@@ -555,7 +555,7 @@ it('采集记录到期前 14 天列入待办，过期的也列', async () => {
   expect((await todo(day(1))).coverage[0]).toMatchObject({ validUntil: row!.d });
 });
 
-it('关闭后不再列入待办；不运行任务的门户不能重试；客户环境没有这些页面', async () => {
+it('关闭后不再列入待办；不运行任务的门户不能重试；没有采集功能时没有这些页面', async () => {
   await fetchNow(options(), 'US10000001B2', placed);
   const { id } = await only();
   expect((await call('POST', `jobs/${id}/retry`, { runsJobs: false })).body.message).toContain('不运行任务');

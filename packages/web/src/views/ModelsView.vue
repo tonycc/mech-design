@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { isSameModel, MODEL_API_NAME, MODEL_STEP_NAME, MODEL_STEPS, type ModelStep, REVIEW_OF } from '@mech-design/shared/model';
+import { MODEL_API_NAME, MODEL_STEP_NAME, MODEL_STEPS, type ModelStep } from '@mech-design/shared/model';
 import { ElMessageBox } from 'element-plus';
 import { ref } from 'vue';
 import ModelDialog from '../components/ModelDialog.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
+import { chosenModel, reviewsItself } from '../lib/models.ts';
 
 type Model = Api['models']['models'][number];
 const { data, error, loading, reload } = useApi<Api['models']>(() => ({ path: 'models' }));
@@ -60,11 +61,6 @@ async function choose(step: ModelStep, modelId: number | undefined) {
   await reload();
 }
 
-const chosen = (step: ModelStep) => data.value?.models.find((m) => m.id === data.value?.steps[step]);
-const same = (step: ModelStep) => {
-  const own = chosen(step);
-  return Boolean(own && REVIEW_OF[step]?.map(chosen).some((m) => m && isSameModel(own, m)));
-};
 </script>
 
 <template>
@@ -105,8 +101,8 @@ const same = (step: ModelStep) => {
           </ElTableColumn>
           <ElTableColumn label="状态" min-width="130">
             <template #default="{ row }: { row: { step: ModelStep } }">
-              <StatusTag v-if="!chosen(row.step)" tone="danger">未设置</StatusTag>
-              <StatusTag v-else-if="same(row.step)" tone="warning">同模型复核</StatusTag>
+              <StatusTag v-if="!chosenModel(data.models, data.steps, row.step)" tone="danger">未设置</StatusTag>
+              <StatusTag v-else-if="reviewsItself(data.models, data.steps, row.step)" tone="warning">同模型复核</StatusTag>
             </template>
           </ElTableColumn>
         </ElTable>

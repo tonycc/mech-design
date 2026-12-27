@@ -59,7 +59,7 @@ async function revoke(g: Group, i: number) {
   failure.value = '';
   const names = g.countries.map(countryName).join('、');
   try {
-    await ElMessageBox.confirm(`撤销后 ${names} 按${g.customers.length + g.shared.length > 1 ? '其余的查册和' : ''}产品方结论显示灯号`, '撤销本公司查册', { confirmButtonText: '撤销', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' });
+    await ElMessageBox.confirm(`撤销后 ${names} 按${g.customers.length + g.shared.length > 1 ? '其余的查册和' : ''}知识库的结论显示灯号`, '撤销本公司查册', { confirmButtonText: '撤销', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' });
   } catch {
     return;
   }
@@ -94,7 +94,7 @@ async function revoke(g: Group, i: number) {
             <button v-if="can('check') && !g.customers.length" class="text-link check-actions" :aria-label="`登记 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="editing = targets(g, 0)">登记本公司查册</button>
           </div>
           <p v-if="g.note" class="muted">{{ g.note }}</p>
-          <p v-if="(g.customers.length && g.checkedBy) || g.conflict || g.outdated">产品方{{ g.checkedBy ? '查册' : '结论' }}：{{ LIGHT_NAME[g.product.light] }} {{ g.product.reason }}<template v-if="g.checkedBy">　{{ g.checkedBy }} {{ g.checkedOn }}</template></p>
+          <p v-if="(g.customers.length && g.checkedBy) || g.conflict || g.outdated">知识库{{ g.checkedBy ? '查册' : '结论' }}：{{ LIGHT_NAME[g.product.light] }} {{ g.product.reason }}<template v-if="g.checkedBy">　{{ g.checkedBy }} {{ g.checkedOn }}</template></p>
           <p v-else-if="g.checkedBy">官方查册：{{ g.checkedBy }} {{ g.checkedOn }}</p>
           <template v-for="(c, i) in [...g.customers, ...g.shared]" :key="c.docId">
             <div class="line">
