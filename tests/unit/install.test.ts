@@ -3,10 +3,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const SCRIPT = join(import.meta.dirname, '../../deploy/install.sh');
 const SERVER = join(import.meta.dirname, '../../deploy/server');
+// 每条都要启动很多子进程，机器忙时很慢
+vi.setConfig({ testTimeout: 30_000 });
 let root: string;
 let dir: string;
 let taken: Server | undefined;
