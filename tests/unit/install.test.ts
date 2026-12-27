@@ -93,6 +93,17 @@ it('重复运行时用 --cert 更换证书；文件不对时保留原来的', ()
   expect(readFileSync(join(dir, 'data/certs/privkey.pem'), 'utf8')).toBe('new');
 });
 
+it('发布的脚本用那一版的镜像；源代码里的没有指明时说明原因', () => {
+  const source = readFileSync(SCRIPT, 'utf8');
+  const bare = (script: string) => spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--dir', dir, '--port', '48123'], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin') } });
+  expect(bare(source).stderr).toContain('没有指明用哪一版程序');
+  expect(existsSync(dir)).toBe(false);
+  const released = source.replace(/^RELEASE_IMAGE=''$/m, "RELEASE_IMAGE='example/app:v1.2.3'");
+  expect(released).not.toBe(source);
+  expect(bare(released).status).toBe(0);
+  expect(settings()).toContain("IMAGE='example/app:v1.2.3'");
+});
+
 it('有数据库却没有它的密码时不安装，免得换了密码打不开', () => {
   mkdirSync(join(dir, 'data/db/base'), { recursive: true });
   const { status, text } = run();

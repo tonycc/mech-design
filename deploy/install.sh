@@ -3,6 +3,9 @@
 # 重复运行时沿用原来的设置和数据，不重新生成密码和密钥。全部写在函数里，最后一行才运行：没有下载全时什么也不做
 set -eu
 
+# 发布时由 release.yml 填上那一版的镜像；源代码里留空
+RELEASE_IMAGE=''
+
 usage() {
   cat <<'HELP'
 用法：sh install.sh [选项]
@@ -313,7 +316,8 @@ main() {
     finish
     return
   fi
-  [ -n "$IMAGE$BUILD" ] || stop '没有指明用哪一版程序。请在源代码里运行 sh deploy/install.sh --build，或用 --image 指明镜像'
+  [ -n "$IMAGE$BUILD" ] || IMAGE=$RELEASE_IMAGE
+  [ -n "$IMAGE$BUILD" ] || stop '没有指明用哪一版程序。请从 GitHub 的发布页下载 install.sh，或在源代码里运行 sh deploy/install.sh --build，或用 --image 指明镜像'
 
   echo '检查服务器'
   check_docker

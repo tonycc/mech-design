@@ -1,0 +1,79 @@
+# 打 v 开头的标签时发布：镜像放 ghcr.io，安装脚本放 GitHub Release。改安装相关的文件时只构建和试装，不发布
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["deploy/**", ".dockerignore", ".github/workflows/release.yml"]
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'try' }}
+jobs:
+  image:
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 标签须在 main 上，且格式正确
+        if: github.ref_type == 'tag'
+        run: |
+          echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::标签须写成 v1.2.3"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::这个标签不在 main 上"; exit 1; }
+      - name: 构建
+        run: docker build -f deploy/Dockerfile --build-arg "VERSION=$TAG" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE:$TAG-${{ matrix.arch }}" .
+      - name: 试装一遍
+        run: |
+          sudo sh deploy/install.sh --yes --host localhost --image "$IMAGE:$TAG-${{ matrix.arch }}" | tee installed.txt
+          grep -qE '初始化码 (\w{4}-){3}\w{4}' installed.txt
+          curl -fsS http://localhost:8080/api/setup | grep -q '"account"'
+          curl -fsS http://localhost:8080/ | grep -q '<div id="app"'
+          sudo mech-design status
+      - name: 上传镜像
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$IMAGE:$TAG-${{ matrix.arch }}"
+  release:
+    if: github.ref_type == 'tag'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 两种处理器合成一个镜像
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$TAG" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          docker logout ghcr.io
+      - name: 不登录也要能下载
+        run: docker manifest inspect "$IMAGE:$TAG" >/dev/null || { echo "::error::镜像还不是公开的。请在 GitHub 的 Packages 里把它设为 Public，再重新运行这一步"; exit 1; }
+      - name: 发布安装脚本
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed "s|^RELEASE_IMAGE=''\$|RELEASE_IMAGE='$IMAGE:$TAG'|" deploy/install.sh > install.sh
+          grep -qx "RELEASE_IMAGE='$IMAGE:$TAG'" install.sh
+          sh -n install.sh
+          gh release create "$TAG" install.sh --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
