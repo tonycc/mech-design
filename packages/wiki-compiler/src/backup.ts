@@ -1,0 +1,244 @@
+// 每天备份：数据库、知识文件、原件、证书和设置（含主密钥）。内容相同的文件只存一份，清单里写明每个文件的校验值
+//   files/ab/ab12…            各次备份共用的文件，以校验值为名
+//   20261228-020005/          一次备份：manifest.json、database.dump、settings.env
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFile, mkdir, open, readdir, rename, rm, statfs, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { appliedMigrations, type Applied, BusyError, type Db, holdLock, UserError } from '@mech-design/server';
+import { sql } from 'drizzle-orm';
+
+export interface BackupPlace {
+  /** 存放各次备份的目录 */
+  dir: string;
+  /** 证书目录，没有就不备份 */
+  certs?: string | undefined;
+  databaseUrl: string;
+  keepDays: number;
+  /** 恢复时要沿用的设置，含主密钥 */
+  settings: Record<string, string>;
+  /** 程序版本 */
+  version: string;
+}
+export interface BackupFile { path: string; sha256: string; size: number }
+export interface Manifest {
+  format: 1;
+  version: string;
+  migrations: Applied;
+  database: { sha256: string; size: number };
+  /** library/ 和 certs/ 开头 */
+  files: BackupFile[];
+}
+interface Place { db: Db; root: string; place: BackupPlace }
+
+const NAME = /^\d{8}-\d{6}$/;
+export const DUMP = 'database.dump';
+const RAW = /^library\/(common|domains\/[^/]+)\/raw\//;
+/** 备份以后至少给硬盘留这么多，免得写满后数据库也停下 */
+const SPARE = 1024 ** 3;
+/** 每天从几点开始备份 */
+const HOUR = 2;
+const code = (e: unknown) => (e as NodeJS.ErrnoException).code;
+
+export const poolPath = (dir: string, sha256: string) => join(dir, 'files', sha256.slice(0, 2), sha256);
+const two = (n: number) => String(n).padStart(2, '0');
+const nameOf = (d: Date) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+
+/** 已完成的备份，旧的在前。没有做完的目录名带 .part，不算 */
+export function listBackups(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((n) => NAME.test(n)).sort();
+  } catch (e) {
+    throw new UserError(`备份位置读不到（${code(e)}），请检查它是否存在，以及硬盘或网络存储是否连着`);
+  }
+}
+export const readManifest = (dir: string, name: string): Manifest => {
+  let manifest: Manifest;
+  try {
+    manifest = JSON.parse(readFileSync(join(dir, name, 'manifest.json'), 'utf8')) as Manifest;
+  } catch {
+    throw new UserError(`备份 ${name} 的清单读不出来`);
+  }
+  if (manifest.format !== 1) throw new UserError(`备份 ${name} 来自更新的版本，这一版程序不认识`);
+  return manifest;
+};
+
+/** 目录里的全部文件，用 / 分隔的相对路径；正在写入的不算 */
+export function listFiles(root: string): string[] {
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.endsWith('.part'))
+    .map((e) => relative(root, join(e.parentPath, e.name)).split(sep).join('/')).sort();
+}
+
+export async function hashFile(path: string): Promise<{ sha256: string; size: number }> {
+  const hash = createHash('sha256');
+  let size = 0;
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk as Buffer);
+    size += (chunk as Buffer).length;
+  }
+  return { sha256: hash.digest('hex'), size };
+}
+const sync = async (path: string) => {
+  const file = await open(path, 'r+');
+  await file.sync().finally(() => file.close());
+};
+
+async function needSpace(dir: string, bytes: number): Promise<void> {
+  const { bavail, bsize } = await statfs(dir);
+  if (bavail * bsize < bytes + SPARE) throw new UserError('备份位置的硬盘快满了，没有备份。请清理硬盘，或换一个备份位置');
+}
+
+/** 存入共用的文件。已有的重新核对，坏了的换掉。清单以复制后的内容为准；复制时又变了的再来一次 */
+async function store(dir: string, source: string, path: string): Promise<BackupFile> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const found = await hashFile(source);
+    const target = poolPath(dir, found.sha256);
+    if (existsSync(target) && (await hashFile(target)).sha256 === found.sha256) return { path, ...found };
+    await needSpace(dir, found.size);
+    await mkdir(dirname(target), { recursive: true });
+    const part = `${target}.part`;
+    await copyFile(source, part);
+    await sync(part);
+    if ((await hashFile(part)).sha256 === found.sha256) {
+      await rename(part, target);
+      return { path, ...found };
+    }
+    await rm(part, { force: true });
+  }
+  throw new UserError(`${path} 复制后内容不一致，没有备份成功。请检查备份位置的硬盘`);
+}
+
+/** 运行 pg_dump 或 pg_restore；连接信息只从环境变量传入，不出现在进程列表里 */
+export function runPg(program: 'pg_dump' | 'pg_restore', args: string[], url: string) {
+  const { hostname, port, username, password, pathname } = new URL(url);
+  const child = spawn(program, args, {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { PATH: process.env.PATH, PGHOST: decodeURIComponent(hostname), PGPORT: port || '5432', PGUSER: decodeURIComponent(username), PGPASSWORD: decodeURIComponent(password), PGDATABASE: decodeURIComponent(pathname.slice(1)) },
+  });
+  let problem = '';
+  child.stderr.on('data', (d: Buffer) => { problem = (problem + d.toString()).slice(-2000); });
+  // 提前退出时写不进去，原因看退出状态
+  child.stdin.on('error', () => {});
+  const finished = new Promise<void>((resolve, reject) => {
+    child.on('error', (e) => reject(new UserError(`运行不了 ${program}：${e.message}`)));
+    child.on('close', (status) => (status === 0 ? resolve() : reject(new UserError(`${program} 没有成功：${problem.trim() || `退出状态 ${status}`}`))));
+  });
+  finished.catch(() => {});
+  return { child, finished };
+}
+
+async function dump(url: string, path: string): Promise<Manifest['database']> {
+  const { child, finished } = runPg('pg_dump', ['--format=custom', '--no-owner'], url);
+  child.stdin.end();
+  const hash = createHash('sha256');
+  let size = 0;
+  const count = new Transform({ transform(chunk: Buffer, _, done) { hash.update(chunk); size += chunk.length; done(null, chunk); } });
+  await pipeline(child.stdout, count, createWriteStream(path));
+  await finished;
+  await sync(path);
+  return { sha256: hash.digest('hex'), size };
+}
+
+/** 备份一次，返回名称。不写数据库，也不要求表结构是最新的：升级以前用新版程序备份旧版的数据。waitMs 为抓取或改动记录正在进行时最多等多久 */
+export async function takeBackup({ db, root, place }: Place, waitMs = 0): Promise<string> {
+  const { dir } = place;
+  try {
+    return await holdLock(db, 'backup', async (alive) => {
+      listBackups(dir);
+      // 上次没有做完的
+      for (const n of await readdir(dir)) if (n.endsWith('.part')) await rm(join(dir, n), { recursive: true, force: true });
+      const name = nameOf(new Date());
+      const part = join(dir, `${name}.part`);
+      await mkdir(part, { mode: 0o700 });
+      const { rows: [size] } = await db.execute<{ bytes: string }>(sql`select pg_database_size(current_database()) as bytes`);
+      await needSpace(dir, Number(size!.bytes));
+      const files: BackupFile[] = [];
+      const add = async (base: string, prefix: string, wanted: (path: string) => boolean = () => true) => {
+        for (const file of listFiles(base)) {
+          const path = `${prefix}/${file}`;
+          if (wanted(path)) files.push(await store(dir, join(base, file), path));
+        }
+      };
+      // 数据库和知识文件须是同一时刻的，占着抓取锁一起取。没有做完的改动也照样备份，恢复后启动时会还原
+      const taken = await untilFree(waitMs, () => holdLock(db, 'fetch', async (held) => {
+        const migrations = await appliedMigrations(db);
+        const database = await dump(place.databaseUrl, join(part, DUMP));
+        await add(root, 'library', (p) => !RAW.test(p));
+        held();
+        return { migrations, database };
+      }));
+      // 原件只增不改，放开锁以后再取，数据库里登记过的都已经在了
+      for (const file of listFiles(root)) {
+        const path = `library/${file}`;
+        if (!RAW.test(path)) continue;
+        try {
+          files.push(await store(dir, join(root, file), path));
+        } catch (e) {
+          // 上传没有成功而删掉的
+          if (code(e) !== 'ENOENT' || existsSync(join(root, file))) throw e;
+        }
+      }
+      if (place.certs) await add(place.certs, 'certs');
+      const settings = Object.entries(place.settings).map(([k, v]) => `${k}='${v}'\n`).join('');
+      await writeFile(join(part, 'settings.env'), settings, { mode: 0o600 });
+      const manifest: Manifest = { format: 1, version: place.version, ...taken, files };
+      await writeFile(join(part, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
+      for (const f of ['settings.env', 'manifest.json']) await sync(join(part, f));
+      alive();
+      await rename(part, join(dir, name));
+      await prune(dir, place.keepDays);
+      return name;
+    });
+  } catch (e) {
+    if (e instanceof UserError || !code(e)) throw e;
+    if (code(e) === 'ENOSPC') throw new UserError('备份位置的硬盘满了，没有备份成功。请清理硬盘，或换一个备份位置');
+    if (['EACCES', 'EPERM', 'EROFS'].includes(code(e)!)) throw new UserError(`没有备份成功：${(e as NodeJS.ErrnoException).path ?? '备份位置'} 不能读写。请在服务器上运行 mech-design backup-dir 重新设置备份位置`);
+    throw new UserError(`没有备份成功：${(e as Error).message}`);
+  }
+}
+
+async function untilFree<T>(waitMs: number, run: () => Promise<T>): Promise<T> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!(e instanceof BusyError) || Date.now() >= until) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+const dateOf = (name: string) => new Date(+name.slice(0, 4), +name.slice(4, 6) - 1, +name.slice(6, 8), +name.slice(9, 11), +name.slice(11, 13), +name.slice(13, 15));
+
+/** 删掉超过保留天数的备份，再删没有哪次备份用到的文件。最近一次始终保留；有清单读不出来时一个文件也不删 */
+async function prune(dir: string, keepDays: number): Promise<void> {
+  const names = listBackups(dir);
+  const oldest = Date.now() - keepDays * 86_400_000;
+  const expired = names.slice(0, -1).filter((n) => dateOf(n).getTime() < oldest);
+  if (!expired.length) return;
+  const used = new Set(names.filter((n) => !expired.includes(n)).flatMap((n) => readManifest(dir, n).files.map((f) => f.sha256)));
+  for (const n of expired) await rm(join(dir, n), { recursive: true, force: true });
+  for (const file of listFiles(join(dir, 'files'))) if (!used.has(file.slice(3))) await rm(join(dir, 'files', file), { force: true });
+}
+
+/** 最近一个凌晨 2 点以后还没有备份过，就备份一次；停机期间错过的，恢复后补上 */
+export async function backupIfDue(options: Place & { now?: Date }): Promise<string | null> {
+  const now = options.now ?? new Date();
+  const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getHours() < HOUR ? 1 : 0), HOUR);
+  const last = listBackups(options.place.dir).at(-1);
+  return last && dateOf(last) >= due ? null : takeBackup(options);
+}
+
+/** 备份和数据在同一块硬盘时抛错，列入待办 */
+export function checkBackupDisk(root: string, { dir }: BackupPlace): void {
+  listBackups(dir);
+  if (statSync(root).dev === statSync(dir).dev) {
+    throw new UserError('备份和数据在同一块硬盘，硬盘坏了会一起丢。请在服务器上运行 mech-design backup-dir <目录>，换到另一块硬盘或网络存储');
+  }
+}

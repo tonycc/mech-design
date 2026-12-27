@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SCRIPT = join(import.meta.dirname, '../../deploy/install.sh');
 const SERVER = join(import.meta.dirname, '../../deploy/server');
@@ -22,7 +22,14 @@ case "$*" in
   version*) echo '${version}' ;;
   *'cat '*'/compose.yaml') cat '${SERVER}/compose.yaml' ;;
   *'cat '*'/mech-design') cat '${SERVER}/mech-design' ;;
-  *' up '*) [ ! -e '${root}/broken' ] ;;
+  *' up '*' db') ;;
+  *' up '*) [ ! -e '${root}/broken' ] && ! grep -qs "^IMAGE='bad'" "$3" ;;
+  *'ps -aq jobs') echo jobs ;;
+  inspect*) if [ -e '${root}/jobs-broken' ]; then echo 'true 3'; else echo 'true 0'; fi ;;
+  *'backup.ts --check') [ ! -e '${root}/newer' ] || { echo '现有的数据来自更新的版本' >&2; exit 1; } ;;
+  *backup.ts) [ ! -e '${root}/full' ] || { echo '备份位置的硬盘满了' >&2; exit 1; }; echo 20261228-020005 ;;
+  *'restore.ts --check '*) [ ! -e '${root}/damaged' ] || { echo '备份不完整' >&2; exit 1; } ;;
+  *restore.ts*) [ ! -e '${root}/stuck' ] || { echo '数据库没有恢复' >&2; exit 1; } ;;
   *setup-code.ts) echo ABCD-EFGH-JKMN-PQRS ;;
 esac
 `);
@@ -34,7 +41,7 @@ const disk = (gb: string) => {
   chmodSync(join(root, 'bin/df'), 0o755);
 };
 const run = (args: string[] = [], script = readFileSync(SCRIPT, 'utf8'), env: Record<string, string> = {}) => {
-  const r = spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), ...env } });
+  const r = spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), MECH_SETTLE: '0', ...env } });
   return { status: r.status, text: r.stdout + r.stderr };
 };
 const settings = () => readFileSync(join(dir, '.env'), 'utf8');
@@ -107,7 +114,7 @@ it('发布的脚本用那一版的镜像；源代码里的没有指明时说明�
   expect(settings()).toContain("IMAGE='example/app:v1.2.3'");
 });
 
-it('没有启动成功时，再运行会换成这次的程序，密码不变；装成功以后不换，并写明', () => {
+it('没有启动成功时，再运行会换成这次的程序，密码不变', () => {
   writeFileSync(join(root, 'broken'), '');
   expect(run().text).toContain('没有启动成功');
   const password = /^DB_PASSWORD=.*$/m.exec(settings())![0];
@@ -116,8 +123,129 @@ it('没有启动成功时，再运行会换成这次的程序，密码不变；�
   expect(settings()).toContain("IMAGE='fixed'");
   expect(settings()).toContain(password);
   expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
-  expect(run(['--image', 'newer']).text).toContain('仍使用 fixed，没有换成 newer');
-  expect(settings()).toContain("IMAGE='fixed'");
+});
+
+const calls = () => readFileSync(join(root, 'calls'), 'utf8').trim().split('\n');
+const manage = (...args: string[]) => {
+  const r = spawnSync(join(dir, 'mech-design'), args, { encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin` } });
+  return { status: r.status, text: r.stdout + r.stderr };
+};
+const mark = (name: string) => writeFileSync(join(root, name), '');
+
+describe('升级', () => {
+  beforeEach(() => {
+    expect(run(['--image', 'app:v1.2.0']).status).toBe(0);
+    rmSync(join(root, 'calls'));
+  });
+
+  it('等任务做完，停下后备份，再换新版；设置和密码不变', () => {
+    const before = settings();
+    const { status, text } = run(['--image', 'app:v1.10.0']);
+    expect(text).toContain('已升级到 app:v1.10.0');
+    expect(status).toBe(0);
+    expect(settings()).toBe(before.replace('v1.2.0', 'v1.10.0'));
+    expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(dir, '.upgrade'))).toBe(false);
+    const order = ['stop -t 3600 jobs', 'stop portal', 'scripts/backup.ts', ' up '].map((x) => calls().findIndex((c) => c.includes(x) && !c.includes('--check')));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order).not.toContain(-1);
+  });
+
+  it.each([
+    ['新版启动不了', 'bad', () => {}],
+    ['新版的后台任务反复重启', 'app:v2.0.0', () => mark('jobs-broken')],
+  ])('%s 时恢复内容，退回旧版', (_, image, prepare) => {
+    const before = settings();
+    prepare();
+    const { status, text } = run(['--image', image]);
+    expect(status).toBe(1);
+    expect(text).toContain('已退回 app:v1.2.0');
+    expect(settings()).toBe(before);
+    expect(calls().some((c) => c.includes('scripts/restore.ts 20261228-020005'))).toBe(true);
+    expect(existsSync(join(dir, '.upgrade'))).toBe(false);
+  });
+
+  it('没有退回成功的，不能直接启动；再运行时先退回', () => {
+    mark('stuck');
+    expect(run(['--image', 'bad']).text).toContain('没有退回成功，内容都在备份 20261228-020005 里');
+    expect(manage('start')).toMatchObject({ status: 1, text: expect.stringContaining('没有做完') });
+    rmSync(join(root, 'stuck'));
+    const { status, text } = run(['--image', 'app:v1.3.0']);
+    expect(text).toMatch(/已退回 app:v1\.2\.0[^]*已升级到 app:v1\.3\.0/);
+    expect(status).toBe(0);
+  });
+
+  it.each([
+    ['备份没有成功', 'app:v2.0.0', () => mark('full'), '备份位置的硬盘满了'],
+    ['数据来自更新的版本', 'app', () => mark('newer'), '来自更新的版本'],
+    ['换成更早的版本', 'app:v1.1.9', () => {}, '不能换成更早的 v1.1.9'],
+  ])('%s 时不升级', (_, image, prepare, message) => {
+    const before = settings();
+    prepare();
+    const { status, text } = run(['--image', image]);
+    expect(status).toBe(1);
+    expect(text).toContain(message);
+    expect(settings()).toBe(before);
+    expect(calls().some((c) => c.includes('restore.ts'))).toBe(false);
+  });
+
+  it('已经是这一版的不升级', () => {
+    expect(run(['--image', 'app:v1.2.0']).text).toContain('已经是 app:v1.2.0');
+    expect(calls().some((c) => c.includes('backup.ts'))).toBe(false);
+  });
+});
+
+it('备份目录只有管理员能进；换位置时改好设置，路径不对的不改', () => {
+  expect(run(['--backup', join(root, 'a')]).status).toBe(0);
+  for (const d of ['a/mech-design-server', 'a/mech-design-server/store']) expect(statSync(join(root, d)).mode & 0o777).toBe(0o700);
+  expect(manage('backup-dir', 'relative').status).toBe(1);
+  expect(settings()).toContain(`BACKUP_DIR='${join(root, 'a')}'`);
+  expect(manage('backup-dir', join(root, 'b & c')).text).toContain('编号 20261228-020005');
+  expect(settings()).toContain(`BACKUP_DIR='${join(root, 'b & c')}'`);
+});
+
+describe('恢复', () => {
+  const place = () => join(root, 'nas');
+  const restore = (...args: string[]) => run(['--restore', place(), ...args]);
+  beforeEach(() => {
+    for (const at of ['20261227-020000', '20261228-020005']) {
+      const one = join(place(), 'mech-design-server/store', at);
+      mkdirSync(one, { recursive: true });
+      writeFileSync(join(one, 'settings.env'), `HTTP_HOST='kept.example.com'\nHTTP_PORT='48124'\nDATA_DIR='${dir}/data'\nBACKUP_KEEP_DAYS='7'\nOUTBOUND_PROXY=''\nOUTBOUND_NO_PROXY='a.example.com'\nTZ='Asia/Tokyo'\nMODEL_KEY_SECRET='kept'\n`);
+    }
+  });
+
+  it('沿用备份里的设置和主密钥，恢复最近一次后启动', () => {
+    const { status, text } = restore();
+    expect(text).toContain('http://kept.example.com:48123');
+    expect(status).toBe(0);
+    for (const line of ["MODEL_KEY_SECRET='kept'", "BACKUP_KEEP_DAYS='7'", "OUTBOUND_NO_PROXY='a.example.com'", "TZ='Asia/Tokyo'", `BACKUP_DIR='${place()}'`]) expect(settings()).toContain(line);
+    expect(settings()).toMatch(/^DB_PASSWORD='[0-9a-f]{48}'$/m);
+    expect(calls().some((c) => c.endsWith('scripts/restore.ts 20261228-020005'))).toBe(true);
+    expect(existsSync(join(dir, '.restoring'))).toBe(false);
+    expect(restore().text).toContain('不能恢复到这里');
+  });
+
+  it('恢复到一半的不能启动，再运行时接着恢复指定的那一次', () => {
+    mark('stuck');
+    expect(restore('--at', '20261227-020000').text).toContain('没有恢复成功');
+    expect(manage('start').status).toBe(1);
+    rmSync(join(root, 'stuck'));
+    expect(run().status).toBe(0);
+    expect(calls().filter((c) => c.endsWith('scripts/restore.ts 20261227-020000')).length).toBe(2);
+  });
+
+  it.each([
+    ['备份不完整', () => mark('damaged'), [], '备份不完整'],
+    ['没有这一次', () => {}, ['--at', '20200101-000000'], '没有编号为 20200101-000000 的备份'],
+    ['不是备份位置', () => rmSync(place(), { recursive: true }), [], '没有 mech-design-server 的备份'],
+  ] as const)('%s 时不恢复，不改动服务器', (_, prepare, args, message) => {
+    prepare();
+    const { status, text } = restore(...args);
+    expect(status).toBe(1);
+    expect(text).toContain(message);
+    expect(existsSync(dir)).toBe(false);
+  });
 });
 
 it('有数据库却没有它的密码时不安装，免得换了密码打不开', () => {

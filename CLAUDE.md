@@ -25,7 +25,7 @@ pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ �
 pnpm db:migrate       # 只建知识库的表；采集和处理用的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
 pnpm wiki:build       # 人改了 records/ 后重新生成 Wiki 页面并发布；--check 只检查，不写入，不需要数据库
 pnpm records:import   # 检查通过后导入数据库
-sh deploy/install.sh --build  # 从源代码构建镜像并安装一整套，和客户服务器上一样；用 --port、--dir、--project 与已有的分开
+sh deploy/install.sh --build  # 从源代码构建镜像并安装一整套，和客户服务器上一样；用 --port、--dir、--project 与已有的分开；同一目录再运行就是升级，--restore 从备份恢复
 ```
 
 改了 `packages/server/src/db/` 的 `schema.ts`（知识库）或 `collection-schema.ts`（采集和处理用）后，运行 `pnpm db:generate --name <说明>` 生成迁移；手写的加 `--custom`，并用 `--only tables` 或 `--only collection` 指明写给哪一套。已合并的迁移不改，只新增。

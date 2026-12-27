@@ -1,4 +1,5 @@
 export * from './approve-knowledge.ts';
+export * from './backup.ts';
 export * from './check.ts';
 export * from './claim-differences.ts';
 export * from './compare-versions.ts';
@@ -18,6 +19,7 @@ export * from './legal-status.ts';
 export * from './manage-domains.ts';
 export * from './publish-changes.ts';
 export * from './resolve-term.ts';
+export * from './restore.ts';
 export * from './review.ts';
 export * from './verbatim-claim-auditor.ts';
 export * from './source-basis.ts';

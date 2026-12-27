@@ -18,10 +18,11 @@ const groups = computed(() => {
     ...(models.none ? [{ key: 'models', kind: '待配置', what: '大模型', why: '', to: '/models', action: '配置' }] : []),
     ...(models.steps.length && !models.none ? [{ key: 'model-steps', kind: '待配置', what: '各步骤的模型', why: models.steps.map((s) => MODEL_STEP_NAME[s]).join('、'), to: '/models', action: '配置' }] : []),
     ...(catalog.value && !domains.value.length ? [{ key: 'first-domain', kind: '待配置', what: '第一个品类', why: '', to: '/domains', action: '新增' }] : []),
+    ...background.filter((b) => b.kind === 'backup_disk').map((b): Item => ({ key: b.kind, kind: '待配置', what: BACKGROUND[b.kind], why: b.message })),
   ];
   return [
     ...(missing.length ? [{ name: '待配置', tone: 'warning' as const, items: missing }] : []),
-    { name: '后台出错', tone: 'danger' as const, items: background.map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
+    { name: '后台出错', tone: 'danger' as const, items: background.filter((b) => b.kind !== 'backup_disk').map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${jobName(j)}`, why: j.problem ?? '', to: `/jobs/${j.id}` })) },
     { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: r.reason, to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },
     { name: '候选用语', tone: 'warning' as const, count: terms.reduce((n, t) => n + t.names.length, 0), items: terms.map((t): Item => ({ key: `terms-${t.domain}`, kind: '候选用语', what: `${domainName(t.domain)} ${t.names.length} 个`, why: t.names.join('、'), to: '/terms', action: '处理' })) },
