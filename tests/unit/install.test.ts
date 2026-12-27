@@ -20,6 +20,7 @@ case "$*" in
   version*) echo '${version}' ;;
   *'cat '*'/compose.yaml') cat '${SERVER}/compose.yaml' ;;
   *'cat '*'/mech-design') cat '${SERVER}/mech-design' ;;
+  *' up '*) [ ! -e '${root}/broken' ] ;;
   *setup-code.ts) echo ABCD-EFGH-JKMN-PQRS ;;
 esac
 `);
@@ -102,6 +103,19 @@ it('发布的脚本用那一版的镜像；源代码里的没有指明时说明�
   expect(released).not.toBe(source);
   expect(bare(released).status).toBe(0);
   expect(settings()).toContain("IMAGE='example/app:v1.2.3'");
+});
+
+it('没有启动成功时，再运行会换成这次的程序，密码不变；装成功以后不换，并写明', () => {
+  writeFileSync(join(root, 'broken'), '');
+  expect(run().text).toContain('没有启动成功');
+  const password = /^DB_PASSWORD=.*$/m.exec(settings())![0];
+  rmSync(join(root, 'broken'));
+  expect(run(['--image', 'fixed']).status).toBe(0);
+  expect(settings()).toContain("IMAGE='fixed'");
+  expect(settings()).toContain(password);
+  expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
+  expect(run(['--image', 'newer']).text).toContain('仍使用 fixed，没有换成 newer');
+  expect(settings()).toContain("IMAGE='fixed'");
 });
 
 it('有数据库却没有它的密码时不安装，免得换了密码打不开', () => {

@@ -7,10 +7,35 @@ on:
     paths: ["deploy/**", ".dockerignore", ".github/workflows/release.yml"]
 permissions:
   contents: read
+concurrency:
+  # 发布依次进行，免得互相覆盖“最新版”
+  group: release-${{ github.ref_type == 'tag' && 'tag' || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 env:
   IMAGE: ghcr.io/${{ github.repository }}
   TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'try' }}
 jobs:
+  check:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 标签格式正确、在 main 上、还没有发布过
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::标签须写成 v1.2.3"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::这个标签不在 main 上"; exit 1; }
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].tag_name')
+          ! echo "$released" | grep -qxF "$TAG" || { echo "::error::$TAG 已经发布过，请换一个版本号"; exit 1; }
+  test:
+    if: github.ref_type == 'tag'
+    needs: check
+    uses: ./.github/workflows/ci.yml
   image:
     strategy:
       matrix:
@@ -19,40 +44,42 @@ jobs:
           - {arch: arm64, runner: ubuntu-24.04-arm}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
+    env:
+      BUILT: ghcr.io/${{ github.repository }}:${{ github.ref_type == 'tag' && github.ref_name || 'try' }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: 标签须在 main 上，且格式正确
-        if: github.ref_type == 'tag'
-        run: |
-          echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::标签须写成 v1.2.3"; exit 1; }
-          git merge-base --is-ancestor HEAD origin/main || { echo "::error::这个标签不在 main 上"; exit 1; }
       - name: 构建
-        run: docker build -f deploy/Dockerfile --build-arg "VERSION=$TAG" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE:$TAG-${{ matrix.arch }}" .
+        run: docker build -f deploy/Dockerfile --build-arg "VERSION=$TAG" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$BUILT" .
       - name: 试装一遍
         run: |
-          sudo sh deploy/install.sh --yes --host localhost --image "$IMAGE:$TAG-${{ matrix.arch }}" | tee installed.txt
+          df -h /
+          sudo sh deploy/install.sh --yes --host localhost --image "$BUILT" | tee installed.txt
           grep -qE '初始化码 (\w{4}-){3}\w{4}' installed.txt
           curl -fsS http://localhost:8080/api/setup | grep -q '"account"'
           curl -fsS http://localhost:8080/ | grep -q '<div id="app"'
-          sudo mech-design status
-      - name: 上传镜像
+          sleep 10
+          sudo mech-design logs jobs | tee jobs.txt
+          grep -q '后台任务已启动' jobs.txt
+          ! grep -q '任务没有运行' jobs.txt
+          test "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' mech-design-server-jobs-1)" = 'true 0'
+      - name: 保存镜像
         if: github.ref_type == 'tag'
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push -q "$IMAGE:$TAG-${{ matrix.arch }}"
+        run: docker save "$BUILT" | gzip -1 > image-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: image-${{ matrix.arch }}
+          path: image-${{ matrix.arch }}.tar.gz
+          retention-days: 1
+          compression-level: 0
+  # 只有这里能写镜像和 Release
   release:
     if: github.ref_type == 'tag'
-    needs: image
+    needs: [test, image]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
       packages: write
@@ -60,11 +87,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: 两种处理器合成一个镜像
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: 上传镜像，两种处理器合成一个
         env:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for arch in amd64 arm64; do
+            gunzip -c "image-$arch.tar.gz" | docker load
+            docker push -q "$IMAGE:$TAG-$arch"
+          done
           docker buildx imagetools create -t "$IMAGE:$TAG" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
           docker logout ghcr.io
       - name: 不登录也要能下载
@@ -74,6 +108,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sed "s|^RELEASE_IMAGE=''\$|RELEASE_IMAGE='$IMAGE:$TAG'|" deploy/install.sh > install.sh
-          grep -qx "RELEASE_IMAGE='$IMAGE:$TAG'" install.sh
+          grep -qxF "RELEASE_IMAGE='$IMAGE:$TAG'" install.sh
           sh -n install.sh
-          gh release create "$TAG" install.sh --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
+          # 给旧版本补发修复时，最新版仍指向版本号最大的
+          newest=$({ gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[].tag_name'; echo "$TAG"; } | sort -V | tail -1)
+          gh release create "$TAG" install.sh --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes --latest="$([ "$newest" = "$TAG" ] && echo true || echo false)"

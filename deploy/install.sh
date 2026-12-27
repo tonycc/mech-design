@@ -214,10 +214,10 @@ get_image() {
     [ -f "$src/deploy/Dockerfile" ] || stop '--build 只能在下载的源代码里使用：sh deploy/install.sh --build'
     IMAGE=${IMAGE:-mech-design:local}
     echo '正在构建镜像，第一次要几分钟'
-    docker build -q -f "$src/deploy/Dockerfile" -t "$IMAGE" "$src" >/dev/null || stop '镜像没有构建成功。没有安装，服务器没有改动'
+    docker build -q -f "$src/deploy/Dockerfile" -t "$IMAGE" "$src" >/dev/null || stop "镜像没有构建成功。没有${1:-安装，服务器没有改动}"
   elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo '正在下载程序'
-    docker pull -q "$IMAGE" >/dev/null || stop "下载不了 ${IMAGE}，请检查服务器能否访问它。没有安装，服务器没有改动"
+    docker pull -q "$IMAGE" >/dev/null || stop "下载不了 ${IMAGE}。下载由 Docker 自己联网，不用上面填的代理；服务器要走代理的，请在 /etc/docker/daemon.json 里填写 {\"proxies\": {\"https-proxy\": \"代理地址\"}} 并重启 Docker，再运行同一条命令。没有${1:-安装，服务器没有改动}"
   fi
   ok '程序已备好'
 }
@@ -228,10 +228,15 @@ copy_cert() {
   [ "$(id -u)" != 0 ] || chown -R 1000:1000 "$1"
 }
 
-write_files() {
-  mkdir -p "$DIR" "$DATA/db" "$DATA/library" "$DATA/certs" "$BACKUP" || stop '不能建立这些目录，请用 sudo 运行同一条命令，或换一个位置'
+# 从镜像里取出，和程序是同一版
+write_program() {
   for f in compose.yaml mech-design; do docker run --rm --entrypoint cat "$IMAGE" "/app/deploy/server/$f" >"$DIR/$f"; done
   chmod +x "$DIR/mech-design"
+}
+
+write_files() {
+  mkdir -p "$DIR" "$DATA/db" "$DATA/library" "$DATA/certs" "$BACKUP" || stop '不能建立这些目录，请用 sudo 运行同一条命令，或换一个位置'
+  write_program
   [ -z "$CERT" ] || copy_cert "$DATA/certs"
   if [ "$(id -u)" = 0 ]; then
     app_user=1000:1000
@@ -268,6 +273,8 @@ start() {
     stop "没有启动成功。排除以上问题后重新运行同一条命令，会沿用已填的设置"
   }
   rm -f "$DIR/install.log"
+  # 记下已经装成功过，以后再运行不换程序
+  : >"$DIR/.installed"
   ok '已启动数据库、门户和后台任务'
   if is_mac; then echo '　要开机后自动运行，请在 Docker Desktop 里设为登录时启动'
   elif ! command -v systemctl >/dev/null; then echo '　请确认 Docker 会开机启动，否则服务器重启后不会自动恢复'
@@ -300,11 +307,21 @@ main() {
   DIR=${DIR:-$(default_dir)}
   valid_dir "$DIR" || stop '安装目录须以 / 开头，不能有单引号'
   case $PROJECT in '' | [!a-z0-9]* | *[!a-z0-9_-]*) stop '--project 只能用小写字母、数字、- 和 _' ;; esac
+  [ -n "$IMAGE$BUILD" ] || IMAGE=$RELEASE_IMAGE
   if [ -e "$DIR/.env" ]; then
     [ -r "$DIR/.env" ] || stop "读不到 $DIR/.env，请用 sudo 运行同一条命令"
     echo "$DIR 已经安装过，沿用原来的设置。要改设置，请编辑其中的 .env，再运行 $DIR/mech-design start；更换证书用 --cert"
     check_docker
     [ -z "$FAILED" ] || exit 1
+    if [ ! -e "$DIR/.installed" ] && [ -n "$IMAGE$BUILD" ]; then
+      # 上次没有启动成功，换成这次的程序再试
+      get_image '更换程序'
+      write_program
+      (umask 077; sed "s|^IMAGE=.*|IMAGE='$IMAGE'|" "$DIR/.env" >"$DIR/.env.part")
+      mv "$DIR/.env.part" "$DIR/.env"
+    elif [ -n "$IMAGE" ] && [ "$IMAGE" != "$(saved IMAGE)" ]; then
+      echo "　仍使用 $(saved IMAGE)，没有换成 ${IMAGE}"
+    fi
     if [ -n "$CERT" ]; then
       valid_cert "$CERT" || stop "${CERT} 里没有能读取的 fullchain.pem 和 privkey.pem。证书没有更换"
       copy_cert "$(saved DATA_DIR)/certs"
@@ -316,7 +333,6 @@ main() {
     finish
     return
   fi
-  [ -n "$IMAGE$BUILD" ] || IMAGE=$RELEASE_IMAGE
   [ -n "$IMAGE$BUILD" ] || stop '没有指明用哪一版程序。请从 GitHub 的发布页下载 install.sh，或在源代码里运行 sh deploy/install.sh --build，或用 --image 指明镜像'
 
   echo '检查服务器'
