@@ -15,6 +15,7 @@ export * from './patent-number.ts';
 export * from './fetch-family.ts';
 export * from './jobs.ts';
 export * from './legal-status.ts';
+export * from './manage-domains.ts';
 export * from './publish-changes.ts';
 export * from './resolve-term.ts';
 export * from './review.ts';

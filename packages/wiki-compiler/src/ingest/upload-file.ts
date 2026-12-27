@@ -4,14 +4,14 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  attachUploadJob, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
+  attachUploadJob, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUploadRefIds, lockDomains, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
 } from '@mech-design/server';
 import { formatFromName, isDocumentKind, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
 import { withRecords } from '../commit-records.ts';
 import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
 import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
-import { type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf, storer } from '../fetch-family.ts';
+import { checkRequest, type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf, storer } from '../fetch-family.ts';
 import { COMMON, type Family, type Library, readLibrary } from '../library.ts';
 import { cleanNumber, docIdOf, notMember, pageLanguages } from '../patent-number.ts';
 import { readPageFacts } from '../patent-page.ts';
@@ -120,6 +120,8 @@ export async function uploadFile(
 
     try {
       const created = await db.transaction(async (tx) => {
+        await lockDomains(tx, 'using');
+        checkRequest(root, publication, { domain: input.domain, slots: input.slots });
         const upload = await insertUpload(tx, {
           refId: null,
           domainId: packageId,

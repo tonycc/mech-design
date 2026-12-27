@@ -1,11 +1,11 @@
 // 改 records/ 都从这里进：先还原上次没有生效的改动，再往下做。人工处理时，写文件、发布和处理结果一起生效，不成功就还原
 
-import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { BusyError, collectionSchema, type Db, describeError, UserError, withFetchLock } from '@mech-design/server';
 import { eq, sql } from 'drizzle-orm';
 import { checkLibrary } from './check.ts';
-import { type Changes, readGood, tryChanges, write } from './family-records.ts';
+import { type Changes, readGood, removeEmpty, tryChanges, write } from './family-records.ts';
 import { readLibrary } from './library.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 import { importLibrary, StalePages } from './sync-index.ts';
@@ -33,18 +33,6 @@ const contentOf = (root: string, file: string) => {
   const path = join(root, file);
   return existsSync(path) && readdirSync(dirname(path)).some((n) => n.normalize('NFC') === basename(file).normalize('NFC')) ? readFileSync(path, 'utf8') : null;
 };
-
-/** 删去空目录，连同因此变空的上级。只剩访达留下的 .DS_Store 也算空 */
-function removeEmpty(root: string, dir: string): void {
-  if (dir === '.') return;
-  const path = join(root, dir);
-  if (existsSync(path)) {
-    if (readdirSync(path).some((n) => n !== '.DS_Store')) return;
-    rmSync(join(path, '.DS_Store'), { force: true });
-    rmdirSync(path);
-  }
-  removeEmpty(root, dirname(dir));
-}
 
 /** 把文件还原成原内容。现在的内容既不是原来的也不是写入的，就是有人改过，一个文件也不动 */
 function restore(root: string, files: collectionSchema.FileChange[]): void {
@@ -128,10 +116,10 @@ export const rebuildPages = (place: Place): Promise<{ pages: number }> =>
     return { pages: changes.size };
   });
 
-/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起写入，随后发布。noStale 用于生成版本：写入期间有页面过期的，不发布 */
-export const commitRecords = <T>(place: Held, changes: Changes, options: Commit<T> & { noStale?: boolean; onPublished?: (stale: string[]) => void }): Promise<T | null> =>
+/** 须在 withRecords 里调用，changes 须已通过检查；因此变化的页面一起写入，随后发布。noStale 用于生成版本：写入期间有页面过期的，不发布；noDomains 用于删除品类：允许一个品类也不剩 */
+export const commitRecords = <T>(place: Held, changes: Changes, options: Commit<T> & { noStale?: boolean; noDomains?: boolean; onPublished?: (stale: string[]) => void }): Promise<T | null> =>
   commit(place, changes, options, '发布', async (tx) => {
-    const { stale } = await importLibrary(tx, readLibrary(place.root), { noStale: options.noStale });
+    const { stale } = await importLibrary(tx, readLibrary(place.root), { noStale: options.noStale, noDomains: options.noDomains });
     options.onPublished?.(stale);
   });
 

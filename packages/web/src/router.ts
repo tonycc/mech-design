@@ -2,6 +2,7 @@ import type { Permission } from '@mech-design/shared/account';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import AccountsView from './views/AccountsView.vue';
 import CatalogView from './views/CatalogView.vue';
+import DomainsView from './views/DomainsView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
 import JobsView from './views/JobsView.vue';
@@ -67,6 +68,7 @@ export const router = createRouter({
     { path: '/mcp/:tab(calls)', component: McpView, meta: { title: 'MCP 接入', nav: 'mcp', allow: 'manage' } },
     { path: '/review/:tab(handled)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
+    { path: '/domains', component: DomainsView, meta: { title: '品类与部位', nav: 'domains', allow: 'manage' } },
     { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },
     { path: '/publish', component: PublishView, meta: { title: '发布更新', nav: 'publish', allow: 'manage' } },
     { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },

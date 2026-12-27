@@ -1,6 +1,6 @@
 // 把取到的家族合并进 records/。已有的要件、部位和查册结果不动，只补缺的
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -323,6 +323,18 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
   return { records, changes, notes, files, settled };
 }
 
+/** 删去空目录，连同因此变空的上级。只剩访达留下的 .DS_Store 也算空 */
+export function removeEmpty(root: string, dir: string): void {
+  if (dir === '.') return;
+  const path = join(root, dir);
+  if (existsSync(path)) {
+    if (readdirSync(path).some((n) => n !== '.DS_Store')) return;
+    rmSync(join(path, '.DS_Store'), { force: true });
+    rmdirSync(path);
+  }
+  removeEmpty(root, dirname(dir));
+}
+
 /** 全部写成，或一处也不改：先写好临时文件再逐个替换，中途失败就还原 */
 export function write(to: string, changes: Changes): void {
   const parts: string[] = [];
@@ -348,6 +360,8 @@ export function write(to: string, changes: Changes): void {
       else renameSync(`${path}.part`, path);
       done.push({ path, before });
     }
+    // 留下空目录，读取时会当成缺了记录
+    for (const [file, content] of changes) if (content === null) removeEmpty(to, dirname(file));
   } catch (e) {
     const left: string[] = [];
     const undo = (path: string, run: () => void) => {
