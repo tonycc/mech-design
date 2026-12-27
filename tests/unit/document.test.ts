@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { callModel } from '@mech-design/server';
 import { METHODS } from '@mech-design/shared';
 import {
@@ -495,4 +495,50 @@ it('字段再乱，草稿也存得进待处理', () => {
 
 it('处理方法页：两条流程都已开放', () => {
   for (const { steps } of Object.values(METHODS)) expect(steps.filter((s) => !s.open)).toEqual([]);
+});
+
+describe('表格的单位写在行首', () => {
+  const table = 'Property｜Test｜Brass｜Nylon\nYield strength, MPa (psi)｜D 638｜69 (10 000)｜81 (11 800)\nElongation at yield, percent｜D 638｜15｜6.5\nNumber of teeth, N｜T 5｜20｜30\nExpansion, cm/cm °C (in/in °F)｜D 696｜8.8｜8.1\nHardness｜D 785｜94｜118';
+  const row = (n: number) => table.split('\n')[n]!;
+  const strength = (value: number, unit = 'MPa') => ({ metric: '屈服强度', value, unit });
+  it('同一行的数用行首的单位，括号里的用括号里的单位', () => {
+    expect(plainCheck(row(1), '尼龙的屈服强度为 81 MPa', strength(81), 'en', table)).toBe('');
+    expect(plainCheck(row(1), '黄铜的屈服强度为 69 MPa (10000 psi)', strength(69), 'en', table)).toBe('');
+    expect(plainCheck(row(2), '尼龙的屈服伸长率为 6.5%', { metric: '屈服伸长率', value: 6.5, unit: '%' }, 'en', table)).toBe('');
+  });
+  it.each([
+    ['数写错', 1, '屈服强度为 96 MPa', strength(96)],
+    ['单位写错', 1, '屈服强度为 69 GPa', strength(69, 'GPa')],
+    ['把括号里的英制当成公制', 1, '屈服强度为 10000 MPa', strength(10000)],
+    ['试验标准号不是数值', 1, '屈服强度为 638 MPa', strength(638)],
+    ['别的行的数', 1, '屈服强度为 15 MPa', strength(15)],
+    ['行首是符号，不是单位', 3, '载荷为 20 N', { metric: '载荷', value: 20, unit: 'N' }],
+    ['行首没有单位', 5, '强度为 94 MPa', strength(94)],
+    ['行首的单位只认得一半', 4, '膨胀为 8.8 cm', { metric: '膨胀', value: 8.8, unit: 'cm' }],
+  ])('反例：%s', (_, n, statement, more) => {
+    expect(plainCheck(row(n), statement, more, 'en', table)).not.toBe('');
+  });
+  it('引文没有带上行首的，要求把它抄全', () => {
+    expect(plainCheck('69 (10 000)｜81 (11 800)', '屈服强度为 69 MPa', strength(69), 'en', table)).toContain('Yield strength, MPa');
+  });
+});
+
+it('材料牌号不当作缺单位的数量，但须与原文相同；后面跟着单位的仍是数量', () => {
+  const quote = 'The alloy 7075–T6 is stronger than 2024–T4, and EX–53 runs at 315 °C.';
+  expect(plainCheck(quote, '7075-T6 的强度高于 2024-T4')).toBe('');
+  expect(plainCheck(quote, 'EX–53 的工作温度为 315 °C')).toBe('');
+  expect(plainCheck(quote, '7050-T6 的强度高于 2024-T4')).toContain('牌号 7050-T6 不在引文里');
+  expect(plainCheck(quote, 'EX-35 的工作温度为 315 °C')).toContain('牌号 EX-35 不在引文里');
+  const read = (s: string) => measures(s).map((q) => `${q.value} ${q.unit}`);
+  expect(['T-10 mm gap', 'A-5 to 10 mm', 'B-5毫米', 'X-2.5 here'].map(read)).toEqual([['10 mm'], ['5 mm', '10 mm'], ['5 mm'], ['2.5 1']]);
+});
+
+it('英文的 degrees 是角度；写明摄氏、华氏的是温度，自由度不是角度', () => {
+  const quote = 'The angle A is in a range of 40 to 140 degrees, for example, about 70 degrees.';
+  expect(plainCheck(quote, '角度 A 为 40° 至 140°，例如约 70°')).toBe('');
+  expect(plainCheck(quote, '角度 A 约为 70 deg', { metric: '角度', value: 70, unit: 'deg' })).toBe('');
+  expect(plainCheck(quote, '角度 A 约为 75°')).toContain('不在引文里');
+  const read = (s: string) => measures(s).map((q) => `${q.value} ${q.unit}`);
+  expect(['120 degrees C', '250 degrees Fahrenheit', '6 degrees of freedom', '1 degree.'].map(read)).toEqual([['120 degC'], ['250 °F'], ['6 1'], ['1 deg']]);
+  expect(plainCheck('Heated to 120 degrees C here.', '转角为 120°')).toContain('不在引文里');
 });

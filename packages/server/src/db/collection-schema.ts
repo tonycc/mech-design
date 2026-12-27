@@ -308,6 +308,8 @@ export const uploadedFiles = pgTable(
     edition: text('edition'),
     url: text('url'),
     jobId: integer('job_id').references(() => ingestJobs.id),
+    /** 出处已写入 records/。上传时记录正被占用的先记为否，由后台补登 */
+    registered: boolean('registered').notNull().default(true),
     /** 论文、标准、手册拆出的结论已经发布或进入待处理的时间；与它们在同一个事务里写入 */
     processedAt: timestamp('processed_at', { withTimezone: true }),
     uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),

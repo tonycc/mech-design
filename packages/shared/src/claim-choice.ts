@@ -14,10 +14,11 @@ const QUANTITY = new RegExp([
 
 const OR = String.raw`(?:(?:(?:and|und|et) ?/ ?)?(?:or|oder|ou)(?!\p{L})|soit(?!\p{L})|(?:[和及与與] ?/ ?)?或者?|(?:(?:及び|および) ?/ ?)?(?:または|又は|若しくは|もしくは|或いは|あるいは)|(?:및 ?/ ?)?(?:또는|혹은))`;
 const AND = String.raw`(?:(?:and|und|et)(?!\p{L})|以?及|和|与|與|および|及び|並びに|및)`;
+/** “与之一起转动”“与之一一对应”里的“之一”不是择一 */
 const CHOICE = any(
   word('or|(?:any|either) (?:one )?of|at least one of|chosen from|selected from|alternatively|oder|entweder|(?:mindestens|wenigstens|zumindest) eine?[mnrs]? (?:von|aus|der|des)|ausgewählt|ou|soit|au moins une? (?:de|des|du|parmi)|choisie?s?'),
   String.raw`(?<!\p{L})one of(?! (?:the|said) (?!group|following)(?:(?!and |or )\p{L}+ ){0,2}\p{L}+s(?!\p{L}|,? (?:and|or) ))(?!\p{L})`,
-  '或|任[一何意]|择一|擇一|之一|其中一|中的?至少[一1](?!部)|至少[一1][种種者项項]|选自|選自',
+  '或|任[一何意]|择一|擇一|(?<![与與和同跟随隨])之一|之一(?![起同体體并併致一])|其中一|中的?至少[一1](?!部)|至少[一1][种種者项項]|选自|選自',
   'または|又は|若しくは|もしくは|或いは|あるいは|いずれか|何れか|何れ|(?:の|うち|から)、?少なくとも(?:一(?!部)|1|ひと)|選択され|選ばれ',
   '또는|혹은|거나|중(?:에서)? ?(?:적어도|어느|하나)|어느 ?하나|선택되|선택된',
 );

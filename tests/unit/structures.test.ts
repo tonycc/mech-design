@@ -152,6 +152,8 @@ describe('对照规则', () => {
       ['日文前面有必需的部件', ['二枚の羽根と、', '軸と、', 'ねじと、', 'またはリベットと、'], [2, 3]],
       ['并列的不算', ['a leaf,', 'a screw,', 'and a rivet for the door orifice'], []],
       ['只说数量的不算', ['at least one bearing;', 'one or more screws;', '至少一个轴承；', '一个或多个螺钉；', '少なくとも1つの軸受；', '1つ又は複数のねじ；', '적어도 하나의 베어링；', 'mindestens ein Lager;', 'une ou plusieurs vis', '螺钉中的至少一部分', 'ねじの少なくとも一部'], []],
+      ['“与之一起”“与之一一对应”不算', ['且能够与之一起转动；', '與之一體旋轉', '并与之一一对应；'], []],
+      ['真正的之一仍算', ['螺钉、铆钉之一', '与下列部件之一连接', '其中之一起作用'], [0, 1, 2]],
       ['one or more of 是择一', ['a leaf;', 'one or more of a screw and a rivet'], [1]],
     ])('%s', (_, quotes, expected) => {
       const elements = quotes.map((q, i) => quoted(String(i), q));

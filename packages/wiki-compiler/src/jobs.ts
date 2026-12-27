@@ -9,7 +9,7 @@ import type { Member } from './crawler.ts';
 import { checkFamilyStatus, checkRequest, fetchFamily, type FetchOptions, missingIn, retryFamily } from './fetch-family.ts';
 import type { PdfLimits } from './ingest/pdf-reader.ts';
 import { processDocument } from './ingest/process-document.ts';
-import { ingestUploadedPatent } from './ingest/upload-file.ts';
+import { ingestUploadedPatent, registerUploads } from './ingest/upload-file.ts';
 import { readGood } from './family-records.ts';
 import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
 import { familiesToLabel, labelNewSlots } from './label-slots.ts';
@@ -313,6 +313,7 @@ async function publishClosed({ db, root, onPublish }: JobOptions): Promise<void>
   onPublish?.();
 }
 const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknown>> = {
+  references: async ({ db, root, onPublish }) => { if (await registerUploads({ db, root })) onPublish?.(); },
   retry: ({ db, root }) => enqueueRetries(db, root),
   schedule: ({ db, root }) => enqueueScheduled(db, root),
   publish: publishClosed,

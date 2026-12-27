@@ -1,6 +1,6 @@
 // 上传文件索引与手工录入来源候选
 
-import { asc, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { type Db } from './client.ts';
 import { ingestJobs, uploadedFiles } from './collection-schema.ts';
 import { designKnowledge, patentDocuments } from './schema.ts';
@@ -50,6 +50,10 @@ export const findUploadByUrl = async (db: Db | Tx, url: string) =>
 export const listUploadRefIds = async (db: Db | Tx) =>
   (await db.select({ refId: uploadedFiles.refId }).from(uploadedFiles).where(isNotNull(uploadedFiles.refId))).map((r) => r.refId!);
 
+/** 出处还没有写入 records/ 的，先上传的在前 */
+export const listUnregistered = (db: Db | Tx) => db.select().from(uploadedFiles).where(eq(uploadedFiles.registered, false)).orderBy(asc(uploadedFiles.id));
+export const markRegistered = (db: Db | Tx, ids: number[]) => db.update(uploadedFiles).set({ registered: true }).where(inArray(uploadedFiles.id, ids));
+
 export const insertUpload = async (db: Db | Tx, file: NewUploadedFile) => {
   const [row] = await db.insert(uploadedFiles).values(file).returning();
   return row!;
@@ -73,7 +77,7 @@ export const listManualSources = (db: Db) =>
     const uploaded = await tx
       .select({ refId: uploadedFiles.refId, title: uploadedFiles.title })
       .from(uploadedFiles)
-      .where(isNotNull(uploadedFiles.refId))
+      .where(and(isNotNull(uploadedFiles.refId), eq(uploadedFiles.registered, true)))
       .orderBy(asc(uploadedFiles.refId));
     for (const r of uploaded) if (r.refId) refs.set(r.refId, { refId: r.refId, title: r.title });
     const cited = await tx.select({ refs: designKnowledge.citedReferences }).from(designKnowledge);

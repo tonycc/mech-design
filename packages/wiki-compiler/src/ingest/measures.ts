@@ -13,6 +13,8 @@ export interface Measure {
   end: number;
   /** 单位写在后面别的数上的，到那个单位为止；引文要包括到这里才算写明了单位 */
   needs: number;
+  /** 单位写在表格行首的，从那一行的开头起；引文要包括这里才算写明了单位 */
+  since?: number;
   /** 后面跟着“次”“个”等，是个数或编号 */
   counted: boolean;
   /** 是公式里的系数，后面乘的是这一项符号，不是单位 */
@@ -33,15 +35,17 @@ export const isListed = (unit: string) => listed.has(unit);
 
 /** 只是写法不同、不用换算的 */
 const SPELLINGS: Record<string, string> = {
-  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%',
+  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%', degree: 'deg', degrees: 'deg',
 };
 /** 常见、但不在允许表内的单位；认得出来才能说明原因，也才知道引文有没有把它截断 */
 const OTHERS = new Set((
   'ksi psi bar mbar Pa kPa hPa Mpa MPA KN lbf lb lbs oz inch inches ft cm dm km nm pm mil mils thou t ton tons K F °F C J kJ mJ kW MW mW hp A mA µA V kV mV Ω kΩ MΩ ohm ohms L l ml mL cc cP cSt St rad mrad kgf gf dyn daN mN MN T mT G Gs H F Wb lx lm cd mol ppm ppb '
-  + 'HRC HRA HRB HB HBW HV HK day days d week weeks month months year years yr ms us μs ns cycles rev kHz MHz GHz km/h mph rps min-1 s-1 degrees degree Grad μ Kg KG GPA kHZ'
+  + 'HRC HRA HRB HB HBW HV HK day days d week weeks month months year years yr ms us μs ns cycles rev kHz MHz GHz km/h mph rps min-1 s-1 Grad μ Kg KG GPA kHZ'
 ).split(' ').map((u) => u.normalize('NFKC')));
 /** 长的在前 */
 const CHINESE = ['转每分钟', '转每分', '转/分钟', '转/分', '平方毫米', '立方毫米', '平方米', '立方米', '牛顿', '千牛', '牛·米', '牛米', '兆帕', '千帕', '吉帕', '帕', '厘米', '分米', '千米', '公里', '纳米', '丝', '公斤', '毫克', '吨', '赫兹', '千赫', '英寸', '英尺', '磅', '毫秒', '弧度', '毫升', '升', '分贝', '牛', '转', '天', '周', '年', '月', '日'];
+
+const CHINESE_UNITS = [...Object.keys(UNIT_ALIASES).filter((u) => /\p{Script=Han}/u.test(u)), ...CHINESE].sort((a, b) => b.length - a.length);
 
 const parts = (unit: string) => unit.split(/[·*/.]/).map((p) => p.replace(/\^?-?\d$/, ''));
 const known = (unit: string) => SPELLINGS[unit] ?? UNIT_ALIASES[unit] ?? (listed.has(unit) ? unit : undefined);
@@ -179,6 +183,24 @@ export function lostSubscript(symbol: string, source: string): boolean {
   return Boolean(name && sub) && new RegExp(`^[+-]?[\\d.,]+\\s*${name}\\s?${sub}(?![A-Za-z\\d])`).test(normalize(source).text);
 }
 
+/** 英文把温度写成 120 degrees C；6 degrees of freedom 说的是个数 */
+const DEGREES = /^\s+(?:(C(?:elsius)?|centigrade)|(F(?:ahrenheit)?)|(of\s+freedom))(?![A-Za-z])/i;
+
+/** 材料牌号和机型：7075-T6、EX-53、CH-47。后面跟着单位的是数量 */
+const GRADE = /(?<![A-Za-z\d.,-])(?:\d{4}-[A-Z]\d{0,4}|[A-Z]{1,5}-\d{1,4}[A-Z]?)(?![A-Za-z\d^]|[.,]\d|-\d|\s*[%°‰±~])/g;
+function gradeSpans(text: string): { at: number; end: number; name: string }[] {
+  return [...text.matchAll(GRADE)].map((m) => ({ at: m.index, end: m.index + m[0].length, name: m[0] })).filter(({ end }) => {
+    const rest = text.slice(end).replace(/^[ \t\u202f]{0,2}/, '');
+    TOKEN.lastIndex = 0;
+    const unit = TOKEN.exec(rest)?.[0];
+    if (unit && (unitOf(unit).sure || /^[′″'"]/.test(unit))) return false;
+    // “T-5 to 10 mm” 里的是范围
+    return !/^(?:to|through|bis)\s+\d/.test(rest) && !CHINESE_UNITS.some((u) => rest.startsWith(u));
+  });
+}
+/** 文字里的牌号，连字符的写法统一 */
+export const gradesIn = (source: string): string[] => gradeSpans(normalize(source).text).map((g) => g.name);
+
 /** 单位后面还连着别的单位时，合起来才是完整的单位；不在表内的照实写出，不能只取前一半 */
 function extendUnit(token: string, after: string): { token: string; length: number } | undefined {
   let [whole, length] = [token, 0];
@@ -208,9 +230,9 @@ const LISTED = /^\s*,\s*$/;
 /** 文字里的数量，按先后排列 */
 export function measures(source: string, { style = 'point', own = false }: Options = {}): Measure[] {
   const { text, from, to } = normalize(source);
-  const codes = CODES.flatMap((r) => [...text.matchAll(r)].map((m) => ({ at: m.index, end: m.index + m[0].length })));
+  const codes = [...CODES.flatMap((r) => [...text.matchAll(r)].map((m) => ({ at: m.index, end: m.index + m[0].length }))), ...gradeSpans(text)];
   const stickAt = (r: RegExp, i: number) => { r.lastIndex = i; return r.exec(text); };
-  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; counted: boolean; symbol?: string; unclear?: string }
+  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; since?: number; counted: boolean; symbol?: string; unclear?: string }
   const found: Raw[] = [];
   /** 上一个数量到这里为止 */
   let done = 0;
@@ -272,7 +294,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     let unit = '1';
     const gap = /^(?:[ \t]*\n[ \t]*|[ \t\u202f]{0,2})/.exec(text.slice(end))![0];
     const start = end + gap.length;
-    const chinese = [...Object.keys(UNIT_ALIASES).filter((u) => /\p{Script=Han}/u.test(u)), ...CHINESE].sort((a, b) => b.length - a.length).find((u) => text.startsWith(u, start));
+    const chinese = CHINESE_UNITS.find((u) => text.startsWith(u, start));
     const term = chinese || gap.includes('\n') ? undefined : termAt(text, i, start);
     let token = term ? undefined : chinese ?? stickAt(TOKEN, start)?.[0];
     if (token && !chinese && !unitOf(token).sure) {
@@ -290,10 +312,11 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       const preposition = token === 'in' && /^\s+[A-Za-z]/.test(text.slice(start + 2));
       const isUnit = wrapped ? listed.has(name) && (name.length > 1 || WRAPPED.test(text.slice(start)))
         : sure || (token === 'in' && !preposition) || /^[′″'"]/.test(token) && glued || (!/^[′″'"]/.test(token) && (glued || (own && !/^[A-Z][A-Z\d-]+$/.test(token))));
-      if (isUnit) {
-        unit = name;
-        end = start + token.length;
-        const longer = chinese ? undefined : extendUnit(token, text.slice(end, end + 60));
+      const degrees = /^degrees?$/i.test(token) ? DEGREES.exec(text.slice(start + token.length, start + 40)) : null;
+      if (isUnit && !degrees?.[3]) {
+        unit = degrees ? (degrees[1] ? 'degC' : '°F') : name;
+        end = start + token.length + (degrees?.[0].length ?? 0);
+        const longer = chinese || degrees ? undefined : extendUnit(token, text.slice(end, end + 60));
         if (longer) {
           unit = unitOf(longer.token).unit;
           end += longer.length;
@@ -315,7 +338,48 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     joined = linked && (next.unit !== '1' || next.counted);
     if (joined) Object.assign(mine, { unit: next.unit, counted: next.counted, needs: next.needs });
   }
-  return found.map(({ digits, ...f }) => ({ ...f, text: text.slice(f.at, f.end), at: from[f.at]!, end: to[f.end - 1]!, needs: to[f.needs - 1]! }));
+  if (!own) for (const row of tableRows(text)) {
+    for (const f of found) {
+      if (f.unit !== '1' || f.counted || f.symbol) continue;
+      const cell = row.cells.find((c) => f.at >= c.at && f.end <= c.end);
+      const unit = cell && (f.at < cell.split ? row.unit : row.other);
+      if (unit) Object.assign(f, { unit, since: row.at });
+    }
+  }
+  return found.map(({ digits, since, ...f }) => ({
+    ...f, text: text.slice(f.at, f.end), at: from[f.at]!, end: to[f.end - 1]!, needs: to[f.needs - 1]!, ...(since === undefined ? {} : { since: from[since]! }),
+  }));
+}
+
+/** 整个是一个单位的才算，cm/cm °C 这样只认得一半的不算 */
+function wholeUnit(written: string): string | undefined {
+  const name = written.trim();
+  if (!/^[A-Za-zμΩ°%‰]/.test(name)) return undefined;
+  const [only, ...more] = measures(`1 ${name}`);
+  return only && !more.length && only.unit !== '1' && only.text === `1 ${name}`.normalize('NFKC') ? only.unit : undefined;
+}
+/** 单元格里只有一个数，可带公差、范围和括注：69 (10 000) */
+const CELL = /^\s*[<>≤≥~≈]?\s*[+-]?\d[\d.,\u202f ]*(?:(?:-|~|±|\+\/-|to)\s*\d[\d.,\u202f ]*)?(\([<>≤≥~≈+-]?\s*\d[\d.,\u202f ~-]*\))?\s*$/;
+interface Row { at: number; unit: string; other: string | undefined; cells: { at: number; end: number; split: number }[] }
+/** 单位写在行首的表格行：Yield strength, MPa (psi) | 69 (10 000) | 81 (11 800)。括号里的数用括号里的单位 */
+function tableRows(text: string): Row[] {
+  return [...text.matchAll(/^[^\n|]*[A-Za-z\p{L}][^\n|]*\|[^\n]*$/gmu)].flatMap((m) => {
+    const [label, ...rest] = m[0].split('|') as [string, ...string[]];
+    const [, listedUnit, second, bracketed] = /(?:,\s*([^,()[\]]+?)\s*(?:\(([^()]+)\))?|[([]([^()[\]]+)[)\]])\s*$/.exec(label.trim()) ?? [];
+    const unit = wholeUnit(listedUnit ?? bracketed ?? '');
+    const other = second === undefined ? undefined : wholeUnit(second);
+    if (!unit || !isListed(unit) || (second !== undefined && !other)) return [];
+    // “Number of teeth, N”“Module (m)” 里的是符号；与英制成对的才确定是单位
+    if (/^[A-Za-z]$/.test(unit) && !(other && IMPERIAL[unit]?.includes(other))) return [];
+    let at = m.index + label.length + 1;
+    const cells = rest.flatMap((cell) => {
+      const start = at;
+      at += cell.length + 1;
+      const fits = CELL.exec(cell);
+      return fits && (!fits[1] || other) ? [{ at: start, end: start + cell.length, split: fits[1] ? start + cell.lastIndexOf('(') : start + cell.length }] : [];
+    });
+    return [{ at: m.index, unit, other, cells }];
+  });
 }
 
 /** 公制与英制的对应单位，只认这些配对 */
