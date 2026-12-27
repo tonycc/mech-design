@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -551,7 +551,6 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
   deRec.grant_state = 'published_only';
   deRec.rights[0].public_source_status = 'PENDING';
   deRec.rights[0].status_light = 'YELLOW';
-  const { writeFileSync } = await import('node:fs');
   const { stringify } = await import('yaml');
   writeFileSync(deYamlPath, stringify(deRec, { lineWidth: 0 }));
   copy.pages();
@@ -619,6 +618,33 @@ describe('抓取或拆解占用记录时上传', () => {
     await db.update(c.uploadedFiles).set({ registered: false }).where(eq(c.uploadedFiles.id, held.id));
     expect(await registerUploads({ db, root: copy.root })).toBe(1);
     expect(refs().filter((r) => r === held.refId)).toHaveLength(1);
+  });
+
+  it('同时登记同一链接，只存一份', async () => {
+    const results = await withFetchLock(db, () => Promise.allSettled([1, 2, 3].map(() => upload(link))));
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected', 'rejected']);
+    for (const r of results) if (r.status === 'rejected') expect(String(r.reason)).toContain('已经登记过');
+  });
+
+  it('一份不合格的不影响其余', async () => {
+    const [first, bad, last] = await withFetchLock(db, async () => [await upload(file(6)), await upload(file(7)), await upload(file(8))]);
+    await db.update(c.uploadedFiles).set({ title: '' }).where(eq(c.uploadedFiles.id, bad!.upload.id));
+    await expect(registerUploads({ db, root: copy.root })).rejects.toThrow(`${bad!.upload.refId}`);
+    expect(refs()).toEqual(expect.arrayContaining([first!.upload.refId, last!.upload.refId]));
+    expect(refs()).not.toContain(bad!.upload.refId);
+    expect((await listUnregistered(db)).map((x) => x.id)).toEqual([bad!.upload.id]);
+  });
+
+  it('等着登记时，人另写了一条同编号的出处：不当作这一份', async () => {
+    const { upload: held } = await withFetchLock(db, () => upload(file(9)));
+    const path = copy.path('domains/demo-hinge/records/knowledge/references.yaml');
+    const was = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    await registerUploads({ db, root: copy.root });
+    writeFileSync(path, readFileSync(path, 'utf8').replace('手册 9', '另一份资料'));
+    await db.update(c.uploadedFiles).set({ registered: false }).where(eq(c.uploadedFiles.id, held.id));
+    await expect(registerUploads({ db, root: copy.root })).rejects.toThrow('已被另一条出处占用');
+    expect(await listUnregistered(db)).toHaveLength(1);
+    if (was !== null) writeFileSync(path, was);
   });
 
   it('品类不存在的不存；记录不合格时留在队里并列入待办；不运行任务的门户请人稍后再试', async () => {

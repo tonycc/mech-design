@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type Ask, readAnswer, termsOf, type Words } from '../split-claims.ts';
 import { type AuditContext, auditConclusion, type Checked, CONCLUSION_KINDS, type FoundTerm, PATENT_KINDS, readClaimed } from './document-audit.ts';
 import { pageName, pageNames, type Passage } from './document-pages.ts';
-import { measures } from './measures.ts';
+import { gradesIn, measures } from './measures.ts';
 
 /** 与拆解要件相同；拆、按核对的意见改、按复核的意见改，合计这么多次 */
 export const ATTEMPTS = 3;
@@ -318,8 +318,8 @@ export const pairsOf = (s: string) => { const t = s.replace(/[\s\p{P}]/gu, ''); 
 const solid = (s: string) => s.replace(/\s/g, '');
 /** 有一段引文出自同一处原文 */
 export const samePlace = (a: Pick<Checked, 'quotes'>, b: Pick<Checked, 'quotes'>) => a.quotes.some((q) => q.page && !q.measure && b.quotes.some((o) => !o.measure && o.page === q.page && (solid(o.text).includes(solid(q.text)) || solid(q.text).includes(solid(o.text)))));
-/** 数值和结论里写到的数量，都相同才相等 */
-const numbersOf = ({ record: r }: Pick<Checked, 'record'>) => JSON.stringify([r.value ?? null, r.unit ?? null, measures(r.statement, { own: true }).map((m) => `${m.value} ${m.unit}`).sort()]);
+/** 数值和结论里写到的数量、牌号，都相同才相等 */
+const numbersOf = ({ record: r }: Pick<Checked, 'record'>) => JSON.stringify([r.value ?? null, r.unit ?? null, measures(r.statement, { own: true }).map((m) => `${m.value} ${m.unit}`).sort(), gradesIn(r.statement).sort()]);
 
 interface Stored { id: number; batch: number; record: Checked['record']; quotes: Checked['quotes']; reason: string | null; settled: boolean }
 /**

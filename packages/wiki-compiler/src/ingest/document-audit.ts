@@ -4,7 +4,7 @@ import {
   ConclusionDraft, type DocumentKind, describeError, KnowledgeRecord, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
 } from '@mech-design/shared';
 import { locate, pageName, type Passage, whereOf } from './document-pages.ts';
-import { type DecimalStyle, decimalStyle, equationNumbers, glosses, gradesIn, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
+import { type DecimalStyle, decimalStyle, equationNumbers, glosses, strangeGrades, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
 
 /** 从文档能得出的类型。结构方案和规避参考不从文档生成 */
 export const CONCLUSION_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'term'] as const;
@@ -241,8 +241,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       }
     }
     // 牌号不当作数量，但要与原文相同
-    const written = new Set(from.flatMap((s) => gradesIn(s.text)));
-    const strange = gradesIn(own).filter((g) => !written.has(g));
+    const strange = strangeGrades(own, from.map((s) => s.text));
     if (strange.length) problems.push(`${name}里的牌号 ${list(strange)} 不在${where}`);
     const cited = equationNumbers(own);
     const numbered = new Set(cited.length ? from.flatMap((s) => [...knownEquations(s.page.text)]) : []);

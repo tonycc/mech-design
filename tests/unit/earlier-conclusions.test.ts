@@ -40,6 +40,11 @@ describe('自动换掉', () => {
     for (const state of ['kept', 'open', 'dropped', 'deleted'] as const) expect(run([old(1, state, O)], [fresh(11, O2, { sameAs: 1 })])).toEqual(['问 1']);
     expect(run([old(1, 'free', O)], [], [fresh(11, O2, { sameAs: 1 })])).toEqual(['问 1']);
   });
+  it('只有牌号不同的不换，也不算重复', () => {
+    const [x, y] = ['7075-T6', '7050-T6'].map((g) => content(`用 ${g} 时磨损最多为 0.2 mm`, 0.2)) as [Content, Content];
+    expect(run([old(1, 'free', x)], [fresh(11, y, { sameAs: 1 })])).toEqual(['问 1']);
+    expect(run([old(1, 'free', x)], [fresh(11, content('磨损不宜超过 0.2 mm（用 7075-T6 时）', 0.2), { sameAs: 1 })])).toEqual(['换掉 1']);
+  });
   it('有两条都能换，或原来的又得出一次：一条也不换', () => {
     expect(run([old(1, 'free', O)], [fresh(11, O2, { sameAs: 1 }), fresh(12, content('磨损须小于 0.2 mm', 0.2), { sameAs: 1 })])).toEqual(['问 1', '问 1']);
     expect(run([old(1, 'free', O)], [fresh(11, O), fresh(12, O2, { sameAs: 1 })])).toEqual(['相同', '问 1']);

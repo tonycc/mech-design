@@ -313,7 +313,7 @@ async function publishClosed({ db, root, onPublish }: JobOptions): Promise<void>
   onPublish?.();
 }
 const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknown>> = {
-  references: async ({ db, root, onPublish }) => { if (await registerUploads({ db, root })) onPublish?.(); },
+  references: async ({ db, root, onPublish }) => { await registerUploads({ db, root }, onPublish); },
   retry: ({ db, root }) => enqueueRetries(db, root),
   schedule: ({ db, root }) => enqueueScheduled(db, root),
   publish: publishClosed,

@@ -117,6 +117,7 @@ describe('去掉一个要件后各国的结果', () => {
 describe('规避参考的成文核对', () => {
   const problems = (statement: string, lacking?: string[]) => checkAround(compared('tapered_pin_end'), statement, lacking).join('；');
   it('写到国家、专利号、权利要求和法律结论的都不通过', () => {
+    expect(problems('去掉用 7075-T6 制成的锥度端部')).toContain('牌号 7075-T6 不在引文里');
     expect(problems('销轴端部不做锥度', ['US90000001#1'])).toBe('');
     for (const bad of ['在韩国销轴端部不做锥度', '在 KR 不做锥度', 'US9000001B2 不做锥度', '销轴端部不做锥度，不侵权', '不做锥度即可规避', '不做锥度，不落入权利要求']) expect(problems(bad)).not.toBe('');
     expect(problems('锥度改为 5 mm 的平端')).toContain('5 mm 不在引文里');

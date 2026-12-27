@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  attachUploadJob, BusyError, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUnregistered, listUploadRefIds, lockDomains, markRegistered, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
+  attachUploadJob, BusyError, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUnregistered, listUploadRefIds, lockDomains, lockUploadUrl, markRegistered, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
 } from '@mech-design/server';
 import { formatFromName, isDocumentKind, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
 import { parse, stringify } from 'yaml';
@@ -187,7 +187,7 @@ export async function uploadFile(
 
 interface NewFile { input: UploadCreate; format: UploadFormat | null; bytes: Buffer | null; sha256: string | null }
 
-async function refuseDuplicate(db: Db, { input, sha256 }: NewFile): Promise<void> {
+async function refuseDuplicate(db: Parameters<typeof findUploadByUrl>[0], { input, sha256 }: Pick<NewFile, 'input' | 'sha256'>): Promise<void> {
   if (sha256) {
     const duplicate = await findUploadBySha256(db, sha256);
     if (duplicate) throw new UserError(`已有同一文件（${duplicate.fileName ?? duplicate.title}），没有重复上传`);
@@ -211,6 +211,11 @@ function storeUpload({ db, root }: { db: Db; root: string }, { input, format, by
   const save = () => db.transaction(async (tx) => {
     await lockDomains(tx, 'using');
     more.check?.();
+    // 占用期间的上传不排队，同时登记同一链接的在这里错开；文件由库里的唯一约束拦下
+    if (!sha256) {
+      await lockUploadUrl(tx, input.url!);
+      await refuseDuplicate(tx, { input, sha256 });
+    }
     const created = await insertUpload(tx, {
       refId, domainId: input.domain, kind: input.kind, fileName: input.fileName ?? null, format, path, sha256, publication: null,
       title: input.title!, authorOrPublisher: input.authorOrPublisher!, edition: input.edition!, url: input.url || null, jobId: null, registered: more.registered,
@@ -280,25 +285,45 @@ async function holdUpload({ db, root }: { db: Db; root: string }, file: NewFile)
   }
 }
 
-/** 登记抓取期间上传的出处并发布。发布以后才算登记好，中断的下次接着做；返回登记了几份 */
-export async function registerUploads(place: { db: Db; root: string }): Promise<number> {
+/** 登记抓取期间上传的出处并发布。发布以后才算登记好，中断的下次接着做；一份不合格的不影响其余。返回登记了几份 */
+export async function registerUploads(place: { db: Db; root: string }, onRegister?: () => void): Promise<number> {
   const { db, root } = place;
   if (!(await listUnregistered(db)).length) return 0;
   return withRecords(place, async (alive) => {
-    const waiting = await listUnregistered(db);
-    const library = readGood(root);
-    // 上次写入以后、发布以前中断的，出处已在文件里
-    const known = new Set(library.references.map((r) => r.record.ref_id));
-    for (const x of waiting.filter((u) => !known.has(u.refId!))) {
-      const changes = appendReference(root, x.domainId, referenceOf(x.refId!, x));
+    const known = new Map(readGood(root).references.map((r) => [r.record.ref_id, r.record]));
+    const done: number[] = [];
+    const problems: string[] = [];
+    for (const x of await listUnregistered(db)) {
+      const name = `${x.refId}（${x.title}）`;
+      const reference = referenceOf(x.refId!, x);
+      const same = known.get(x.refId!);
+      if (same) {
+        // 上次写入以后、发布以前中断的，出处已在文件里；人另外写了一条同编号的，不能当作这一份
+        if ((Object.keys({ ...same, ...reference }) as (keyof ReferenceRecord)[]).every((k) => same[k] === reference[k])) done.push(x.id);
+        else problems.push(`${name}的编号已被另一条出处占用，没有登记。请把 references.yaml 里那条后加的出处改用别的编号`);
+        continue;
+      }
+      if (!readLibrary(root).vocabularies.has(x.domainId)) {
+        problems.push(`${name}没有登记：没有品类 ${x.domainId}`);
+        continue;
+      }
+      const changes = appendReference(root, x.domainId, reference);
       const errors = tryChanges(root, changes);
-      if (errors.length) throw new UserError(`${x.refId}（${x.title}）的出处校验不通过，没有登记：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+      if (errors.length) {
+        problems.push(`${name}的出处校验不通过，没有登记：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+        continue;
+      }
       alive();
       write(root, changes);
+      done.push(x.id);
     }
-    await importLibrary(db, readLibrary(root));
-    await markRegistered(db, waiting.map((x) => x.id));
-    return waiting.length;
+    if (done.length) {
+      await importLibrary(db, readLibrary(root));
+      await markRegistered(db, done);
+      onRegister?.();
+    }
+    if (problems.length) throw new UserError(problems.join('\n'));
+    return done.length;
   });
 }
 

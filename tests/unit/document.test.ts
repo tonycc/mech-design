@@ -542,3 +542,29 @@ it('英文的 degrees 是角度；写明摄氏、华氏的是温度，自由度�
   expect(['120 degrees C', '250 degrees Fahrenheit', '6 degrees of freedom', '1 degree.'].map(read)).toEqual([['120 degC'], ['250 °F'], ['6 1'], ['1 deg']]);
   expect(plainCheck('Heated to 120 degrees C here.', '转角为 120°')).toContain('不在引文里');
 });
+
+it('degrees 后面是别的单位或“自由度”的，不当成角度', () => {
+  const read = (s: string) => measures(s).map((q) => `${q.value} ${q.unit}`);
+  expect(read('a 3 degree-of-freedom mechanism')).toEqual(['3 1']);
+  expect(plainCheck('This is a 3 degree-of-freedom mechanism.', '该机构有 3 个自由度')).toBe('');
+  expect(plainCheck('This is a 3 degree-of-freedom mechanism.', '转角为 3°')).toContain('不在引文里');
+  for (const s of ['300 degrees Kelvin', '300 degrees K', '5 degrees per minute', '5 degrees/min']) expect(plainCheck(`Set to ${s} here.`, `设为 ${parseInt(s)}°`), s).not.toBe('');
+  expect(plainCheck('Set to 120 degrees Centigrade here.', '设为 120 °C')).toBe('');
+});
+
+describe('行首的单位不能套用的', () => {
+  const rows = 'Property｜Temp, °C｜Brass｜Steel, annealed\nYield strength, MPa｜23｜69｜210';
+  const cell = (row: string, statement: string, table = row) => plainCheck(row, statement, {}, 'en', table);
+  it('这一列的表头另有单位或条件；材料那一列照常', () => {
+    const row = rows.split('\n')[1]!;
+    expect(cell(row, '屈服强度为 23 MPa', rows)).not.toBe('');
+    expect(cell(row, '黄铜的屈服强度为 69 MPa', rows)).toBe('');
+    expect(cell(row, '退火钢的屈服强度为 210 MPa', rows)).toBe('');
+  });
+  it('名称里写着倍率', () => {
+    for (const label of ['Modulus × 10⁻³, MPa', 'Modulus x 10-3 (MPa)', 'Modulus, thousands, MPa']) expect(cell(`${label}｜206｜71`, '弹性模量为 206 MPa'), label).not.toBe('');
+  });
+  it('min 可能是“最少”', () => {
+    expect(cell('Number of teeth, min｜17｜20', '最少齿数为 17 min')).not.toBe('');
+  });
+});

@@ -1,6 +1,6 @@
 // 上传文件索引与手工录入来源候选
 
-import { and, asc, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { type Db } from './client.ts';
 import { ingestJobs, uploadedFiles } from './collection-schema.ts';
 import { designKnowledge, patentDocuments } from './schema.ts';
@@ -49,6 +49,9 @@ export const findUploadByUrl = async (db: Db | Tx, url: string) =>
 
 export const listUploadRefIds = async (db: Db | Tx) =>
   (await db.select({ refId: uploadedFiles.refId }).from(uploadedFiles).where(isNotNull(uploadedFiles.refId))).map((r) => r.refId!);
+
+/** 同一链接同时登记时排队，拿到后须重新查重。随事务结束放开 */
+export const lockUploadUrl = (tx: Tx, url: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`mech-design:upload-url:${url}`}))`);
 
 /** 出处还没有写入 records/ 的，先上传的在前 */
 export const listUnregistered = (db: Db | Tx) => db.select().from(uploadedFiles).where(eq(uploadedFiles.registered, false)).orderBy(asc(uploadedFiles.id));

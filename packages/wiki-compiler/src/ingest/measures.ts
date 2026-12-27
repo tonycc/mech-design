@@ -183,8 +183,9 @@ export function lostSubscript(symbol: string, source: string): boolean {
   return Boolean(name && sub) && new RegExp(`^[+-]?[\\d.,]+\\s*${name}\\s?${sub}(?![A-Za-z\\d])`).test(normalize(source).text);
 }
 
-/** 英文把温度写成 120 degrees C；6 degrees of freedom 说的是个数 */
-const DEGREES = /^\s+(?:(C(?:elsius)?|centigrade)|(F(?:ahrenheit)?)|(of\s+freedom))(?![A-Za-z])/i;
+/** 英文把温度写成 120 degrees C；6 degrees of freedom 说的是个数；300 degrees Kelvin、5 degrees per minute 这些不是角度，照实写出 */
+const DEGREES = /^(?:\s+(?:(C(?:elsius)?|centigrade)|(F(?:ahrenheit)?))(?![A-Za-z])|([\s-]+of[\s-]+freedom)(?![A-Za-z])|\s*(\/\s*[A-Za-z]+|per\s+[A-Za-z]+|kelvin(?![A-Za-z])|rankine(?![A-Za-z])))|^[ \t]+([A-Z][A-Za-zé]*)/;
+const degreesAfter = (after: string) => /^\s+(?:(celsius|centigrade)|(fahrenheit))(?![A-Za-z])/i.exec(after) ?? DEGREES.exec(after);
 
 /** 材料牌号和机型：7075-T6、EX-53、CH-47。后面跟着单位的是数量 */
 const GRADE = /(?<![A-Za-z\d.,-])(?:\d{4}-[A-Z]\d{0,4}|[A-Z]{1,5}-\d{1,4}[A-Z]?)(?![A-Za-z\d^]|[.,]\d|-\d|\s*[%°‰±~])/g;
@@ -200,6 +201,15 @@ function gradeSpans(text: string): { at: number; end: number; name: string }[] {
 }
 /** 文字里的牌号，连字符的写法统一 */
 export const gradesIn = (source: string): string[] => gradeSpans(normalize(source).text).map((g) => g.name);
+
+/** 写到的牌号里，原文没有的。连字符写成空格或省去的不算 */
+export function strangeGrades(written: string, sources: string[]): string[] {
+  const all = sources.map((x) => normalize(x).text);
+  return [...new Set(gradesIn(written))].filter((g) => {
+    const same = new RegExp(`(?<![A-Za-z\\d])${g.replace('-', '[-\\s]*')}(?![A-Za-z\\d])`);
+    return !all.some((x) => same.test(x));
+  });
+}
 
 /** 单位后面还连着别的单位时，合起来才是完整的单位；不在表内的照实写出，不能只取前一半 */
 function extendUnit(token: string, after: string): { token: string; length: number } | undefined {
@@ -312,9 +322,9 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       const preposition = token === 'in' && /^\s+[A-Za-z]/.test(text.slice(start + 2));
       const isUnit = wrapped ? listed.has(name) && (name.length > 1 || WRAPPED.test(text.slice(start)))
         : sure || (token === 'in' && !preposition) || /^[′″'"]/.test(token) && glued || (!/^[′″'"]/.test(token) && (glued || (own && !/^[A-Z][A-Z\d-]+$/.test(token))));
-      const degrees = /^degrees?$/i.test(token) ? DEGREES.exec(text.slice(start + token.length, start + 40)) : null;
+      const degrees = /^degrees?$/i.test(token) ? degreesAfter(text.slice(start + token.length, start + 60)) : null;
       if (isUnit && !degrees?.[3]) {
-        unit = degrees ? (degrees[1] ? 'degC' : '°F') : name;
+        unit = degrees ? (degrees[1] ? 'degC' : degrees[2] ? '°F' : `degrees ${(degrees[4] ?? degrees[5])!.trim()}`) : name;
         end = start + token.length + (degrees?.[0].length ?? 0);
         const longer = chinese || degrees ? undefined : extendUnit(token, text.slice(end, end + 60));
         if (longer) {
@@ -360,23 +370,44 @@ function wholeUnit(written: string): string | undefined {
 }
 /** 单元格里只有一个数，可带公差、范围和括注：69 (10 000) */
 const CELL = /^\s*[<>≤≥~≈]?\s*[+-]?\d[\d.,\u202f ]*(?:(?:-|~|±|\+\/-|to)\s*\d[\d.,\u202f ]*)?(\([<>≤≥~≈+-]?\s*\d[\d.,\u202f ~-]*\))?\s*$/;
+const SCALED = /[×^]|(?<![A-Za-z])[xX]\s*10|10\s*-\s*\d|\b(?:thousands?|millions?|hundreds?)\b|[千万亿倍]/i;
+/** 单位写在名称后面：Yield strength, MPa (psi)、弹性模量（GPa） */
+const LABEL_UNIT = /(?:,\s*([^,()[\]]+?)\s*(?:\(([^()]+)\))?|[([]([^()[\]]+)[)\]])\s*$/;
+const CONDITION = /°|%|\b(?:temp(?:erature)?|time|speed|load|method|standard|test|spec(?:ification)?|no|notes?|thickness|size|qty|quantity|number)\b|温度|时间|转速|速度|载荷|方法|标准|试验|编号|序号|数量|备注|厚度|尺寸/i;
+/** 这一列另有含义：表头自己写了单位，或是温度、试验方法等条件，不是行首那一项的数 */
+function isOwnColumn(header: string): boolean {
+  const [, listedUnit, , bracketed] = LABEL_UNIT.exec(header) ?? [];
+  return CONDITION.test(header) || wholeUnit(listedUnit ?? bracketed ?? '') !== undefined;
+}
+/** 同一张表里在这一行上面的各行 */
+function rowsAbove(text: string, at: number): string[][] {
+  const rows: string[][] = [];
+  for (const line of text.slice(0, at).split('\n').slice(0, -1).reverse()) {
+    if (!line.includes('|')) break;
+    rows.push(line.split('|').map((c) => c.trim()));
+  }
+  return rows;
+}
 interface Row { at: number; unit: string; other: string | undefined; cells: { at: number; end: number; split: number }[] }
 /** 单位写在行首的表格行：Yield strength, MPa (psi) | 69 (10 000) | 81 (11 800)。括号里的数用括号里的单位 */
 function tableRows(text: string): Row[] {
   return [...text.matchAll(/^[^\n|]*[A-Za-z\p{L}][^\n|]*\|[^\n]*$/gmu)].flatMap((m) => {
     const [label, ...rest] = m[0].split('|') as [string, ...string[]];
-    const [, listedUnit, second, bracketed] = /(?:,\s*([^,()[\]]+?)\s*(?:\(([^()]+)\))?|[([]([^()[\]]+)[)\]])\s*$/.exec(label.trim()) ?? [];
+    // 名称里写着倍率的，格子里的数还要再乘
+    if (SCALED.test(label)) return [];
+    const [, listedUnit, second, bracketed] = LABEL_UNIT.exec(label.trim()) ?? [];
     const unit = wholeUnit(listedUnit ?? bracketed ?? '');
     const other = second === undefined ? undefined : wholeUnit(second);
     if (!unit || !isListed(unit) || (second !== undefined && !other)) return [];
-    // “Number of teeth, N”“Module (m)” 里的是符号；与英制成对的才确定是单位
-    if (/^[A-Za-z]$/.test(unit) && !(other && IMPERIAL[unit]?.includes(other))) return [];
+    // “Number of teeth, N”“Module (m)” 里的是符号，“Number of teeth, min” 里的是最少；与英制成对的才确定是单位
+    if (/^(?:[A-Za-z]|min)$/.test(unit) && !(other && IMPERIAL[unit]?.includes(other))) return [];
     let at = m.index + label.length + 1;
-    const cells = rest.flatMap((cell) => {
+    const above = rowsAbove(text, m.index);
+    const cells = rest.flatMap((cell, i) => {
       const start = at;
       at += cell.length + 1;
       const fits = CELL.exec(cell);
-      return fits && (!fits[1] || other) ? [{ at: start, end: start + cell.length, split: fits[1] ? start + cell.lastIndexOf('(') : start + cell.length }] : [];
+      return fits && (!fits[1] || other) && !above.some((r) => isOwnColumn(r[i + 1] ?? '')) ? [{ at: start, end: start + cell.length, split: fits[1] ? start + cell.lastIndexOf('(') : start + cell.length }] : [];
     });
     return [{ at: m.index, unit, other, cells }];
   });
