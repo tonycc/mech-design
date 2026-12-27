@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # 发布前也要先通过
+  workflow_call:
 permissions:
   contents: read
 concurrency:

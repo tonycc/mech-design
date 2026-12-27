@@ -3,10 +3,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const SCRIPT = join(import.meta.dirname, '../../deploy/install.sh');
 const SERVER = join(import.meta.dirname, '../../deploy/server');
+// 每条都要启动很多子进程，机器忙时很慢
+vi.setConfig({ testTimeout: 30_000 });
 let root: string;
 let dir: string;
 let taken: Server | undefined;
@@ -20,6 +22,7 @@ case "$*" in
   version*) echo '${version}' ;;
   *'cat '*'/compose.yaml') cat '${SERVER}/compose.yaml' ;;
   *'cat '*'/mech-design') cat '${SERVER}/mech-design' ;;
+  *' up '*) [ ! -e '${root}/broken' ] ;;
   *setup-code.ts) echo ABCD-EFGH-JKMN-PQRS ;;
 esac
 `);
@@ -91,6 +94,30 @@ it('重复运行时用 --cert 更换证书；文件不对时保留原来的', ()
   expect(run(['--cert', certs]).text).toContain('已更换证书');
   expect(run(['--cert', root]).text).toContain('证书没有更换');
   expect(readFileSync(join(dir, 'data/certs/privkey.pem'), 'utf8')).toBe('new');
+});
+
+it('发布的脚本用那一版的镜像；源代码里的没有指明时说明原因', () => {
+  const source = readFileSync(SCRIPT, 'utf8');
+  const bare = (script: string) => spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--dir', dir, '--port', '48123'], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin') } });
+  expect(bare(source).stderr).toContain('没有指明用哪一版程序');
+  expect(existsSync(dir)).toBe(false);
+  const released = source.replace(/^RELEASE_IMAGE=''$/m, "RELEASE_IMAGE='example/app:v1.2.3'");
+  expect(released).not.toBe(source);
+  expect(bare(released).status).toBe(0);
+  expect(settings()).toContain("IMAGE='example/app:v1.2.3'");
+});
+
+it('没有启动成功时，再运行会换成这次的程序，密码不变；装成功以后不换，并写明', () => {
+  writeFileSync(join(root, 'broken'), '');
+  expect(run().text).toContain('没有启动成功');
+  const password = /^DB_PASSWORD=.*$/m.exec(settings())![0];
+  rmSync(join(root, 'broken'));
+  expect(run(['--image', 'fixed']).status).toBe(0);
+  expect(settings()).toContain("IMAGE='fixed'");
+  expect(settings()).toContain(password);
+  expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
+  expect(run(['--image', 'newer']).text).toContain('仍使用 fixed，没有换成 newer');
+  expect(settings()).toContain("IMAGE='fixed'");
 });
 
 it('有数据库却没有它的密码时不安装，免得换了密码打不开', () => {
