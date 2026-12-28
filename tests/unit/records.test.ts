@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { claimContentHash, claimsHash, ConclusionDraft, ConclusionEdit, KNOWLEDGE_KINDS, KnowledgeRecord, textHash } from '@mech-design/shared';
 import { checkLibrary, knowledgeHash, languageProblem, mentionedClaims, patentHash, readLibrary } from '@mech-design/wiki-compiler';
 import { stringify } from 'yaml';
-import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY, noSamples, SAMPLES } from '../library.ts';
 
 const errors = (root: string) => checkLibrary(readLibrary(root)).filter((i) => i.level === 'error').map((i) => `${i.where}  ${i.message}`);
 
@@ -11,9 +11,9 @@ describe('样板记录', () => {
   it('虚构知识库没有任何问题', () => {
     expect(checkLibrary(readLibrary(DEMO))).toEqual([]);
   });
-  it('仓库里的真实样板专利没有错误', () => {
-    const library = readLibrary(REPO);
-    expect(errors(REPO)).toEqual([]);
+  it.skipIf(noSamples)('真实样板专利没有错误', () => {
+    const library = readLibrary(SAMPLES);
+    expect(errors(SAMPLES)).toEqual([]);
     expect(library.families.flatMap((f) => f.patents).length).toBeGreaterThanOrEqual(6);
   });
 });

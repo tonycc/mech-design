@@ -1,4 +1,4 @@
-// pnpm dev --demo 用的内容：样板数据加上虚构品类
+// pnpm dev --demo 用的内容：本机的样板（有的话）加上虚构品类
 import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

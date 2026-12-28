@@ -10,14 +10,14 @@
 
 ```bash
 pnpm install
-pnpm dev              # 本机打开门户，自动备好数据库，第一次启动时导入一次记录文件，以后不再读取，改代码后自动刷新，并在后台运行任务和定期任务，正在运行的做完后换用新代码；改了表结构或 scripts/ 要重启；--demo 另加虚构品类和三种角色的账号，不运行任务
+pnpm dev              # 本机打开门户，自动备好数据库，第一次启动时导入一次本机 private/samples 里的记录文件，没有就从空的开始，以后不再读取，改代码后自动刷新，并在后台运行任务和定期任务，正在运行的做完后换用新代码；改了表结构或 scripts/ 要重启；--demo 另加虚构品类和三种角色的账号，不运行任务
 pnpm accounts:reset   # <账号> 忘记密码时换成随机密码；首个平台负责人账号由 pnpm dev 第一次启动时新建并显示
 pnpm typecheck
 pnpm test             # 不需要数据库
 pnpm test:db          # 需要 DATABASE_URL，会新建临时库，用完删除
 pnpm ui:check         # 检查页面规范
-pnpm records:check    # 检查记录文件是否合格，不需要数据库；默认检查 private/samples，没有时检查仓库里的
-pnpm domains:check    # 检查领域包的 9 项资产
+pnpm records:check    # 检查记录文件是否合格，不需要数据库；默认检查本机的 private/samples，也可写明目录
+pnpm domains:check    # 检查领域包的 9 项资产，默认检查 domains/；仓库里还没有领域包，可写明目录
 pnpm patents:parse    # 解析已保存的专利页，与 .text.json 核对；--write 写入
 pnpm patents:fetch    # <公开号> 抓取整个家族，写入知识库，立即生效；新家族另加 --domain，部位由大模型标注，也可用 --slots 指明；--retry 立即重试没取全的
 pnpm patents:split    # 拆解还没拆的专利，补标没有标完的部位；加公开号或家族编号只拆这些，以前没有通过的也重拆
@@ -40,7 +40,7 @@ sh deploy/install.sh --build  # 从源代码构建镜像并安装一整套，和
 - Wiki 页面由记录生成，只存在数据库里，不能单独修改；专利比对和放行不读它。
 - 查出 0 件时须同时给出未覆盖的国家和部位，不得当作没有风险。
 - 不编造指标、红线或求解器来让检查通过；缺什么就如实报缺。
-- 仓库是公开的。客户数据和名称、红线真实值、专利原件（`raw/`）和评测题不进仓库；本地要用时放 `private/`。
+- 仓库是公开的。客户数据和名称、红线真实值、真实专利样板、专利原件（`raw/`）和评测题不进仓库；本地要用时放 `private/`，样板放 `private/samples`。用到样板的测试在没有样板时跳过，所以同时要有虚构品类的用例。
 - 不会被读取的文件要报错，不能静默跳过：导入以文件为准，读不到就等于从库里删除。
 - 页面和原型按 `docs/platform/admin_ui_spec.md` 制作。
 - 新增校验规则时，同时加一个故意出错的用例。

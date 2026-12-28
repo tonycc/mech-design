@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
 import { readLibrary, replaceLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY, noSamples, SAMPLES } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -183,8 +183,18 @@ describe.runIf(search)('门户搜索', () => {
     const { families } = await get('search', 'search', { q: 'leaves' });
     expect(families[0]!.patents.find((p) => p.patent.docId === 'US90000001')!.excerpt).toMatchObject({ in: 'claim', claimNo: 1, text: expect.stringContaining('leaves') });
   });
-  it('真实样板：中、日、韩、英文各取原文里的词，都找到同一家族，命中内容是该国原文', async () => {
-    await using((c) => cpSync(join(REPO, 'domains'), join(c.files, 'domains'), { recursive: true }), async () => {
+  it('各国原文里的词都能找到同一家族，命中内容是该国原文；原文是全角的，用半角也能搜到', async () => {
+    await using((c) => c.edit(`${FAMILY}/CN209000000005.text.json`, (d) => { d.description = '第１销轴用于门。'; }), async () => {
+      for (const [country, q, original] of [['CN', '第1销轴', '第１销轴'], ['KR', '날개판', '날개판'], ['US', 'tapered end', 'tapered end'], ['DE', 'Flügeln', 'Flügeln']] as const) {
+        const { families } = await get('search', 'search', { q });
+        expect(families.map((f) => f.familyId), q).toEqual(['FAM-DEMO']);
+        expect(families[0]!.patents, q).toHaveLength(5);
+        expect(families[0]!.patents.find((p) => p.patent.docId.startsWith(country))!.excerpt!.text, q).toContain(original);
+      }
+    });
+  });
+  it.skipIf(noSamples)('真实样板：中、日、韩、英文各取原文里的词，都找到同一家族，命中内容是该国原文', async () => {
+    await using((c) => cpSync(join(SAMPLES, 'domains'), join(c.files, 'domains'), { recursive: true }), async () => {
       // 日文原文写的是全角的“第１軸受”
       const { families: wide } = await get('search', 'search', { q: '第1軸受' });
       expect(wide.find((f) => f.familyId === 'PAT-SPIN-001')!.patents.find((p) => p.patent.country === 'JP')!.excerpt!.text).toContain('第１軸受');
@@ -198,8 +208,26 @@ describe.runIf(search)('门户搜索', () => {
   });
 });
 
-it('真实样板与虚构品类放在一起时，两个品类都看得到', async () => {
-  await using((c) => cpSync(join(REPO, 'domains'), join(c.files, 'domains'), { recursive: true }), async () => {
+it('两个品类放在一起时都看得到', async () => {
+  const change = (c: Copy) => {
+    mkdirSync(join(c.files, 'domains/demo-latch'));
+    cpSync(join(c.files, DOMAIN, 'domain_schema.yaml'), join(c.files, 'domains/demo-latch/domain_schema.yaml'));
+    c.edit('domains/demo-latch/domain_schema.yaml', (d) => {
+      d.name = '门闩（虚构示例）';
+      d.structure_terms = [{ id: 'latch_bolt', kind: '零件', name: '闩舌', synonyms: [], key: true }];
+      d.symptom_tags = [{ id: 'latch_stuck', name: '闩舌卡滞' }];
+    });
+  };
+  await using(change, async () => {
+    const { domains } = await get('catalog', 'catalog');
+    expect(domains.map((d) => d.id)).toEqual(expect.arrayContaining(['demo-hinge', 'demo-latch']));
+    expect(domains.find((d) => d.id === 'demo-latch')).toMatchObject({ name: '门闩（虚构示例）', slots: [{ name: '销轴连接' }] });
+    expect(domains.find((d) => d.id === 'demo-hinge')!.families).toHaveLength(1);
+  });
+});
+
+it.skipIf(noSamples)('真实样板与虚构品类放在一起时，两个品类都看得到', async () => {
+  await using((c) => cpSync(join(SAMPLES, 'domains'), join(c.files, 'domains'), { recursive: true }), async () => {
     const { domains } = await get('catalog', 'catalog');
     expect(domains.filter((d) => d.families.length).map((d) => d.id)).toEqual(expect.arrayContaining(['demo-hinge', 'fishing-reel-gear']));
     expect(domains.every((d) => d.name && d.slots.every((s) => s.name))).toBe(true);

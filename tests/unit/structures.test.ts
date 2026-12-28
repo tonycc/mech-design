@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { choicesIn, type ClaimElement, compareStructure, isChoice, type StructureTerm, type TermPresence } from '@mech-design/shared';
 import { checkLibrary, type Library, readLibrary, renderPages } from '@mech-design/wiki-compiler';
-import { DEMO, REPO } from '../library.ts';
+import { DEMO, noSamples, REPO, SAMPLES } from '../library.ts';
 
 // 确认过的原型里写着每种结构对每件专利的结果，程序算出的须逐格相同
 const html = readFileSync(join(REPO, 'docs/prototypes/knowledge-portal.html'), 'utf8');
@@ -30,7 +30,7 @@ function computed(library: Library, name: string, docId: string) {
   };
 }
 
-describe.each([['fishing-reel-gear', REPO, 6, 36], ['demo-hinge', DEMO, 3, 6]] as const)('%s 的结构结果与原型一致', (domain, root, structures, cells) => {
+describe.each([...(noSamples ? [] : [['fishing-reel-gear', SAMPLES, 6, 36] as const]), ['demo-hinge', DEMO, 3, 6] as const])('%s 的结构结果与原型一致', (domain, root, structures, cells) => {
   const library = readLibrary(root);
   const { schemes } = prototype.find((d) => d.id === domain);
   const table: [string, string, any][] = schemes.flatMap((s: any) => Object.entries<any>(s.cells).map(([doc, cell]) => [s.name, doc, cell]));

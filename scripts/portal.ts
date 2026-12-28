@@ -1,4 +1,4 @@
-// 一条命令在本机打开门户：备好数据库、启动接口和页面；数据库还是空的时导入样板数据，改代码后自动刷新
+// 一条命令在本机打开门户：备好数据库、启动接口和页面；第一次启动时导入本机 private/samples 里的样板，没有就从空的开始，改代码后自动刷新
 import { type ChildProcess, execFileSync, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';

@@ -2,7 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { COMMON, differences, type ParsedClaim, readLibrary, readPatentPage, readText } from '@mech-design/wiki-compiler';
+import { COMMON, differences, type ParsedClaim, readLibrary, readPatentPage, readText, samplesIn } from '@mech-design/wiki-compiler';
 
 const DIR = 'private/regression';
 const EXPECTED = join(DIR, 'expected.json');
@@ -52,7 +52,7 @@ for (const [publication, claims] of Object.entries({ ...others, ...expected })) 
 }
 console.log(`固定样本 ${Object.keys(expected).length} 件：${JSON.stringify(kinds)}`);
 
-const library = readLibrary(process.cwd());
+const library = readLibrary(samplesIn(process.cwd()));
 for (const i of library.issues) if (i.level === 'error') report(i.where, [i.message]);
 const records = library.families.flatMap((f) => f.patents.map((p) => ({ ...p, packageId: f.packageId })));
 const covered = new Set([...Object.keys(expected), ...Object.keys(others), ...records.map((r) => r.text.publication)]);

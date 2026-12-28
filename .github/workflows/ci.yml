@@ -51,10 +51,10 @@ jobs:
         run: |
           pnpm db:generate
           test -z "$(git status --porcelain packages/server/migrations)"
-      - run: pnpm records:check
+      - run: pnpm records:check tests/fixtures/library
       - run: pnpm ui:check
       - run: pnpm --filter @mech-design/web build
       - name: 用命令行建库并导入
         run: |
           pnpm db:migrate
-          pnpm records:import
+          pnpm records:import tests/fixtures/library

@@ -1,4 +1,5 @@
 // records:check、records:import、records:export：文件与知识库之间的检查、导入和导出
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { connect, migrateAll, UserError } from '@mech-design/server';
@@ -13,7 +14,7 @@ const USAGE = `用法：
   pnpm records:check [目录]                检查文件是否合格，不需要数据库
   pnpm records:import [目录] [--overwrite]  把文件导入数据库，只增改，不删除；两边都改过的列出来，加 --overwrite 才以文件为准
   pnpm records:export <空目录>             把数据库里的全部记录导出成文件
-  不写目录时，用 private/samples，没有时用仓库里的 common/ 和 domains/`;
+  不写目录时用 private/samples`;
 const root = process.cwd();
 const { values, positionals: [command, given, ...rest] } = parseArgs({ allowPositionals: true, options: { overwrite: { type: 'boolean', default: false } } });
 const summary = (library: Library) => {
@@ -22,8 +23,15 @@ const summary = (library: Library) => {
   return `${library.families.length} 个家族、${patents} 件专利、${library.knowledge.length - structures} 条设计知识、${structures} 种结构`;
 };
 
-function check(from: string) {
+/** 写错目录时读到 0 条，不能算检查通过或已导入 */
+function readGiven(from: string): Library {
+  if (!existsSync(from)) throw new UserError(`找不到 ${from}。${given ? '' : '真实样板不在仓库里；请放到这里，或写明目录'}`);
   const library = readLibrary(from);
+  if (!library.records.size && !library.issues.length) throw new UserError(`${from} 里没有记录文件`);
+  return library;
+}
+function check(from: string) {
+  const library = readGiven(from);
   const issues = checkLibrary(library);
   for (const i of issues) console.log(`${i.level === 'error' ? '错误' : '提示'}  ${i.where}  ${i.message}`);
   const errors = issues.filter((i) => i.level === 'error').length;
@@ -47,6 +55,7 @@ try {
   const from = given ? resolve(given) : samplesIn(root);
   if (command === 'check') check(from);
   else if (command === 'import') {
+    readGiven(from);
     await withDatabase(async (place) => {
       if (!(await isOpened(place.db))) {
         await openLibrary(place, from);

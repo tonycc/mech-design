@@ -15,6 +15,9 @@ import { writeWhole } from '../packages/wiki-compiler/src/sources/page-fetcher.t
 import { exportFiles } from '../packages/wiki-compiler/src/transfer-files.ts';
 
 export const REPO = fileURLToPath(new URL('..', import.meta.url));
+/** 真实样板只在本机有，不进 Git；没有时跳过用到它的测试 */
+export const SAMPLES = join(REPO, 'private/samples');
+export const noSamples = !existsSync(SAMPLES);
 export const DEMO = fileURLToPath(new URL('./fixtures/library', import.meta.url));
 export const DOMAIN = 'domains/demo-hinge';
 export const FAMILY = `${DOMAIN}/records/patents/FAM-DEMO`;

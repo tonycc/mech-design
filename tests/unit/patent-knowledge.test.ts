@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { withoutSources } from '@mech-design/server';
 import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
 import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { Copy, DOMAIN, FAMILY, noSamples, SAMPLES } from '../library.ts';
 
 let copy: Copy;
 beforeEach(() => { copy = new Copy(); });
@@ -175,8 +175,10 @@ describe('提炼的设计知识在记录里', () => {
     const hash = knowledgeHash(library, record);
     expect(knowledgeHash(library, { ...record, source_basis: { texts: { [SOURCE]: '000000000000' } } })).toBe(hash);
     expect(knowledgeHash(library, { ...record, source_quotes: [{ source: SOURCE, text: '别的' }] })).not.toBe(hash);
-    // 加这两栏以前算出的
-    const real = readLibrary(REPO);
+    expect(library.knowledge.map((k) => knowledgeHash(library, k.record)).every((h) => /^[0-9a-f]{12}$/.test(h))).toBe(true);
+  });
+  it.skipIf(noSamples)('真实样板的每条知识都能算出校验值', () => {
+    const real = readLibrary(SAMPLES);
     expect(real.knowledge.map((k) => knowledgeHash(real, k.record)).filter((h) => /^[0-9a-f]{12}$/.test(h))).toHaveLength(real.knowledge.length);
   });
 });

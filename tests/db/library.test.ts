@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { collectionSchema, connect, type Db, getTodo, hasPgroonga, migrateAll, schema } from '@mech-design/server';
 import { auditTables, commitRecords, importFiles, isOpened, loadLibrary, openLibrary, readLibrary, refreshTables, remove, runBackground, setKnowledge, withRecords, writeExport, type Changes } from '@mech-design/wiki-compiler';
 import { openAtStart } from '../../scripts/open-at-start.ts';
-import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY, noSamples, REPO, SAMPLES } from '../library.ts';
 
 const admin = connect();
 const search = await hasPgroonga(admin.db);
@@ -206,7 +206,7 @@ describe('导入文件', () => {
 });
 
 describe('导出', () => {
-  it.each([['虚构品类', DEMO], ['仓库里的真实样板', REPO]])('%s：导出再读回，与数据库逐条相同', async (_, source) => {
+  it.each([['虚构品类', DEMO], ...(noSamples ? [] : [['真实样板', SAMPLES]])])('%s：导出再读回，与数据库逐条相同', async (_, source) => {
     const root = mkdtempSync(join(tmpdir(), 'mech-empty-'));
     try {
       await openLibrary({ db, root }, source);
@@ -224,15 +224,24 @@ describe('导出', () => {
       const r = spawnSync(process.execPath, [join(REPO, 'packages/wiki-compiler/src/cli.ts'), ...args], { cwd: copy.root, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } });
       return `${r.status} ${r.stdout}${r.stderr}`;
     };
-    expect(run('check')).toMatch(/^0 [^]*错误 0/);
-    expect(run('import')).toMatch(/^0 [^]*已导入：1 个家族、5 件专利/);
-    expect(run('import')).toMatch(/^0 [^]*新增 0 条，更新 0 条/);
+    for (const command of ['check', 'import']) expect(run(command)).toMatch(/^1 找不到 .*private\/samples。真实样板不在仓库里/);
+    expect(run('check', join(copy.root, '没有这个目录'))).toMatch(/^1 找不到 /);
+    const empty = mkdtempSync(join(tmpdir(), 'mech-empty-'));
+    try {
+      for (const command of ['check', 'import']) expect(run(command, empty)).toMatch(/^1 .*里没有记录文件/);
+      expect(await isOpened(db)).toBe(false);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+    expect(run('check', copy.root)).toMatch(/^0 [^]*错误 0/);
+    expect(run('import', copy.root)).toMatch(/^0 [^]*已导入：1 个家族、5 件专利/);
+    expect(run('import', copy.root)).toMatch(/^0 [^]*新增 0 条，更新 0 条/);
     await edit('门户上改过');
     editFile('文件里改过');
-    expect(run('import')).toMatch(new RegExp(`^1 [^]*没有导入：这 1 条[^]*knowledge ${RECORD}`));
+    expect(run('import', copy.root)).toMatch(new RegExp(`^1 [^]*没有导入：这 1 条[^]*knowledge ${RECORD}`));
     expect(run('export', extra)).toMatch(/^0 [^]*已导出到/);
     expect(readLibrary(extra).knowledge.find((k) => k.record.record_id === RECORD)!.record.conditions).toBe('门户上改过');
-    expect(run('import', '--overwrite')).toMatch(/^0 [^]*更新 1 条/);
+    expect(run('import', copy.root, '--overwrite')).toMatch(/^0 [^]*更新 1 条/);
     expect(run('export')).toMatch(/^1 用法/);
   });
 });

@@ -11,10 +11,17 @@ it('9 项资产齐全的领域包可以挂载', async () => {
   expect(await inspectDomain(join(DEMO, DOMAIN))).toEqual({ domainId: 'demo-hinge', mountable: true, problems: [] });
 });
 
-it('首个领域包品类未定，逐项列出缺什么，不能挂载', async () => {
-  const report = await inspectDomain(join(REPO, 'domains/fishing-reel-gear'));
-  expect(report.mountable).toBe(false);
-  expect(new Set(report.problems.map((p) => p.asset))).toEqual(new Set(DOMAIN_ASSETS.filter((a) => a !== 'records')));
+it('只有部位、用语和记录的领域包，逐项列出还缺什么，不能挂载', async () => {
+  const copy = new Copy();
+  try {
+    const kept = ['domain_schema.yaml', 'records'];
+    for (const asset of DOMAIN_ASSETS) if (!kept.includes(asset)) copy.remove(`${DOMAIN}/${asset}`);
+    const report = await inspectDomain(join(copy.root, DOMAIN));
+    expect(report.mountable).toBe(false);
+    expect(new Set(report.problems.map((p) => p.asset))).toEqual(new Set(DOMAIN_ASSETS.filter((a) => !kept.includes(a))));
+  } finally {
+    copy.dispose();
+  }
 });
 
 describe('有问题的领域包不能挂载', () => {
