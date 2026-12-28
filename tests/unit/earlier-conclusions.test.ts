@@ -13,7 +13,7 @@ const fresh = (id: number, record: Content, more: Partial<Fresh> = {}): Fresh =>
 const old = (id: number, state: State, record: Content, more: Partial<Fresh> = {}): Earlier => ({
   state: state === 'dropped' || state === 'deleted' ? 'kept' : state, record, keys: new Set([keyOf({ record })]),
   row: { ...fresh(id, record, more), dropped: state === 'dropped', open: state === 'open', edited: false } as unknown as Earlier['row'],
-  ...(state === 'free' || state === 'kept' ? { entry: { recordId: `DK-${id}`, where: 'x.yaml' } } : {}),
+  ...(state === 'free' || state === 'kept' ? { entry: { recordId: `DK-${id}` } } : {}),
 });
 /** 每条的结果；交给人的给出相关的旧结论，最相关的在前 */
 const run = (earlier: Earlier[], good: Fresh[], bad: Fresh[] = []) => {

@@ -1,13 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BusyError, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, holdLock, isNewer, migrateAll, schema } from '@mech-design/server';
-import { type BackupPlace, backupIfDue, checkBackup, checkLibrary, hashFile, importRecords, listBackups, listFiles, poolPath, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN } from '../library.ts';
+import { auditTables, type BackupPlace, backupIfDue, checkBackup, hashFile, isOpened, listBackups, listFiles, openLibrary, poolPath, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
+import { Copy, DEMO, DOMAIN } from '../library.ts';
 
 // 本机没有装 pg_dump 时跳过；CI 里必须有
 const tools = spawnSync('pg_dump', ['--version']).status === 0 || Boolean(process.env.REQUIRE_PGROONGA);
@@ -15,7 +15,7 @@ const admin = connect();
 const search = await hasPgroonga(admin.db);
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
 const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${name}` }).href;
-const RECORD = `${DOMAIN}/records/knowledge/basics.yaml`;
+const OVERLAY = `${DOMAIN}/overlay.md`;
 const RAW = `${DOMAIN}/raw/uploads/paper.txt`;
 let db: Db;
 let close: () => Promise<void>;
@@ -24,6 +24,8 @@ let home: string;
 let place: BackupPlace;
 const reopen = () => { ({ db, close } = connect(url)); };
 const text = (file: string) => readFileSync(copy.path(file), 'utf8');
+/** 数据库里的全部记录和修改历史 */
+const stored = async () => ({ records: await db.select().from(schema.libraryRecords).orderBy(schema.libraryRecords.kind, schema.libraryRecords.id), history: await db.select().from(schema.libraryHistory).orderBy(schema.libraryHistory.id) });
 const files = () => listFiles(copy.root).filter((f) => !f.startsWith('private/')).map((f) => `${f} ${text(f)}`);
 const take = (more: Partial<BackupPlace> = {}) => takeBackup({ db, root: copy.root, place: { ...place, ...more } });
 const restore = async (at: string) => {
@@ -55,7 +57,7 @@ beforeEach(async () => {
   await db.insert(c.uploadedFiles).values({ refId: 'REF-900', domainId: 'demo-hinge', kind: 'paper', path: RAW, sha256: (await hashFile(copy.path(RAW))).sha256, title: '示例' });
   await db.delete(schema.errorReports);
   await db.insert(schema.errorReports).values({ targetType: 'knowledge', targetId: 'DK-DEMO-001', description: '数值不对', reportedBy: '甲', reportedOn: '2026-12-27', status: 'open' });
-  expect((await importRecords({ db, root: copy.root })).result).not.toBeNull();
+  await copy.save();
 });
 afterEach(() => {
   copy.dispose();
@@ -68,18 +70,16 @@ afterAll(async () => {
 });
 
 describe.skipIf(!tools)('备份与恢复', () => {
-  it('恢复后知识文件、数据库、原件和证书都和备份时相同', async () => {
-    const before = files();
+  it('恢复后知识、修改历史、其他数据、原件和证书都和备份时相同', async () => {
+    const before = [files(), await stored()];
     const at = await take();
     expect(readManifest(place.dir, at).version).toBe('v9.9.9');
     expect(readFileSync(join(place.dir, at, 'settings.env'), 'utf8')).toBe("MODEL_KEY_SECRET='secret'\n");
     expect(statSync(join(place.dir, at)).mode & 0o777).toBe(0o700);
 
-    appendFileSync(copy.path(RECORD), '\n# 改过');
-    writeFileSync(copy.path(`${DOMAIN}/records/knowledge/extra.yaml`), 'knowledge: []\n');
-    // 备份以后新增的家族，恢复后不能留下空目录，否则会当成缺了记录
-    mkdirSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW`));
-    writeFileSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW/family.yaml`), 'x');
+    appendFileSync(copy.path(OVERLAY), '\n改过');
+    await db.delete(schema.libraryRecords).where(eq(schema.libraryRecords.id, 'DK-DEMO-001'));
+    await db.delete(schema.libraryHistory);
     writeFileSync(copy.path(`${DOMAIN}/raw/uploads/later.txt`), '后来的原件');
     rmSync(copy.path(RAW));
     writeFileSync(join(home, 'certs/privkey.pem'), 'other');
@@ -91,8 +91,8 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(result.notes).toEqual([]);
     expect(result).toMatchObject({ originals: 1 });
     expect(result.patents).toBeGreaterThan(0);
-    expect(files()).toEqual(before);
-    expect(checkLibrary(copy.library()).filter((i) => i.level === 'error')).toEqual([]);
+    expect([files(), await stored()]).toEqual(before);
+    await auditTables({ db, root: copy.root });
     expect(text(`private/before-restore/${DOMAIN}/raw/uploads/later.txt`)).toBe('后来的原件');
     expect(readFileSync(join(home, 'certs/privkey.pem'), 'utf8')).toBe('key');
     expect(await db.$count(schema.errorReports)).toBe(1);
@@ -103,21 +103,40 @@ describe.skipIf(!tools)('备份与恢复', () => {
     if (search) expect((await db.execute(sql`select 1 from pg_indexes where indexdef like '%pgroonga%'`)).rowCount).toBeGreaterThan(0);
   });
 
-  it('备份时就缺的原件和没有发布的改动要写明', async () => {
+  it('备份时就缺的原件、与记录不一致的查询内容要写明，启动后恢复一致', async () => {
     rmSync(copy.path(RAW));
     await db.delete(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-001'));
     const { notes } = await restore(await take());
     expect(notes.join()).toContain(`备份时就已经缺少或变了：${RAW}`);
-    expect(notes.join()).toContain('启动时会补上：DK-DEMO-001');
+    expect(notes.join()).toContain('查询用的内容与记录不一致，启动时会重新整理：DK-DEMO-001');
+    expect(await openLibrary({ db, root: copy.root })).toBeNull();
+    await auditTables({ db, root: copy.root });
+  });
+
+  it('以前版本的备份：知识在文件里，恢复后第一次启动时导入', async () => {
+    const before = (await stored()).records.map(({ updatedAt: _, ...r }) => r);
+    // 以前的版本没有这几张表，知识写在 records/ 里
+    for (const t of ['library_records', 'library_history', 'library_state']) await db.execute(sql`truncate ${sql.identifier(t)}`);
+    cpSync(DEMO, copy.root, { recursive: true });
+    const at = await take();
+    for (const f of ['common/structure_terms.yaml', `${DOMAIN}/domain_schema.yaml`, `${DOMAIN}/records`]) rmSync(join(copy.root, f), { recursive: true });
+    const result = await restore(at);
+    expect(result.notes).toEqual([]);
+    expect(result.patents).toBeGreaterThan(0);
+    expect(await isOpened(db)).toBe(false);
+    await migrateAll(db, { withoutSearch: !search, collection: true });
+    expect(await openLibrary({ db, root: copy.root })).toMatchObject({ changed: before.length });
+    expect((await stored()).records.map(({ updatedAt: _, ...r }) => r)).toEqual(before);
+    await auditTables({ db, root: copy.root });
   });
 
   it('备份缺少或损坏时不恢复，原来的内容不变；下次备份会补好', async () => {
     const at = await take();
     const { sha256 } = readManifest(place.dir, at).files.find((f) => f.path.endsWith(RAW))!;
     writeFileSync(poolPath(place.dir, sha256), '坏了');
-    appendFileSync(copy.path(RECORD), '\n# 改过');
+    appendFileSync(copy.path(OVERLAY), '\n改过');
     await expect(restore(at)).rejects.toThrow(`不完整，缺少或损坏：library/${RAW}`);
-    expect(text(RECORD)).toContain('# 改过');
+    expect(text(OVERLAY)).toContain('改过');
     renameSync(join(place.dir, at), join(place.dir, '20200101-020000'));
     await take({ keepDays: 100_000 });
     await expect(checkBackup(place.dir, '20200101-020000')).resolves.toBeTruthy();

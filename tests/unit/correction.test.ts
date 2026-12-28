@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { conflictingValue, editKnowledge, mismatchedValues } from '@mech-design/wiki-compiler';
+import type { KnowledgeRecord } from '@mech-design/shared';
+import { conflictingValue, mismatchedValues, readLibrary } from '@mech-design/wiki-compiler';
+import { applyChanges } from '../../packages/wiki-compiler/src/build-library.ts';
+import { corrected, setKnowledge } from '../../packages/wiki-compiler/src/correct-knowledge.ts';
+import { DEMO } from '../library.ts';
 
 describe('带数值的知识，结论不能与数值矛盾', () => {
   const clearance = { statement: '销轴与孔的间隙为 0.05 mm，销径 8 mm', value: 0.05, unit: 'mm' as const };
@@ -70,61 +74,21 @@ describe('结论里同单位的数至少有一个等于数值', () => {
   });
 });
 
-describe('更正只改那几处文字', () => {
-  const FILE = `# 开头的注释
-knowledge:
-  - record_id: "A"
-    statement: "旧结论"   # 结论的注释
-    conditions: 旧条件
-    sources: ["X#1", "Y#2"]
-    reviewed_by: "甲"     # 核对人
-  - {record_id: B, statement: '旧结论', conditions: "旧条件", reviewed_by: null}
-  - record_id: C
-    statement: |
-      第一行
-      第二行
-    conditions: >-
-      折行
-      书写
-    reviewed_by: null
-`;
-  it('注释、引号外的空白和其他记录都不变', () => {
-    expect(editKnowledge(FILE, 'A', { statement: '新"结论"', conditions: '新条件: #1', reviewed_by: null })).toBe(
-      FILE.replace('"旧结论"   #', '"新\\"结论\\""   #').replace('conditions: 旧条件', 'conditions: "新条件: #1"').replace('"甲"  ', 'null  '),
-    );
+describe('更正只改这一条', () => {
+  const library = readLibrary(DEMO);
+  const [first, second] = library.knowledge.map((k) => k.record) as [KnowledgeRecord, KnowledgeRecord];
+  const after = (record: KnowledgeRecord) => applyChanges(library, setKnowledge(library, 'demo-hinge', record));
+  it('其他记录、各栏的先后都不变，以前的核对作废', () => {
+    const signed = { ...first, reviewed_by: '甲', reviewed_on: '2026-12-01', reviewed_hash: '0123456789ab' };
+    const next = after(corrected(signed, { statement: '新"结论"\n第二行', conditions: '新条件: #1' }));
+    const found = next.knowledge.find((k) => k.record.record_id === first.record_id)!.record;
+    expect(found).toEqual({ ...first, statement: '新"结论"\n第二行', conditions: '新条件: #1', reviewed_by: null });
+    expect(Object.keys(found)).toEqual(Object.keys(first));
+    for (const [key, record] of library.records) if (key !== `knowledge/${first.record_id}`) expect(next.records.get(key)).toEqual(record);
+    expect(next.records.size).toBe(library.records.size);
   });
-  it('核对日期跟着核对人：没有的写在后面，已有的改掉，清除时整行去掉', () => {
-    const signed = { reviewed_by: '乙', reviewed_on: '2026-12-01' };
-    const withA = FILE.replace('"甲"     # 核对人', '"乙"     # 核对人\n    reviewed_on: "2026-12-01"');
-    expect(editKnowledge(FILE, 'A', signed)).toBe(withA);
-    expect(editKnowledge(withA, 'A', { reviewed_on: '2026-12-02' })).toBe(withA.replace('12-01', '12-02'));
-    expect(editKnowledge(withA, 'A', { reviewed_by: null, reviewed_on: null })).toBe(FILE.replace('"甲"', 'null'));
-    // 原来就没有日期的，照常清除核对人
-    expect(editKnowledge(FILE, 'A', { reviewed_by: null, reviewed_on: null })).toBe(FILE.replace('"甲"', 'null'));
-    // 写在一行里的，和文件末尾没有换行的
-    const withB = FILE.replace("reviewed_by: null}", 'reviewed_by: "乙", reviewed_on: "2026-12-01"}');
-    expect(editKnowledge(FILE, 'B', signed)).toBe(withB);
-    expect(editKnowledge(withB, 'B', { reviewed_by: null, reviewed_on: null })).toBe(FILE);
-    // 校验值同样处理，三行一起写、一起去掉
-    const all = { ...signed, reviewed_hash: '0123456789ab' };
-    const withHash = withA.replace('"2026-12-01"', '"2026-12-01"\n    reviewed_hash: "0123456789ab"');
-    expect(editKnowledge(FILE, 'A', all)).toBe(withHash);
-    expect(editKnowledge(FILE, 'B', all)).toBe(withB.replace('"2026-12-01"', '"2026-12-01", reviewed_hash: "0123456789ab"'));
-    const cleared = { reviewed_by: null, reviewed_on: null, reviewed_hash: null };
-    expect(editKnowledge(withHash, 'A', cleared)).toBe(FILE.replace('"甲"', 'null'));
-    expect(editKnowledge(editKnowledge(FILE, 'B', all), 'B', cleared)).toBe(FILE);
-    expect(editKnowledge(FILE.trimEnd(), 'C', signed)).toBe(`${FILE.trimEnd().replace(/null$/, '"乙"')}\n    reviewed_on: "2026-12-01"`);
-  });
-  it('写在一行里的、分行书写的都能改', () => {
-    expect(editKnowledge(FILE, 'B', { statement: '新' })).toBe(FILE.replace("'旧结论'", '"新"'));
-    expect(editKnowledge(FILE, 'C', { statement: '新\n结论', conditions: '新条件' })).toBe(
-      FILE.replace('|\n      第一行\n      第二行\n', '"新\\n结论"\n').replace('>-\n      折行\n      书写\n', '"新条件"\n'),
-    );
-  });
-  it('会连带改到别的记录，或找不到时，拒绝', () => {
-    const shared = 'knowledge:\n  - {record_id: A, statement: &s "旧", conditions: c, reviewed_by: null}\n  - {record_id: B, statement: *s, conditions: c, reviewed_by: null}\n';
-    expect(() => editKnowledge(shared, 'A', { statement: '新' })).toThrow('不能自动更正');
-    expect(() => editKnowledge(shared, 'B', { statement: '新' })).toThrow('不能自动更正');
-    expect(() => editKnowledge(shared, 'Z', { statement: '新' })).toThrow('不能自动更正');
+  it('没有的加上；内容相同的不算改动', () => {
+    expect(after({ ...second, record_id: 'DK-DEMO-009' }).knowledge).toHaveLength(library.knowledge.length + 1);
+    expect(setKnowledge(library, 'demo-hinge', structuredClone(second)).size).toBe(0);
   });
 });
