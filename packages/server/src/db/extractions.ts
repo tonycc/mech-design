@@ -6,7 +6,7 @@ import { type Db, UserError } from './client.ts';
 import { extractedConclusions, ingestJobs, knowledgeExtractions, reviewItems } from './collection-schema.ts';
 import { enqueueJobs, requestJob } from './jobs.ts';
 import { holdConclusion } from './review.ts';
-import { patentDocuments } from './schema.ts';
+import { libraryHistory } from './library-schema.ts';
 import type { Tx } from './snapshot.ts';
 
 export type Extraction = typeof knowledgeExtractions.$inferSelect;
@@ -15,11 +15,12 @@ export type NewExtracted = Pick<typeof extractedConclusions.$inferInsert, 'term'
 const ofFamily = (familyId: string) => eq(extractedConclusions.familyId, familyId);
 const mark = (db: Db | Tx, familyIds: string[]) => db.insert(knowledgeExtractions).values(familyIds.map((familyId) => ({ familyId }))).onConflictDoNothing();
 
-/** 登记本次新建的家族，拆好后才会排上提炼。须在第一次发布以前调用：已经发布过的是以前入库的，不登记，由人点名开始 */
-export async function registerNewFamilies(db: Db, familyIds: string[]): Promise<void> {
+/** 登记这个任务新建的家族，拆好后才会排上提炼。以前入库的不登记，由人点名开始 */
+export async function registerNewFamilies(db: Db, jobId: number, familyIds: string[]): Promise<void> {
   if (!familyIds.length) return;
-  const old = new Set((await db.selectDistinct({ id: patentDocuments.familyId }).from(patentDocuments).where(inArray(patentDocuments.familyId, familyIds))).map((r) => r.id));
-  const added = familyIds.filter((id) => !old.has(id));
+  const { recordId } = libraryHistory;
+  const first = await db.selectDistinctOn([recordId], { id: recordId, jobId: libraryHistory.jobId }).from(libraryHistory).where(and(eq(libraryHistory.kind, 'family'), inArray(recordId, familyIds))).orderBy(recordId, asc(libraryHistory.id));
+  const added = first.filter((r) => r.jobId === jobId).map((r) => r.id);
   if (added.length) await mark(db, added);
 }
 /** 排上提炼。只排登记过的：本次新建的，和点名提炼过的 */

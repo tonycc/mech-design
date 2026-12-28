@@ -14,7 +14,7 @@ export const DOMAIN_ASSETS = [
   'overlay.md',
   'domain_redlines.yaml',
   'brief_templates',
-  'records 与 wiki',
+  'records',
 ] as const;
 export type DomainAsset = (typeof DOMAIN_ASSETS)[number];
 
@@ -118,7 +118,7 @@ export async function inspectDomain(dir: string, { solverTimeoutMs = SOLVER_TIME
   checkFolder('brief_templates', 'brief_templates', '目录', (empty) => {
     for (const file of empty) report('brief_templates', `${file} ${EMPTY}；请写入模板内容，或删除这个文件`);
   }, true);
-  for (const part of ['records', 'wiki']) checkAnyContent('records 与 wiki', part, `${part}/ `);
+  checkAnyContent('records', 'records', 'records/ ');
 
   const metricIds = metrics && ids('metrics_and_test_methods.yaml', '指标', metrics.metrics);
   const redlineIds = redlines && ids('domain_redlines.yaml', '红线', redlines.redlines);

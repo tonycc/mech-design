@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listUnplaced, migrateAll } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
-import { checkLibrary, importLibrary, readLibrary, splitWaiting } from '@mech-design/wiki-compiler';
+import { checkLibrary, splitWaiting } from '@mech-design/wiki-compiler';
 import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
@@ -42,7 +42,7 @@ async function useModels(review = 'model-b') {
 beforeEach(async () => {
   await db.execute(sql`truncate review_items, data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
-  copy = new Copy();
+  copy = new Copy(db);
   site = new Site(sampleApps());
   model = new Model();
 });
@@ -57,7 +57,7 @@ const hinge = { domain: 'demo-hinge' };
 const placed = { ...hinge, slots: ['pin_joint'] };
 const FAM = 'FAM-US16000001';
 async function get<K extends keyof Api>(path: string, collection = true): Promise<Api[K]> {
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   const app = signedIn(buildApp({ db, collection }), db);
   try {
     return (await app.inject({ url: `/api/${path}` })).json<Api[K]>();
@@ -65,7 +65,7 @@ async function get<K extends keyof Api>(path: string, collection = true): Promis
     await app.close();
   }
 }
-const errors = () => checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error');
+const errors = () => checkLibrary(copy.library()).filter((i) => i.level === 'error');
 
 it('新家族只指明品类：拆解、标注部位后写入，按部位能查到', async () => {
   await useModels();
@@ -83,7 +83,7 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   // 六件都用到，只新增一条候选用语
   const schema = readFileSync(copy.path(`${DOMAIN}/domain_schema.yaml`), 'utf8');
   expect(schema.match(/candidate: true/g)).toHaveLength(1);
-  expect(schema).toContain('{id: cup, kind: 零件, name: 油杯, key: true, candidate: true}');
+  expect(parse(schema).structure_terms).toContainEqual(expect.objectContaining({ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }));
 
   const page = await get<'patent'>('patents/US16000001');
   expect(page.claims[0]!.elements).toMatchObject([{ quote: 'A hinge comprising two leaves and a pin.', terms: ['两片页板', '油杯（候选）'] }]);

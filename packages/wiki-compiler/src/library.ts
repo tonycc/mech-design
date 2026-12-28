@@ -6,10 +6,9 @@ import {
 } from '@mech-design/shared';
 import { parse } from 'yaml';
 import type { z } from 'zod';
-import { expectedPages, readHeader } from './wiki-files.ts';
+import { COMMON, recordKey, plain, type StoredRecord } from './records.ts';
 
-/** 跨品类通用知识所在的目录，也是它在数据库里的 domain_id */
-export const COMMON = 'common';
+export { COMMON };
 
 export interface Issue {
   level: 'error' | 'warning';
@@ -35,32 +34,49 @@ export interface Vocabulary {
   terms: StructureTerm[];
   symptoms: SymptomTag[];
 }
-/** 仓库里的全部知识：common/ 加每个 domains/<id>/ */
+/** 全部知识：通用的加每个品类的。平时取自数据库，见 record-store.ts；导入和检查时取自文件，见 readLibrary */
 export interface Library {
+  /** 原件所在的目录，专利记录里的原件路径相对于它 */
   root: string;
-  /** 读文件时发现的问题；读不出来的记录不会出现在下面的清单里 */
+  /** 取自数据库时的修订号，写入时用来认出其间有没有别的改动 */
+  revision?: number;
+  /** 上面各项都由这些记录整理得出。改动以它为准 */
+  records: Map<string, StoredRecord>;
+  /** 读取时发现的问题；读不出来的记录不会出现在下面的清单里 */
   issues: Issue[];
   vocabularies: Map<string, Vocabulary>;
   families: Family[];
   knowledge: { where: string; packageId: string; record: KnowledgeRecord }[];
   references: { where: string; record: ReferenceRecord }[];
   coverage: { where: string; packageId: string; record: CoverageRecord }[];
-  /** wiki/ 里现在的页面。由记录生成，任何判定都不读它，见 weaver-linter.ts */
-  pages: { where: string; packageId: string; content: string }[];
 }
+
+export const commonVocabulary = (terms: StructureTerm[]): Vocabulary => ({ name: '通用', componentSlots: [], slots: new Set(), architectures: undefined, terms, symptoms: [] });
+export const vocabularyOf = (id: string, v: DomainVocabulary | undefined): Vocabulary => ({
+  name: v?.name ?? id,
+  componentSlots: v?.component_slots ?? [],
+  slots: new Set(v?.component_slots.map((s) => s.id)),
+  architectures: v?.sub_architectures && new Set(v.sub_architectures.map((a) => a.id)),
+  terms: v?.structure_terms ?? [],
+  symptoms: v?.symptom_tags ?? [],
+});
+export const coverageId = (domain: string, { component_slot, country }: Pick<CoverageRecord, 'component_slot' | 'country'>) => `${domain}/${component_slot}/${country}`;
 
 const TEXT = '.text.json';
 const DOMAIN_ENTRIES = [
   'domain_schema.yaml', 'metrics_and_test_methods.yaml', 'solver_manifest.yaml', 'solvers', 'goal_to_brief_rules.yaml', 'overlay.md',
   'domain_redlines.yaml', 'brief_templates', 'raw', 'records', 'wiki',
 ];
+// wiki/ 是以前的版本由记录生成的页面，现在页面只在数据库里，不读它
 const COMMON_ENTRIES = ['structure_terms.yaml', 'raw', 'records', 'wiki'];
 
+/** 从文件读取，用于导入和检查；运行中的系统不读文件 */
 export function readLibrary(root: string): Library {
   const issues: Issue[] = [];
   const rel = (path: string) => relative(root, path);
   const error = (path: string, message: string) => issues.push({ level: 'error', where: rel(path), message });
-  const library: Library = { root, issues, vocabularies: new Map(), families: [], knowledge: [], references: [], coverage: [], pages: [] };
+  const library: Library = { root, records: new Map(), issues, vocabularies: new Map(), families: [], knowledge: [], references: [], coverage: [] };
+  const keep = (kind: StoredRecord['kind'], id: string, domainId: string, content: object) => library.records.set(recordKey(kind, id), { kind, id, domainId, content: plain(content) });
 
   const read = <S extends z.ZodType>(path: string, schema: S): z.output<S> | undefined => {
     try {
@@ -119,40 +135,34 @@ export function readLibrary(root: string): Library {
         if (patent && hasText && patent.parse_state === 'not_fetched') error(yamlPath, '标为未取到原文，却有全文文件');
         const text = hasText ? read(join(path, id + TEXT), PatentText) : patent && { doc_id: patent.doc_id, publication: patent.effective_publication, claims: [], description: '' };
         if (patent && patent.doc_id !== id) error(yamlPath, `文件名与 doc_id ${patent.doc_id} 不一致`);
-        if (patent && text) patents.push({ where: rel(yamlPath), record: patent, text });
+        if (patent && text) {
+          patents.push({ where: rel(yamlPath), record: patent, text });
+          keep('patent', patent.doc_id, packageId, patent);
+          if (hasText) keep('text', patent.doc_id, packageId, text);
+        }
       }
       if (!record) continue;
       if (record.family_id !== basename(path)) error(path, `目录名与 family_id ${record.family_id} 不一致`);
       library.families.push({ where: rel(path), packageId, record, patents });
+      keep('family', record.family_id, packageId, record);
     }
     for (const path of list(join(dir, 'records/knowledge'), 'file')) {
       if (!path.endsWith('.yaml')) continue;
       const file = read(path, KnowledgeFile);
-      for (const record of file?.knowledge ?? []) library.knowledge.push({ where: rel(path), packageId, record });
-      for (const record of file?.references ?? []) library.references.push({ where: rel(path), record });
+      for (const record of file?.knowledge ?? []) {
+        library.knowledge.push({ where: rel(path), packageId, record });
+        keep('knowledge', record.record_id, packageId, record);
+      }
+      for (const record of file?.references ?? []) {
+        library.references.push({ where: rel(path), record });
+        keep('reference', record.ref_id, packageId, record);
+      }
     }
     const coverage = join(dir, 'records/coverage.yaml');
     if (existsSync(coverage)) {
-      for (const record of read(coverage, CoverageFile)?.coverage ?? []) library.coverage.push({ where: rel(coverage), packageId, record });
-    }
-  };
-
-  const readWiki = (packageId: string, dir: string) => {
-    const wiki = join(dir, 'wiki');
-    const isPage = (name: string) => name.endsWith('.md');
-    for (const e of existsSync(wiki) ? readdirSync(wiki, { withFileTypes: true }) : []) {
-      // assets/ 放裁剪的附图，由专利记录的 cropped_views 引用
-      const known = e.isDirectory() ? ['components', 'sources', 'assets'].includes(e.name) : e.isFile() && isPage(e.name);
-      if (!known && !e.name.startsWith('.')) error(join(wiki, e.name), '名称不符合约定，内容不会被读取');
-    }
-    for (const folder of [wiki, join(wiki, 'components'), join(wiki, 'sources')]) {
-      if (folder !== wiki) expectOnly(folder, 'file', isPage);
-      for (const path of list(folder, 'file').filter(isPage)) {
-        try {
-          library.pages.push({ where: rel(path).normalize('NFC'), packageId, content: readFileSync(path, 'utf8') });
-        } catch (e) {
-          error(path, `无法读取：${(e as Error).message}`);
-        }
+      for (const record of read(coverage, CoverageFile)?.coverage ?? []) {
+        library.coverage.push({ where: rel(coverage), packageId, record });
+        keep('coverage', coverageId(packageId, record), packageId, record);
       }
     }
   };
@@ -165,31 +175,16 @@ export function readLibrary(root: string): Library {
   entries(common, COMMON_ENTRIES);
   expectOnly(join(root, 'domains'), 'dir', () => true);
   const commonTerms = join(common, 'structure_terms.yaml');
-  library.vocabularies.set(COMMON, {
-    name: '通用',
-    componentSlots: [],
-    slots: new Set(),
-    architectures: undefined,
-    terms: (existsSync(commonTerms) && read(commonTerms, StructureTermsFile)?.structure_terms) || [],
-    symptoms: [],
-  });
+  const shared = existsSync(commonTerms) ? read(commonTerms, StructureTermsFile) : undefined;
+  if (shared) keep('domain', COMMON, COMMON, shared);
+  library.vocabularies.set(COMMON, commonVocabulary(shared?.structure_terms ?? []));
   for (const dir of list(join(root, 'domains'), 'dir')) {
     entries(dir, DOMAIN_ENTRIES);
     const vocabulary = read(join(dir, 'domain_schema.yaml'), DomainVocabulary);
-    library.vocabularies.set(basename(dir), {
-      name: vocabulary?.name ?? basename(dir),
-      componentSlots: vocabulary?.component_slots ?? [],
-      slots: new Set(vocabulary?.component_slots.map((s) => s.id)),
-      architectures: vocabulary?.sub_architectures && new Set(vocabulary.sub_architectures.map((a) => a.id)),
-      terms: vocabulary?.structure_terms ?? [],
-      symptoms: vocabulary?.symptom_tags ?? [],
-    });
+    if (vocabulary) keep('domain', basename(dir), basename(dir), vocabulary);
+    library.vocabularies.set(basename(dir), vocabularyOf(basename(dir), vocabulary));
     readRecords(basename(dir), dir);
   }
   readRecords(COMMON, common);
-  for (const packageId of library.vocabularies.keys()) readWiki(packageId, packageId === COMMON ? common : join(root, 'domains', packageId));
-  // 多余的页面重新生成时会删去，所以只收程序生成的，不碰人自己写的
-  const expected = new Set(expectedPages(library).map((p) => p.where));
-  for (const { where, content } of library.pages) if (!expected.has(where) && !readHeader(content)) error(join(root, where), 'wiki/ 只放由记录生成的页面，这个文件不会被读取，请移到别处');
   return library;
 }

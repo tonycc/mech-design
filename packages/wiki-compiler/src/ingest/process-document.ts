@@ -8,13 +8,12 @@ import {
   clearPages, countPageTries, countReviewTries, type Db, disabledIds, type DocumentConclusion, type DocumentPage, documentTermIds, draftTermIds, finishDocument, getUpload, isProcessed, type Job, listConclusions, listEarlier, listPages, ModelAnswerError,
   pendingChanges, recordsAsked, reopenPages, replaceConclusions, rescanPages, reserveConclusionIds, reservedRecordIds, saveConclusionReviews, saveConclusions, saveConclusionTerms, savePage, savePages, type UploadedFile, UserError,
 } from '@mech-design/server';
-import { type ConclusionDraft, type DocumentKind, isDocumentKind, isSameModel, type JobStep, type KnowledgeFile, type KnowledgeRecord, type LogLevel, type UploadFormat } from '@mech-design/shared';
-import { parse, stringify } from 'yaml';
-import { commitRecords, withRecords } from '../commit-records.ts';
+import { type ConclusionDraft, type DocumentKind, isDocumentKind, isSameModel, type JobStep, type KnowledgeRecord, type LogLevel, type UploadFormat } from '@mech-design/shared';
+import { listErrors, tryChanges } from '../build-library.ts';
+import { commitRecords, loadGood, loadLibrary, withRecords } from '../commit-records.ts';
 import { knowledgeHash, seenOf, validReview } from '../content-hash.ts';
-import { type Changes, readGood, tryChanges } from '../family-records.ts';
-import { COMMON, type Library, readLibrary } from '../library.ts';
-import { staleNote } from '../sync-index.ts';
+import { COMMON, type Library } from '../library.ts';
+import { change, type Changes } from '../records.ts';
 import { addTerms, dropReplacedTerms } from '../resolve-term.ts';
 import { type Ask, termsOf } from '../split-claims.ts';
 import { type SplitTools, wordsFor } from '../split-family.ts';
@@ -23,13 +22,15 @@ import { auditConclusion, type AuditContext, type FoundTerm, reclaim, toDraft, t
 import { judgePage, onlyRepeated, pageNames, readPassages } from './document-pages.ts';
 import { addedTo, type Earlier, earlierOf, extractedFrom, knownOf, reasonFor, rowIdOf, settle, twinsIn } from './earlier-conclusions.ts';
 import { verifyFileBytes } from './extract-text.ts';
-import { editKnowledgeFile, nextRecordId } from './manual-knowledge.ts';
+import { nextRecordId } from './manual-knowledge.ts';
 import { PageProblem, type PdfLimits, PdfReader } from './pdf-reader.ts';
 import { type Batch, BATCH_PAGES, findRepeats, type Known, matchTerms, recognize, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './split-document.ts';
 
 export interface DocumentOptions {
   db: Db;
   root: string;
+  /** 由哪个任务运行，记入修改历史 */
+  jobId?: number;
   split: Pick<SplitTools, 'secret' | 'call'>;
   enter: (step: JobStep) => void;
   log: (level: LogLevel, message: string) => void;
@@ -49,9 +50,6 @@ const BATCH_SIZE = 9000;
 const TERMS_AT_ONCE = 20;
 /** 一次复核几条 */
 const REVIEW_AT_ONCE = 8;
-
-const COMMON_TERMS = `${COMMON}/structure_terms.yaml`;
-const knowledgeFile = ({ domainId, refId }: Pick<File, 'domainId' | 'refId'>) => `${domainId === COMMON ? COMMON : `domains/${domainId}`}/records/knowledge/${refId}.yaml`;
 
 /** 返回需要在任务上注明的事，没有时为 undefined */
 export async function processDocument(options: DocumentOptions, job: Pick<Job, 'place'>): Promise<string | undefined> {
@@ -74,7 +72,7 @@ export async function processDocument(options: DocumentOptions, job: Pick<Job, '
   if (doc.processedAt) return summary();
 
   // 没有出处的写不进记录，不等花了钱才发现
-  if (!readLibrary(options.root).references.some((r) => r.record.ref_id === doc.refId)) throw new UserError(`${doc.refId} 的出处已不在记录里，不能处理`);
+  if (!(await loadLibrary(options)).references.some((r) => r.record.ref_id === doc.refId)) throw new UserError(`${doc.refId} 的出处已不在记录里，不能处理`);
   enter('extract');
   await extract(options, doc);
   let pages = await listPages(db, doc.id);
@@ -232,15 +230,14 @@ function batchesOf(pages: DocumentPage[]): DocumentPage[][] {
 }
 
 /** 整份资料里能引用的页，以及核对时要用的清单 */
-function splitContext(root: string, file: File, pages: DocumentPage[]): SplitContext {
-  const library = readLibrary(root);
+function splitContext(library: Library, file: File, pages: DocumentPage[]): SplitContext {
   return { ...contextOf(library, file), title: file.title, metrics: metricUnits(library), pages: readyPages(pages) };
 }
 const readyPages = (pages: DocumentPage[]) => new Map(pages.filter((p) => p.state === 'ready').map((p) => [p.no, p]));
 const around = (ready: Map<number, DocumentPage>, own: DocumentPage[]): Batch => ({ pages: own, before: ready.get(own[0]!.no - 1), after: ready.get(own.at(-1)!.no + 1) });
 
 async function split({ db, root, log, progress }: DocumentOptions, file: File, pages: DocumentPage[], ask: Ask): Promise<void> {
-  const ctx = splitContext(root, file, pages);
+  const ctx = splitContext(await loadLibrary({ db, root }), file, pages);
   const ready = readyPages(pages);
   const name = (own: DocumentPage[]) => pageNames(file.format, own.map((p) => p.no));
   const { left, failure } = await eachOf(batchesOf(pages), {
@@ -268,7 +265,7 @@ async function readEarlier(db: Db, library: Library, file: File, ctx: AuditConte
   const rows = await listEarlier(db, file.id);
   if (!rows.length) return [];
   const guarded = new Set([...(await pendingChanges(db)).map((c) => c.target), ...(await recordsAsked(db)), ...(await disabledIds(db))]);
-  return earlierOf(rows, library, ctx, knowledgeFile(file), guarded);
+  return earlierOf(rows, library, ctx, file.refId, guarded);
 }
 
 /** 去掉前后两批都给出的 */
@@ -312,9 +309,9 @@ function groupsOf(rows: DocumentConclusion[], ready: Map<number, DocumentPage>):
 async function review(options: DocumentOptions, file: File, ask: Ask, sameModel: boolean): Promise<void> {
   const { db, root, log, progress } = options;
   const pages = await listPages(db, file.id);
-  const ctx = splitContext(root, file, pages);
+  const ctx = splitContext(await loadLibrary({ db, root }), file, pages);
   const ready = readyPages(pages);
-  const earlier = await readEarlier(db, readLibrary(root), file, ctx);
+  const earlier = await readEarlier(db, await loadLibrary({ db, root }), file, ctx);
   /** 与以前的哪一条意思相同；复核明确说了没有的为 null */
   const repeats = new Map<number, number | null>();
   await reviewAll<DocumentConclusion, Group>({
@@ -353,7 +350,8 @@ async function review(options: DocumentOptions, file: File, ask: Ask, sameModel:
 
 async function match({ db, root, log, progress }: DocumentOptions, file: File, ask: Ask): Promise<void> {
   const all = (await listConclusions(db, file.id)).filter((r) => !r.settled);
-  const earlier = await readEarlier(db, readLibrary(root), file, splitContext(root, file, await listPages(db, file.id)));
+  const library = await loadLibrary({ db, root });
+  const earlier = await readEarlier(db, library, file, splitContext(library, file, await listPages(db, file.id)));
   const twins = twinsIn(earlier, all);
   // 与以前的相同、不会收录的，不用对应
   const rows = all.filter((r) => !twins.has(r));
@@ -361,7 +359,7 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
   const waiting = rows.filter((r) => !r.reason && !r.terms);
   for (let i = 0; i < waiting.length; i += TERMS_AT_ONCE) {
     const part = waiting.slice(i, i + TERMS_AT_ONCE);
-    const words = wordsFor(readLibrary(root), file.domainId, []);
+    const words = wordsFor(await loadLibrary({ db, root }), file.domainId, []);
     const known = new Set(words.ids);
     // 前面几批新增的候选还没有写入用语表
     for (const t of added.values()) if (!words.ids.has(t.id)) {
@@ -394,34 +392,29 @@ export function reasonsOf(errors: { where: string; message: string }[], recordId
     return own.length ? [[id, own.map((e) => e.message).join('；')]] : [];
   }));
 }
-const listErrors = (errors: { where: string; message: string }[]) => errors.map((e) => `${e.where}  ${e.message}`).join('\n');
 
 /** 占着抓取锁重新读取记录、再核对一遍，然后一起写入、发布，把不合格的放进待处理，并标明已处理 */
-async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOptions, file: File): Promise<void> {
-  await withRecords({ db, root }, async (locked) => {
+async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: DocumentOptions, file: File): Promise<void> {
+  await withRecords(db, async (locked) => {
     alive();
     if (await isProcessed(db, file.id)) return;
-    const library = readGood(root);
+    const library = await loadGood({ db, root });
     if (!library.references.some((r) => r.record.ref_id === file.refId)) throw new UserError(`${file.refId} 的出处已不在记录里，没有发布`);
     const pages = await listPages(db, file.id);
     const ctx: AuditContext = { ...contextOf(library, file), pages: readyPages(pages) };
     const rows = (await listConclusions(db, file.id)).filter((r) => !r.settled);
-    const where = knowledgeFile(file);
-    // 上次写好文件后中断的，已经在这个文件里，不再写一遍；其间改过的也不覆盖
-    const written = new Set(library.knowledge.filter((k) => k.where === where).map((k) => k.record.record_id));
     const reserved = await reservedRecordIds(db);
-    const others = new Set(library.knowledge.filter((k) => k.where !== where).map((k) => k.record.record_id));
+    const existing = new Set(library.knowledge.map((k) => k.record.record_id));
     const earlier = await readEarlier(db, library, file, ctx);
     const twins = twinsIn(earlier, rows);
     const keptTerms = [...await draftTermIds(db), ...(await pendingChanges(db)).flatMap((c) => (c.kind === 'term' ? [c.target, ...(c.payload.into ? [c.payload.into.id] : [])] : []))];
 
     type Row = (typeof rows)[number];
-    const isWritten = (row: Row) => Boolean(row.recordId && written.has(row.recordId));
     /** 没有通过检查的和原因 */
     const failed = new Map<number, string>();
     const contents = new Map<number, DocumentConclusion['record']>();
     for (const row of rows) {
-      if (isWritten(row) || twins.has(row)) continue;
+      if (twins.has(row)) continue;
       const again = row.reason ? undefined : auditConclusion(reclaim(row), ctx);
       const reason = row.reason ?? ([...again!.final, ...again!.problems].join('；') || (row.reviewed ? '' : '没有复核'));
       if (reason) failed.set(row.id, reason);
@@ -442,8 +435,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
       for (const row of rows) {
         const outcome = outcomes.get(row.id)!;
         const reason = failed.get(row.id);
-        if (isWritten(row)) made.chosen.push({ row, recordId: row.recordId! });
-        else if (outcome.as === 'repeated') made.repeated.push(row);
+        if (outcome.as === 'repeated') made.repeated.push(row);
         else if (outcome.as === 'asks' || reason) made.held.push({ row, ...(reason ? { reason } : {}), related: outcome.as === 'asks' ? outcome.related : [] });
         else {
           const content = contents.get(row.id)!;
@@ -454,7 +446,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
             continue;
           }
           const replaced = outcome.as === 'replaces' ? outcome.old : undefined;
-          const recordId = replaced?.entry.recordId ?? (row.recordId && !others.has(row.recordId) ? row.recordId : nextRecordId(library, used));
+          const recordId = replaced?.entry.recordId ?? (row.recordId && !existing.has(row.recordId) ? row.recordId : nextRecordId(library, used));
           const record = toRecord(recordId, content);
           if ('problem' in record) {
             failed.set(row.id, record.problem);
@@ -462,7 +454,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
           }
           if (!replaced) used.push(recordId);
           if (metric && unit) units.set(metric, unit);
-          made.chosen.push({ row, recordId, record, ...(replaced ? { where: replaced.entry.where, oldTerms: replaced.row.terms } : {}) });
+          made.chosen.push({ row, recordId, record, ...(replaced ? { replaces: true, oldTerms: replaced.row.terms } : {}) });
           if (replaced) made.old.push(replaced);
         }
       }
@@ -481,14 +473,14 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
       const next = decide();
       if (!next) continue;
       made = next;
-      ({ changes, terms } = plan(root, library, file, where, made.chosen, withTerms));
+      ({ changes, terms } = plan(library, file, made.chosen, withTerms));
       const cited = [...keptTerms, ...await documentTermIds(db, goneOf(made)), ...terms.flatMap((t) => t.terms.map((x) => x.id))];
-      dropped = cleanup && withTerms ? dropReplacedTerms(root, library, changes, made.old.flatMap((e) => (e.row.terms ?? []).map((t) => t.id)), cited) : [];
-      const errors = changes.size ? tryChanges(root, changes) : [];
+      dropped = cleanup && withTerms ? dropReplacedTerms(library, changes, made.old.flatMap((e) => (e.row.terms ?? []).map((t) => t.id)), cited) : [];
+      const errors = tryChanges(library, changes);
       if (!errors.length) break;
       // 只退下没有通过记录检查的那几条，其余的重新算一遍
-      const reasons = reasonsOf(errors, made.chosen.filter((c) => c.record).map((c) => c.recordId));
-      if (reasons.size) for (const c of made.chosen) { if (c.record && reasons.has(c.recordId)) failed.set(c.row.id, reasons.get(c.recordId)!); }
+      const reasons = reasonsOf(errors, made.chosen.map((c) => c.recordId));
+      if (reasons.size) for (const c of made.chosen) { if (reasons.has(c.recordId)) failed.set(c.row.id, reasons.get(c.recordId)!); }
       else if (dropped.length) cleanup = false;
       else if (withTerms && terms.length) {
         withTerms = false;
@@ -499,12 +491,12 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     }
     const { chosen, held, repeated } = made;
 
-    // 换掉已有的，编号本来就在文件里，先存下会被当成已经写好
-    await reserveConclusionIds(db, chosen.filter((c) => !c.where).map((c) => ({ id: c.row.id, recordId: c.recordId })));
+    // 换掉已有的，编号本来就在用
+    await reserveConclusionIds(db, chosen.filter((c) => !c.replaces).map((c) => ({ id: c.row.id, recordId: c.recordId })));
     const disabled = await disabledIds(db);
     /** 已发布的那一条这次写入以后的内容 */
     const now = ({ entry }: { entry: { recordId: string } }) => {
-      const record = chosen.find((c) => c.where && c.recordId === entry.recordId)?.record ?? library.knowledge.find((k) => k.record.record_id === entry.recordId)!.record;
+      const record = chosen.find((c) => c.replaces && c.recordId === entry.recordId)?.record ?? library.knowledge.find((k) => k.record.record_id === entry.recordId)!.record;
       return { record, hash: knowledgeHash(library, record), reviewed: Boolean(validReview(record, knowledgeHash(library, record)).reviewedBy), disabled: disabled.has(entry.recordId) };
     };
     const drafts = held.map(({ row, reason, related }) => {
@@ -518,12 +510,11 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
       const added = addedTo(record, first.state === 'free' ? [record] : extractedFrom(first.row, ctx).map((of) => of()), draft.record);
       return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { ...seenOf(library, record), added, related: related.flatMap((e) => (e.entry ? [e.entry.recordId] : [])) } } };
     });
-    const replaced = chosen.filter((c) => c.where).map((c) => ({ id: c.row.id, recordId: c.recordId }));
-    let stale: string[] = [];
-    const done = await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
-      settle: (tx) => finishDocument(tx, file.id, { held: drafts, terms, replaced, gone: goneOf(made) }),
+    const replaced = chosen.filter((c) => c.replaces).map((c) => ({ id: c.row.id, recordId: c.recordId }));
+    const done = await commitRecords({ db, root, alive: () => { alive(); locked(); } }, library, changes, {
+      settle: async (tx) => ((await finishDocument(tx, file.id, { held: drafts, terms, replaced, gone: goneOf(made) })) === null ? null : {}),
+      action: '处理文档', jobId,
       words: { action: '处理', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
-      onPublished: (titles) => { stale = titles; },
     });
     if (done === null) return;
     log('ok', chosen.length ? `已发布 ${chosen.length} 条结论${replaced.length ? `，其中 ${replaced.length} 条换掉以前没有核对过的` : ''}` : '没有可以发布的结论');
@@ -532,21 +523,17 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: DocumentOption
     const wrong = held.filter((h) => h.reason).length;
     if (wrong) log('warn', `${wrong} 条没有通过检查，已进入待处理`);
     if (held.length > wrong) log('warn', `${held.length - wrong} 条可能与以前的结论是同一件事，已进入待处理`);
-    if (stale.length) log('warn', staleNote(stale));
   }, waitMs);
 }
 
-/** 要发布的一条；没有 record 的上次已经写好。where 是换掉已有的一条时它所在的文件，oldTerms 是那一条的用语 */
-interface Chosen<R> { row: R; recordId: string; record?: KnowledgeRecord; where?: string; oldTerms?: FoundTerm[] | null }
-/** 写入哪些文件。新增的候选用语以现在的用语表为准，叫法相同的用已有的 */
-function plan(root: string, library: Library, file: File, where: string, chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
+/** 要写入的一条；replaces 表示换掉已有的一条，oldTerms 是那一条的用语 */
+interface Chosen<R> { row: R; recordId: string; record: KnowledgeRecord; replaces?: true; oldTerms?: FoundTerm[] | null }
+/** 写入哪些记录。新增的候选用语以现在的用语表为准，叫法相同的用已有的 */
+function plan(library: Library, file: File, chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
   const changes: Changes = new Map();
-  const edits = chosen.flatMap((c) => (c.record ? [{ where: c.where ?? where, recordId: c.recordId, record: c.record }] : []));
-  for (const path of new Set(edits.map((e) => e.where))) {
-    const own = edits.filter((e) => e.where === path);
-    const source = existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '';
-    const old = parse(source) as Partial<KnowledgeFile> | null;
-    changes.set(path, old?.knowledge?.length ? editKnowledgeFile(source, own) : stringify({ ...(old?.references?.length ? { references: old.references } : {}), knowledge: own.map((e) => e.record) }, { lineWidth: 0 }));
+  for (const { recordId, record } of chosen) {
+    const domainId = library.knowledge.find((k) => k.record.record_id === recordId)?.packageId ?? file.domainId;
+    change(changes, library, { kind: 'knowledge', id: recordId, domainId, content: record });
   }
   const words = wordsFor(library, file.domainId, []);
   const present = new Map(words.terms.map((t) => [t.id, t]));
@@ -556,10 +543,7 @@ function plan(root: string, library: Library, file: File, where: string, chosen:
   if (!withTerms) return { changes, terms: inherited };
   const wanted = [...new Map(chosen.flatMap((c) => c.row.terms ?? []).map((t) => [t.id, t])).values()];
   const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(t.id)?.name !== t.name) }, words);
-  // 通用用语表要到有了第一条通用用语才有
-  if (added.length && file.domainId === COMMON && !existsSync(join(root, COMMON_TERMS))) {
-    changes.set(COMMON_TERMS, stringify({ structure_terms: added.map(({ id, kind, name, key }) => ({ id, kind, name, key, candidate: true })) }, { lineWidth: 0 }));
-  } else if (added.length) addTerms(root, changes, file.domainId, added);
+  if (added.length) addTerms(library, changes, file.domainId, added);
   const all = new Map([...words.terms, ...added].map((t) => [t.id, t]));
   return {
     changes,

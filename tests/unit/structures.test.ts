@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { choicesIn, type ClaimElement, compareStructure, isChoice, type StructureTerm, type TermPresence } from '@mech-design/shared';
-import { checkLibrary, type Library, readLibrary, writePages } from '@mech-design/wiki-compiler';
+import { checkLibrary, type Library, readLibrary, renderPages } from '@mech-design/wiki-compiler';
 import { DEMO, REPO } from '../library.ts';
 
 // 确认过的原型里写着每种结构对每件专利的结果，程序算出的须逐格相同
@@ -167,8 +167,7 @@ describe('对照规则', () => {
         expect(checkLibrary(library).filter((i) => i.level === 'error')).toEqual([]);
         expect(computed(library, '光轴销压入一片页板', 'US90000011')).toMatchObject({ verdict: 'depends', why: '锥度端部', quoted: true });
         expect(computed(library, '光轴销压入一片页板', 'GB9000012.3')).toMatchObject({ verdict: 'missing', why: '锥度端部', quoted: true });
-        writePages(root);
-        const page = readFileSync(join(root, 'domains/demo-hinge/wiki/components/销轴连接.md'), 'utf8');
+        const page = renderPages(library).find((p) => p.slug === 'slot/demo-hinge/pin_joint')!.body;
         expect(page.split('\n').filter((l) => l.includes('US9000011B2') && l.includes('看具体结构')).join()).toContain('原文是择一写法');
         expect(page.split('\n').filter((l) => l.includes('GB9000012B')).join()).not.toContain('原文是择一写法');
       } finally {

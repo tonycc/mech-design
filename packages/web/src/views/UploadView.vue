@@ -7,6 +7,7 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
+import { fileToBase64 } from '../lib/base64.ts';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { JOB_STATE, JOB_TONE, KNOWLEDGE_KIND, timeText } from '../lib/labels.ts';
 import { catalog } from '../lib/state.ts';
@@ -40,16 +41,6 @@ function checkSchema<T>(schema: Schema<T>, value: unknown, bag: Record<string, s
   const result = schema.safeParse(value);
   for (const i of result.error?.issues ?? []) bag[String(i.path.at(-1) ?? '_')] ??= i.message;
   return result.data;
-}
-
-/** 分块转 base64，避免大文件展开参数溢出调用栈 */
-async function fileToBase64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const chunks: string[] = [];
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
-  }
-  return btoa(chunks.join(''));
 }
 
 // --- 页签 1：文件上传 ---

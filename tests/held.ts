@@ -1,6 +1,6 @@
 // 只测其中一步时用：代替任务占着锁运行
 import { beginJob, duePublications, endJob, withFetchLock } from '@mech-design/server';
-import { fetchFamily as fetchStep, type FetchOptions, missingIn, readLibrary, retryFamily, type RetryResult } from '@mech-design/wiki-compiler';
+import { fetchFamily as fetchStep, type FetchOptions, loadLibrary, missingIn, retryFamily, type RetryResult } from '@mech-design/wiki-compiler';
 
 export const fetchFamily = (input: string, options: FetchOptions, place: { domain?: string; slots?: string[] } = {}) =>
   withFetchLock(options.db, async (alive) => {
@@ -15,7 +15,7 @@ export const fetchFamily = (input: string, options: FetchOptions, place: { domai
 /** 依次重试各家族；没有到时间的不算 */
 export async function retryMissing(options: FetchOptions, all = false): Promise<(RetryResult & { familyId: string })[]> {
   const results: (RetryResult & { familyId: string })[] = [];
-  for (const { family, wanted } of missingIn(readLibrary(options.root))) {
+  for (const { family, wanted } of missingIn(await loadLibrary(options))) {
     if (!all && !(await duePublications(options.db, wanted)).length) continue;
     const familyId = family.record.family_id;
     await withFetchLock(options.db, async (alive) => {

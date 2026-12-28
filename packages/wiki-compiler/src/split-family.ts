@@ -1,13 +1,13 @@
-// 给已入库的专利拆解要件，结果写回 records/
+// 给已入库的专利拆解要件，每件拆完就写入
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { callModel, type CallOptions, type Db, documentTermIds, ModelCallError, requireStepModel, UserError } from '@mech-design/server';
 import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } from '@mech-design/shared';
-import { withRecords, writeRecords } from './commit-records.ts';
-import { type Changes, joinSlots, readGood, rewrite, tryChanges } from './family-records.ts';
-import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
+import { listErrors, tryChanges } from './build-library.ts';
+import { loadGood, loadLibrary, withRecords, writeRecords } from './commit-records.ts';
+import { joinSlots } from './family-records.ts';
+import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
+import { change, type Changes } from './records.ts';
 import { addTerms, dropUnusedTerms } from './resolve-term.ts';
 import { checkedSlots, markChecked } from './unchecked-slots.ts';
 import { type Ask, type Outcome, type Spoil, splitPatent, type Words } from './split-claims.ts';
@@ -22,7 +22,9 @@ export interface SplitTools {
 export interface SplitOptions extends SplitTools {
   db: Db;
   root: string;
-  /** 即将改动 records/ 时调用，之后须发布 */
+  /** 由哪个任务写入；命令行运行的没有 */
+  jobId?: number;
+  /** 写入记录以后调用 */
   onWrite?: () => void;
   /** 一件处理完；stored 表示结果已写入，problem 是没有通过、没有标完或跳过的原因 */
   onResult?: (docId: string, stored: boolean, problem?: string) => void;
@@ -68,12 +70,11 @@ export function wordsFor(library: Library, packageId: string, domains: string[])
 const domainsOf = (family: Family) => family.patents.flatMap((p) => Object.keys(p.record.domain_slots));
 
 /** 写入一件的结果。写进去通不过检查的，改为没有通过；返回没有通过的原因 */
-export async function storeOutcome(root: string, docId: string, outcome: Outcome, sameModel: boolean, store: (changes: Changes) => Promise<void>, cited: string[] = []): Promise<string | undefined> {
-  const library = readLibrary(root);
+export async function storeOutcome(library: Library, docId: string, outcome: Outcome, sameModel: boolean, store: (changes: Changes) => Promise<void>, cited: string[] = []): Promise<string | undefined> {
   const family = library.families.find((f) => f.patents.some((p) => p.record.doc_id === docId));
   const patent = family?.patents.find((p) => p.record.doc_id === docId);
   if (!family || !patent) throw new UserError(`${docId} 的记录已经不在，没有写入`);
-  const { where, record } = patent;
+  const { record } = patent;
   const { packageId } = family;
   // 共用的家族没有自己的用语表，候选用语记在它所属的第一个品类
   const owner = packageId === COMMON ? (domainsOf(family)[0] ?? COMMON) : packageId;
@@ -84,28 +85,28 @@ export async function storeOutcome(root: string, docId: string, outcome: Outcome
     const { elements_outdated: _old, same_model_review: _same, reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...fresh } = stored;
     const rest = claims ? fresh : stored;
     const kept = problem ?? (claims ? undefined : oldProblem);
-    changes.set(where, rewrite(join(root, where), record, {
+    change(changes, library, { kind: 'patent', id: docId, domainId: packageId, content: {
       ...rest,
       ...(claims ? { parse_state: 'elements_done', independent_claims: claims, ...(sameModel ? { same_model_review: true } : {}) } : {}),
       ...(kept ? { split_problem: kept } : {}),
       ...(slotProblem || (pending && !slots) ? { slots_pending: true } : {}),
       domain_slots: slots?.length ? joinSlots(record.domain_slots, { [packageId]: slots }) : record.domain_slots,
       ...(slotsChecked ? markChecked(patent, packageId, slotsChecked) : {}),
-    }));
-    if (terms.length) addTerms(root, changes, owner, terms);
-    if (claims) dropUnusedTerms(root, library, changes, record, claims, cited);
+    } });
+    if (terms.length) addTerms(library, changes, owner, terms);
+    if (claims) dropUnusedTerms(library, changes, record, claims, cited);
     return changes;
   };
   let changes = plan(outcome);
   let problem = outcome.problem;
-  let errors = tryChanges(root, changes);
+  let errors = tryChanges(library, changes);
   if (errors.length && outcome.claims) {
     problem = `拆解结果没有通过记录检查：${errors.map((e) => e.message).join('；')}`;
     changes = plan({ ...outcome, claims: undefined, problem, terms: [] });
-    errors = tryChanges(root, changes);
+    errors = tryChanges(library, changes);
   }
-  if (errors.length) throw new UserError(`${docId} 的结果有 ${errors.length} 处不合格，没有写入：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-  if ([...changes].some(([file, content]) => content !== readFileSync(join(root, file), 'utf8'))) await store(changes);
+  if (errors.length) throw new UserError(`${docId} 的结果有 ${errors.length} 处不合格，没有写入：\n${listErrors(errors)}`);
+  if (changes.size) await store(changes);
   return problem;
 }
 
@@ -118,17 +119,16 @@ export function callErrorCounter() {
 
 /**
  * 拆解还没拆的专利，并补标没有标完的部位。only 为空时处理全部，否则只处理这些家族编号、专利编号或公开号；
- * again 为真时，以前没有通过的也重新拆。每件拆完就写入，中途停下时前面的都已保留；调用方负责发布
+ * again 为真时，以前没有通过的也重新拆。每件拆完就写入并生效，中途停下时前面的都已保留
  */
 export async function splitWaiting(options: SplitOptions, only: string[] = [], again = false): Promise<SplitResult> {
-  const { root } = options;
-  const stored = readLibrary(root);
+  const stored = await loadLibrary(options);
   const known = new Set(stored.families.flatMap((f) => [f.record.family_id, ...f.patents.flatMap((p) => [p.record.doc_id, ...p.record.publications])]));
   const unknown = only.filter((x) => !known.has(x) && !known.has(cleanNumber(x) ?? x));
   if (unknown.length) throw new UserError(`库里没有 ${unknown.join('、')}`);
   // 没有要做的就不占用锁
   if (!waitingIn(stored, only, again).length) return { done: [], failed: [], unlabelled: [], skipped: [], left: [] };
-  return withRecords(options, (alive) => splitHeld(options, alive, only, again));
+  return withRecords(options.db, (alive) => splitHeld(options, alive, only, again));
 }
 
 const needsSplit = (p: PatentFile, again: boolean) => isWaiting(p) && (again || !p.record.split_problem);
@@ -140,9 +140,9 @@ export function waitingIn(library: Library, only: string[], again: boolean) {
 }
 
 /** 已经占着抓取锁时用 */
-export async function splitHeld({ db, root, onWrite, onResult, ...tools }: SplitOptions, alive: () => void, only: string[], again = false): Promise<SplitResult> {
+export async function splitHeld({ db, root, jobId, onWrite, onResult, ...tools }: SplitOptions, alive: () => void, only: string[], again = false): Promise<SplitResult> {
   const result: SplitResult = { done: [], failed: [], unlabelled: [], skipped: [], left: [] };
-  const todo = waitingIn(readGood(root), only, again);
+  const todo = waitingIn(await loadGood({ db, root }), only, again);
   if (!todo.length) return result;
   const ids = todo.map((t) => t.patent.record.doc_id);
   const errors = callErrorCounter();
@@ -156,14 +156,19 @@ export async function splitHeld({ db, root, onWrite, onResult, ...tools }: Split
         const outcome = await splitPatent({
           title: family.record.title, record: patent.record, text: withConfirmedKinds(patent.record, patent.text), ask, spoil: tools.spoil,
           // 前面几件可能新增了候选用语
-          words: wordsFor(readLibrary(root), family.packageId, domainsOf(family)),
+          words: wordsFor(await loadLibrary({ db, root }), family.packageId, domainsOf(family)),
           needSplit: splitting,
           // 新入库的按全部部位判断，人已指明几处的也一样；以后新增的部位由人在待处理里补标，重拆时不顺带标
           needSlots: Boolean(pending) || !checkedSlots(patent)[family.packageId]?.length,
           onStep: (message) => tools.onStep?.(docId, message),
         });
         let stored = false;
-        const problem = await storeOutcome(root, docId, outcome, sameModel, (changes) => writeRecords({ db, root, alive: () => { alive(); onWrite?.(); stored = true; } }, changes), await documentTermIds(db));
+        const now = await loadLibrary({ db, root });
+        const problem = await storeOutcome(now, docId, outcome, sameModel, async (changes) => {
+          await writeRecords({ db, root, alive }, now, changes, { action: '拆解', jobId });
+          stored = true;
+          onWrite?.();
+        }, await documentTermIds(db));
         if (problem) result.failed.push({ docId, problem });
         else if (splitting || outcome.slots) result.done.push(docId);
         if (outcome.slotProblem) result.unlabelled.push({ docId, problem: outcome.slotProblem });

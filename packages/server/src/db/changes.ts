@@ -1,4 +1,4 @@
-// 待发布的改动和版本。改动先存在库里，发布时才写进 records/，见 wiki-compiler 的 publish-changes.ts
+// 待发布的改动和版本。改动先存在库里，发布时才写进知识库，见 wiki-compiler 的 publish-changes.ts
 
 import { type ChangeKind, type ChangeOf, type RecordChange, recordHash, requiresApproval } from '@mech-design/shared';
 import { and, asc, eq, getTableColumns, inArray, isNull, max, sql } from 'drizzle-orm';
@@ -9,7 +9,6 @@ import type { Handler } from './overrides.ts';
 import { designKnowledge, domainVocabularies, errorReports } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 import { describeSources } from './sources.ts';
-import { listStalePages } from './wiki.ts';
 
 const fields = {
   id: recordChanges.id, kind: recordChanges.kind, target: recordChanges.target, title: recordChanges.title, payload: recordChanges.payload, baseHash: recordChanges.baseHash,
@@ -32,11 +31,11 @@ export const hasChanges = async (db: Pick<Db, '$count'>, recordId: string) => (a
 const checksumOf = (changes: RecordChange[]) => recordHash(changes);
 const currentVersion = async (tx: Pick<Tx, 'select'>) => (await tx.select({ version: max(releases.version) }).from(releases))[0]!.version ?? 0;
 
-/** “发布更新”页：当前版本、待发布的改动和已过期的页面。checksum 在确认发布时带回来 */
+/** “发布更新”页：当前版本和待发布的改动。checksum 在确认发布时带回来 */
 export const listChanges = (db: Db) =>
   snapshot(db, async (tx) => {
     const changes = await pendingChanges(tx);
-    return { version: await currentVersion(tx), changes, checksum: checksumOf(changes), stalePages: await listStalePages(tx) };
+    return { version: await currentVersion(tx), changes, checksum: checksumOf(changes) };
   });
 
 /** 各条设计知识有没有待发布的更正和审定，以编号为键 */
@@ -118,6 +117,16 @@ export const saveRegisterChange = (db: Db, changes: NewChange<'register'>[], rep
     const { rowCount } = await tx.delete(recordChanges).where(and(isPending, inArray(recordChanges.id, replaced)));
     if (rowCount !== replaced.length) throw new UserError('待发布的改动刚刚变了，没有保存，请重试');
     for (const change of changes) await insertChange(change, tx);
+  });
+
+/** 存下恢复，替换同一条以前选的那一版。同一条另有待发布的改动时，两边会互相覆盖，不存 */
+export const saveRestore = (db: Db, change: NewChange<'restore'>) =>
+  db.transaction(async (tx) => {
+    await lockChanges(tx);
+    const others = (await pendingChanges(tx)).filter((c) => c.kind !== 'restore' && (c.target === change.target || (c.kind === 'register' && c.payload.docId === change.target)));
+    if (others.length) throw new UserError('这一条另有待发布的改动，没有保存。请先在“发布更新”页发布或撤回');
+    await tx.delete(recordChanges).where(and(isPending, eq(recordChanges.kind, 'restore'), eq(recordChanges.target, change.target)));
+    await insertChange(change, tx);
   });
 
 /** 撤回一条待发布的改动，没有这条时返回 null。撤回更正时，针对它的审定一并撤回，报错恢复为待处理 */

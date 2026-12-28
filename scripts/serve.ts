@@ -1,14 +1,14 @@
-// 安装后的门户：建表、导入 records/、打开页面和接口。后台任务另由 jobs.ts 运行。出错就退出，由 Docker 重新启动
+// 安装后的门户：建表、打开页面和接口；从以前的版本升级上来的，第一次启动时把 records/ 导入数据库。后台任务另由 jobs.ts 运行。出错就退出，由 Docker 重新启动
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appliedMigrations, connect, isNewer, migrateAll } from '@mech-design/server';
-import { importAtStart } from './import-at-start.ts';
+import { openAtStart } from './open-at-start.ts';
 import { useProxy } from './outbound.ts';
 import { portalApp } from './portal-app.ts';
 
 const root = process.env.LIBRARY_ROOT;
-if (!root) throw new Error('没有设置 LIBRARY_ROOT，即知识文件所在的目录');
+if (!root) throw new Error('没有设置 LIBRARY_ROOT，即原件所在的目录');
 const webRoot = fileURLToPath(new URL('../packages/web/dist', import.meta.url));
 if (!existsSync(join(webRoot, 'index.html'))) throw new Error('没有页面文件，请先运行 pnpm --filter @mech-design/web build');
 const certs = process.env.TLS_DIR;
@@ -19,7 +19,7 @@ mkdirSync(root, { recursive: true });
 const { db, close } = connect();
 if (isNewer(await appliedMigrations(db))) throw new Error('现有的数据来自更新的版本，这一版程序不能使用。请安装那一版或更新的版本');
 await migrateAll(db, { collection: true });
-if (!(await importAtStart(db, root))) {
+if (!(await openAtStart({ db, root }))) {
   await close();
   process.exit(1);
 }

@@ -8,7 +8,7 @@ import type { FromJobs, ToJobs } from './job-runner.ts';
 import { useProxy } from './outbound.ts';
 
 const root = process.env.LIBRARY_ROOT;
-if (!root) throw new Error('没有设置 LIBRARY_ROOT，即知识文件所在的目录');
+if (!root) throw new Error('没有设置 LIBRARY_ROOT，即原件所在的目录');
 const finishing = new AbortController();
 const { signal } = finishing;
 /** 由 portal.ts 启动的才有 */
@@ -18,7 +18,7 @@ const tell = (message: FromJobs, sent = () => {}) => (parent ? void parent(messa
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队 */
 async function runJobs(root: string) {
   let last = '';
-  const nextAt: Record<BackgroundKind, number> = { references: 0, retry: 0, schedule: 0, publish: 0, knowledge: 0, backup: 0, backup_disk: 0 };
+  const nextAt: Record<BackgroundKind, number> = { references: 0, retry: 0, schedule: 0, library: 0, knowledge: 0, backup: 0, backup_disk: 0 };
   const backup = backupPlace();
   while (!signal.aborted) {
     let ran = false;
@@ -33,8 +33,8 @@ async function runJobs(root: string) {
         if (signal.aborted) break;
         if (Date.now() < nextAt[kind]) continue;
         const ok = await runBackground(options, kind);
-        // 备份要读全部原件，清理要读全部清单，都隔一小时再来
-        if (kind === 'backup') nextAt[kind] = Date.now() + 3_600_000;
+        // 备份要读全部原件，核对要重新整理全部内容，都隔一小时再来
+        if (kind === 'backup' || kind === 'library') nextAt[kind] = Date.now() + 3_600_000;
         // 自动重试和重新提炼要读全部记录，出错的也不会马上恢复，都不必太频繁
         else if (!ok || kind === 'retry' || kind === 'knowledge' || kind === 'backup_disk') nextAt[kind] = Date.now() + 60_000;
       }

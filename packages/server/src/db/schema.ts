@@ -8,16 +8,17 @@ import {
 } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-// 以下 7 张表的内容全部来自 records/，导入时整体替换；账号、查册等数据另建表，见 customer-schema.ts
+// 以下 7 张表供查询，内容全部由 library-schema.ts 的记录整理得出，随记录在同一事务里更新；账号、查册等数据另建表，见 customer-schema.ts
 export * from './customer-schema.ts';
+export * from './library-schema.ts';
 
-/** 检索用文本，导入时由 searchText 生成。旧库迁移后为空，须重新导入 */
+/** 检索用文本，由 searchText 生成 */
 const searchColumn = () => text('search_text').notNull().default('');
 
-/** 每个品类一行，通用部分为 common；标准用语和记录在同一次导入里更新 */
+/** 每个品类一行，通用部分为 common；标准用语和记录在同一事务里更新 */
 export const domainVocabularies = pgTable('domain_vocabularies', {
   domainId: text('domain_id').primaryKey(),
-  /** 品类和部位的中文名。旧库迁移后为空，须重新导入 */
+  /** 品类和部位的中文名 */
   name: text('name').notNull().default(''),
   componentSlots: jsonb('component_slots').$type<string[]>().notNull(),
   slotNames: jsonb('slot_names').$type<Record<string, string>>().notNull().default({}),
@@ -187,5 +188,4 @@ export const wikiPages = pgTable('wiki_pages', {
   body: text('body').notNull(),
   /** 所引记录的编号与编译时的校验值 */
   citations: jsonb('citations').$type<{ record: string; hash: string }[]>().notNull(),
-  stale: boolean('stale').notNull(),
 });

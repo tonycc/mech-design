@@ -1,28 +1,26 @@
-// 一条命令在本机打开门户：备好数据库、导入 records/、启动接口和页面，改代码后自动刷新
+// 一条命令在本机打开门户：备好数据库、启动接口和页面；数据库还是空的时导入样板数据，改代码后自动刷新
 import { type ChildProcess, execFileSync, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { type IncomingMessage, request, type ServerResponse } from 'node:http';
 import { createServer as createSocket } from 'node:net';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts } from '@mech-design/server';
-import { addTerms, writePages } from '@mech-design/wiki-compiler';
+import { connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts } from '@mech-design/server';
+import { replaceLibrary, samplesIn } from '@mech-design/wiki-compiler';
 import { ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
-import { importAtStart } from './import-at-start.ts';
+import { demoLibrary } from './demo-library.ts';
 import { jobRunner } from './job-runner.ts';
 import { ensureModelSecret } from './model-secret.ts';
+import { openAtStart } from './open-at-start.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
 const ENV = join(ROOT, 'deploy/.env');
-const DEMO_LIBRARY = join(ROOT, 'tests/fixtures/library');
-/** 两件只差“或”与“和”的虚构专利，用来演示比对 */
-const DEMO_CHOICE = join(ROOT, 'tests/fixtures/choice');
 const demo = process.argv.includes('--demo');
 const unknown = process.argv.slice(2).filter((a) => a !== '--demo');
 if (unknown.length) throw new Error(`不认识的参数 ${unknown.join(' ')}。用法：pnpm dev [--demo]`);
@@ -88,26 +86,6 @@ async function demoDatabase(url: string): Promise<string> {
   return target.href;
 }
 
-/** 虚构品类另加一条候选用语，用来演示处理和发布 */
-function addDemoTerm(root: string) {
-  const file = 'domains/demo-hinge/records/patents/FAM-DEMO/US90000001.yaml';
-  const changes = new Map<string, string | null>([[file, readFileSync(join(root, file), 'utf8').replace('[pin_joins_leaves, tapered_pin_end]', '[pin_joins_leaves, conical_pin_tip]')]]);
-  addTerms(root, changes, 'demo-hinge', [{ id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', synonyms: [], includes: [], key: true }]);
-  for (const [path, content] of changes) writeFileSync(join(root, path), content!);
-}
-
-/** 导入是整体替换，所以把仓库里的品类和虚构品类放到一起，一次导入。页面上的改动也只写进这份副本，退出时删除 */
-function demoLibrary(): string {
-  const merged = mkdtempSync(join(tmpdir(), 'mech-portal-'));
-  process.once('exit', () => rmSync(merged, { recursive: true, force: true }));
-  for (const from of [ROOT, DEMO_LIBRARY, DEMO_CHOICE]) {
-    for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
-  }
-  addDemoTerm(merged);
-  writePages(merged);
-  return merged;
-}
-
 try {
   await checkPort(port);
 } catch (e) {
@@ -121,10 +99,12 @@ const url = demo ? await demoDatabase(base) : base;
 const { db, close } = connect(url);
 await migrateAll(db, { collection: true });
 
-const libraryRoot = demo ? demoLibrary() : ROOT;
-// 演示的副本每次重新生成，上次没有写完的不用还原
-if (demo) await db.delete(collectionSchema.recordsCommits);
-if (!(await importAtStart(db, libraryRoot))) {
+// 原件放在这里。演示时上传的只放临时目录，退出时删除
+const libraryRoot = demo ? mkdtempSync(join(tmpdir(), 'mech-portal-')) : ROOT;
+if (demo) {
+  process.once('exit', () => rmSync(libraryRoot, { recursive: true, force: true }));
+  await replaceLibrary(db, demoLibrary(libraryRoot));
+} else if (!(await openAtStart({ db, root: ROOT }, samplesIn(ROOT)))) {
   await close();
   process.exit(1);
 }

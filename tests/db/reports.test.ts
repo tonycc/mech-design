@@ -4,8 +4,9 @@ import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
-import { correctKnowledge, importLibrary, knowledgeHash, publishChanges, readLibrary, withRecords } from '@mech-design/wiki-compiler';
+import { correctKnowledge, knowledgeHash, publishChanges, readLibrary, withRecords, replaceLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
+import { parse } from 'yaml';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -33,14 +34,14 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  copy = new Copy();
+  copy = new Copy(db);
   await db.delete(collectionSchema.recordsCommits);
   await db.delete(collectionSchema.recordChanges);
   await db.delete(schema.errorReports);
   await db.delete(schema.domainOverrides);
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
 });
 afterEach(async () => {
   await app.close();
@@ -159,19 +160,19 @@ describe('处理', () => {
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
     copy.edit(BASICS, (d) => { Object.assign(d.knowledge[1], { reviewed_by: '示例', reviewed_on: TODAY }); }).edit(`${FAMILY}/${US}.yaml`, confirmFive);
     // 确认了权利要求的类型，算内容改过；核对专利不算
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(await state()).toEqual({ [US]: true, [FAILURE]: false });
     await db.delete(schema.errorReports);
     await report(US);
     await report(FAILURE);
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { Object.assign(d, { reviewed_by: '示例', reviewed_on: TODAY }); });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
     // 只改要件对应的标准用语，权利要求的校验值不变，也要认得出来
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { d.independent_claims[0].elements[1].structure_terms.pop(); });
     copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; })
       .edit(`${FAMILY}/family.yaml`, (d) => { d.symptom_tags = []; });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(await state()).toEqual({ [US]: true, [FAILURE]: null });
   });
 });
@@ -182,9 +183,9 @@ describe('专利由公开号改用申请号作编号后', () => {
     // 先用公开号编号，报告后再换成申请号
     copy.edit(`${FAMILY}/${NEW}.yaml`, (d) => { d.doc_id = OLD; }).edit(`${FAMILY}/${NEW}.text.json`, (d) => { d.doc_id = OLD; }).edit(`${FAMILY}/family.yaml`, (d) => { d.members = d.members.map((m: string) => (m === NEW ? OLD : m)); });
     for (const end of ['.yaml', '.text.json']) renameSync(copy.path(`${FAMILY}/${NEW}${end}`), copy.path(`${FAMILY}/${OLD}${end}`));
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     await report(OLD);
-    await importLibrary(db, readLibrary(DEMO));
+    await replaceLibrary(db, readLibrary(DEMO));
   });
   it('原来的报错对应到现在的专利，内容没变的不算改过', async () => {
     expect((await get('reports', 'reports')).map((r) => r.targetId)).toEqual([NEW]);
@@ -204,26 +205,26 @@ describe('专利由公开号改用申请号作编号后', () => {
 
 describe('更正设计知识', () => {
   it('发布后生效：只改那几处文字，清掉核对人，报错标为已更正', async () => {
-    copy.write(BASICS, text().replace(`statement: "${FAILURE_TEXT}"`, `statement: "${FAILURE_TEXT}"   # 注释`).replace(/reviewed_by: null\n$/, 'reviewed_by: "示例核对人"  # 核对\n'));
-    await importLibrary(db, readLibrary(copy.root));
+    copy.write(BASICS, text().replace(`statement: "${FAILURE_TEXT}"`, `statement: "${FAILURE_TEXT}"`).replace(/reviewed_by: null\n$/, 'reviewed_by: "示例核对人"\n'));
+    await copy.save();
     const { id } = await report(FAILURE);
     const before = text();
     expect(await correct(id, { statement: '销轴磨损后，页板会下垂' })).toEqual({ status: 200, body: { version: expect.any(Number) } });
-    expect(text()).toBe(before.replace(FAILURE_TEXT, '销轴磨损后，页板会下垂').replace('"示例核对人"', 'null'));
+    expect(parse(text())).toMatchObject(parse(before.replace(FAILURE_TEXT, '销轴磨损后，页板会下垂').replace('"示例核对人"', 'null')));
     expect((await get('knowledge', 'knowledge')).find((k) => k.recordId === FAILURE)).toMatchObject({ statement: '销轴磨损后，页板会下垂', conditions: '虚构示例', reviewedBy: null });
     expect((await get('reports', 'reports'))[0]).toMatchObject({ status: 'corrected', resolutionNote: '已核实', resolvedBy: '测试账号', resolvedOn: TODAY });
   });
   it('核对日期一起清掉', async () => {
-    const library = readLibrary(copy.root);
+    const library = copy.library();
     const hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === FAILURE)!.record);
     const signed = text().replace(/reviewed_by: null\n$/, `reviewed_by: "示例核对人"\n    reviewed_on: "2026-12-01"\n    reviewed_hash: "${hash}"\n`);
-    copy.write(BASICS, signed).pages();
-    await importLibrary(db, readLibrary(copy.root));
+    copy.write(BASICS, signed);
+    await copy.save();
     expect(await known(FAILURE)).toMatchObject({ reviewedBy: '示例核对人', reviewedOn: '2026-12-01' });
     const again = await report(FAILURE);
     expect((await correct(again.id, { statement: '又一条新结论' })).status).toBe(200);
     expect(await known(FAILURE)).toMatchObject({ statement: '又一条新结论', reviewedBy: null, reviewedOn: null });
-    expect(text()).toBe(signed.replace(FAILURE_TEXT, '又一条新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n'));
+    expect(parse(text())).toMatchObject(parse(signed.replace(FAILURE_TEXT, '又一条新结论').replace(/reviewed_by: "示例核对人"\n.*\n.*\n$/, 'reviewed_by: null\n')));
   });
   it('没有改动、结论与数值矛盾、内容刚被改过、不是设计知识时拒绝', async () => {
     const { id } = await report(BASELINE);
@@ -243,14 +244,14 @@ describe('更正设计知识', () => {
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { d.total_claims_count = 4; });
     await refused(() => correct(id, { statement: '新结论' }), '权利要求总数应为 5');
   });
-  it('发布失败时，文件、门户和报错都还原；排除后再保存就成功', async () => {
+  it('发布失败时，记录、门户和报错都不变；排除后再保存就成功', async () => {
     const { id } = await report(FAILURE);
     await propose(id, { statement: '新结论' });
     await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
       create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await refused(publish, '没有发布成功，记录已还原，改动仍待发布');
+      await refused(publish, '没有发布成功，记录和待发布的改动都没有变');
     } finally {
       quiet.mockRestore();
       await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
@@ -260,8 +261,13 @@ describe('更正设计知识', () => {
   /** 发布的事务结束后再出错：提交了却没收到确认，或没有提交成；reachable 为 false 时，之后一直连不上 */
   const interrupt = (commits: boolean, reachable = true) => {
     const original = db.transaction.bind(db);
+    const select = db.select.bind(db);
     let broken = false;
-    return vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
+    const selects = vi.spyOn(db, 'select').mockImplementation(((...args: []) => {
+      if (broken && !reachable) return { from: () => Promise.reject(new Error('模拟仍连不上')) };
+      return select(...args);
+    }) as unknown as typeof db.select);
+    const spy = vi.spyOn(db, 'transaction').mockImplementation(async (run, config) => {
       if (broken && !reachable) throw new Error('模拟仍连不上');
       let wrote = false;
       const result = original(async (tx) => {
@@ -280,6 +286,7 @@ describe('更正设计知识', () => {
         }
       }
     });
+    return { mockRestore: () => { spy.mockRestore(); selects.mockRestore(); } };
   };
   const quietly = async <T>(run: () => Promise<T>) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -289,7 +296,7 @@ describe('更正设计知识', () => {
       log.mockRestore();
     }
   };
-  it('已经提交、只是没收到确认的，不还原文件，按成功处理', async () => {
+  it('已经提交、只是没收到确认的，按成功处理', async () => {
     const { id } = await report(FAILURE);
     const spy = interrupt(true);
     try {
@@ -300,17 +307,17 @@ describe('更正设计知识', () => {
     }
     expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, '新结论', 'corrected']);
   });
-  it('提交时出错、确认没有提交的，还原文件', async () => {
+  it('提交时出错、确认没有提交的，什么都不变', async () => {
     const { id } = await report(FAILURE);
     await propose(id, { statement: '新结论' });
     const spy = interrupt(false);
     try {
-      await quietly(() => refused(publish, '没有发布成功，记录已还原'));
+      await quietly(() => refused(publish, '没有发布成功，记录和待发布的改动都没有变'));
     } finally {
       spy.mockRestore();
     }
   });
-  it('连不上数据库、不知道有没有提交的，保留新文件并如实说明', async () => {
+  it('连不上数据库、不知道有没有提交的，如实说明', async () => {
     const { id } = await report(FAILURE);
     await propose(id, { statement: '新结论' });
     const { checksum } = await get('changes', 'changes', 'platform_lead');
@@ -322,42 +329,17 @@ describe('更正设计知识', () => {
     } finally {
       spy.mockRestore();
     }
-    // 其实已经生效：恢复连接后，页面和文件都是新内容，下次操作不会还原
+    // 其实已经生效：恢复连接后，页面和记录都是新内容
     expect([(await get('reports', 'reports'))[0]!.status, (await known(FAILURE)).statement]).toEqual(['corrected', '新结论']);
-    await withRecords({ db, root: copy.root }, async () => {});
+    await withRecords(db, async () => {});
     expect(text()).toContain('新结论');
   });
-  it('发布失败后文件也还原不了的，写明是哪个文件，两个错误都记下', async () => {
+  it('看到以后内容又变了的，请人重新核对', async () => {
     const { id } = await report(FAILURE);
-    // 临时文件的位置被目录占住，还原时写不进去
-    const spy = interrupt(false);
-    const original = spy.getMockImplementation()!;
-    spy.mockImplementation(async (run, config) => {
-      try {
-        return await original(run, config);
-      } catch (e) {
-        mkdirSync(copy.path(`${BASICS}.part/x`), { recursive: true });
-        throw e;
-      }
-    });
-    try {
-      const { result, logged } = await quietly(() => correct(id, { statement: '新结论' }));
-      expect(result.body.message).toMatch(new RegExp(`改动仍待发布，但 ${BASICS}、[^]*没能还原`));
-      expect(result.body.message).not.toContain('已还原');
-      expect(logged).toMatch(/模拟[^]*写入记录失败/);
-    } finally {
-      spy.mockRestore();
-    }
-    expect([text().includes('新结论'), (await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual([true, FAILURE_TEXT, 'corrected_pending']);
-    // 能写了，下次操作先还原
-    rmSync(copy.path(`${BASICS}.part`), { recursive: true });
-    await withRecords({ db, root: copy.root }, async () => {});
-    expect(text()).not.toContain('新结论');
-  });
-  it('文件改过而没有发布的，发布后请人重新核对', async () => {
-    const { id } = await report(FAILURE);
+    const { knowledge } = (await queue()).reports.find((r) => r.id === id)!.target!;
     copy.write(BASICS, text().replace(FAILURE_TEXT, '别人改的'));
-    expect((await propose(id, { statement: '新结论' })).body.message).toContain('刚刚才发布');
+    await copy.save();
+    expect((await propose(id, { statement: '新结论', contentHash: knowledge!.contentHash })).body.message).toContain('刚刚改过');
     expect([(await known(FAILURE)).statement, (await get('reports', 'reports'))[0]!.status]).toEqual(['别人改的', 'open']);
   });
 });
@@ -416,7 +398,7 @@ describe('停用设计知识', () => {
       drop(d);
       d.knowledge.push({ ...d.knowledge[0], record_id: BASELINE, related_records: [] });
     });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     const page = await get('structure', `structures/${BASELINE}?countries=US`);
     expect([page.structure.statement, page.results!.length > 0]).toEqual([structure!.statement, true]);
     expect((await get('slot', `slot?${slot}&countries=US`)).risks!.structures.map((s) => s.structure.recordId)).toContain(BASELINE);
@@ -456,11 +438,11 @@ it('没有采集功能时能报告、回复和停用，没有更正；重新导�
     const kept = async () => [await db.select().from(schema.errorReports), await db.select().from(schema.domainOverrides)];
     const before = await kept();
     expect(before.map((rows) => rows.length)).toEqual([1, 1]);
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(await kept()).toEqual(before);
     // 知识库里去掉这一条后再导入，停用记录仍在，也仍能恢复
     copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(await kept()).toEqual(before);
     expect((await call('rd_lead', 'PUT', `knowledge/${FAILURE}/state`, { enabled: true }, customer)).status).toBe(200);
   } finally {

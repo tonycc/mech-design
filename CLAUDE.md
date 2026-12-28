@@ -10,33 +10,34 @@
 
 ```bash
 pnpm install
-pnpm dev              # 本机打开门户，自动备好数据库，改代码后自动刷新，并在后台运行任务和定期任务，正在运行的做完后换用新代码；改了表结构或 scripts/ 要重启；--demo 另加虚构品类和三种角色的账号，不运行任务
+pnpm dev              # 本机打开门户，自动备好数据库，第一次启动时导入一次记录文件，以后不再读取，改代码后自动刷新，并在后台运行任务和定期任务，正在运行的做完后换用新代码；改了表结构或 scripts/ 要重启；--demo 另加虚构品类和三种角色的账号，不运行任务
 pnpm accounts:reset   # <账号> 忘记密码时换成随机密码；首个平台负责人账号由 pnpm dev 第一次启动时新建并显示
 pnpm typecheck
 pnpm test             # 不需要数据库
 pnpm test:db          # 需要 DATABASE_URL，会新建临时库，用完删除
 pnpm ui:check         # 检查页面规范
-pnpm records:check    # 检查专利与设计知识记录
+pnpm records:check    # 检查记录文件是否合格，不需要数据库；默认检查 private/samples，没有时检查仓库里的
 pnpm domains:check    # 检查领域包的 9 项资产
 pnpm patents:parse    # 解析已保存的专利页，与 .text.json 核对；--write 写入
-pnpm patents:fetch    # <公开号> 抓取整个家族，写入 records/ 并发布；新家族另加 --domain，部位由大模型标注，也可用 --slots 指明；--retry 立即重试没取全的
+pnpm patents:fetch    # <公开号> 抓取整个家族，写入知识库，立即生效；新家族另加 --domain，部位由大模型标注，也可用 --slots 指明；--retry 立即重试没取全的
 pnpm patents:split    # 拆解还没拆的专利，补标没有标完的部位；加公开号或家族编号只拆这些，以前没有通过的也重拆
 pnpm patents:regression  # 改了解析规则后运行，需要本机 private/ 里的真实专利页
 pnpm db:migrate       # 只建知识库的表；采集和处理用的表由 pnpm dev 建。需要 PGroonga，数据库见 deploy/compose.yaml
-pnpm wiki:build       # 人改了 records/ 后重新生成 Wiki 页面并发布；--check 只检查，不写入，不需要数据库
-pnpm records:import   # 检查通过后导入数据库
+pnpm records:import   # [目录] 检查通过后把记录文件导入数据库，只增改、不删除；两边都改过的列为冲突，加 --overwrite 才以文件为准
+pnpm records:export   # <空目录> 把数据库里的全部记录导出成文件，不含原件
 sh deploy/install.sh --build  # 从源代码构建镜像并安装一整套，和客户服务器上一样；用 --port、--dir、--project 与已有的分开；同一目录再运行就是升级，--restore 从备份恢复
 ```
 
-改了 `packages/server/src/db/` 的 `schema.ts`（知识库）或 `collection-schema.ts`（采集和处理用）后，运行 `pnpm db:generate --name <说明>` 生成迁移；手写的加 `--custom`，并用 `--only tables` 或 `--only collection` 指明写给哪一套。已合并的迁移不改，只新增。
+改了 `packages/server/src/db/` 的 `schema.ts`、`library-schema.ts`（知识库）或 `collection-schema.ts`（采集和处理用）后，运行 `pnpm db:generate --name <说明>` 生成迁移；手写的加 `--custom`，并用 `--only tables` 或 `--only collection` 指明写给哪一套。已合并的迁移不改，只新增。
 
 ## 规则
 
 - `packages/` 不得出现具体品类，注释和测试数据也不行；品类内容放 `domains/`，测试用虚构品类。
-- 知识以 `records/` 为唯一依据。`.text.json` 由程序从原件提取，不手工修改。
+- 知识以数据库的 `library_records` 为唯一依据，改动只经 `commit-records.ts` 写入，记录、修改历史、查询用的表和 Wiki 页面在同一事务里更新；不直接改这些表。
+- `records/` 只是记录的文件写法，用于开发和测试；改了文件要运行 `pnpm records:import` 才会进数据库。`.text.json` 由程序从原件提取，不手工修改。
 - 引文逐字取自该国原文，不用机器翻译。查不到的写 `UNKNOWN`，不写“无”，也不猜。
 - 白灯只能由人查过官方登记簿后填写，程序不得自动改成白灯。
-- `domains/*/wiki/` 和 `common/wiki/` 由程序生成，不手改；专利比对和放行不读它。
+- Wiki 页面由记录生成，只存在数据库里，不能单独修改；专利比对和放行不读它。
 - 查出 0 件时须同时给出未覆盖的国家和部位，不得当作没有风险。
 - 不编造指标、红线或求解器来让检查通过；缺什么就如实报缺。
 - 仓库是公开的。客户数据和名称、红线真实值、专利原件（`raw/`）和评测题不进仓库；本地要用时放 `private/`。

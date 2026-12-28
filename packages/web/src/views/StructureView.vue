@@ -7,6 +7,7 @@ import GapAlert from '../components/GapAlert.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
+import HistoryLink from '../components/HistoryLink.vue';
 import ReportError from '../components/ReportError.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
@@ -40,7 +41,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <p class="muted">{{ isReviewed(data.structure) ? `${data.structure.reviewedBy} 已审定 ${data.structure.reviewedOn}` : '研发负责人未审定' }}</p>
-      <ReportError :target-id="data.structure.recordId" :label="data.structure.statement"><ApproveKnowledge :item="data.structure" /></ReportError>
+      <ReportError :target-id="data.structure.recordId" :label="data.structure.statement"><ApproveKnowledge :item="data.structure" /><HistoryLink kind="knowledge" :record-id="data.structure.recordId" :label="data.structure.statement" /></ReportError>
       <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
       <ScopeBar v-if="choosing" />
       <GapAlert v-if="data.unplaced || data.unchecked" :countries="[]" :unplaced="data.unplaced" :unchecked="data.unchecked" :domain="data.structure.domainId" />

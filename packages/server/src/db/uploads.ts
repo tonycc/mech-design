@@ -53,7 +53,7 @@ export const listUploadRefIds = async (db: Db | Tx) =>
 /** 同一链接同时登记时排队，拿到后须重新查重。随事务结束放开 */
 export const lockUploadUrl = (tx: Tx, url: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`mech-design:upload-url:${url}`}))`);
 
-/** 出处还没有写入 records/ 的，先上传的在前 */
+/** 出处还没有写入知识库的，先上传的在前 */
 export const listUnregistered = (db: Db | Tx) => db.select().from(uploadedFiles).where(eq(uploadedFiles.registered, false)).orderBy(asc(uploadedFiles.id));
 export const markRegistered = (db: Db | Tx, ids: number[]) => db.update(uploadedFiles).set({ registered: true }).where(inArray(uploadedFiles.id, ids));
 

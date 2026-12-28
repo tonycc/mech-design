@@ -239,7 +239,6 @@ const Page = z.strictObject({
   title: z.string(),
   body: z.string().nullable().describe('页面正文；null 时原因见 body_note'),
   body_note: z.string().nullable().describe('正文与现在的结论不一致的地方，以这里和 patents 为准'),
-  stale: z.boolean().describe('页面是否已过期'),
   records: z.array(z.string()).describe('正文所引记录的编号'),
 });
 const Structure = z.strictObject({
@@ -322,10 +321,10 @@ const navigate = define({
       result: {
         ...(page ? {
           page: {
-            title: page.title, stale: page.stale,
+            title: page.title,
             // 正文由记录编译，不知道客户停用了哪些；挑不干净，所以整页不给
             body: withheld ? null : page.body,
-            body_note: [...(withheld ? ['正文引用了已不采用的内容，没有返回。请用 query_domain_evidences 和 fetch_jurisdiction_fto_set 分别查询'] : []), ...(page.stale ? ['这一页已过期，与现在的记录可能不一致，以按编号读取的记录为准'] : []), ...notes].join('\n') || null,
+            body_note: [...(withheld ? ['正文引用了已不采用的内容，没有返回。请用 query_domain_evidences 和 fetch_jurisdiction_fto_set 分别查询'] : []), ...notes].join('\n') || null,
             records: cited.filter((id) => !disabled.has(id)),
           },
         } : { message: '这一页还没有生成' }),

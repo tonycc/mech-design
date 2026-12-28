@@ -14,7 +14,7 @@ it('9 项资产齐全的领域包可以挂载', async () => {
 it('首个领域包品类未定，逐项列出缺什么，不能挂载', async () => {
   const report = await inspectDomain(join(REPO, 'domains/fishing-reel-gear'));
   expect(report.mountable).toBe(false);
-  expect(new Set(report.problems.map((p) => p.asset))).toEqual(new Set(DOMAIN_ASSETS.filter((a) => a !== 'records 与 wiki')));
+  expect(new Set(report.problems.map((p) => p.asset))).toEqual(new Set(DOMAIN_ASSETS.filter((a) => a !== 'records')));
 });
 
 describe('有问题的领域包不能挂载', () => {
@@ -22,7 +22,7 @@ describe('有问题的领域包不能挂载', () => {
   beforeEach(() => { copy = new Copy(); });
   afterEach(() => copy.dispose());
 
-  const files = ['domain_schema.yaml', 'metrics_and_test_methods.yaml', 'solver_manifest.yaml', 'goal_to_brief_rules.yaml', 'overlay.md', 'domain_redlines.yaml', 'solvers', 'brief_templates', 'records', 'wiki'];
+  const files = ['domain_schema.yaml', 'metrics_and_test_methods.yaml', 'solver_manifest.yaml', 'goal_to_brief_rules.yaml', 'overlay.md', 'domain_redlines.yaml', 'solvers', 'brief_templates', 'records'];
   it.each(files)('缺少 %s', async (file) => {
     expect(await problems(copy.remove(`${DOMAIN}/${file}`).root)).toMatch(/缺失/);
   });
@@ -71,25 +71,25 @@ describe('有问题的领域包不能挂载', () => {
     expect(await problems(copy.write(`${DOMAIN}/overlay.md`, '<!-- 待补 -->').root)).toContain('overlay.md  没有实质内容');
   });
 
-  it.each(['solvers', 'records', 'wiki', 'brief_templates'])('%s 里只有空的子目录', async (folder) => {
+  it.each(['solvers', 'records', 'brief_templates'])('%s 里只有空的子目录', async (folder) => {
     copy.remove(`${DOMAIN}/${folder}`);
     mkdirSync(copy.path(`${DOMAIN}/${folder}/sub`), { recursive: true });
     expect(await problems(copy.root)).toContain('缺失或为空');
   });
 
-  it.each(['records', 'wiki'])('%s 里的文件都是空的', async (folder) => {
+  it.each(['records'])('%s 里的文件都是空的', async (folder) => {
     copy.remove(`${DOMAIN}/${folder}`);
     mkdirSync(copy.path(`${DOMAIN}/${folder}`));
     expect(await problems(copy.write(`${DOMAIN}/${folder}/a.md`, '').root)).toContain(`${folder}/ 里的文件都没有实质内容：a.md`);
   });
 
-  it.each(['records', 'wiki'])('%s 只有留空的字段，不算有内容', async (folder) => {
+  it.each(['records'])('%s 只有留空的字段，不算有内容', async (folder) => {
     copy.remove(`${DOMAIN}/${folder}`);
     mkdirSync(copy.path(`${DOMAIN}/${folder}`));
     expect(await problems(copy.write(`${DOMAIN}/${folder}/a.yaml`, 'title: null\nbody: null\n').root)).toContain(`${folder}/ 里的文件都没有实质内容：a.yaml`);
   });
 
-  it.each(['records', 'wiki', 'solvers', 'brief_templates'])('%s 里有读不了的文件：报出原因，不说成是空的', async (folder) => {
+  it.each(['records', 'solvers', 'brief_templates'])('%s 里有读不了的文件：报出原因，不说成是空的', async (folder) => {
     const found = await problems(copy.write(`${DOMAIN}/${folder}/bad.yaml`, 'a: [').write(`${DOMAIN}/${folder}/bad.json`, '{').root);
     expect(found).toContain(`${folder}/bad.yaml 读取失败：`);
     expect(found).toContain(`${folder}/bad.json 读取失败：`);
@@ -98,15 +98,15 @@ describe('有问题的领域包不能挂载', () => {
 
   it.each([['指向自身', 'loop', '无法读取：'], ['指向上级', '..', '是指向目录的符号链接'], ['指向不存在的位置', 'none', '无法读取：']])('符号链接%s', async (_name, target, message) => {
     symlinkSync(target, copy.path(`${DOMAIN}/records/loop`));
-    expect(await problems(copy.root)).toMatch(new RegExp(`^records 与 wiki {2}records/loop ${message}.*$`));
+    expect(await problems(copy.root)).toMatch(new RegExp(`^records {2}records/loop ${message}.*$`));
   });
 
   it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('子目录没有读取权限', async () => {
-    const locked = copy.path(`${DOMAIN}/wiki/locked`);
+    const locked = copy.path(`${DOMAIN}/records/locked`);
     mkdirSync(locked);
     chmodSync(locked, 0);
     try {
-      expect(await problems(copy.root)).toMatch(/^records 与 wiki {2}wiki\/locked 无法读取：.*$/);
+      expect(await problems(copy.root)).toMatch(/^records {2}records\/locked 无法读取：.*$/);
     } finally {
       chmodSync(locked, 0o700);
     }
@@ -243,11 +243,11 @@ it('故意写错的领域包列出全部问题', async () => {
   const report = await inspectDomain(join(REPO, 'tests/fixtures/broken-domains/demo-broken'), { solverTimeoutMs: 1000 });
   expect(report.problems.map((p) => `${p.asset}  ${p.message}`)).toEqual([
     'goal_to_brief_rules.yaml  规则是空的：顶层须有写了内容的列表或对象，版本、说明等单个值不算；空的位置：rules；请填写推导规则',
+    expect.stringMatching(/^brief_templates {2}brief_templates\/unreadable\.yaml 读取失败：/),
     expect.stringMatching(/^brief_templates {2}comment_only\.md 没有实质内容/),
     expect.stringMatching(/^brief_templates {2}empty_fields\.yaml 没有实质内容/),
     expect.stringMatching(/^brief_templates {2}tags_only\.html 没有实质内容/),
-    'records 与 wiki  records/ 里的文件都没有实质内容：patents/empty.yaml；请至少写入一个文件的内容',
-    expect.stringMatching(/^records 与 wiki {2}wiki\/unreadable\.yaml 读取失败：/),
+    'records  records/ 里的文件都没有实质内容：patents/empty.yaml；请至少写入一个文件的内容',
     expect.stringMatching(/^solver_manifest\.yaml {2}求解器 loose_tolerance 的自检容差 0\.1 过宽：指标 clearance /),
     expect.stringMatching(/^solvers {2}solvers\/loop_on_import\.ts 导入超过/),
     expect.stringMatching(/^solvers {2}solvers\/loop_in_solve\.ts solve 超过/),

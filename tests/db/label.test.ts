@@ -5,8 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, requeueInterrupted } from '@mech-design/server';
 import { MODEL_STEPS, type ModelStep } from '@mech-design/shared';
-import { fetchNow, importLibrary, type JobOptions, readLibrary, runNext, splitWaiting } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { fetchNow, type JobOptions, runNext, splitWaiting } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN, FAMILY, whileFailing } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -34,7 +34,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.execute(sql`truncate review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
-  copy = new Copy();
+  copy = new Copy(db);
   site = new Site(sampleApps());
   model = new Model();
 });
@@ -48,10 +48,10 @@ async function useModels(steps: readonly ModelStep[] = MODEL_STEPS) {
   await db.insert(c.modelSteps).values(steps.map((step) => ({ step, modelId: row!.id })));
 }
 const options = (): JobOptions => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } } });
-const publish = () => importLibrary(db, readLibrary(copy.root));
+const publish = () => copy.save();
 /** 给品类增加部位并发布 */
 async function addSlot(...slots: [id: string, name: string][]) {
-  copy.edit(SCHEMA, (d) => { d.component_slots.push(...slots.map(([id, name]) => ({ id, name }))); }).pages();
+  copy.edit(SCHEMA, (d) => { d.component_slots.push(...slots.map(([id, name]) => ({ id, name }))); });
   await publish();
 }
 async function call<T = any>(method: 'GET' | 'POST', path: string, app: { collection?: boolean; runsJobs?: boolean } = {}): Promise<{ status: number; body: T }> {
@@ -76,7 +76,7 @@ const label = async () => {
 };
 const job = async (id: number) => (await call<Api['job']>('GET', `jobs/${id}`)).body;
 const messages = async (id: number) => (await job(id)).logs.map((l) => `${l.step} ${l.message}`);
-const records = (family = FAMILY) => Object.fromEntries(readLibrary(copy.root).families.find((f) => f.where === family)!.patents.map((p) => [p.record.doc_id, p.record]));
+const records = (family = FAMILY) => Object.fromEntries(copy.library().families.find((f) => f.where === family)!.patents.map((p) => [p.record.doc_id, p.record]));
 const askedFor = () => model.asked.map((a) => a.step);
 
 it('增加部位以后列出以前入库的家族；按它查询时注明件数，按原来的部位不注明', async () => {
@@ -204,15 +204,13 @@ it('没有设置模型、连不上的停下，任务可以重试；标好的已�
   expect(await labels()).toEqual([]);
 });
 
-it('标好以后、发布以前中断的，继续时只发布', async () => {
+it('标好以后、任务结束以前中断的，继续时不再问模型', async () => {
   await useModels();
   await addSlot(['end_stop', '开度限位']);
   model.slots = ['end_stop'];
   const id = await label();
   await runNext(options());
-  // 退回到标完还没有发布的样子
   await db.update(c.ingestJobs).set({ state: 'running' }).where(eq(c.ingestJobs.id, id));
-  await db.execute(sql`update patent_documents set slots_unchecked = '{"demo-hinge":["end_stop"]}'`);
   await requeueInterrupted(db);
   const calls = model.asked.length;
   expect(await runNext(options())).toMatchObject({ state: 'done' });
@@ -256,46 +254,15 @@ it('一个家族写入失败时停下，前面标好的已经发布；重试只�
   model.asked = [];
   const id = await label();
   // 第二次写入时提交失败
-  await db.execute(sql.raw(`create sequence nth_write; create function fail_write() returns trigger language plpgsql as $$ begin
-    if nextval('nth_write') = 2 then raise exception '模拟失败'; end if; return old; end $$;
-    create constraint trigger fail_write after delete on records_commits deferrable initially deferred for each row execute function fail_write()`));
-  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
+  await whileFailing(db, (n) => n === 2, async () => {
     expect(await runUntil(id)).toMatchObject({ state: 'failed', problem: expect.stringContaining('没有写入成功') });
-  } finally {
-    quiet.mockRestore();
-    await db.execute(sql.raw('drop trigger fail_write on records_commits; drop function fail_write(); drop sequence nth_write'));
-  }
+  });
   expect((await labels())[0]!.families).toHaveLength(1);
   const calls = model.asked.length;
   await call('POST', `jobs/${id}/retry`);
   expect(await runUntil(id)).toMatchObject({ state: 'done' });
   expect(model.asked.length - calls).toBe(1);
   expect(await labels()).toEqual([]);
-});
-
-it('有没还原的改动时，中途停下也不发布', async () => {
-  await useModels();
-  await fetchNow(options(), 'US10000001B2', { domain: 'demo-hinge' });
-  await addSlot(['end_stop', '开度限位']);
-  model.asked = [];
-  let asked = 0;
-  model.slots = ['end_stop'];
-  const id = await label();
-  model.special = (step) => {
-    // 第一个家族标完以后，写入没有生效、又没能还原
-    if (step !== 'slots' || ++asked < 2) return undefined;
-    return new Response('', { status: 500 });
-  };
-  await db.execute(sql.raw(`create function leave_commit() returns trigger language plpgsql as $$ begin
-    insert into records_commits select old.*; return old; end $$;
-    create trigger leave_commit after delete on records_commits for each row execute function leave_commit()`));
-  try {
-    expect(await runUntil(id)).toMatchObject({ state: 'failed', problem: expect.stringContaining('处理好以前不能发布') });
-  } finally {
-    await db.execute(sql.raw('drop trigger leave_commit on records_commits; drop function leave_commit(); delete from records_commits'));
-  }
-  expect((await labels())[0]!.families).toHaveLength(2);
 });
 
 it('以前没有标完的，补标后不用再标', async () => {
@@ -320,10 +287,10 @@ it('有以前没看过的权利要求时算作没有判断过，重拆时一并�
   expect(await labels()).toEqual([]);
   // 原来当作从属、没有看过的一条
   const last = records()['US90000001']!.slots_checked_claims!.at(-1)!;
-  copy.edit(file, (d) => { d.slots_checked_claims.push('000000000000'); }).pages();
+  copy.edit(file, (d) => { d.slots_checked_claims.push('000000000000'); });
   await publish();
   expect(await labels()).toEqual([]);
-  copy.edit(file, (d) => { d.slots_checked_claims = d.slots_checked_claims.filter((h: string) => h !== last); }).pages();
+  copy.edit(file, (d) => { d.slots_checked_claims = d.slots_checked_claims.filter((h: string) => h !== last); });
   await publish();
   expect((await labels())[0]!.families[0]!.slots).toEqual(['开度限位']);
   copy.edit(file, (d) => { d.parse_state = 'not_split'; d.independent_claims = []; delete d.same_model_review; });

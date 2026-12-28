@@ -1,18 +1,16 @@
-// 受控 Wiki 编译器：由记录直接渲染各国法律状态、形态学选型表和来源阅读页，并查出过期的页面。
+// 受控 Wiki 编译器：由记录直接渲染各国法律状态、形态学选型表和来源阅读页，随记录在同一事务里更新。
 // 页面供人和智能体阅读，专利比对和放行只读记录，不读这里。
 // 内容只由记录决定：不写生成时间，不看当天日期，不用随 Node 版本变化的地区名称和排序
 
-import { posix } from 'node:path';
 import {
   CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
   withConfirmedKinds,
 } from '@mech-design/shared';
-import { checkLibrary, expandRights } from './check.ts';
+import { expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
-import { type Changes, inCopy, write } from './family-records.ts';
-import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
+import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
 import { sourceState } from './source-basis.ts';
-import { expectedPages, type Header, PAGE_NAME, type PageRef, readHeader, slugOf, withHeader } from './wiki-files.ts';
+import { expectedPages, type PageRef, slugOf } from './wiki-pages.ts';
 
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const sortBy = <T>(list: Iterable<T>, ...keys: ((x: T) => string)[]) => [...list].sort((a, b) => keys.reduce((n, key) => n || byCode(key(a), key(b)), 0));
@@ -85,7 +83,7 @@ function viewOf(library: Library) {
     library, families, knowledge,
     publications: new Map(families.flatMap((f) => f.patents).map((p) => [p.id, p.publication])),
     terms: new Map([...library.vocabularies.values()].flatMap((v) => v.terms).map((t) => [t.id, t])),
-    paths: new Map(expectedPages(library).map((p) => [slugOf(p), p.where])),
+    slugs: new Set(expectedPages(library).map(slugOf)),
   };
 }
 type View = ReturnType<typeof viewOf>;
@@ -133,14 +131,12 @@ class Page {
     this.cite(`slot/${domain}/${id}`, { name });
     return inline(name);
   }
+  /** 链接写目标页面的编号，如 source/家族编号 */
   link(text: string, slug: string): string {
-    const to = this.view.paths.get(slug);
-    return to ? `[${text}](<${posix.relative(posix.dirname(this.ref.where), to)}>)` : text;
+    return this.view.slugs.has(slug) ? `[${text}](<${slug}>)` : text;
   }
-  toString(): string {
-    const { kind, id, title } = this.ref;
-    const records: Header['records'] = Object.fromEntries(sortBy(this.cited, ([k]) => k));
-    return withHeader({ page: PAGE_NAME[kind], id, title, records }, `${this.parts.join('\n\n')}\n`);
+  row(): WikiPage {
+    return { slug: slugOf(this.ref), domainId: this.ref.packageId, title: this.ref.title, body: `${this.parts.join('\n\n')}\n`, citations: sortBy(this.cited, ([k]) => k).map(([record, hash]) => ({ record, hash })) };
   }
 }
 
@@ -382,86 +378,20 @@ function sourcePage(page: Page) {
 }
 const RENDER = { status: statusPage, slot: slotPage, source: sourcePage };
 
-/** 按现在的记录渲染全部页面，不读也不写 wiki/。文件 → 内容 */
-export function renderPages(library: Library): Map<string, { ref: PageRef; content: string }> {
+export interface WikiPage {
+  slug: string;
+  domainId: string;
+  title: string;
+  body: string;
+  /** 所引记录的编号和写页面时的校验值 */
+  citations: { record: string; hash: string }[];
+}
+/** 按现在的记录写出全部页面 */
+export function renderPages(library: Library): WikiPage[] {
   const view = viewOf(library);
-  return new Map(expectedPages(library).map((ref) => {
+  return expectedPages(library).map((ref) => {
     const page = new Page(view, ref);
     RENDER[ref.kind](page);
-    return [ref.where, { ref, content: page.toString() }];
-  }));
-}
-
-export interface PageState {
-  slug: string;
-  packageId: string;
-  title: string;
-  where: string;
-  /** wiki/ 里现在的内容；缺失的为空 */
-  body: string;
-  citations: { record: string; hash: string }[];
-  /** 过期的原因；没有过期时为 undefined */
-  stale?: string;
-}
-
-/**
- * 各页面现在的样子，library 须已通过检查。
- * 过期只有一个标准：与按现在的记录重新渲染的逐字不同；缺失、多余也算。头部的校验值只用来说明是哪条记录变了
- */
-export function inspectPages(library: Library): PageState[] {
-  const files = new Map(library.pages.map((p) => [p.where, p]));
-  const states = [...renderPages(library).values()].map(({ ref, content }): PageState => {
-    const body = files.get(ref.where)?.content ?? '';
-    const [now, then] = [readHeader(content)!.records, readHeader(body)?.records];
-    const state = { slug: slugOf(ref), packageId: ref.packageId, title: ref.title, where: ref.where, body, citations: Object.entries(then ?? {}).map(([record, hash]) => ({ record, hash })) };
-    if (body === content) return state;
-    const changed = then && sortBy(new Set([...Object.keys(now), ...Object.keys(then)]), (x) => x).filter((id) => now[id] !== then[id]);
-    return { ...state, stale: !files.has(ref.where) ? '还没有生成' : changed?.length ? `记录已变：${changed.slice(0, 5).join('、')}${changed.length > 5 ? ` 等 ${changed.length} 条` : ''}` : '与按记录生成的内容不同' };
+    return page.row();
   });
-  const expected = new Set(states.map((s) => s.where));
-  const extra = library.pages.filter((p) => !expected.has(p.where)).map(({ where, packageId, content }): PageState => {
-    const header = readHeader(content)!;
-    return { slug: `extra/${where}`, packageId, title: header.title, where, body: content, citations: Object.entries(header.records).map(([record, hash]) => ({ record, hash })), stale: '记录里已经没有它的内容，重新生成时删去' };
-  });
-  return [...states, ...extra];
-}
-export const stalePages = (library: Library) => inspectPages(library).filter((p) => p.stale !== undefined);
-
-/** 重新生成全部过期的页面须改哪些文件；没有变化的不列 */
-export function pageChanges(library: Library): Changes {
-  const pages = renderPages(library);
-  return new Map(stalePages(library).map(({ where }) => [where, pages.get(where)?.content ?? null]));
-}
-
-/** 直接写入文件，不发布；记录有错误时不动。只用于还没有导入的目录，返回改了几页 */
-export function writePages(root: string): number {
-  const library = readLibrary(root);
-  if (checkLibrary(library).some((i) => i.level === 'error')) return 0;
-  const changes = pageChanges(library);
-  write(root, changes);
-  return changes.size;
-}
-
-/**
- * 改动记录时，连同因此变化的页面一起写。只比改动前后渲染的结果，这次没有影响到的页面不动。
- * 影响到的页面，文件与改动前渲染的不同，就是人改过它或它引用的记录：保留原文件，仍为过期，等人点“重新生成”
- */
-export function withPages(root: string, changes: Changes): Changes {
-  if (!changes.size) return changes;
-  const library = readLibrary(root);
-  const files = new Map(library.pages.map((p) => [p.where, p.content]));
-  const before = renderPages(library);
-  const after = inCopy(root, (copy) => {
-    write(copy, changes);
-    return renderPages(readLibrary(copy));
-  });
-  const all: Changes = new Map(changes);
-  for (const where of new Set([...before.keys(), ...after.keys()])) {
-    const [last, next] = [before.get(where)?.content ?? null, after.get(where)?.content ?? null];
-    const now = files.get(where) ?? null;
-    if (next === last || next === now) continue;
-    // 缺失的没有内容可保留，直接补上
-    if (now === null || now === last) all.set(where, next);
-  }
-  return all;
 }

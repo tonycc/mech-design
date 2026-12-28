@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -21,7 +21,6 @@ import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
-import { listStalePages } from '../db/wiki.ts';
 import { listRegister } from '../db/register.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
 import { labelDomain, listReview, placeFamily, refetchPatent } from '../db/review.ts';
@@ -48,7 +47,7 @@ const Kinds = z.object({ kinds: z.string().default('').transform((s) => s.split(
 const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 处理时要改动 records/ 并发布的操作，由启动方传入。没有这一条时返回 null */
+/** 处理时要改动记录并发布的操作，由启动方传入。没有这一条时返回 null */
 export interface Reviewer {
   markReviewed: (docId: string, version: string, handler: Handler) => Promise<object | null>;
   splitAgain: (docId: string, version: string, handler: Handler) => Promise<object | null>;
@@ -60,11 +59,11 @@ export interface Reviewer {
 
 /** 管理品类和部位，立即生效，由启动方传入。slot 为空时指品类本身；没有这个品类或部位时返回 null */
 export interface DomainManager {
-  create: (input: DomainCreate) => Promise<object>;
+  create: (input: DomainCreate, handler: Handler) => Promise<object>;
   /** unchecked 是以前入库、还没有按新部位标注的家族数 */
-  addSlot: (domain: string, input: SlotCreate) => Promise<{ unchecked: number } | null>;
-  rename: (domain: string, slot: string | null, name: string) => Promise<object | null>;
-  remove: (domain: string, slot: string | null) => Promise<object | null>;
+  addSlot: (domain: string, input: SlotCreate, handler: Handler) => Promise<{ unchecked: number } | null>;
+  rename: (domain: string, slot: string | null, name: string, handler: Handler) => Promise<object | null>;
+  remove: (domain: string, slot: string | null, handler: Handler) => Promise<object | null>;
 }
 
 /** 审定，以及发布或撤回攒着的改动，由启动方传入 */
@@ -75,12 +74,24 @@ export interface Publisher {
   registerCoverage: (input: CoverageInput, handler: Handler) => Promise<object>;
   /** 没有这件专利时返回 null */
   registerCheck: (docId: string, input: RegisterCheckInput, handler: Handler) => Promise<object | null>;
-  /** 重新生成已过期的页面 */
-  rebuild: () => Promise<{ pages: number }>;
 }
 
-/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
+/** 修改历史、恢复，和记录文件的导入导出，由启动方传入 */
+export interface RecordKeeper {
+  list: (query: HistoryQuery) => Promise<HistoryList>;
+  /** 没有这一条时返回 null */
+  history: (kind: string, recordId: string) => Promise<RecordHistory | null>;
+  /** 存为待发布的改动；没有这一版时返回 null */
+  restore: (historyId: number, basis: string, handler: Handler) => Promise<object | null>;
+  exported: () => Promise<ExportState>;
+  /** 全部记录的 .zip */
+  export: (handler: Handler) => Promise<Buffer>;
+  compare: (data: string) => Promise<Compared>;
+  import: (input: ImportInput, handler: Handler) => Promise<{ imported: number }>;
+}
+
+/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
@@ -88,13 +99,14 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   /** 处理候选用语，存为待发布的改动 */
   resolveTerm?: (termId: string, decision: TermDecision, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
-  uploadFile?: (input: UploadCreate) => Promise<{ upload: UploadedFile; jobId: number | null }>;
+  uploadFile?: (input: UploadCreate, handler: Handler) => Promise<{ upload: UploadedFile; jobId: number | null }>;
   importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
-  createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
+  createManualKnowledge?: (input: ManualKnowledgeCreate, handler: Handler) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
   /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
   correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<{ voided: boolean } | null>;
   domainManager?: DomainManager;
   publisher?: Publisher;
+  recordKeeper?: RecordKeeper;
   modelSecret?: string | undefined;
   /** 新装的系统先在页面上完成首次配置 */
   setup?: boolean;
@@ -119,7 +131,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof UserError) return reply.code(error.statusCode ?? 400).send({ message: error.message });
     if (error.statusCode === 413) {
-      return reply.code(413).send({ message: request.url.startsWith('/api/uploads') ? '文件超过 30 MB 上限' : '请求内容过大' });
+      return reply.code(413).send({ message: request.url.startsWith('/api/uploads') ? '文件超过 30 MB 上限' : request.url.startsWith('/api/library') ? `文件超过 ${TRANSFER_MAX_MB} MB 上限` : '请求内容过大' });
     }
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
     console.error(describeError(error));
@@ -203,8 +215,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       return reply.send(response.body ? Readable.fromWeb(response.body as ReadableStream) : null);
     },
   });
-  // 页面过期只告诉能重新生成的人
-  app.get('/api/catalog', view, async (r) => ({ ...(await getCatalog(db)), collection, stale: can(r.session!.user.role, 'manage') ? (await listStalePages(db)).map((p) => p.slug) : [] }));
+  app.get('/api/catalog', view, async () => ({ ...(await getCatalog(db)), collection }));
   const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
   // 已停用的只给能恢复它的人看
   app.get('/api/knowledge', view, (r) => listKnowledge(db, { withDisabled: can(r.session!.user.role, 'approve') }));
@@ -235,7 +246,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.get('/api/patents/expired', view, () => listExpired(db));
   app.get('/api/patents/:id', view, async (r) => found(await getPatent(db, id(r.params))));
   const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
-  /** 登记本公司查册：保存后立即生效，不写进 records/ */
+  /** 登记本公司查册：保存后立即生效，不写进知识库 */
   app.post('/api/patents/:id/customer-checks/:country', check, async (r) => {
     const { docId, country } = checkKey(r.params);
     const saved = await createCustomerCheck(db, docId, country, parse(CustomerCheckCreate, r.body));
@@ -317,12 +328,12 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     if (domainManager) {
       const slotId = (params: unknown) => (params as { slot: string }).slot;
       app.get('/api/domains', manage, () => listDomains(db));
-      app.post('/api/domains', manage, (r) => domainManager.create(parse(DomainCreate, r.body)));
-      app.put('/api/domains/:id', manage, async (r) => found(await domainManager.rename(id(r.params), null, parse(Rename, r.body).name)));
-      app.delete('/api/domains/:id', manage, async (r) => found(await domainManager.remove(id(r.params), null)));
-      app.post('/api/domains/:id/slots', manage, async (r) => found(await domainManager.addSlot(id(r.params), parse(SlotCreate, r.body))));
-      app.put('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.rename(id(r.params), slotId(r.params), parse(Rename, r.body).name)));
-      app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params))));
+      app.post('/api/domains', manage, (r) => domainManager.create(parse(DomainCreate, r.body), handler(r)));
+      app.put('/api/domains/:id', manage, async (r) => found(await domainManager.rename(id(r.params), null, parse(Rename, r.body).name, handler(r))));
+      app.delete('/api/domains/:id', manage, async (r) => found(await domainManager.remove(id(r.params), null, handler(r))));
+      app.post('/api/domains/:id/slots', manage, async (r) => found(await domainManager.addSlot(id(r.params), parse(SlotCreate, r.body), handler(r))));
+      app.put('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.rename(id(r.params), slotId(r.params), parse(Rename, r.body).name, handler(r))));
+      app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params), handler(r))));
     }
     if (reviewer) {
       app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
@@ -338,12 +349,25 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.put('/api/knowledge/:id/approval', approve, async (r) => found(await publisher.approve(id(r.params), parse(KnowledgeApproval, r.body), handler(r))));
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
-      app.post('/api/wiki/rebuild', manage, () => publisher.rebuild());
       app.get('/api/coverage', manage, () => listCoverage(db, today()));
       app.post('/api/coverage', manage, (r) => publisher.registerCoverage(parse(CoverageInput, r.body), handler(r)));
       app.get('/api/register', manage, () => listRegister(db));
       app.post('/api/patents/:id/register-check', manage, async (r) => found(await publisher.registerCheck(id(r.params), parse(RegisterCheckInput, r.body), handler(r))));
       app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
+    }
+    if (recordKeeper) {
+      app.get('/api/history', manage, (r) => recordKeeper.list(parse(HistoryQuery, r.query)));
+      app.get('/api/history/:kind/:id', manage, async (r) => found(await recordKeeper.history((r.params as { kind: string }).kind, id(r.params))));
+      app.post('/api/history/:id/restore', manage, async (r) => found(await recordKeeper.restore(parse(RowId, id(r.params)), parse(RestoreInput, r.body).basis, handler(r))));
+      app.get('/api/library', manage, () => recordKeeper.exported());
+      app.post('/api/library/export', manage, async (r, reply) => {
+        const data = await recordKeeper.export(handler(r));
+        return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="records-${today()}.zip"`).send(data);
+      });
+      // 按 base64 传，约多三分之一
+      const large = { ...manage, bodyLimit: Math.ceil((TRANSFER_MAX_MB * 1024 * 1024 * 4) / 3) + 4 * 1024 * 1024 };
+      app.post('/api/library/compare', large, (r) => recordKeeper.compare(parse(CompareInput, r.body).data));
+      app.post('/api/library/import', large, (r) => recordKeeper.import(parse(ImportInput, r.body), handler(r)));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
     app.post('/api/uploads/:id/process', manage, async (r) => {
@@ -352,13 +376,13 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     });
     app.get('/api/manual-sources', manage, () => listManualSources(db));
     if (uploadFile) {
-      app.post('/api/uploads', { ...manage, bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body)));
+      app.post('/api/uploads', { ...manage, bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body), handler(r)));
     }
     if (importPatentList) {
       app.post('/api/uploads/patent-list', manage, (r) => importPatentList(parse(PatentListImport, r.body)));
     }
     if (createManualKnowledge) {
-      app.post('/api/knowledge/manual', manage, (r) => createManualKnowledge(parse(ManualKnowledgeCreate, r.body)));
+      app.post('/api/knowledge/manual', manage, (r) => createManualKnowledge(parse(ManualKnowledgeCreate, r.body), handler(r)));
     }
   }
   if (webRoot) {
@@ -376,7 +400,7 @@ export interface Api {
   setup: { step: SetupStep };
   session: SessionUser;
   accounts: Awaited<ReturnType<typeof listAccounts>>;
-  catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean; stale: string[] };
+  catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean };
   mcpTokens: Awaited<ReturnType<typeof listMcpTokens>>;
   mcpTokenCreated: Awaited<ReturnType<typeof createMcpToken>>;
   mcpCalls: Awaited<ReturnType<typeof listMcpCalls>>;
@@ -415,6 +439,11 @@ export interface Api {
   published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
   domainLabelled: NonNullable<Awaited<ReturnType<typeof labelDomain>>>;
+  history: HistoryList;
+  recordHistory: RecordHistory;
+  exportState: ExportState;
+  compared: Compared;
+  recordsImported: { imported: number };
   uploads: Awaited<ReturnType<typeof listUploads>>;
   uploadProcessed: NonNullable<Awaited<ReturnType<typeof processUpload>>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;

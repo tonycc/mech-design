@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
-import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { readLibrary, replaceLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -22,7 +22,7 @@ beforeAll(async () => {
   ({ db, close } = connect(url.href));
   await migrateAll(db, { withoutSearch: !search });
   app = signedIn(buildApp({ db, today: () => '2026-12-23' }), db, 'engineer');
-  await importLibrary(db, readLibrary(DEMO));
+  await replaceLibrary(db, readLibrary(DEMO));
 });
 it('空闲连接被数据库断开后，门户不退出，下次查询照常', async () => {
   await get('catalog', 'catalog');
@@ -48,14 +48,14 @@ const get = async <K extends keyof Api>(_kind: K, path: string, query: Record<st
 };
 /** 换一份改过的知识库，用完恢复 */
 const using = async (change: (c: Copy) => void, use: () => Promise<void>) => {
-  const copy = new Copy();
+  const copy = new Copy(db);
   try {
     change(copy);
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     await use();
   } finally {
     copy.dispose();
-    await importLibrary(db, readLibrary(DEMO));
+    await replaceLibrary(db, readLibrary(DEMO));
   }
 };
 const slot = { domain: 'demo-hinge', slot: 'pin_joint' };
@@ -184,7 +184,7 @@ describe.runIf(search)('门户搜索', () => {
     expect(families[0]!.patents.find((p) => p.patent.docId === 'US90000001')!.excerpt).toMatchObject({ in: 'claim', claimNo: 1, text: expect.stringContaining('leaves') });
   });
   it('真实样板：中、日、韩、英文各取原文里的词，都找到同一家族，命中内容是该国原文', async () => {
-    await using((c) => cpSync(join(REPO, 'domains'), c.path('domains'), { recursive: true }), async () => {
+    await using((c) => cpSync(join(REPO, 'domains'), join(c.files, 'domains'), { recursive: true }), async () => {
       // 日文原文写的是全角的“第１軸受”
       const { families: wide } = await get('search', 'search', { q: '第1軸受' });
       expect(wide.find((f) => f.familyId === 'PAT-SPIN-001')!.patents.find((p) => p.patent.country === 'JP')!.excerpt!.text).toContain('第１軸受');
@@ -199,7 +199,7 @@ describe.runIf(search)('门户搜索', () => {
 });
 
 it('真实样板与虚构品类放在一起时，两个品类都看得到', async () => {
-  await using((c) => cpSync(join(REPO, 'domains'), c.path('domains'), { recursive: true }), async () => {
+  await using((c) => cpSync(join(REPO, 'domains'), join(c.files, 'domains'), { recursive: true }), async () => {
     const { domains } = await get('catalog', 'catalog');
     expect(domains.filter((d) => d.families.length).map((d) => d.id)).toEqual(expect.arrayContaining(['demo-hinge', 'fishing-reel-gear']));
     expect(domains.every((d) => d.name && d.slots.every((s) => s.name))).toBe(true);

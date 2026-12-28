@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, holdConclusion, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, setKnowledgeEnabled, withdrawChange, withFetchLock } from '@mech-design/server';
 import { textHash, type UploadProcess } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, type JobOptions, knowledgeHash, publishChanges, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { sourceText } from '../../packages/wiki-compiler/src/source-basis.ts';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
 import { Copy } from '../library.ts';
@@ -34,9 +34,9 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.execute(sql`truncate error_reports, domain_overrides, document_pages, document_conclusions, review_items, uploaded_files, record_changes, releases, ingest_jobs, job_logs, model_settings, model_steps restart identity cascade`);
-  copy = new Copy();
+  copy = new Copy(db);
   model = new DocumentModel();
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
   await db.insert(c.modelSteps).values((['scan', 'conclusions', 'knowledge_review', 'terms'] as const).map((step) => ({ step, modelId: row!.id })));
 });
@@ -60,7 +60,7 @@ const inPortal = async () => (await db.select({ id: schema.designKnowledge.recor
 
 /** 上传并处理好 */
 async function processed(...pages: Parameters<typeof buildTestPdf>[0]) {
-  const { jobId, upload } = await uploadFile({ db, root: copy.root, runsJobs: true }, { domain: 'demo-hinge', kind: 'handbook', fileName: 'guide.pdf', contentBase64: buildTestPdf(pages).toString('base64'), title: '示例铰链手册', authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1]);
+  const { jobId, upload } = await uploadFile({ db, root: copy.root, runsJobs: true }, { domain: 'demo-hinge', kind: 'handbook', fileName: 'guide.pdf', contentBase64: buildTestPdf(pages).toString('base64'), title: '示例铰链手册', authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' });
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   return { id: upload.id, refId: upload.refId!, jobId: jobId! };
 }
@@ -132,7 +132,7 @@ describe('重新拆解', () => {
   });
 
   it('失效模式没有审定的也换成新的', async () => {
-    const slot = readLibrary(copy.root).vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
+    const slot = copy.library().vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
     const failure = (x: Said): Said => ({ ...x, kind: 'failure_mode', slots: [slot], required_measure: '更换销轴', measure_quote: x.quotes });
     model.spoil = failure;
     const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
@@ -145,7 +145,7 @@ describe('重新拆解', () => {
     model.spoil = (x) => (/^(Checked|Edited)/.test(String(x.statement)) ? asMechanism(x) : x);
     const { id, refId } = await processed(page('Checked limit is 1 mm', 'Approved limit is 2 mm', 'Corrected limit is 3 mm', 'Pending limit is 4 mm', 'Edited limit is 5', 'Disabled limit is 6 mm', 'Touched limit is 7 mm', 'Free limit is 8 mm'));
     const idOf = (x: string) => published(refId).find((r) => r.statement.startsWith(x)).record_id as string;
-    const versionOf = (x: string) => { const library = readLibrary(copy.root); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === x)!.record); };
+    const versionOf = (x: string) => { const library = copy.library(); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === x)!.record); };
     const correct = async (x: string) => {
       const target = idOf(x);
       await createReport(db, { targetId: target, description: '示例' } as Parameters<typeof createReport>[1], by);
@@ -163,16 +163,18 @@ describe('重新拆解', () => {
     await db.insert(schema.domainOverrides).values({ kind: 'knowledge_disabled', targetId: idOf('Disabled'), domainId: 'demo-hinge', setBy: by.by, setOn: by.on });
     writeFileSync(file(refId), readFileSync(file(refId), 'utf8').replace('Touched 的限值为 7 mm', 'Touched 限为 7 mm'));
     const manual = readFileSync(copy.path('domains/demo-hinge/records/knowledge/manual.yaml'), 'utf8');
-    const kept = published(refId).slice(0, -1);
-    const free = published(refId).at(-1);
+    const isFree = (r: { statement: string }) => r.statement.startsWith('Free');
+    const kept = published(refId).filter((r) => !isFree(r));
+    const free = published(refId).find(isFree);
 
     reword((x) => (/^Edited/.test(String(x.statement)) ? { ...asMechanism(x), statement: 'Edited 说的是同一件事', value: null, metric: null } : x));
     await again(id);
-    expect(published(refId)).toEqual([...kept, { ...free, statement: 'Free 不宜超过 8 mm' }]);
+    expect(published(refId)).toHaveLength(kept.length + 1);
+    expect(published(refId)).toEqual(expect.arrayContaining([...kept, { ...free, statement: 'Free 不宜超过 8 mm' }]));
     expect(readFileSync(copy.path('domains/demo-hinge/records/knowledge/manual.yaml'), 'utf8')).toBe(manual);
     const asked = await waiting();
     expect(asked).toHaveLength(7);
-    const all = readLibrary(copy.root).knowledge;
+    const all = copy.library().knowledge;
     for (const { title, reason, draft } of asked) expect([title, reason, all.find((k) => k.record.record_id === draft.replaces)!.record.statement]).toEqual([title, expect.stringMatching(/^可能与 DK-MAN-\d+（已(发布|核对|停用)）说的是同一件事：/), expect.stringContaining(nameOf(title))]);
     expect(asked.find((x) => x.title.startsWith('Checked'))!.reason).toContain('（已核对）');
     expect(asked.find((x) => x.title.startsWith('Disabled'))!.reason).toContain('（已停用）');
@@ -186,7 +188,7 @@ describe('重新拆解', () => {
     const last = published(refId).at(-1).record_id;
     const text = readFileSync(file(refId), 'utf8');
     writeFileSync(file(refId), text.slice(0, text.lastIndexOf('  - record_id')));
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(await reservedRecordIds(db)).toContain(last);
     await again(id);
     expect([said(refId), await titles()]).toEqual([['Kept 的限值为 2 mm'], []]);
@@ -395,8 +397,8 @@ describe('认定是不是同一件事', () => {
     const [a] = published(refId);
     writeFileSync(file(refId), stringify({ knowledge: [] }));
     const manual = 'domains/demo-hinge/records/knowledge/manual.yaml';
-    copy.write(manual, stringify({ knowledge: [{ record_id: a.record_id, kind: 'mechanism', statement: 'Noise 在润滑不足时变大', sources: a.sources, conditions: '示例', credibility: '示例', reviewed_by: null }] })).pages();
-    await importLibrary(db, readLibrary(copy.root));
+    copy.write(manual, stringify({ knowledge: [{ record_id: a.record_id, kind: 'mechanism', statement: 'Noise 在润滑不足时变大', sources: a.sources, conditions: '示例', credibility: '示例', reviewed_by: null }] }));
+    await copy.save();
     const before = readFileSync(copy.path(manual), 'utf8');
     reword();
     await again(id);
@@ -418,7 +420,7 @@ describe('认定是不是同一件事', () => {
   });
 
   it('换掉以后没有内容再用到的候选用语一并删去；别的结论还在用的、已有处理决定的和正式用语不删', async () => {
-    const words = () => readLibrary(copy.root).vocabularies.get('demo-hinge')!.terms.map((t) => t.id);
+    const words = () => copy.library().vocabularies.get('demo-hinge')!.terms.map((t) => t.id);
     const { id, refId } = await processed(page('Wear limit is 0.2 mm', 'Load limit is 35 N'));
     const before = words();
     expect(before).toContain('cup');
@@ -500,7 +502,7 @@ describe('认定是不是同一件事', () => {
   });
 
   it('对应用语没有做成的：自动换掉时沿用原来的用语，候选用语不删；确实没有用语的才清理', async () => {
-    const words = () => readLibrary(copy.root).vocabularies.get('demo-hinge')!.terms.map((t) => t.id);
+    const words = () => copy.library().vocabularies.get('demo-hinge')!.terms.map((t) => t.id);
     const termsOf = async () => (await rows()).map((r) => r.terms?.map((t) => t.id));
     const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
     expect([words().includes('cup'), await termsOf()]).toEqual([true, [['cup']]]);
@@ -537,12 +539,11 @@ describe('处理与已发布的一条有关的', () => {
 
   it('换掉时留住别处给它补充的来源、引文和人加的部位', async () => {
     const { refId, next } = await asked(0.3);
-    const extra = { source_quotes: [{ source: DESCRIPTION, text: 'The pin is lubricated by an oil groove.' }], source_basis: { texts: { [DESCRIPTION]: textHash(sourceText(readLibrary(copy.root), DESCRIPTION)!) } }, applies_to: { component_slots: ['pin_joint'], architectures: ['butt_hinge'] } };
+    const extra = { source_quotes: [{ source: DESCRIPTION, text: 'The pin is lubricated by an oil groove.' }], source_basis: { texts: { [DESCRIPTION]: textHash(sourceText(copy.library(), DESCRIPTION)!) } }, applies_to: { component_slots: ['pin_joint'], architectures: ['butt_hinge'] } };
     const content = parse(readFileSync(file(refId), 'utf8'));
     Object.assign(content.knowledge[0], extra, { sources: [...content.knowledge[0].sources, DESCRIPTION] });
     writeFileSync(file(refId), stringify(content));
-    copy.pages();
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     const [item] = await next();
     // 另存的不带别处的来源
     expect(item!.draft.record.sources).toEqual([`${refId}#第 1 页`]);
@@ -561,7 +562,7 @@ describe('处理与已发布的一条有关的', () => {
     expect(published(refId)).toEqual(changed);
     await edit(b!, true);
     expect(published(refId)).toEqual(changed);
-    const own = readLibrary(copy.root).knowledge.map((k) => k.record).filter((k) => k.metric === 'Wear限值');
+    const own = copy.library().knowledge.map((k) => k.record).filter((k) => k.metric === 'Wear限值');
     expect(own.map((k) => k.value).sort()).toEqual([0.3, 0.4]);
     expect(new Set(own.map((k) => k.record_id)).size).toBe(2);
     expect(await waiting()).toEqual([]);
@@ -595,7 +596,7 @@ describe('处理与已发布的一条有关的', () => {
     writeFileSync(file(refId), stringify({ knowledge: [] }));
     await expect(edit(item!, false)).rejects.toThrow('已经不在记录里');
     await edit(item!, true);
-    expect(readLibrary(copy.root).knowledge.filter((k) => k.record.metric === 'Wear限值')).toHaveLength(1);
+    expect(copy.library().knowledge.filter((k) => k.record.metric === 'Wear限值')).toHaveLength(1);
     await holdConclusion(db, '示例', { domain: 'demo-hinge', record: { ...item!.draft.record, statement: '示例' } });
     await expect(edit((await waiting())[0]!, true)).rejects.toThrow('不能另存');
   });
@@ -614,7 +615,7 @@ describe('处理与已发布的一条有关的', () => {
   });
 
   const reopen = () => db.update(c.reviewItems).set({ action: null, handledBy: null, handledOn: null }).where(eq(c.reviewItems.action, 'edited'));
-  const hashOf = (id: string) => { const library = readLibrary(copy.root); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === id)!.record); };
+  const hashOf = (id: string) => { const library = copy.library(); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === id)!.record); };
   const approve = async (id: string) => {
     await approveKnowledge({ db, root: copy.root }, id, { version: hashOf(id) }, by);
     await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
@@ -668,7 +669,6 @@ describe('处理与已发布的一条有关的', () => {
     const { refId, next } = await asked(0.3);
     const [item] = await next();
     writeFileSync(file(refId), readFileSync(file(refId), 'utf8').replace('不宜超过 0.2 mm', '须小于 0.2 mm'));
-    copy.pages();
     await expect(edit(item!, false)).rejects.toThrow('在这之后改过');
     expect(await inPortal()).toContain('Wear 须小于 0.2 mm');
   });
@@ -738,17 +738,16 @@ describe('处理与已发布的一条有关的', () => {
     await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$; create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await expect(edit(item!, false)).rejects.toThrow('没有发布成功');
+      await expect(edit(item!, false)).rejects.toThrow('没有处理成功');
     } finally {
       quiet.mockRestore();
       await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
     }
     expect((await held()).at(-1)!.target).toBe(first.record_id);
     writeFileSync(file(refId), stringify({ knowledge: [] }));
-    copy.pages();
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     await edit(item!, true);
-    const own = readLibrary(copy.root).knowledge.map((k) => k.record).filter((k) => k.metric === 'Wear限值');
+    const own = copy.library().knowledge.map((k) => k.record).filter((k) => k.metric === 'Wear限值');
     expect(own).toMatchObject([{ value: 0.3 }]);
     expect(own[0]!.record_id).not.toBe(first.record_id);
   });
@@ -761,13 +760,13 @@ describe('处理与已发布的一条有关的', () => {
     await expect(edit(item!, false)).rejects.toThrow('请选“另存一条”');
     expect(published(refId)).toEqual([first]);
     await edit(item!, true);
-    expect(readLibrary(copy.root).knowledge.filter((k) => k.record.metric === 'Wear限值')).toHaveLength(2);
+    expect(copy.library().knowledge.filter((k) => k.record.metric === 'Wear限值')).toHaveLength(2);
   });
 });
 
 it('出处已经不在记录里：不花钱就停下说明', async () => {
   const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
-  const refs = readLibrary(copy.root).references.find((r) => r.record.ref_id === refId)!;
+  const refs = copy.library().references.find((r) => r.record.ref_id === refId)!;
   const content = parse(readFileSync(copy.path(refs.where), 'utf8'));
   writeFileSync(copy.path(refs.where), stringify({ ...content, references: content.references.filter((r: { ref_id: string }) => r.ref_id !== refId) }));
   await processUpload(db, id, 'all');
@@ -819,7 +818,7 @@ describe('中断与重复点击', () => {
     await db.execute(sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`);
     await db.execute(sql`create trigger refuse before insert or update or delete on design_knowledge for each row execute function refuse()`);
     try {
-      expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('记录已还原') });
+      expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('记录没有改动') });
     } finally {
       await db.execute(sql`drop trigger refuse on design_knowledge`);
       await db.execute(sql`drop function refuse()`);

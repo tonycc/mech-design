@@ -57,6 +57,26 @@ async function send<T>(path: string, init: RequestInit, failure: string): Promis
   return body;
 }
 
+/** 让浏览器把返回的文件存到这台电脑。name 是文件名 */
+export async function download(path: string, name: string): Promise<void> {
+  const asked = logins.value;
+  let response: Response;
+  try {
+    response = await fetch(`/api/${path}`, { method: 'POST' });
+  } catch {
+    throw new Error('连不上门户服务，请确认启动窗口还开着');
+  }
+  if (!response.ok) {
+    if (response.status === 401 && asked === logins.value) expire();
+    throw new Error(response.status === 401 ? '登录已失效，刚才的操作没有执行，请重试' : (((await response.json().catch(() => ({}))) as { message?: string }).message ?? '下载失败'));
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(await response.blob());
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 /** 条件变化时重新读取。返回 null 表示现在不用读；先前没读完的请求作废，免得旧结果盖住新结果 */
 export function useApi<T>(request: () => { path: string; query?: Query } | null) {
   const data = shallowRef<T | null>(null) as Ref<T | null>;

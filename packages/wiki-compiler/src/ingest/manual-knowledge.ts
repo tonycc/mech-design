@@ -1,17 +1,12 @@
-// 手工录入单条设计知识，检查通过后写入 records/ 并立即发布
+// 手工录入单条设计知识，检查通过后写入并立即生效
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { type Db, reservedRecordIds, UserError } from '@mech-design/server';
-import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds, metricName } from '@mech-design/shared';
-import { parse, parseDocument, stringify, type YAMLSeq } from 'yaml';
-import { withRecords, writeRecords } from '../commit-records.ts';
-import { type Changes, readGood, tryChanges } from '../family-records.ts';
-import { COMMON, type Library, readLibrary } from '../library.ts';
+import { type Db, type Handler, reservedRecordIds, UserError } from '@mech-design/server';
+import { type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds, metricName } from '@mech-design/shared';
+import { listErrors, tryChanges } from '../build-library.ts';
+import { commitRecords, loadGood, withRecords } from '../commit-records.ts';
+import { setKnowledge } from '../correct-knowledge.ts';
+import { COMMON, type Library } from '../library.ts';
 import { cleanNumber } from '../patent-number.ts';
-import { importLibrary } from '../sync-index.ts';
-
-const packageDir = (domain: string) => (domain === COMMON ? COMMON : `domains/${domain}`);
 
 /** reserved 是待处理的结论预定的编号 */
 export function nextRecordId(library: Library, reserved: string[]): string {
@@ -22,38 +17,6 @@ export function nextRecordId(library: Library, reserved: string[]): string {
   }
   return `DK-MAN-${String(max + 1).padStart(3, '0')}`;
 }
-
-/** 在手工录入的文件末尾加一条 */
-export function appendKnowledge(root: string, domain: string, record: KnowledgeRecord): Changes {
-  const rel = `${packageDir(domain)}/records/knowledge/manual.yaml`;
-  const full = join(root, rel);
-  const existing = existsSync(full) ? (parse(readFileSync(full, 'utf8')) as Partial<KnowledgeFile> | null) : null;
-  const content = { ...(existing?.references?.length ? { references: existing.references } : {}), knowledge: [...(existing?.knowledge ?? []), record] };
-  return new Map([[rel, stringify(content, { lineWidth: 0 })]]);
-}
-
-export interface KnowledgeEdit { where: string; recordId: string; /** 为 null 时删去 */ record: KnowledgeRecord | null }
-/** 换掉已有的，没有的加在末尾；其余内容和注释保留。没有别的内容时返回 null，表示删去文件 */
-export function editKnowledgeFile(source: string, edits: Omit<KnowledgeEdit, 'where'>[]): string | null {
-  const doc = parseDocument(source);
-  const list = doc.get('knowledge') as YAMLSeq;
-  const ids = (doc.toJS() as KnowledgeFile).knowledge.map((k) => k.record_id);
-  for (const { recordId, record } of edits) {
-    const index = ids.indexOf(recordId);
-    if (record && index < 0) {
-      list.add(doc.createNode(record));
-      ids.push(recordId);
-    } else if (record) list.items[index] = doc.createNode(record);
-    else {
-      list.delete(index);
-      ids.splice(index, 1);
-    }
-  }
-  const empty = !list.items.length && !(doc.toJS() as Partial<KnowledgeFile>).references?.length;
-  return empty ? null : doc.toString({ lineWidth: 0, flowCollectionPadding: false });
-}
-export const replaceKnowledge = (root: string, where: string, recordId: string, record: KnowledgeRecord | null): Changes =>
-  new Map([[where, editKnowledgeFile(readFileSync(join(root, where), 'utf8'), [{ recordId, record }])]]);
 
 /** 解析并校验手工录入的来源编号与位置 */
 function resolveSource(library: Library, rawRef: string, rawAnchor: string | undefined): string {
@@ -92,13 +55,14 @@ function resolveSource(library: Library, rawRef: string, rawAnchor: string | und
   return `${patent.record.doc_id}#${anchor}`;
 }
 
-/** 手工录入一条设计知识：校验必填项、品类部位、来源编号，写盘校验通过后立即发布 */
+/** 手工录入一条设计知识：校验必填项、品类部位、来源编号，检查通过后立即生效 */
 export async function createManualKnowledge(
   { db, root }: { db: Db; root: string },
   input: ManualKnowledgeCreate,
+  { by }: Handler,
 ): Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }> {
-  return withRecords({ db, root }, async (alive) => {
-    const library = readGood(root);
+  return withRecords(db, async (alive) => {
+    const library = await loadGood({ db, root });
     const vocabulary = library.vocabularies.get(input.domain);
     if (!vocabulary) throw new UserError(`没有品类 ${input.domain}`);
 
@@ -129,19 +93,10 @@ export async function createManualKnowledge(
       reviewed_by: null,
     };
 
-    const changes = appendKnowledge(root, input.domain, record);
-    const errors = tryChanges(root, changes);
-    if (errors.length) {
-      throw new UserError(`记录校验不通过，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-    }
-
-    await writeRecords({ db, root, alive }, changes);
-    try {
-      await importLibrary(db, readLibrary(root));
-    } catch (e) {
-      console.error(e);
-      throw new UserError('记录已写入文件，但未能发布到门户。请排除门户日志里的报错后重新启动门户');
-    }
+    const changes = setKnowledge(library, input.domain, record);
+    const errors = tryChanges(library, changes);
+    if (errors.length) throw new UserError(`记录校验不通过，没有保存：\n${listErrors(errors)}`);
+    await commitRecords({ db, root, alive }, library, changes, { action: '手工录入', by, words: { action: '保存', untouched: '记录没有改动' } });
     return { recordId, kind: input.kind, source };
   });
 }

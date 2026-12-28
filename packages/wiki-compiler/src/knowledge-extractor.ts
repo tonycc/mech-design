@@ -1,30 +1,27 @@
 // 从一个专利家族提炼设计知识：说明书里的机理、失效模式、材料和公差，以及各国独立权利要求的差异（规避参考）。
 // 每批做完就存进采集库，重试和来源更新时只做没有做过的。锁的用法与 process-document.ts 相同：调用模型时只占着任务，写入时才取抓取锁
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, familiesInProgress, finishExtraction, getExtraction, type NewExtracted, pendingChanges, recordsInReview, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
   reservedRecordIds, reviveExtracted, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
 } from '@mech-design/server';
 import { type ConclusionDraft, countryName, isSameModel, type JobStep, KnowledgeRecord, type SourceQuote, stripBlank, textHash } from '@mech-design/shared';
-import { stringify } from 'yaml';
+import { listErrors, tryChanges } from './build-library.ts';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
-import { commitRecords, withRecords } from './commit-records.ts';
+import { commitRecords, loadGood, loadLibrary, withRecords } from './commit-records.ts';
 import { compareVersions, differenceOf, joined, versionsOf } from './compare-versions.ts';
 import { knowledgeHash, seenOf } from './content-hash.ts';
 import { aroundQuotes, aroundRecord, checkAround, draftArounds, judgeArounds, reviseArounds } from './draft-around.ts';
-import { type Changes, readGood, tryChanges } from './family-records.ts';
 import { eachOf, modelsFor, reviewAll, toStore } from './ingest/conclusion-loop.ts';
 import { auditConclusion, reclaim, toDraft, toRecord } from './ingest/document-audit.ts';
 import { locate, type Passage } from './ingest/document-pages.ts';
-import { editKnowledgeFile, type KnowledgeEdit, nextRecordId } from './ingest/manual-knowledge.ts';
+import { nextRecordId } from './ingest/manual-knowledge.ts';
 import { type DocumentOptions, metricUnits, reasonsOf } from './ingest/process-document.ts';
 import { ATTEMPTS, findRepeats, keyOf, type Known, pairsOf, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './ingest/split-document.ts';
-import { COMMON, type Family, type Library, type PatentFile, readLibrary } from './library.ts';
+import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
+import { change, type Changes } from './records.ts';
 import { sourceState, sourceText } from './source-basis.ts';
 import type { Ask } from './split-claims.ts';
-import { staleNote } from './sync-index.ts';
 
 export type ExtractOptions = Omit<DocumentOptions, 'pdf'>;
 
@@ -103,13 +100,12 @@ function readSource(library: Library, familyId: string, chosen: string | null): 
   return { library, family, domain, doc, ctx, comparisons, basis: basisOf(doc, comparisons, citedElsewhere(library, family, doc?.id)) };
 }
 const passage = (text: string): Passage => ({ no: 1, heading: null, firstLine: null, text });
-const fileOf = ({ domain, family }: Source) => `${domain === COMMON ? COMMON : `domains/${domain}`}/records/knowledge/${family.record.family_id}-extracted.yaml`;
 
 /** 登记过的家族，来源与上次提炼时不同的重新排上队。正在抓取或拆解的，做完再看 */
 export async function enqueueChanged(db: Db, root: string): Promise<void> {
   const rows = (await listExtractions(db)).filter((r) => r.tried);
   if (!rows.length) return;
-  const library = readGood(root);
+  const library = await loadGood({ db, root });
   const busy = new Set(await familiesInProgress(db));
   const changed = rows.filter((r) => {
     const source = readSource(library, r.familyId, r.docId);
@@ -123,7 +119,7 @@ export async function extractKnowledge(options: ExtractOptions, familyId: string
   const { db, root, log } = options;
   for (let n = 0; n < RESTARTS; n++) {
     let state = await getExtraction(db, familyId);
-    const source = readSource(readLibrary(root), familyId, state.docId);
+    const source = readSource(await loadLibrary({ db, root }), familyId, state.docId);
     if (!source) throw new UserError(`${familyId} 已经不在库里`);
     // 先记下，做不成的不会自动一再重来
     // 说明书暂时没有的，仍记着原来用的那一件
@@ -515,11 +511,11 @@ const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(l
 /** 要写进 recordId 的一条；没有 wrote 的只记下结果，不改记录。draft 是退下来时放进待处理的内容 */
 type Write = { row: Extracted; draft: Extracted; recordId: string; wrote?: true; sameAs?: string; added?: Extracted['added'] };
 /** 占着抓取锁重新读取记录、再核对一遍，然后一起写入、发布，把不合格的放进待处理。来源已经变了的不写，返回 false */
-async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions, used: Source, todo: Todo): Promise<boolean> {
+async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: ExtractOptions, used: Source, todo: Todo): Promise<boolean> {
   const familyId = used.family.record.family_id;
-  return withRecords({ db, root }, async (locked) => {
+  return withRecords(db, async (locked) => {
     alive();
-    const library = readGood(root);
+    const library = await loadGood({ db, root });
     const source = readSource(library, familyId, used.doc?.id ?? null);
     if (!source) throw new UserError(`${familyId} 已经不在库里`);
     if (source.basis !== used.basis) return false;
@@ -529,7 +525,6 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
     const rows = all.filter((r) => !r.settled && !isAside(r, todo)).sort((a, b) => Number(!a.published) - Number(!b.published) || a.id - b.id);
     const detached = all.filter((r) => todo.detached.includes(r.id));
     if (!rows.length && !detached.length && !todo.removed.length && !todo.restored.length) return true;
-    const where = fileOf(source);
     const taken = await reservedRecordIds(db);
     const pending = new Set((await pendingChanges(db)).map((c) => c.target));
     const inReview = new Set(await recordsInReview(db));
@@ -537,7 +532,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
     const entryOf = (id: string) => library.knowledge.find((k) => k.record.record_id === id);
     const hash = (record: KnowledgeRecord) => plainHash(library, record);
     /** 这次改写的，每条只写一次；几处改动都接着上一处改 */
-    const works = new Map<string, { where: string; record: KnowledgeRecord }>();
+    const works = new Map<string, { packageId: string; record: KnowledgeRecord }>();
     const nowOf = (id: string) => works.get(id)?.record ?? entryOf(id)?.record;
 
     const held = new Map<number, { row: Extracted; reason: string; recordId?: string }>();
@@ -558,7 +553,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
         held.set(row.id, { row: draft, reason: `来源已变：为 ${id} 补充的引文在现在的说明书里找不到，请核对它的来源` });
         continue;
       }
-      works.set(id, { where: entry.where, record: left });
+      works.set(id, { packageId: entry.packageId, record: left });
       chosen.push({ row, draft, recordId: id, wrote: true, sameAs: id });
     }
     for (const row of rows) {
@@ -600,7 +595,7 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
         // 内容没有变的保留核对和审定，只换上新的校验值
         const same = hash(record) === hash(base!);
         if (!same && base!.reviewed_by) log('warn', `${recordId} 的内容随来源更新，原来的核对作废，须重新核对`);
-        works.set(recordId, { where: entry.where, record: same ? { ...base!, source_basis: record.source_basis } : record });
+        works.set(recordId, { packageId: entry.packageId, record: same ? { ...base!, source_basis: record.source_basis } : record });
         chosen.push({ row, draft, recordId, wrote: true });
         continue;
       }
@@ -615,25 +610,26 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
         // 补充出处会让已有的核对作废，所以核对过的不动；等人决定的也不动，免得保存时又被盖掉
         const free = !twin.record.reviewed_by && !pending.has(id) && !inReview.has(id);
         const { record: merged, added } = free ? addSource(nowOf(id)!, record, detachedFrom(all, detached).filter((r) => r.sameAs === id), doc!) : { record: undefined, added: null };
-        if (merged && added) works.set(id, { where: twin.where, record: merged });
+        if (merged && added) works.set(id, { packageId: twin.packageId, record: merged });
         log('ok', `与 ${id} 相同，${added ? '只补充出处' : '没有重复收录，也没有改动它'}`);
         chosen.push({ row, draft, recordId: id, sameAs: id, ...(added ? { wrote: true, added } : {}) });
         continue;
       }
       taken.push(recordId);
       if (metric && unit) units.set(metric, unit);
-      works.set(recordId, { where, record });
+      works.set(recordId, { packageId: domain, record });
       chosen.push({ row, draft, recordId, wrote: true });
     }
 
     // 记录检查不通过的，只退下那几条
     let changes: Changes;
     for (;;) {
-      changes = filesOf(root, [...works].map(([recordId, w]) => ({ ...w, recordId })));
-      const errors = changes.size ? tryChanges(root, changes) : [];
+      changes = new Map();
+      for (const [id, { packageId, record }] of works) change(changes, library, { kind: 'knowledge', id, domainId: packageId, content: record });
+      const errors = tryChanges(library, changes);
       if (!errors.length) break;
       const reasons = reasonsOf(errors, [...works.keys()]);
-      if (!reasons.size) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+      if (!reasons.size) throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${listErrors(errors)}`);
       for (const c of chosen.filter((x) => x.wrote && reasons.has(x.recordId))) {
         held.set(c.row.id, { row: c.draft, reason: reasons.get(c.recordId)! });
         chosen.splice(chosen.indexOf(c), 1);
@@ -659,15 +655,13 @@ async function publish({ db, root, log, alive, waitMs = 60_000 }: ExtractOptions
         return [{ recordId, from: seenOf(library, before), to: seenOf(library, record), sources: before.sources.filter((s) => !record.sources.includes(s)), quotes: gone }];
       }),
     };
-    let stale: string[] = [];
-    await commitRecords({ db, root, alive: () => { alive(); locked(); } }, changes, {
-      settle: (tx) => finishExtraction(tx, familyId, settled),
+    await commitRecords({ db, root, alive: () => { alive(); locked(); } }, library, changes, {
+      settle: async (tx) => { await finishExtraction(tx, familyId, settled); return {}; },
+      jobId,
       words: { action: '提炼', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
-      onPublished: (titles) => { stale = titles; },
     });
     log('ok', works.size ? `已发布 ${works.size} 条设计知识` : '没有要发布的设计知识');
     if (held.size) log('warn', `${held.size} 条没有通过检查，已进入待处理`);
-    if (stale.length) log('warn', staleNote(stale));
     return true;
   }, waitMs);
 }
@@ -737,15 +731,4 @@ function isTrimmed(now: KnowledgeRecord, before: KnowledgeRecord): boolean {
   const quotes = now.source_quotes ?? [];
   return rest(now) === rest(before) && now.sources.every((s) => before.sources.includes(s)) && quotes.every((q) => before.source_quotes?.some((x) => sameQuote(x, q)))
     && (now.sources.length < before.sources.length || quotes.length < (before.source_quotes?.length ?? 0));
-}
-
-/** 换掉已有的，新的加在末尾 */
-function filesOf(root: string, edits: KnowledgeEdit[]): Changes {
-  const changes: Changes = new Map();
-  for (const where of new Set(edits.map((e) => e.where))) {
-    const own = edits.filter((e) => e.where === where);
-    const path = join(root, where);
-    changes.set(where, existsSync(path) ? editKnowledgeFile(readFileSync(path, 'utf8'), own) : stringify({ knowledge: own.map((e) => e.record) }, { lineWidth: 0 }));
-  }
-  return changes;
 }

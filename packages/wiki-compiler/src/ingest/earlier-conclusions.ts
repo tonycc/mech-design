@@ -16,8 +16,8 @@ export interface Earlier {
   record: Content;
   /** 现在的和当初拆出的内容，用来认出完全相同的 */
   keys: Set<string>;
-  /** 在记录里的编号和文件，没有发布或已经删掉的没有 */
-  entry?: { recordId: string; where: string };
+  /** 在记录里的编号，没有发布或已经删掉的没有 */
+  entry?: { recordId: string };
 }
 export type Fresh = Pick<EarlierConclusion, 'id' | 'batch' | 'record' | 'quotes' | 'sameAs'>;
 
@@ -58,23 +58,24 @@ export function addedTo(record: Content, own: Content[], next: Pick<Content, 'ap
 /** 当初拆出的内容：存下的，和按现在的规则再核对一遍、实际写进记录的 */
 export const extractedFrom = (row: EarlierConclusion, ctx: AuditContext): (() => Content)[] => [() => row.record, () => auditConclusion(reclaim(row), ctx).record];
 
-/** 编号可能早已给了别的记录。在这份文件自己的记录里的，类型、出处、用字和数值有一样对得上就算；在别处的，类型、出处都要相同，用字或数值也要对得上 */
-function isOwn({ where: at, record }: Library['knowledge'][number], row: EarlierConclusion, where: string): boolean {
+/** 编号可能早已给了别的记录。引用这份文件、可信程度也没有变的，类型、出处、用字和数值有一样对得上就算；其余的，类型、出处都要相同，用字或数值也要对得上 */
+function isOwn({ record }: Library['knowledge'][number], row: EarlierConclusion, refId: string): boolean {
   if (row.edited) return true;
   const kind = record.kind === row.record.kind;
   const source = (row.record.sources ?? []).some((s) => record.sources.includes(s));
   const content = closeness(record, row.record) >= 0.5 || (amounts(row.record).size > 0 && covers(record, row.record));
-  return at === where ? kind || source || content : kind && source && content;
+  const own = record.credibility === row.record.credibility && record.sources.some((s) => s.startsWith(`${refId}#`));
+  return own ? kind || source || content : kind && source && content;
 }
 
-/** guarded 是另有待发布的改动、等人决定或已停用的编号；where 是这份文件的结论写在哪里 */
-export function earlierOf(rows: EarlierConclusion[], library: Library, ctx: AuditContext, where: string, guarded: Set<string>): Earlier[] {
+/** guarded 是另有待发布的改动、等人决定或已停用的编号；refId 是这份文件的出处编号 */
+export function earlierOf(rows: EarlierConclusion[], library: Library, ctx: AuditContext, refId: string, guarded: Set<string>): Earlier[] {
   const made = (state: Earlier['state'], row: EarlierConclusion, record: Content, entry?: Earlier['entry']): Earlier => ({ state, row, record, keys: new Set([keyOf(row), keyOf({ record })]), ...(entry ? { entry } : {}) });
   // 几条都记着同一个编号的，只有最像的一条是它的
   const owners = new Map<string, { row: EarlierConclusion; near: number }>();
   for (const row of rows) {
     const found = row.published ? library.knowledge.find((k) => k.record.record_id === row.published) : undefined;
-    if (!found || !isOwn(found, row, where)) continue;
+    if (!found || !isOwn(found, row, refId)) continue;
     const near = Number(row.edited) * 2 + closeness(found.record, row.record);
     if (near >= (owners.get(row.published!)?.near ?? 0)) owners.set(row.published!, { row, near });
   }
@@ -83,7 +84,7 @@ export function earlierOf(rows: EarlierConclusion[], library: Library, ctx: Audi
     const own = owners.get(row.published ?? '')?.row === row ? library.knowledge.find((k) => k.record.record_id === row.published)! : undefined;
     if (!own) return made('kept', row, row.record);
     const free = !row.edited && !guarded.has(own.record.record_id) && untouched(own.record, row, ctx);
-    return made(free ? 'free' : 'kept', row, own.record, { recordId: own.record.record_id, where: own.where });
+    return made(free ? 'free' : 'kept', row, own.record, { recordId: own.record.record_id });
   });
 }
 

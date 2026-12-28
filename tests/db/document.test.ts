@@ -5,7 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, documentTermIds, getJob, hasPgroonga, listChanges, listReview, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
-import { correctKnowledge, dropUnusedTerms, importLibrary, type JobOptions, publishChanges, readLibrary, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { correctKnowledge, dropUnusedTerms, type JobOptions, publishChanges, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
 import { Copy, REPO } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -32,9 +32,9 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.execute(sql`truncate error_reports, document_pages, document_conclusions, review_items, uploaded_files, record_changes, releases, ingest_jobs, job_logs, model_settings, model_steps restart identity cascade`);
-  copy = new Copy();
+  copy = new Copy(db);
   model = new DocumentModel();
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
 });
 afterEach(() => copy.disposeFresh());
 
@@ -46,7 +46,7 @@ async function useModels(steps: Step[] = ['scan', ...SPLITTING]) {
 }
 const options = (more: Partial<JobOptions> = {}): JobOptions => ({ db, root: copy.root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } }, ...more });
 const upload = (bytes: Buffer, fileName = 'guide.pdf', title = '示例铰链手册', runsJobs = true, domain = 'demo-hinge') =>
-  uploadFile({ db, root: copy.root, runsJobs }, { domain, kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1]);
+  uploadFile({ db, root: copy.root, runsJobs }, { domain, kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' });
 const job = async (id: number) => (await getJob(db, id))!;
 const result = async (id: number) => (await job(id)).document!;
 const file = (refId: string) => copy.path(`domains/demo-hinge/records/knowledge/${refId}.yaml`);
@@ -169,7 +169,7 @@ it('通用资料：还没有通用用语表时新建，再有新的接着加', a
   rmSync(terms);
   await upload(Buffer.from('Wear limit is 0.2 mm'), 'a.txt', '甲册', true, 'common');
   expect(await runNext(options())).toMatchObject({ state: 'done' });
-  expect(parse(readFileSync(terms, 'utf8')).structure_terms).toEqual([{ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }]);
+  expect(parse(readFileSync(terms, 'utf8')).structure_terms).toMatchObject([{ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }]);
   model.special = (step) => (step === 'terms' ? reply({ items: [{ id: 'K1', terms: ['seal'] }], new_terms: [{ id: 'seal', kind: '零件', name: '油封' }] }) : undefined);
   await upload(Buffer.from('Load limit is 35 N'), 'b.txt', '乙册', true, 'common');
   expect(await runNext(options())).toMatchObject({ state: 'done' });
@@ -188,7 +188,7 @@ it('重拆改对了的照常发布', async () => {
 it('失效模式：不写严重度就发布；没有部位的进待处理，任务不报错', async () => {
   await useModels();
   const failure = (said: Said, slots: string[]) => ({ ...said, kind: 'failure_mode', slots, required_measure: '更换销轴', measure_quote: said.quotes, severity: '高' });
-  const slot = readLibrary(copy.root).vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
+  const slot = copy.library().vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
   model.spoil = (said) => failure(said, said.quotes![0]!.text.startsWith('Wear') ? [slot] : []);
   const { upload: { refId } } = await upload(buildTestPdf([page('Wear limit is 0.2 mm', 'Load limit is 35 N')]));
   expect(await runNext(options())).toMatchObject({ state: 'done' });
@@ -239,33 +239,13 @@ it('跨页的句子只收一次', async () => {
   expect(published(refId!)[0].sources).toEqual([`${refId}#“One”一节`]);
 });
 
-it('写文件时中断：留下的文件认得出来，重跑不重复', async () => {
-  await useModels();
-  const { jobId, upload: { refId, id } } = await upload(buildTestPdf([page('Wear limit is 0.2 mm', 'NoUnit limit is 5')]));
-  expect(await runNext(options())).toMatchObject({ state: 'done' });
-  const first = published(refId!);
-  const [row] = await db.select().from(c.documentConclusions).where(eq(c.documentConclusions.recordId, first[0].record_id));
-  // 还原成“文件写好了，数据库还没有提交就断电”的样子：编号已预定，其余都没有生效
-  await db.update(c.documentConclusions).set({ reviewItemId: null, settled: false });
-  await db.delete(c.reviewItems);
-  await db.update(c.uploadedFiles).set({ processedAt: null }).where(eq(c.uploadedFiles.id, id));
-  await db.update(c.ingestJobs).set({ state: 'running', finishedAt: null }).where(eq(c.ingestJobs.id, jobId!));
-  expect(await reservedRecordIds(db)).toContain(row!.recordId);
-  const asked = model.asked.length;
-  expect(await runNext(options())).toMatchObject({ state: 'done' });
-  expect(published(refId!)).toEqual(first);
-  expect(await inDb(refId!)).toBe(1);
-  expect(await held()).toHaveLength(1);
-  expect(model.asked.length).toBe(asked);
-});
-
-it('发布时数据库出错：文件还原，重试后只有一份', async () => {
+it('发布时数据库出错：什么都没有写入，重试后只有一份', async () => {
   await useModels();
   const { jobId, upload: { refId } } = await upload(buildTestPdf([page('Wear limit is 0.2 mm', 'NoUnit limit is 5')]));
   await db.execute(sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$`);
   await db.execute(sql`create trigger refuse before insert on design_knowledge for each row execute function refuse()`);
   try {
-    expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('记录已还原') });
+    expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('记录没有改动') });
   } finally {
     await db.execute(sql`drop trigger refuse on design_knowledge`);
     await db.execute(sql`drop function refuse()`);
@@ -307,7 +287,7 @@ it('模型调用期间别的操作能拿到抓取锁写入，文档任务不被�
   expect(other).toBe(1);
   expect(await job(jobId!)).toMatchObject({ state: 'done' });
   expect(published(refId!)).toHaveLength(1);
-  expect(readLibrary(copy.root).references.some((r) => r.record.title === '另一册')).toBe(true);
+  expect(copy.library().references.some((r) => r.record.title === '另一册')).toBe(true);
 });
 
 it('写入时一直等不到锁：放回队列，下次直接发布', async () => {
@@ -620,8 +600,8 @@ describe('与待发布的改动', () => {
     return refId!;
   };
   const publishAll = async () => publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
-  const known = () => new Set([...readLibrary(copy.root).vocabularies.values()].flatMap((v) => v.terms.map((t) => t.id)));
-  const formal = () => readLibrary(copy.root).vocabularies.get('demo-hinge')!.terms.find((t) => !t.candidate && t.kind === '零件')!;
+  const known = () => new Set([...copy.library().vocabularies.values()].flatMap((v) => v.terms.map((t) => t.id)));
+  const formal = () => copy.library().vocabularies.get('demo-hinge')!.terms.find((t) => !t.candidate && t.kind === '零件')!;
 
   it('候选用语待并入时文档又用到它：发布后都换成并入的那一条', async () => {
     await first();
@@ -649,7 +629,7 @@ describe('与待发布的改动', () => {
     await upload(buildTestPdf([page('Load limit is 35 N')]), 'b.pdf', '乙册');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     await publishAll();
-    const terms = [...readLibrary(copy.root).vocabularies.values()].flatMap((v) => v.terms).filter((t) => t.id === 'cup');
+    const terms = [...copy.library().vocabularies.values()].flatMap((v) => v.terms).filter((t) => t.id === 'cup');
     expect(terms).toHaveLength(1);
     expect(terms[0]!.candidate).toBeFalsy();
     expect((await rows()).map((x) => x.terms!.map((t) => t.id))).toEqual([['cup'], ['cup']]);
@@ -657,13 +637,13 @@ describe('与待发布的改动', () => {
 
   it('专利重拆后不再用的候选用语，文档的结论还在用就不删', async () => {
     await first();
-    const library = readLibrary(copy.root);
+    const library = copy.library();
     const { record } = library.families[0]!.patents.find((p) => p.record.independent_claims.length)!;
     const before = structuredClone(record);
     before.independent_claims[0]!.elements[0]!.structure_terms = ['cup'];
     const dropped = (cited: string[]) => {
-      const changes = new Map<string, string>();
-      dropUnusedTerms(copy.root, library, changes, before, [], cited);
+      const changes = new Map();
+      dropUnusedTerms(library, changes, before, [], cited);
       return changes.size;
     };
     expect([dropped(await documentTermIds(db)), dropped([])]).toEqual([0, 1]);
@@ -692,7 +672,7 @@ describe('与待发布的改动', () => {
     expect(published(other!)).toHaveLength(1);
   });
 
-  it('文档写好文件后进程被强行结束：还原后重跑，不重复、不丢，也不带出待发布的更正', async () => {
+  it('文档写入时进程被强行结束：没有写了一半的内容，重跑，不重复、不丢，也不带出待发布的更正', async () => {
     const refId = await first();
     const { row, before } = await correctFirst(refId);
     const { jobId, upload: { refId: other } } = await upload(buildTestPdf([page('Load limit is 35 N', 'NoUnit limit is 5')]), 'b.pdf', '乙册');
@@ -708,7 +688,7 @@ describe('与待发布的改动', () => {
     await holding;
     model.special = undefined;
     const asked = model.asked.length;
-    // 只让子进程在写好文件、还没提交时停住
+    // 只让子进程在写入以后、提交以前停住
     await db.execute(sql.raw(`create function hold_import() returns trigger language plpgsql as $$ begin
       if current_setting('application_name') = 'doomed' then perform pg_sleep(2); end if; return null; end $$;
       create trigger hold_import before insert on domain_vocabularies execute function hold_import()`));
@@ -720,7 +700,7 @@ describe('与待发布的改动', () => {
       const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
       const ended = new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); });
       try {
-        await vi.waitFor(() => expect(published(other!)).toHaveLength(1), { timeout: 15_000, interval: 20 });
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and query like 'insert into "domain_vocabularies"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
       } finally {
         doomed.kill('SIGKILL');
       }
@@ -731,7 +711,7 @@ describe('与待发布的改动', () => {
       await db.execute(sql.raw('drop trigger hold_import on domain_vocabularies; drop function hold_import()'));
     }
     expect(model.asked.length).toBe(asked);
-    expect([published(other!).length, await inDb(other!), await db.$count(c.reviewItems), await db.$count(c.recordsCommits)]).toEqual([1, 1, 1, 0]);
+    expect([published(other!).length, await inDb(other!), await db.$count(c.reviewItems)]).toEqual([1, 1, 1]);
     expect([await row(), published(refId)[0].statement, (await listChanges(db)).changes.length]).toEqual([before, before.statement, 1]);
   }, 60_000);
 });

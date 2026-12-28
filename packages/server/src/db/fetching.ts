@@ -48,7 +48,7 @@ export const saveRaw = (db: Db, file: typeof rawFiles.$inferInsert) =>
 export class BusyError extends UserError {}
 
 const LOCKS = { fetch: '正在抓取或改动记录，请等它结束后再试', backup: '正在备份，请等它结束后再试' };
-/** 抓取和改动 records/ 的操作，同一时间只允许一个；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
+/** 抓取和改动记录的操作，同一时间只允许一个；run 结束或进程退出后自动放开。锁随连接断开而失效，run 每次取页和写入前须调用 alive，失效就中止 */
 export const withFetchLock = <T>(db: Db, run: (alive: () => void) => Promise<T>): Promise<T> =>
   holdLock(db, 'fetch', async (alive) => {
     await requeueInterrupted(db);
@@ -134,7 +134,7 @@ export const listPending = (db: Db) => db.select().from(pendingFetches).orderBy(
 
 type Unplaced = Omit<typeof unplacedFamilies.$inferInsert, 'heldAt'>;
 const overlapping = (publications: string[]) => sql`${unplacedFamilies.publications} ?| array[${sql.join(publications.map((p) => sql`${p}`), sql`, `)}]::text[]`;
-/** 家族写入 records/ 后，不再等待选定部位 */
+/** 家族写入知识库后，不再等待选定部位 */
 export const clearUnplaced = (db: Pick<Db, 'delete'>, publications: string[]) => db.delete(unplacedFamilies).where(overlapping(publications));
 /** 同一家族从另一件抓取时编号可能不同，以公开号为准 */
 export const holdUnplaced = (db: Db, family: Unplaced) =>

@@ -1,15 +1,16 @@
-// 抓取一个家族并写入 records/；自动重试没取全的
+// 抓取一个家族并写入知识库；自动重试没取全的
 
 import {
   clearUnplaced, type Db, duePublications, holdUnplaced, type Job, ModelCallError, patentSources, settlePending, UserError,
 } from '@mech-design/server';
 import { type Crawl, crawlFamily, type FetchedPage, type GetPage, type Member } from './crawler.ts';
 import { checkStatus } from './legal-status.ts';
-import { writeRecords } from './commit-records.ts';
-import { awaited, byTitle, type Changes, type Plan, planFamily, readGood, type Target, writeFamily } from './family-records.ts';
-import { COMMON, type Family, type Library, readLibrary } from './library.ts';
+import { loadGood, type Place, writeRecords } from './commit-records.ts';
+import { awaited, byTitle, type Plan, planFamily, type Target, writeFamily } from './family-records.ts';
+import { COMMON, type Family, type Library } from './library.ts';
 import { readPageFacts } from './patent-page.ts';
 import { cleanNumber, notMember, pageLanguages } from './patent-number.ts';
+import type { Changes } from './records.ts';
 import { type FetchTools, pageFetcher } from './sources/page-fetcher.ts';
 import { chooseSlots } from './split-claims.ts';
 import { callErrorCounter, isWaiting, modelAsk, type SplitTools, wordsFor } from './split-family.ts';
@@ -18,13 +19,13 @@ import { callErrorCounter, isWaiting, modelAsk, type SplitTools, wordsFor } from
 export interface HeldJob { job: Pick<Job, 'id' | 'since'>; alive: () => void }
 export interface FetchOptions {
   db: Db;
-  /** 仓库所在目录 */
+  /** 原件所在的目录 */
   root: string;
   tools?: FetchTools;
   /** 验收和测试用：这些公开号当作取不到 */
   pretendMissing?: string[];
   onMember?: (m: Member) => void;
-  /** 即将改动 records/ 时调用，之后须发布 */
+  /** 写入记录以后调用 */
   onWrite?: () => void;
   /** 开始标注部位时调用 */
   onPlace?: () => void;
@@ -58,8 +59,11 @@ function hints(crawl: Crawl): string[] {
 /** 任务本身已经出错时，后续记录失败不再盖掉原来的错误 */
 const quietly = (work: Promise<unknown>) => work.catch(() => undefined);
 
-/** 写入记录和因此变化的页面；动文件以前先告诉调用方，之后须发布 */
-export const storer = (db: Db, root: string, alive: () => void, onWrite?: () => void) => (changes: Changes) => writeRecords({ db, root, alive: () => { alive(); onWrite?.(); } }, changes);
+/** 写入一个家族的改动。library 是算出改动时读到的 */
+export const storer = (place: Place, library: Library, { job, alive }: HeldJob, onWrite?: () => void) => async (changes: Changes) => {
+  await writeRecords({ ...place, alive }, library, changes, { action: '抓取', jobId: job.id });
+  onWrite?.();
+};
 
 export const rawDirOf = (packageId: string) => `${packageId === COMMON ? COMMON : `domains/${packageId}`}/raw/patents`;
 /** 写入后才有原文的；原来就等着拆解的不算 */
@@ -109,19 +113,19 @@ export async function placeNewFamily(
 }
 /** 顺带比对公开源的法律状态 */
 async function checkStatuses(db: Db, crawl: Crawl, plan: Plan): Promise<void> {
-  for (const [m, file] of plan.files) {
-    const stored = plan.records.get(file.slice(file.lastIndexOf('/') + 1));
+  for (const [m, docId] of plan.stored) {
+    const stored = plan.records.get(docId);
     if (stored && m.page) await checkStatus(db, stored.record, m.facts?.status, localToday());
   }
 }
 
 /** 检查输入，返回整理后的公开号 */
-export function checkRequest(root: string, input: string, { domain, slots = [] }: { domain?: string; slots?: string[] }): string {
+export function checkRequest(library: Library, input: string, { domain, slots = [] }: { domain?: string; slots?: string[] }): string {
   const number = cleanNumber(input);
   if (!number) throw new UserError(`“${input}”不像公开号。请填写带国家代码的公开号，如 US1234567B2；申请号查不了`);
   if (domain === undefined && slots.length) throw new UserError('指明部位时，须同时指明品类');
   if (domain !== undefined) {
-    const known = domain === COMMON ? undefined : readLibrary(root).vocabularies.get(domain);
+    const known = domain === COMMON ? undefined : library.vocabularies.get(domain);
     if (!known) throw new UserError(`没有品类 ${domain}`);
     const wrong = slots.filter((s) => !known.slots.has(s));
     if (wrong.length) throw new UserError(`${domain} 没有部位 ${wrong.join('、')}；可选：${known.componentSlots.map((s) => `${s.id}（${s.name}）`).join('、')}`);
@@ -131,11 +135,11 @@ export function checkRequest(root: string, input: string, { domain, slots = [] }
 
 /** 家族已在库里时补充和更新它。新家族须指明品类，否则只列出成员；没有指明部位的由模型标注，标不出的不写入，列入待处理 */
 export async function fetchFamily(input: string, { db, root, tools, pretendMissing = [], onMember, onWrite, onPlace, split }: FetchOptions, place: { domain?: string; slots?: string[] }, { job, alive }: HeldJob): Promise<FetchResult> {
-  const number = checkRequest(root, input, place);
+  const library = await loadGood({ db, root });
+  const number = checkRequest(library, input, place);
   const { domain, slots = [] } = place;
   const pretend = new Set(pretendMissing.map((p) => cleanNumber(p) ?? p));
   if (pretend.has(number)) throw new UserError('输入的这一件取不到就列不出家族，请让其他成员取不到');
-  const library = readGood(root);
   const packageId = library.families.find((f) => holds(f, [number]))?.packageId ?? domain ?? COMMON;
   const request = pageFetcher({
     db, root, jobId: job.id, sources: await patentSources(db), since: job.since, pretendMissing: pretend, ...tools, rawDir: rawDirOf(packageId),
@@ -155,14 +159,14 @@ export async function fetchFamily(input: string, { db, root, tools, pretendMissi
   const publications = crawl.members.flatMap((m) => m.publications);
   if (!family && !slots.length) {
     if (!split) throw new UserError('新家族没有指明部位');
-    const found = await placeNewFamily({ db, split, onPlace }, library, packageId, planFamily(root, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId, alive);
+    const found = await placeNewFamily({ db, split, onPlace }, library, packageId, planFamily(library, crawl, target, localToday(), false).records, byTitle(crawl.members)[0]?.facts?.title ?? familyId, alive);
     if ('reason' in found) {
       await holdUnplaced(db, { familyId, domainId: packageId, title: found.title, request: number, publications, reason: found.reason, claim: found.claim });
       return { state: 'unplaced', familyId, crawl, notes: [...notes, found.reason], fetched: [] };
     }
     target.docSlots = new Map([[found.docId, { domain: packageId, slots: found.slots, checked: found.checked }]]);
   }
-  const plan = await writeFamily(root, crawl, target, localToday(), false, storer(db, root, alive, onWrite));
+  const plan = await writeFamily(library, crawl, target, localToday(), false, storer({ db, root }, library, { job, alive }, onWrite));
   await clearUnplaced(db, publications);
   await settlePending(db, plan.settled);
   notes.push(...plan.notes);
@@ -176,7 +180,7 @@ export const missingIn = (library: Library) => library.families.map((family) => 
 export interface RetryResult { members: Member[]; notes: string[]; /** 这次才有原文、等待拆解的专利编号 */ fetched: string[] }
 /** 重试一个家族里没取到原文、解析失败和说明书不全的；all 为真时不管有没有到时间。出错时推迟，过一会儿再试 */
 export async function retryFamily(familyId: string, { db, root, tools, pretendMissing = [], onMember, onWrite }: FetchOptions, { job, alive }: HeldJob, all = false): Promise<RetryResult> {
-  const library = readGood(root);
+  const library = await loadGood({ db, root });
   const { family, wanted } = missingIn(library).find((x) => x.family.record.family_id === familyId) ?? {};
   if (!family || !wanted) return { members: [], notes: [], fetched: [] };
   const starts = all ? wanted : await duePublications(db, wanted);
@@ -197,7 +201,7 @@ export async function retryFamily(familyId: string, { db, root, tools, pretendMi
       for (const [id, r] of crawl.relations) merged.relations.set(id, r);
       merged.excluded.push(...crawl.excluded.filter((e) => notMember(e.publication)?.kind === 'pct'));
     }
-    const plan = await writeFamily(root, merged, { packageId: family.packageId, family, familyId, slots: {} }, localToday(), true, storer(db, root, alive, onWrite));
+    const plan = await writeFamily(library, merged, { packageId: family.packageId, family, familyId, slots: {} }, localToday(), true, storer({ db, root }, library, { job, alive }, onWrite));
     await settlePending(db, plan.settled);
     await checkStatuses(db, merged, plan);
     return { members: merged.members, notes: plan.notes, fetched: newlyFetched(plan, family) };
@@ -224,7 +228,7 @@ async function anyPage(request: GetPage, publication: string): Promise<FetchedPa
 
 /** 复查一个家族各件的公开源法律状态。没有原文的由自动重试去取，已查册失效的不再查 */
 export async function checkFamilyStatus(familyId: string, { db, root, tools, pretendMissing = [] }: FetchOptions, { job, alive }: HeldJob, onResult: (docId: string, outcome: { changed: string } | { problem: string }) => void): Promise<{ checked: number; failed: number }> {
-  const family = readGood(root).families.find((f) => f.record.family_id === familyId);
+  const family = (await loadGood({ db, root })).families.find((f) => f.record.family_id === familyId);
   const patents = (family?.patents ?? []).filter(({ record }) => record.parse_state !== 'not_fetched' && !record.rights.every((r) => r.status_light === 'WHITE'));
   if (!family || !patents.length) return { checked: 0, failed: 0 };
   const request = pageFetcher({ db, root, jobId: job.id, sources: await patentSources(db), since: job.since, pretendMissing: new Set(pretendMissing), ...tools, rawDir: rawDirOf(family.packageId) });

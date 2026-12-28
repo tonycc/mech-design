@@ -11,6 +11,8 @@ const SOURCE_REASON: Record<(typeof SOURCE_STATUSES)[number], string> = {
   PARSE_FAILED: '解析失败',
 };
 
+export const sourceReason = (status: (typeof SOURCE_STATUSES)[number]): string => SOURCE_REASON[status];
+
 /** 客户查册叠加后的固定原因；不写客户的备注，第三方工具可以原样返回 */
 export const CUSTOMER_REASONS = ['客户查册失效', '客户查册有效', '客户查册存疑', '查册结论不一致', '客户查册后有新的公开文本，须重新核对'] as const;
 
