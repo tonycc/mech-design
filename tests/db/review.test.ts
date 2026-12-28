@@ -473,6 +473,13 @@ describe('单条结论', () => {
   const draft: ConclusionDraft = { domain: 'demo-hinge', quote: { text: 'The pin is lubricated by an oil groove.', where: 'US9000001B2 说明书', language: 'en' }, record: { kind: 'mechanism', statement: '销轴须润滑', conditions: '虚构示例', credibility: '虚构示例', metric: 'groove_depth', value: 2, unit: '毫米', sources: ['US90000001#description'] } };
   const edit = { statement: '销轴须开油槽润滑', conditions: '虚构示例', metric: 'groove_depth', value: 2, unit: 'mm', sources: ['US90000001#description'] };
   const MANUAL = `${DOMAIN}/records/knowledge/manual.yaml`;
+  it('补上硬度标度的，指标名称也带上标度，两种标度都能收录', async () => {
+    for (const [value, unit] of [[58, 'HRC'], [900, 'HV']] as const) {
+      const id = await holdConclusion(db, '有数值没有单位', draft);
+      await ok('PUT', `conclusions/${id}`, { ...edit, statement: `销轴表面硬度为 ${value} ${unit}`, metric: '表面硬度', value, unit });
+    }
+    expect(parse(text(MANUAL)).knowledge.map((k: { metric: string }) => k.metric)).toEqual(['表面硬度（HRC）', '表面硬度（HV）']);
+  });
   it('修改：不合格的不保存；合格的写入并发布，仍标为未经核对，另一人再处理时被拒绝', async () => {
     const id = await holdConclusion(db, '单位不在允许的单位表内', draft);
     expect((await review()).conclusions).toMatchObject([{ id, title: '销轴须润滑', reason: '单位不在允许的单位表内', draft }]);
