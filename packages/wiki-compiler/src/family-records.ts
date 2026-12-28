@@ -232,8 +232,6 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       domain_slots: joinSlots(...[current, ...others].map((p) => p.record.domain_slots)),
     };
     const oldText = current?.text;
-    /** 刚知道已经授权：库里的查册都是授权以前的。以前就知道的，那时已经作废过，留下的是之后查的 */
-    const firstGrant = Boolean(current) && !hasGrant(current!.record.publications) && hasGrant(m.publications);
     const docId = old && (!temporary(old.doc_id, old.publications) || temporary(m.docId, m.publications)) ? old.doc_id : m.docId;
     if (old && docId !== m.docId && !temporary(m.docId, m.publications)) notes.push(`${docId}：公开源写的申请号是 ${m.docId}，与库里不同，没有更换`);
     for (const id of [m.docId, ...(old ? [old.doc_id] : []), ...others.map((p) => p.record.doc_id)]) if (id !== docId) renamed.set(id, docId);
@@ -241,6 +239,8 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
     for (const p of foreign) notes.push(`${docId} 的页面还列出了 ${p.record.publications.filter((x) => m.publications.includes(x)).join('、')}，它属于 ${p.record.doc_id}，没有合并`);
     const theirs = new Set(foreign.flatMap((p) => p.record.publications));
     const publications = [...new Set([...(old?.publications ?? []), ...m.publications.filter((p) => !theirs.has(p) || p === m.effective)])];
+    /** 刚知道已经授权：库里的查册都是授权以前的。以前就知道的，那时已经作废过，留下的是之后查的 */
+    const firstGrant = Boolean(current) && !hasGrant(current!.record.publications) && hasGrant(publications);
     const best = chooseEffective(publications);
     const got = m.effective === best && isUsable(m.outcome);
     const had = old && (old.parse_state === 'elements_done' || old.parse_state === 'not_split');
