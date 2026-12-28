@@ -30,6 +30,8 @@ export function applyCoverage(root: string, library: Library, change: Omit<Chang
   // 空清单写作 []，加进去的要分行写
   if (!list.items.length) list.flow = false;
   const node = doc.createNode(record);
+  const old = list.items[at];
+  if (isMap(old)) Object.assign(node, { flow: old.flow, comment: old.comment, commentBefore: old.commentBefore, spaceBefore: old.spaceBefore });
   if (at < 0) list.items.push(node);
   else list.items[at] = node;
   return new Map([[where, doc.toString({ lineWidth: 0, flowCollectionPadding: false })]]);

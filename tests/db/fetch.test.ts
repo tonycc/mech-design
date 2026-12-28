@@ -176,11 +176,17 @@ it('授权以前查过册的，有了授权文本后不再是白灯，须重新�
   const waiting = await refetch();
   expect(waiting).toMatchObject({ official_register_verified: false, status_light: 'YELLOW', note: expect.stringContaining('须重新查册') });
   expect(waiting).not.toHaveProperty('checked_by');
-  // 知道已经授权以后查的，取到授权文本后仍有效
-  copy.edit(file, (d) => Object.assign(d.rights[0], lapsed));
+  // 知道已经授权以后查的，又出现另一份授权文本、取到授权文本后都保留
+  const active = { ...lapsed, status_light: 'RED' };
+  copy.edit(file, (d) => Object.assign(d.rights[0], active));
+  cn.publications.push('CN111000001C');
+  site.broken.set('CN111000001C', down);
+  expect(await refetch()).toMatchObject({ status_light: 'RED', checked_by: '甲' });
   site.broken.clear();
-  expect(await refetch()).toMatchObject({ status_light: 'WHITE', checked_by: '甲' });
-  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001B', grant_state: 'granted' });
+  const kept = await refetch();
+  expect(kept).toMatchObject({ status_light: 'RED', checked_by: '甲', query_ref: '1' });
+  expect(kept.note).not.toMatch(/还没有换用|须重新查册/);
+  expect(record('CN202010000001.5')).toMatchObject({ grant_state: 'granted' });
 });
 
 it('授权文本直接取到时，以前的查册同样作废', async () => {

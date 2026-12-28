@@ -211,7 +211,7 @@ export async function saveStatusCheck(db: Db, docId: string, { first, latest, ch
 }
 export const readStatusCheck = async (db: Db, docId: string) => (await db.select().from(legalStatusChecks).where(eq(legalStatusChecks.docId, docId)))[0];
 
-/** 需要平台负责人处理的。采集记录每次现算，过期的也列出 */
+/** 需要平台负责人处理的。外观设计不筛查，不列入待查册；采集记录每次现算，过期的也列出 */
 export const getTodo = (db: Db, on: string) =>
   snapshot(db, async (tx) => {
     const background = await tx.select({ kind: backgroundProblems.kind, message: sql<string>`${backgroundProblems.message}` }).from(backgroundProblems).where(isNotNull(backgroundProblems.message)).orderBy(asc(backgroundProblems.kind));
@@ -222,7 +222,7 @@ export const getTodo = (db: Db, on: string) =>
       docId: legalStatusChecks.docId, publication: patentDocuments.effectivePublication, country: patentDocuments.country, title: patentDocuments.title,
       from: sql<string>`${legalStatusChecks.changedFrom}`, to: legalStatusChecks.latest, changedOn: sql<string>`${legalStatusChecks.changedOn}`,
     }).from(legalStatusChecks).innerJoin(patentDocuments, eq(patentDocuments.docId, legalStatusChecks.docId))
-      .where(and(isNotNull(legalStatusChecks.changedFrom), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
+      .where(and(isNotNull(legalStatusChecks.changedFrom), ne(patentDocuments.patentRightType, 'design'), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
     const coverage = await tx.select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot, validUntil: patentCoverage.validUntil }).from(patentCoverage)
       .where(sql`${patentCoverage.validUntil} <= ${on}::date + ${COVERAGE_NOTICE_DAYS}::int`).orderBy(asc(patentCoverage.validUntil), asc(patentCoverage.domainId), asc(patentCoverage.country), asc(patentCoverage.componentSlot));
     const { missing, kinds, split, slots, labels, conclusions } = await readReview(tx);

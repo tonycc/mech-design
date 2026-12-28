@@ -107,6 +107,7 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['疑似失效没有查册人就标红灯', US, (d) => { Object.assign(d.rights[0], { public_source_status: 'INACTIVE_REPORTED', official_register_verified: true }); }, '应为 YELLOW'],
   ['没有查册却写了登记簿', US, (d) => { d.rights[0].register_name = 'x'; }, '没有查册的不写登记簿和查询编号'],
   ['未授权的查册后标红灯', EP, (d) => { Object.assign(d.rights[0], { status_light: 'RED', official_register_verified: true, checked_by: 'x', checked_on: '2026-12-01' }); }, '只公开未授权的申请不能标红灯'],
+  ['已有授权文本，查得有效却标黄灯', US, (d) => { Object.assign(d.rights[0], { public_source_status: 'UNKNOWN', status_light: 'YELLOW', official_register_verified: true, checked_by: 'x', checked_on: '2026-12-01' }); }, '查册有效的应为红灯'],
   ['疑似失效标成红灯以外', US, (d) => { d.rights[0].status_light = 'YELLOW'; }, '应为 RED'],
   ['EP 没有写全生效国', EP, (d) => { d.rights.pop(); }, '没有写明这些生效国的状态'],
   ['没有逐国查册就把其余生效国标白灯', EP, (d) => { Object.assign(d.rights[1], { status_light: 'WHITE', official_register_verified: true, checked_by: 'x', checked_on: '2026-12-01' }); }, 'OTHERS 只能是黄灯'],

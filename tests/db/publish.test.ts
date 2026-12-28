@@ -852,6 +852,7 @@ const gaps = async (countries: string) => (await get('patents', `patents?domain=
 
 describe('采集记录', () => {
   it('发布后才算已覆盖；核对人和日期取自登录的账号，90 天后恢复为未覆盖；其他记录和写法不动', async () => {
+    copy.write(COVERAGE, text(COVERAGE).replace('  - {country: "DE"', '  # 德国说明\n  - {country: "DE"')).pages();
     const before = text(COVERAGE);
     expect(await gaps('US,DE')).toEqual(['DE']);
     await ok(cover());
@@ -865,6 +866,7 @@ describe('采集记录', () => {
     expect(us).toMatchObject({ country: 'US', query: 'hinge AND pin' });
     expect(de).toEqual({ country: 'DE', component_slot: 'pin_joint', query: CELL.query, data_source: '示例官方库', searched_on: TODAY, official_check_result: '一致', checked_by: expect.stringMatching(/./), valid_until: '2027-03-25' });
     expect(text(COVERAGE).split('\n')[1]).toBe(before.split('\n')[1]);
+    expect(text(COVERAGE)).toContain('# 德国说明');
     const later = buildApp({ db, collection: true, today: () => '2027-03-26', publisher: { approve: () => Promise.reject(), publish: () => Promise.reject(), withdraw: () => Promise.reject(), registerCoverage: () => Promise.reject(), registerCheck: () => Promise.reject(), rebuild: () => Promise.reject() } });
     const rows = (await signedIn(later, db, LEAD).inject({ method: 'GET', url: '/api/coverage' })).json() as Api['coverage'];
     expect(rows.map((r) => r.state)).toEqual(['expired', 'expired']);
@@ -940,9 +942,16 @@ describe('官方查册', () => {
   it('只有公开文本的查得有效仍是黄灯；与本公司查得的有效不算不一致', async () => {
     await ok(register(EP_ID, ['DE'], { result: '有效' }));
     expect((await publish()).status).toBe(200);
-    expect(await right(EP_ID, 'DE')).toMatchObject({ light: 'YELLOW', reason: expect.stringContaining('已查册有效，未授权') });
+    expect(await right(EP_ID, 'DE')).toMatchObject({ light: 'YELLOW', reason: expect.stringContaining('已查册有效，未见授权文本') });
     await ok(call(RD, 'POST', `patents/${EP_ID}/customer-checks/DE`, { statusLight: 'RED', registerName: '示例', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: await publicationsOf(EP_ID) }));
     expect(await right(EP_ID, 'DE')).toMatchObject({ light: 'YELLOW', conflict: false });
+  });
+  it('授权文本还没有换用的，查得有效也变红灯；作废时留下的提示在重新查册后去掉', async () => {
+    copy.edit(EP, (d) => { d.publications.push('EP9000003B1'); d.rights[0].note = '已有授权文本 EP9000003B1，还没有换用（2026-12-01），授权以前的查册不再有效，须重新查册'; }).pages();
+    await importLibrary(db, readLibrary(copy.root));
+    await ok(register(EP_ID, ['DE'], { result: '有效' }));
+    expect((await publish()).status).toBe(200);
+    expect(await right(EP_ID, 'DE')).toMatchObject({ statusLight: 'RED', note: '已有授权文本 EP9000003B1，还没有换用（2026-12-01）' });
   });
   it('欧洲专利逐国登记：选中的几国生效，其余生效国仍是黄灯', async () => {
     await ok(register(EP_ID, ['DE', 'FR', 'IT']));

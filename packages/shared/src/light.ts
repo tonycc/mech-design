@@ -26,7 +26,7 @@ type Right = { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialReg
 /**
  * 显示用的灯号和原因。没有要件可比的一律黄灯，即使记录里是红灯；白灯只来自人工查册，不改动。
  * customer 是客户自行查册的结论：与知识库的查册结论不一致时显示黄灯并标出 conflict；
- * 知识库查过册的黄灯表示有效但还没有授权，与客户的“有效”不算不一致。
+ * 知识库查过册的黄灯表示有效，但库里没有授权文本，与客户的“有效”不算不一致。
  * 知识库没有查册时以客户为准，但客户查得有效也只在已授权、已拆解要件时才显示红灯。
  */
 export function explainLight(patent: Patent, right: Right, customer?: { statusLight: StatusLight } | null): { light: StatusLight; reason: string; conflict?: true } {
@@ -51,7 +51,7 @@ function productLight(patent: Patent, right: Right): { light: StatusLight; reaso
   // 查过册的以登记簿为准，不看公开源的状态
   const verified = right.officialRegisterVerified;
   const granted = right.statusLight === 'RED';
-  const reason = !verified ? SOURCE_REASON[status] : granted ? '已查册有效' : '已查册有效，未授权';
+  const reason = !verified ? SOURCE_REASON[status] : granted ? '已查册有效' : '已查册有效，未见授权文本';
   // 同一件在各国状态可能不同，原因须写该国的状态
   if (patent.parseState === 'not_split') return { light: 'YELLOW', reason: `${granted ? '已授权' : reason}，未拆解` };
   return { light: right.statusLight, reason };

@@ -5,8 +5,9 @@ import { type Db, type Handler, pendingChanges, saveRegisterChange, UserError } 
 import { type ChangeOf, countryName, OTHER_STATES, type PatentRecord, recordHash, type RegisterCheckInput, type RightRecord } from '@mech-design/shared';
 import { expandRights } from './check.ts';
 import { withRecords } from './commit-records.ts';
-import { type Changes, readGood, rewrite } from './family-records.ts';
+import { type Changes, readGood, RECHECK, rewrite } from './family-records.ts';
 import type { Library } from './library.ts';
+import { hasGrant } from './patent-number.ts';
 import { mustApply } from './publish-changes.ts';
 
 type Register = Omit<ChangeOf<'register'>, 'id'>;
@@ -18,15 +19,16 @@ function baseOf(record: PatentRecord, country: string): string | undefined {
   return right && recordHash([right, record.publications, record.grant_state]);
 }
 
-/** 把这几国从原来的条目里拆出来，写上查册结果。公开源的状态和备注是事实，不改；没有授权的查得有效也只是黄灯 */
+/** 把这几国从原来的条目里拆出来，写上查册结果。公开源的状态和备注是事实，不改；没有授权文本的查得有效也只是黄灯 */
 function withCheck(record: PatentRecord, countries: string[], { payload: p, by, on }: Register): RightRecord[] {
   const named = new Set(record.rights.flatMap((r) => r.countries));
-  const light = p.result === '失效' ? 'WHITE' : record.grant_state === 'granted' ? 'RED' : 'YELLOW';
+  const light = p.result === '失效' ? 'WHITE' : hasGrant(record.publications) ? 'RED' : 'YELLOW';
   return record.rights.flatMap((right) => {
     const own = countries.filter((c) => right.countries.includes(c) || (right.countries.includes(OTHER_STATES) && !named.has(c)));
     if (!own.length) return [right];
     const rest = right.countries.filter((c) => !own.includes(c));
     const checked: RightRecord = { ...right, countries: own, official_register_verified: true, status_light: light, checked_by: by, checked_on: on, register_name: p.registerName, query_ref: p.queryRef };
+    if (checked.note) checked.note = checked.note.replace(RECHECK, '');
     return [checked, ...(rest.length ? [{ ...right, countries: rest }] : [])];
   });
 }

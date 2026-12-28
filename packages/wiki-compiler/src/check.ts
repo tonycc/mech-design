@@ -5,6 +5,7 @@ import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { foldName } from './wiki-files.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
+import { hasGrant } from './patent-number.ts';
 import { compareAgain } from './claim-differences.ts';
 import { sourceState } from './source-basis.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
@@ -207,9 +208,11 @@ function checkRights(where: string, record: PatentRecord, error: Report) {
   }
   if (record.grant_state === 'published_only' && rights.some((r) => r.public_source_status === 'GRANTED_ACTIVE')) {
     error(where, '只公开未授权的申请不能标为已授权有效');
-  } else if (record.grant_state === 'published_only' && rights.some((r) => r.status_light === 'RED')) {
-    error(where, '只公开未授权的申请不能标红灯');
   }
+  const granted = hasGrant(record.publications);
+  // 授权文本还没有换用的，查得有效也标红灯
+  if (record.grant_state === 'published_only' && !granted && rights.some((r) => r.public_source_status !== 'GRANTED_ACTIVE' && r.status_light === 'RED')) error(where, '只公开未授权的申请不能标红灯');
+  if (granted && rights.some((r) => r.official_register_verified && r.status_light === 'YELLOW')) error(where, '已有授权文本，查册有效的应为红灯');
 }
 
 function checkClaims(where: string, record: PatentRecord, text: PatentText, error: Report) {

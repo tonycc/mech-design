@@ -11,7 +11,7 @@ import { checkLibrary } from './check.ts';
 import type { Crawl, Member } from './crawler.ts';
 import { type Family, type Issue, type Library, type PatentFile, readLibrary } from './library.ts';
 import { foldName } from './wiki-files.ts';
-import { chooseEffective, grantStateOf, isFilingOnly, notMember, rightTypeOf } from './patent-number.ts';
+import { chooseEffective, grantStateOf, hasGrant, isFilingOnly, notMember, rightTypeOf } from './patent-number.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 import { markChecked } from './unchecked-slots.ts';
 
@@ -113,17 +113,18 @@ function keptKinds(old: PatentRecord | undefined, text: PatentText | undefined):
   return kept?.length ? { confirmed_claim_kinds: kept } : {};
 }
 
-const RECHECK = '授权以前的查册不再有效，须重新查册';
-/** 查册时还不知道已经授权。已注明有这份授权文本的，是后来查的 */
-const precedes = (r: RightRecord, granted: string) => r.official_register_verified && !r.note?.includes(granted);
+/** 附在备注末尾，重新查册后去掉 */
+export const RECHECK = '，授权以前的查册不再有效，须重新查册';
+const WAITING = '还没有换用';
 
-function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string): PatentRecord {
+function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string, firstGrant: boolean): PatentRecord {
   const base = target.packageId === 'common' ? 'common/' : `domains/${target.packageId}/`;
   const raw = m.page?.rawFile;
   const confirmed = keptKinds(old, m.text);
   const verified = old?.rights.some((r) => r.official_register_verified);
-  const outdated = old && verified && grantStateOf(m.effective) === 'granted' && old.grant_state !== 'granted' && old.rights.some((r) => precedes(r, m.effective));
-  const kept = old && (old.effective_publication === m.effective && old.parse_state !== 'not_fetched' || (verified && !outdated)) ? old.rights : undefined;
+  const outdated = verified && firstGrant;
+  const fresh = rightsOf(m, on);
+  const kept = old && (old.effective_publication === m.effective && old.parse_state !== 'not_fetched' || (verified && !outdated)) ? old.rights.map((r) => (r.note?.includes(WAITING) ? { ...r, public_source_status: fresh[0]!.public_source_status, note: fresh[0]!.note } : r)) : undefined;
   return {
     doc_id: m.docId,
     family_id: target.familyId,
@@ -139,7 +140,7 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
     source_url: m.url ?? `https://patents.google.com/patent/${m.effective}`,
     ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
     ...(old?.evidence_anchors ? { evidence_anchors: old.evidence_anchors } : {}),
-    rights: kept ?? rightsOf(m, on).map((r) => (outdated ? { ...r, note: `${r.note}，${RECHECK}` } : r)),
+    rights: kept ?? fresh.map((r) => (outdated ? { ...r, note: `${r.note}${RECHECK}` } : r)),
     ...countClaims(m.text, confirmed),
     ...confirmed,
     independent_claims: [],
@@ -231,6 +232,8 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       domain_slots: joinSlots(...[current, ...others].map((p) => p.record.domain_slots)),
     };
     const oldText = current?.text;
+    /** 刚知道已经授权：库里的查册都是授权以前的。以前就知道的，那时已经作废过，留下的是之后查的 */
+    const firstGrant = Boolean(current) && !hasGrant(current!.record.publications) && hasGrant(m.publications);
     const docId = old && (!temporary(old.doc_id, old.publications) || temporary(m.docId, m.publications)) ? old.doc_id : m.docId;
     if (old && docId !== m.docId && !temporary(m.docId, m.publications)) notes.push(`${docId}：公开源写的申请号是 ${m.docId}，与库里不同，没有更换`);
     for (const id of [m.docId, ...(old ? [old.doc_id] : []), ...others.map((p) => p.record.doc_id)]) if (id !== docId) renamed.set(id, docId);
@@ -261,12 +264,12 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
         if (!blocked) notes.push(`${docId} 有更新的 ${best}，这次没有取到，暂时保留 ${old.effective_publication}${old.independent_claims.length ? '和拆好的要件' : ''}`);
         // 留下的是公开文本，不能再显示审查中
         if (grantStateOf(best) === 'granted' && old.grant_state !== 'granted') {
-          record.rights = old.rights.map((r) => (r.note?.includes(best) ? r : { countries: r.countries, public_source_status: 'UNKNOWN', official_register_verified: false, status_light: 'YELLOW', ...(r.est_expiry ? { est_expiry: r.est_expiry } : {}), note: `已有授权文本 ${best}，还没有换用（${on}）${precedes(r, best) ? `，${RECHECK}` : ''}` }));
+          record.rights = old.rights.map((r) => (r.note?.includes(best) || (r.official_register_verified && !firstGrant) ? r : { countries: r.countries, public_source_status: 'UNKNOWN', official_register_verified: false, status_light: 'YELLOW', ...(r.est_expiry ? { est_expiry: r.est_expiry } : {}), note: `已有授权文本 ${best}，${WAITING}（${on}）${r.official_register_verified ? RECHECK : ''}` }));
         }
       }
     } else {
       const member: Member = m.effective === best ? { ...m, docId } : { ...m, docId, effective: best, outcome: 'not_fetched', text: undefined, page: undefined, url: undefined };
-      record = recordOf(member, relations, target, old, on);
+      record = recordOf(member, relations, target, old, on, firstGrant);
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的要件仍然有效
