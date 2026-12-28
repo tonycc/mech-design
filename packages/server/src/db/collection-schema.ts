@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-// 采集、处理和发布用的表，只管理过程，知识以 records/ 为准；迁移单独放在 migrations/collection
+// 采集、处理和发布用的表，只管理过程，知识在 library-schema.ts 的 library_records 里；迁移单独放在 migrations/collection
 
 export const dataSources = pgTable(
   'data_sources',
@@ -150,7 +150,7 @@ export const rawFiles = pgTable(
   (t) => [index('raw_files_publication').on(t.publication, t.language)],
 );
 
-/** 等待重试的专利。以 records/ 为准，这里只记何时再试；没有记录的立即重试 */
+/** 等待重试的专利。以知识库为准，这里只记何时再试；没有记录的立即重试 */
 export const pendingFetches = pgTable('pending_fetches', {
   publication: text('publication').primaryKey(),
   failures: integer('failures').notNull(),
@@ -159,7 +159,7 @@ export const pendingFetches = pgTable('pending_fetches', {
   nextTryAt: timestamp('next_try_at', { withTimezone: true }).notNull(),
 });
 
-/** 一处部位也定不下来的家族，还没有写入 records/，等平台负责人选定 */
+/** 一处部位也定不下来的家族，还没有写入知识库，等平台负责人选定 */
 export const unplacedFamilies = pgTable('unplaced_families', {
   familyId: text('family_id').primaryKey(),
   domainId: text('domain_id').notNull(),
@@ -185,7 +185,7 @@ export const labelFailures = pgTable('label_failures', {
 
 /**
  * 待处理的单条结论，以及全部处理记录。未取到原文、未拆解等异常由记录现查现列，不存在这里，处理时才记一行；
- * 单条结论没有通过检查时还没有写入 records/，先存在 draft 里等人处理
+ * 单条结论没有通过检查时还没有写入知识库，先存在 draft 里等人处理
  */
 export const reviewItems = pgTable(
   'review_items',
@@ -222,7 +222,7 @@ export const releases = pgTable('releases', {
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check('release_version_positive', sql`${t.version} > 0`)]);
 
-/** 攒着等发布的改动。没有写进 records/，否则会被自动发布带出去；version 为空表示待发布，撤回即删除 */
+/** 攒着等发布的改动。没有写进知识库，否则会被自动发布带出去；version 为空表示待发布，撤回即删除 */
 export const recordChanges = pgTable(
   'record_changes',
   {
@@ -245,7 +245,7 @@ export const recordChanges = pgTable(
 
 /** 一个文件改动前后的内容；null 表示没有这个文件 */
 export interface FileChange { file: string; before: string | null; after: string | null }
-/** 正在写入 records/ 的一次改动，最多一条。写文件前单独存下，与处理结果在同一事务里删掉；所以它还在，就是那次没有生效，文件要还原，见 wiki-compiler 的 commit-records.ts */
+/** 以前的版本把知识写在 records/ 的文件里，写文件前先在这里存下改动前后的内容，写完删掉。只在升级时用来还原写了一半的文件，见 wiki-compiler 的 open-library.ts */
 export const recordsCommits = pgTable(
   'records_commits',
   {
@@ -307,7 +307,7 @@ export const uploadedFiles = pgTable(
     edition: text('edition'),
     url: text('url'),
     jobId: integer('job_id').references(() => ingestJobs.id),
-    /** 出处已写入 records/。上传时记录正被占用的先记为否，由后台补登 */
+    /** 出处已写入知识库。上传时记录正被占用的先记为否，由后台补登 */
     registered: boolean('registered').notNull().default(true),
     /** 论文、标准、手册拆出的结论已经发布或进入待处理的时间；与它们在同一个事务里写入 */
     processedAt: timestamp('processed_at', { withTimezone: true }),
@@ -348,7 +348,7 @@ export const documentPages = pgTable(
   (t) => [primaryKey({ columns: [t.uploadId, t.no] }), oneOf('document_page_state_valid', t.state, PAGE_STATES)],
 );
 
-/** 从文档拆出的单条结论，连同所依据的原文。发布的写入 records/，没有通过检查的另进 review_items */
+/** 从文档拆出的单条结论，连同所依据的原文。发布的写入知识库，没有通过检查的另进 review_items */
 export const documentConclusions = pgTable(
   'document_conclusions',
   {

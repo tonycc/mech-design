@@ -1,4 +1,4 @@
-// 本地停用设计知识：只影响本客户，保存后立即生效，不写进 records/
+// 本地停用设计知识：只影响本客户，保存后立即生效，不写进知识库
 
 import { and, eq, ne, not, type SQL, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';

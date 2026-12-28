@@ -47,7 +47,7 @@ const Kinds = z.object({ kinds: z.string().default('').transform((s) => s.split(
 const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
-/** 处理时要改动 records/ 并发布的操作，由启动方传入。没有这一条时返回 null */
+/** 处理时要改动记录并发布的操作，由启动方传入。没有这一条时返回 null */
 export interface Reviewer {
   markReviewed: (docId: string, version: string, handler: Handler) => Promise<object | null>;
   splitAgain: (docId: string, version: string, handler: Handler) => Promise<object | null>;
@@ -231,7 +231,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.get('/api/patents/expired', view, () => listExpired(db));
   app.get('/api/patents/:id', view, async (r) => found(await getPatent(db, id(r.params))));
   const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
-  /** 登记本公司查册：保存后立即生效，不写进 records/ */
+  /** 登记本公司查册：保存后立即生效，不写进知识库 */
   app.post('/api/patents/:id/customer-checks/:country', check, async (r) => {
     const { docId, country } = checkKey(r.params);
     const saved = await createCustomerCheck(db, docId, country, parse(CustomerCheckCreate, r.body));

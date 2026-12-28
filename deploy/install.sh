@@ -321,7 +321,7 @@ restore_data() {
   result=$(once -e RESTORE_CERTS=/restored-certs -v "$(saved DATA_DIR)/certs:/restored-certs" jobs node scripts/restore.ts "$(cat "$DIR/.restoring")") || { why; stop '没有恢复成功。排除以上问题后重新运行同一条命令'; }
   [ -z "$CERT" ] || copy_cert "$(saved DATA_DIR)/certs"
   rm "$DIR/.restoring"
-  ok '已恢复，知识文件、数据库和原件都已核对'
+  ok '已恢复，数据库和原件都已核对'
   echo "$result" | sed 's/^/　/'
   echo '　以后也备份到这里；原来的那套如果还在运行，会停止备份，请给它换一个备份位置'
 }
