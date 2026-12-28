@@ -9,10 +9,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 import { connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts } from '@mech-design/server';
-import { addTerms, applyChanges, buildLibrary, type Changes, contentAfter, type Library, readLibrary, replaceLibrary, samplesIn } from '@mech-design/wiki-compiler';
-import { type PatentRecord, ROLE_NAME } from '@mech-design/shared';
+import { replaceLibrary, samplesIn } from '@mech-design/wiki-compiler';
+import { ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
+import { demoLibrary } from './demo-library.ts';
 import { jobRunner } from './job-runner.ts';
 import { ensureModelSecret } from './model-secret.ts';
 import { openAtStart } from './open-at-start.ts';
@@ -20,9 +21,6 @@ import { openAtStart } from './open-at-start.ts';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
 const ENV = join(ROOT, 'deploy/.env');
-const DEMO_LIBRARY = join(ROOT, 'tests/fixtures/library');
-/** 两件只差“或”与“和”的虚构专利，用来演示比对 */
-const DEMO_CHOICE = join(ROOT, 'tests/fixtures/choice');
 const demo = process.argv.includes('--demo');
 const unknown = process.argv.slice(2).filter((a) => a !== '--demo');
 if (unknown.length) throw new Error(`不认识的参数 ${unknown.join(' ')}。用法：pnpm dev [--demo]`);
@@ -87,23 +85,6 @@ async function demoDatabase(url: string): Promise<string> {
   }
   return target.href;
 }
-
-/** 虚构品类另加一条候选用语，用来演示处理和发布 */
-function withDemoTerm(library: Library): Library {
-  const changes: Changes = new Map();
-  addTerms(library, changes, 'demo-hinge', [{ id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', synonyms: [], includes: [], key: true }]);
-  const patent = contentAfter<PatentRecord>(changes, library, 'patent', 'US90000001')!;
-  const independent_claims = patent.independent_claims.map((c) => ({ ...c, elements: c.elements.map((e) => ({ ...e, structure_terms: e.structure_terms.map((t) => (t === 'tapered_pin_end' && e.structure_terms.includes('pin_joins_leaves') ? 'conical_pin_tip' : t)) })) }));
-  changes.set('patent/US90000001', { kind: 'patent', id: 'US90000001', domainId: 'demo-hinge', content: { ...patent, independent_claims } });
-  return applyChanges(library, changes);
-}
-
-/** 样板数据加上虚构品类。每次启动都换成这一份，页面上的改动不保留 */
-const demoLibrary = (root: string): Library => withDemoTerm(buildLibrary(root, new Map([samplesIn(ROOT), DEMO_LIBRARY, DEMO_CHOICE].flatMap((from) => {
-  const { issues, records } = readLibrary(from);
-  if (issues.length) throw new Error(`${from} 里的文件不合格：${issues.map((i) => `${i.where}  ${i.message}`).join('；')}`);
-  return [...records];
-})).values()));
 
 try {
   await checkPort(port);

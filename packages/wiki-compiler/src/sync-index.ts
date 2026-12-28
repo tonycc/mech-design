@@ -22,11 +22,14 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
   const set = Object.fromEntries(
     columns.filter(([, c]) => !keys.includes(c)).map(([name, c]) => [name, sql`excluded.${sql.identifier(c.name)}`]),
   );
+  // 每次改动都整理全部内容，没有变的行不重写，免得反复更新全文索引
+  const rest = columns.filter(([, c]) => !keys.includes(c)).map(([, c]) => c);
+  const changed = sql`(${sql.join(rest, sql`, `)}) is distinct from (${sql.join(rest.map((c) => sql`excluded.${sql.identifier(c.name)}`), sql`, `)})`;
   for (let i = 0; i < rows.length; i += CHUNK) {
     await tx
       .insert(table)
       .values(rows.slice(i, i + CHUNK) as never)
-      .onConflictDoUpdate({ target: keys, set: set as never });
+      .onConflictDoUpdate({ target: keys, set: set as never, setWhere: changed });
   }
   const names = columns.filter(([, c]) => keys.includes(c)).map(([name, c]) => ({ name, c }));
   const kept = JSON.stringify(rows.map((r) => Object.fromEntries(names.map(({ name, c }) => [c.name, (r as Record<string, unknown>)[name]]))));
