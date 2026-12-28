@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connect, type Db, findBySymptom, findPatents, findStructures, hasPgroonga, migrateAll, schema, searchLibrary } from '@mech-design/server';
 import { readLibrary, replaceLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { Copy, DEMO, DOMAIN, FAMILY, noSamples, SAMPLES } from '../library.ts';
 
 // 每次测试新建一个临时数据库，用完删除，不碰 DATABASE_URL 指向的库里的内容
 const admin = connect();
@@ -121,8 +121,8 @@ describe('导入', () => {
     await change((e) => { e.feature = '销轴连接两片页板'; });
     expect(await hash()).not.toBe(before);
   });
-  it('仓库里的真实样板可以导入', async () => {
-    const { written, deleted } = await replaceLibrary(db, readLibrary(REPO));
+  it.skipIf(noSamples)('真实样板可以导入', async () => {
+    const { written, deleted } = await replaceLibrary(db, readLibrary(SAMPLES));
     expect(written.patents).toBe(await count('patent_documents'));
     expect(written.patents).toBeGreaterThanOrEqual(6);
     expect(deleted).toEqual({ patents: 5, rights: 43, claims: 11, coverage: 2, knowledge: 5, vocabularies: 1, pages: 3 });
@@ -296,8 +296,8 @@ describe('结构和故障现象', () => {
     expect(found.uncovered).toEqual([{ domain: 'demo-hinge', country: 'KR', slot: 'pin_joint' }]);
     await expect(findBySymptom(db, { symptom: 'x', countries: [], on: '2026-12-23' })).rejects.toThrow('没有登记');
   });
-  it('真实样板：两个现象都对应到失效模式', async () => {
-    await replaceLibrary(db, readLibrary(REPO));
+  it.skipIf(noSamples)('真实样板：两个现象都对应到失效模式', async () => {
+    await replaceLibrary(db, readLibrary(SAMPLES));
     for (const s of ['batch_hand_feel_dispersion', 'binding_after_lid_retightening']) {
       const found = await findBySymptom(db, { symptom: s, countries: [], on: '2026-12-23' });
       expect([found.failureModes, found.structures].map((x) => x.map((k) => k.recordId))).toEqual([['DK-SPIN-006'], ['ST-SPIN-004']]);
@@ -330,17 +330,20 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
   const find = (text: string, countries: string[] = ['US']) => searchLibrary(db, { text, countries, on: '2026-12-23' });
   const hitsOf = async (text: string, docId: string) => (await find(text)).families.flatMap((f) => f.patents).find((p) => p.patent.docId === docId)?.hits;
 
-  it.each([
+  it.each(['US 9,000,001 hinge', 'KR 90-0000002 핀', 'US9000001B2, KR900000002B1', '专利号US9,000,001', '9000001 900000002'])('专利号写成 %s 也能找到', async (text) => {
+    expect((await find(text)).families.map((f) => f.familyId)).toEqual(['FAM-DEMO']);
+  });
+  it.skipIf(noSamples).each([
     'US 10,278,377 bearing', 'KR 10-2017-0026074 베어링', 'ZL201710261438.9', '特開2017-205065', '特願2016-99944', '特許第6688678号',
     'US10278377B2, CN107410235B', '专利号US10,278,377', '10278377 107410235',
-  ])('专利号写成 %s 也能找到', async (text) => {
-    await replaceLibrary(db, readLibrary(REPO));
+  ])('真实样板：专利号写成 %s 也能找到', async (text) => {
+    await replaceLibrary(db, readLibrary(SAMPLES));
     expect((await find(text)).families.map((f) => f.familyId)).toEqual(['PAT-SPIN-001']);
   });
-  it.each([['第1轴承', 'CN201710261438.9'], ['第1 軸受', 'JP2016099944'], ['베어링', 'KR1020170026074'], ['positioning structure', 'US15450987'], ['US 10,278,377', 'US15450987']])(
-    '搜 %s，找到同一家族的全部六件',
+  it.skipIf(noSamples).each([['第1轴承', 'CN201710261438.9'], ['第1 軸受', 'JP2016099944'], ['베어링', 'KR1020170026074'], ['positioning structure', 'US15450987'], ['US 10,278,377', 'US15450987']])(
+    '真实样板：搜 %s，找到同一家族的全部六件',
     async (text, docId) => {
-      await replaceLibrary(db, readLibrary(REPO));
+      await replaceLibrary(db, readLibrary(SAMPLES));
       const { families } = await find(text);
       const family = families.find((f) => f.familyId === 'PAT-SPIN-001')!;
       expect(family.patents).toHaveLength(6);
@@ -418,8 +421,16 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
     expect(sagging.knowledge.map((k) => k.recordId)).toEqual(['DK-DEMO-002']);
     expect(sagging.families[0]!.patents[0]!.hits).toEqual([{ word: '页板下垂', in: 'symptom', direct: true }]);
   });
-  it('真实样板：须判断的结构也能搜到；表格里的简称能搜到专利', async () => {
-    await replaceLibrary(db, readLibrary(REPO));
+  it('须判断的结构也能搜到；表格里的简称能搜到专利', async () => {
+    const unclear = (c: Copy) => c.edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { d.knowledge[2].structure_terms.tapered_pin_end = 'unclear'; });
+    await withCopy(unclear, async (root) => {
+      await replaceLibrary(db, readLibrary(root));
+      expect((await find('锥形销端')).structures.map((k) => k.recordId)).toEqual(['ST-DEMO-001', 'ST-DEMO-003']);
+      expect((await find('锥度端部')).families.map((f) => f.familyId)).toEqual(['FAM-DEMO']);
+    });
+  });
+  it.skipIf(noSamples)('真实样板：须判断的结构也能搜到；表格里的简称能搜到专利', async () => {
+    await replaceLibrary(db, readLibrary(SAMPLES));
     expect((await find('卡簧')).structures.map((k) => k.recordId)).toEqual(['ST-SPIN-001', 'ST-SPIN-002', 'ST-SPIN-003', 'ST-SPIN-005', 'ST-SPIN-006']);
     for (const word of ['轴端定位件', '从轴端卡合', '位于轴承外侧', '手柄在凸起部侧', '轴承设于凸起部']) {
       expect((await find(word)).families.map((f) => f.familyId), word).toContain('PAT-SPIN-001');
@@ -447,11 +458,11 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
       expect((await find('pin')).families[0]!.patents).toHaveLength(4);
     });
   });
-  it('走索引和直接扫描，结果相同', async () => {
-    await replaceLibrary(db, readLibrary(REPO));
+  it.each([['虚构品类', DEMO, '핀'], ...(noSamples ? [] : [['真实样板', SAMPLES, '第1軸受']])] as [string, string, string][])('%s：走索引和直接扫描，结果相同', async (_, source, found) => {
+    await replaceLibrary(db, readLibrary(source));
     // 标题末尾接权利人开头：不同字段不能连成一个词
     const across = ['机构shimano', '机构 shimano'];
-    const words = [...across, 'pin', 'bear', 'positioning structure', '第1軸受', '軸', '轴承', '베어링', '링', '(26)', 'm3', '1轴', 'shaft-', 'fig. 1'];
+    const words = [...across, 'pin', 'bear', 'positioning structure', '第1軸受', '軸', '轴承', '베어링', '링', '(26)', 'm3', '1轴', 'shaft-', 'fig. 1', found];
     const run = (index: boolean) =>
       db.transaction(async (tx) => {
         await tx.execute(sql.raw(index ? 'set local enable_seqscan = off' : 'set local enable_indexscan = off; set local enable_bitmapscan = off'));
@@ -466,7 +477,7 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
       });
     const indexed = await run(true);
     expect(indexed).toEqual(await run(false));
-    expect(indexed['patent_claims 第1軸受']).not.toEqual([]);
+    expect(indexed[`patent_claims ${found}`]).not.toEqual([]);
     for (const w of across) expect(indexed[`patent_documents ${w}`]).toEqual([]);
   });
 });

@@ -12,8 +12,8 @@ import { type Library, readLibrary } from './library.ts';
 import { type Changes, recordKey, sameRecord, type StoredRecord } from './records.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 
-/** 本地的真实专利样板放在 private/samples，不进 Git；没有时用仓库里的 */
-export const samplesIn = (root: string): string => (existsSync(join(root, 'private/samples')) ? join(root, 'private/samples') : root);
+/** 真实专利样板只放在本机的 private/samples，不进 Git；没有这个目录时按没有样板处理 */
+export const samplesIn = (root: string): string => join(root, 'private/samples');
 
 const yaml = (content: object) => stringify(content, { lineWidth: 0 });
 /** 全部记录写成文件是什么样子：路径 → 内容。读回来与知识库相同 */

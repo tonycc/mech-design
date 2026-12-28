@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { differences, parseClaimTree, readLibrary, readPatentPage } from '@mech-design/wiki-compiler';
-import { DEMO, REPO } from '../library.ts';
+import { DEMO, noSamples, REPO, SAMPLES } from '../library.ts';
 
 const tree = (...texts: string[]) => parseClaimTree(texts.map((text, i) => ({ claim_no: i + 1, text })));
 const brief = (...texts: string[]) => tree(...texts).claims.map((c) => `${c.kind} ${c.refers_to}`.trim());
@@ -133,7 +133,7 @@ describe('引用关系', () => {
     expect(parseClaimTree([{ claim_no: 1, text: ' ' }]).problems).toEqual(['权利要求 1 没有原文']);
   });
 
-  it.each([['虚构知识库', DEMO], ['仓库里的真实专利', REPO]])('%s重新解析，结果不变', (_, root) => {
+  it.each([['虚构知识库', DEMO], ...(noSamples ? [] : [['真实样板', SAMPLES]])])('%s重新解析，结果不变', (_, root) => {
     const texts = readLibrary(root).families.flatMap((f) => f.patents).map((p) => p.text);
     expect(texts.length).toBeGreaterThan(0);
     for (const t of texts) expect(parseClaimTree(t.claims), t.doc_id).toEqual({ claims: t.claims, problems: [] });
