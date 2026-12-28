@@ -1,4 +1,4 @@
-// 每天备份：数据库、知识文件、原件、证书和设置（含主密钥）。内容相同的文件只存一份，清单里写明每个文件的校验值
+// 每天备份：数据库（含全部知识和修改历史）、原件、证书和设置（含主密钥）。内容相同的文件只存一份，清单里写明每个文件的校验值
 //   files/ab/ab12…            各次备份共用的文件，以校验值为名
 //   20261228-020005/          一次备份：manifest.json、database.dump、settings.env
 import { spawn } from 'node:child_process';
@@ -215,7 +215,7 @@ async function copyAll({ db, root, place }: Place, alive: () => void, waitMs: nu
       if (wanted(path)) files.push(await store(dir, join(base, file), path));
     }
   };
-  // 数据库和知识文件须是同一时刻的，占着抓取锁一起取。没有做完的改动也照样备份，恢复后启动时会还原
+  // 升级以前用新版程序备份时，记录还在文件里，须与数据库是同一时刻的，占着抓取锁一起取
   const taken = await untilFree(waitMs, () => holdLock(db, 'fetch', async (held) => {
     const migrations = await appliedMigrations(db);
     const database = await dump(place.databaseUrl, join(part, DUMP));

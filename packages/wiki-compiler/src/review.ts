@@ -1,25 +1,24 @@
-// 人工处理：标为已核对、退回重拆、确认权利要求类型、修改单条结论。改动写入 records/ 并发布，处理人和日期另记一行
+// 人工处理：标为已核对、退回重拆、确认权利要求类型、修改单条结论。改动立即生效，处理人和日期另记一行
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval, type Seen, metricName } from '@mech-design/shared';
-import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
+import { mustPass } from './build-library.ts';
+import { commitRecords, loadGood, type Tx, withRecords } from './commit-records.ts';
 import { otherNumbers } from './compare-versions.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
-import { editKnowledge, mismatchedValues } from './correct-knowledge.ts';
-import { type Changes, countClaims, readGood, rewrite } from './family-records.ts';
-import { appendKnowledge, nextRecordId, replaceKnowledge } from './ingest/manual-knowledge.ts';
+import { mismatchedValues, setKnowledge } from './correct-knowledge.ts';
+import { countClaims } from './family-records.ts';
+import { nextRecordId } from './ingest/manual-knowledge.ts';
 import type { Library, PatentFile } from './library.ts';
 import { sourceText } from './source-basis.ts';
 import { isWaiting } from './split-family.ts';
+import { change as setRecord, type Changes, remove } from './records.ts';
 import { dropUnusedTerms } from './resolve-term.ts';
-import { importLibrary } from './sync-index.ts';
 
 export interface ReviewOptions { db: Db; root: string; /** 有后台程序在运行任务；没有时不能重新拆解和抓取 */ runsJobs: boolean }
 interface Plan {
   changes: Changes;
-  /** 检查通过后、写文件以前单独保存的 */
+  /** 检查通过后、写入以前单独保存的 */
   prepare?: () => Promise<unknown>;
   /** 与改动记录同成同败：排上任务，记下处理人 */
   settle: (tx: Tx) => Promise<unknown>;
@@ -27,21 +26,17 @@ interface Plan {
 
 const KIND_NAME = { independent: '独立', dependent: '从属', cross_reference: '引用其他主题', deleted: '已删除', to_confirm: '撤销确认' };
 
-/** 占着锁改记录：全部合格才写入，写入后立即发布。plan 返回 null 表示没有这一条，返回 'changed' 表示页面上看到的不是现在的内容 */
-async function change({ db, root }: ReviewOptions, plan: (library: Library) => Promise<Plan | null | 'changed'>): Promise<Record<string, never> | null> {
-  return withRecords({ db, root }, async (alive) => {
-    const library = readGood(root);
+/** 占着锁改记录：全部合格才写入，立即生效。plan 返回 null 表示没有这一条，返回 'changed' 表示页面上看到的不是现在的内容 */
+async function change({ db, root }: ReviewOptions, { by }: Handler, plan: (library: Library) => Promise<Plan | null | 'changed'>): Promise<Record<string, never> | null> {
+  return withRecords(db, async (alive) => {
+    const library = await loadGood({ db, root });
     const planned = await plan(library);
     if (planned === null) return null;
-    if (planned === 'changed') {
-      // 记录可能改过却没有发布，这样刷新后看到的就是现在的内容
-      await importLibrary(db, library);
-      throw new UserError('内容已经变了，请刷新页面，看过现在的内容再处理');
-    }
+    if (planned === 'changed') throw new UserError('内容已经变了，请刷新页面，看过现在的内容再处理');
     const { changes, prepare, settle } = planned;
-    mustPass(root, changes);
+    mustPass(library, changes);
     await prepare?.();
-    await commitRecords({ db, root, alive }, changes, { settle, words: { action: '处理', untouched: '记录没有改动' } });
+    await commitRecords({ db, root, alive }, library, changes, { settle: async (tx) => { await settle(tx); return {}; }, by, words: { action: '处理', untouched: '记录没有改动' } });
     return {};
   });
 }
@@ -50,9 +45,10 @@ function findPatent(library: Library, docId: string): PatentFile | undefined {
   return library.families.flatMap((f) => f.patents).find((p) => p.record.doc_id === docId);
 }
 const titleOf = (library: Library, { record }: PatentFile) => `${record.effective_publication} ${library.families.find((f) => f.record.family_id === record.family_id)!.record.title}`;
-const fileChange = (root: string, { where, record }: PatentFile, next: PatentRecord): Changes => {
-  const content = rewrite(join(root, where), record, next);
-  return content === readFileSync(join(root, where), 'utf8') ? new Map() : new Map([[where, content]]);
+const patentChange = (library: Library, { record }: PatentFile, next: PatentRecord): Changes => {
+  const changes: Changes = new Map();
+  setRecord(changes, library, { kind: 'patent', id: record.doc_id, domainId: library.families.find((f) => f.record.family_id === record.family_id)!.packageId, content: next });
+  return changes;
 };
 
 /** 去掉核对，等着重新拆解；上一次的要件留着对照 */
@@ -72,7 +68,7 @@ async function requestSplit(tx: Tx, { doc_id, family_id, effective_publication }
 
 /** 与原文核对过。已退回而上一次的要件仍完整的，等于撤回退回 */
 export const markReviewed = (options: ReviewOptions, docId: string, version: string, handler: Handler) =>
-  change(options, async (library) => {
+  change(options, handler, async (library) => {
     const patent = findPatent(library, docId);
     if (!patent) return null;
     const { record } = patent;
@@ -83,7 +79,7 @@ export const markReviewed = (options: ReviewOptions, docId: string, version: str
     const { elements_outdated: _old, split_problem: _problem, ...rest } = record;
     const next: PatentRecord = { ...rest, parse_state: 'elements_done', reviewed_by: handler.by, reviewed_on: handler.on };
     return {
-      changes: fileChange(options.root, patent, { ...next, reviewed_hash: patentHash({ record: next, text: patent.text }) }),
+      changes: patentChange(library, patent, { ...next, reviewed_hash: patentHash({ record: next, text: patent.text }) }),
       settle: (tx) => logHandled(tx, 'reviewed', { target: docId, title: titleOf(library, patent) }, handler),
     };
   });
@@ -91,7 +87,7 @@ export const markReviewed = (options: ReviewOptions, docId: string, version: str
 /** 退回重拆，或把没有拆成的再拆一次。只拆这一件 */
 export async function splitAgain(options: ReviewOptions, docId: string, version: string, handler: Handler): Promise<Record<string, never> | null> {
   needsRunner(options);
-  return change(options, async (library) => {
+  return change(options, handler, async (library) => {
     const patent = findPatent(library, docId);
     if (!patent) return null;
     if (patentHash(patent) !== version) return 'changed';
@@ -101,7 +97,7 @@ export async function splitAgain(options: ReviewOptions, docId: string, version:
     if (!next.independent_claim_numbers.length) throw new UserError('没有确定的独立权利要求，请先在“待处理”中确认类型');
     const action = patent.record.parse_state === 'elements_done' ? 'returned' : 'resplit';
     return {
-      changes: fileChange(options.root, patent, next),
+      changes: patentChange(library, patent, next),
       settle: async (tx) => {
         await requestSplit(tx, next);
         return logHandled(tx, action, { target: docId, title: titleOf(library, patent) }, handler);
@@ -112,7 +108,7 @@ export async function splitAgain(options: ReviewOptions, docId: string, version:
 
 /** 确认程序判断不了的权利要求类型，或改掉、撤销以前的确认；程序自己判断出的不能改。独立权利要求有增减的重新拆解 */
 export const confirmKinds = (options: ReviewOptions, docId: string, { version, kinds }: ConfirmKinds, handler: Handler) =>
-  change(options, async (library) => {
+  change(options, handler, async (library) => {
     const patent = findPatent(library, docId);
     if (!patent) return null;
     if (patentHash(patent) !== version) return 'changed';
@@ -141,8 +137,8 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
     const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, ...unreviewed } = rest;
     const claims = record.independent_claims.filter((c) => independent.includes(c.claim_no));
     const next: PatentRecord = { ...(outdated ? outdate({ ...rest, independent_claims: claims }) : unreviewed), ...counts, ...decided };
-    const changes = fileChange(options.root, patent, next);
-    dropUnusedTerms(options.root, library, changes, record, claims, await documentTermIds(options.db));
+    const changes = patentChange(library, patent, next);
+    dropUnusedTerms(library, changes, record, claims, await documentTermIds(options.db));
     return {
       changes,
       settle: async (tx) => {
@@ -154,14 +150,14 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
 
 /** 设计知识与来源核对过。会参与判定的须由研发负责人审定，这里不接受 */
 export const markKnowledgeReviewed = (options: ReviewOptions, recordId: string, version: string, handler: Handler) =>
-  change(options, async (library) => {
+  change(options, handler, async (library) => {
     const found = library.knowledge.find((k) => k.record.record_id === recordId);
     if (!found) return null;
     if (knowledgeHash(library, found.record) !== version) return 'changed';
     if (requiresApproval(found.record.kind)) throw new UserError('这一类设计知识须由研发负责人审定，不能标为已核对');
     if (await isKnowledgeDisabled(options.db, recordId)) throw new UserError('这一条已停用，请先恢复再标为已核对');
     return {
-      changes: new Map([[found.where, editKnowledge(readFileSync(join(options.root, found.where), 'utf8'), recordId, { reviewed_by: handler.by, reviewed_on: handler.on, reviewed_hash: version }, '请直接修改记录文件')]]),
+      changes: setKnowledge(library, found.packageId, { ...found.record, reviewed_by: handler.by, reviewed_on: handler.on, reviewed_hash: version }),
       settle: (tx) => logHandled(tx, 'reviewed', { target: recordId, title: found.record.statement }, handler),
     };
   });
@@ -214,7 +210,7 @@ function withVersions({ record: { source_quotes: quotes = [], source_basis: basi
 
 /** 改好没有通过检查的单条结论，合格的写入并发布。改过不等于核对过，仍标为未经人工核对 */
 export const editConclusion = (options: ReviewOptions, id: number, edit: ConclusionEdit, handler: Handler) =>
-  change(options, async (library) => {
+  change(options, handler, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
     if (item.version !== edit.version) return 'changed';
@@ -249,8 +245,6 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     const record = replaces && base ? withAdded(parsed.data, written!.record, base.added) : parsed.data;
     const seen = base ?? item.draft.seen;
     if (replaces && seen && !isAsSeen(library, written!.record, seen, record)) {
-      // 记录可能改过却没有发布，这样看到的才是现在的内容
-      await importLibrary(options.db, library);
       throw new UserError(`${replaces} 在这之后改过，请先查看现在的内容${base ? '' : '。仍要改的，请报告错误后更正，这一条选“保持原样”'}`);
     }
     const { record_id: recordId, value, unit } = record;
@@ -264,7 +258,7 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     }
     if (wrong.length) throw new UserError(`结论里写的是 ${wrong.join('、')}，与数值 ${value}${unit === '1' ? '' : ` ${unit}`} 不一致，请改成一致`);
     return {
-      changes: written ? replaceKnowledge(options.root, written.where, recordId, record) : appendKnowledge(options.root, domain, record),
+      changes: setKnowledge(library, written?.packageId ?? domain, record),
       prepare: () => reserveRecordId(options.db, id, recordId),
       settle: (tx) => closeConclusion(tx, id, { action: 'edited', target: recordId, title: record.statement }, handler),
     };
@@ -272,7 +266,7 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
 
 /** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除，之后有人动过的除外 */
 export const dropConclusion = (options: ReviewOptions, id: number, version: string, handler: Handler) =>
-  change(options, async (library) => {
+  change(options, handler, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
     if (item.version !== version) return 'changed';
@@ -283,8 +277,10 @@ export const dropConclusion = (options: ReviewOptions, id: number, version: stri
       const { record_id: target, statement: title } = written.record;
       return { changes: new Map(), settle: (tx) => closeConclusion(tx, id, { action: 'edited', target, title }, handler) };
     }
+    const changes: Changes = new Map();
+    if (written) remove(changes, library, 'knowledge', written.record.record_id);
     return {
-      changes: written ? replaceKnowledge(options.root, written.where, written.record.record_id, null) : new Map(),
+      changes,
       settle: (tx) => closeConclusion(tx, id, { action: 'dropped', target: null }, handler),
     };
   });

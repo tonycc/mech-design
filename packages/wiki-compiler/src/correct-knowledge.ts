@@ -1,18 +1,12 @@
-// 按报告的错误更正一条设计知识：只改结论和适用条件。先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入 records/
+// 按报告的错误更正一条设计知识：只改结论和适用条件。先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入记录
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-import { closeReport, type Db, getOpenReport, type Handler, pendingKnowledge, saveCorrection, schema, UserError } from '@mech-design/server';
+import { closeReport, type Db, getOpenReport, type Handler, pendingKnowledge, saveCorrection, UserError } from '@mech-design/server';
 import { type ChangeOf, type ChangePayload, type KnowledgeCorrection, HARDNESS_SCALES, type KnowledgeRecord, UNITS } from '@mech-design/shared';
-import { eq } from 'drizzle-orm';
-import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
-import { withRecords } from './commit-records.ts';
-import { type Changes, readGood } from './family-records.ts';
+import { loadGood, type Place, withRecords } from './commit-records.ts';
 import { knowledgeHash } from './content-hash.ts';
 import type { Library } from './library.ts';
 import { mustApply } from './publish-changes.ts';
-import { importLibrary } from './sync-index.ts';
+import { change as setRecord, type Changes } from './records.ts';
 
 /** 单位的其他写法，按 NFKC 归一以后的样子 */
 export const UNIT_ALIASES: Record<string, string> = { HRc: 'HRC', 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY' };
@@ -79,59 +73,11 @@ export function conflictingValue({ statement, value, unit }: Pick<KnowledgeRecor
   return quantities(corrected).find((q) => !allowed.some((a) => a.value === q.value && a.unit === q.unit))?.text;
 }
 
-/** 没有核对过的不写这两行：改成 null 表示去掉，原来没有的写在核对人后面 */
-const REVIEW_LINES = ['reviewed_on', 'reviewed_hash'] as const;
-type Edits = Partial<Record<'statement' | 'conditions' | 'severity' | 'reviewed_by', string | null>> & Partial<Record<(typeof REVIEW_LINES)[number], string | null>>;
-/** 只替换这一条里改动的几个值，其余文字、排版和注释都不动 */
-export function editKnowledge(source: string, recordId: string, changes: Edits, advice = '请直接修改记录，再选“已转去修改记录”'): string {
-  const list = parseDocument(source).get('knowledge');
-  const index = isSeq(list) ? list.items.findIndex((k) => isMap(k) && k.get('record_id') === recordId) : -1;
-  const record = isSeq(list) ? list.items[index] : undefined;
-  const rangeOf = (key: string) => {
-    const node = isMap(record) ? record.get(key, true) : undefined;
-    return isScalar(node) && node.range ? node.range : undefined;
-  };
-  const { reviewed_on: _on, reviewed_hash: _hash, ...values } = changes;
-  const spots: { from: number; to: number; text: string }[] = [];
-  // 没有写值的，前后要留空格
-  const replace = ([from, to]: readonly number[], value: string | null) => spots.push({ from: from!, to: to!, text: (source[from! - 1] === ':' ? ' ' : '') + JSON.stringify(value) + (source[to!] === '#' ? ' ' : '') + (source.slice(from, to).endsWith('\n') ? '\n' : '') });
-  for (const [key, value] of Object.entries(values)) {
-    const range = rangeOf(key);
-    if (range) replace(range, value);
-  }
-  const by = rangeOf('reviewed_by');
-  const flow = isMap(record) && record.flow;
-  const lineEnd = (at: number) => (source.indexOf('\n', at) < 0 ? source.length : source.indexOf('\n', at));
-  const added: string[] = [];
-  for (const key of REVIEW_LINES) {
-    const [value, old] = [changes[key], rangeOf(key)];
-    if (value && old) replace(old, value);
-    else if (value) added.push(`${key}: ${JSON.stringify(value)}`);
-    // 连同前面的逗号或换行一起去掉
-    else if (value === null && old) spots.push({ from: source.lastIndexOf(flow ? ',' : '\n', old[0]), to: flow ? old[1] : lineEnd(old[1]), text: '' });
-  }
-  if (added.length && by) {
-    const at = flow ? by[1] : lineEnd(by[1]);
-    const start = source.lastIndexOf('\n', by[0]) + 1;
-    // 与核对人对齐；核对人写在“- ”后面的，列数相同
-    const indent = ' '.repeat(source.slice(start, by[0]).search(/reviewed_by|"reviewed_by"|'reviewed_by'/));
-    spots.push({ from: at, to: at, text: added.map((line) => `${flow ? ', ' : `\n${indent}`}${line}`).join('') });
-  }
-  const expected = parse(source);
-  if (index >= 0) {
-    Object.assign(expected.knowledge[index], changes);
-    for (const key of REVIEW_LINES) if (changes[key] === null) delete expected.knowledge[index][key];
-  }
-  const edited = spots.sort((a, b) => b.from - a.from).reduce((out, { from, to, text }) => out.slice(0, from) + text + out.slice(to), source);
-  // 用了锚点等特殊写法时，可能没改成，或连带改了别的记录
-  let result: unknown;
-  try {
-    result = parse(edited);
-  } catch {
-    result = undefined;
-  }
-  if (index < 0 || !isDeepStrictEqual(result, expected)) throw new UserError(`${recordId} 在记录文件里的写法不能自动更正，${advice}`);
-  return edited;
+/** 换掉一条设计知识，没有的加上 */
+export function setKnowledge(library: Library, domainId: string, content: KnowledgeRecord): Changes {
+  const changes: Changes = new Map();
+  setRecord(changes, library, { kind: 'knowledge', id: content.record_id, domainId, content });
+  return changes;
 }
 
 type Texts = Pick<ChangePayload['correction'], 'statement' | 'conditions'>;
@@ -141,35 +87,28 @@ export const corrected = (record: KnowledgeRecord, { statement, conditions }: Te
   return { ...rest, ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }), reviewed_by: null };
 };
 
-export function applyCorrection(root: string, library: Library, { target, payload: { statement, conditions }, baseHash }: Omit<ChangeOf<'correction'>, 'id'>): Changes {
+export function applyCorrection(library: Library, { target, payload: { statement, conditions }, baseHash }: Omit<ChangeOf<'correction'>, 'id'>): Changes {
   const entry = library.knowledge.find((k) => k.record.record_id === target);
   if (!entry) throw new UserError(`${target} 已经移除`);
   if (knowledgeHash(library, entry.record) !== baseHash) throw new UserError('更正以后，记录里的内容又变了');
-  return new Map([[entry.where, editKnowledge(readFileSync(join(root, entry.where), 'utf8'), target, {
-    ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }), reviewed_by: null, reviewed_on: null, reviewed_hash: null,
-  })]]);
+  return setKnowledge(library, entry.packageId, corrected(entry.record, { ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }) }));
 }
 
-/** 记录里的一条设计知识，内容须与门户上的相同；没有时返回 null。文件改过而没有发布的，先发布，请人看过再来 */
-export async function publishedEntry(db: Db, root: string, recordId: string, action: string) {
-  const library = readGood(root);
-  const record = library.knowledge.find((k) => k.record.record_id === recordId)?.record;
-  const [published] = await db.select({ contentHash: schema.designKnowledge.contentHash }).from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, recordId));
-  if (!record || !published) return null;
-  const hash = knowledgeHash(library, record);
-  if (hash === published.contentHash) return { library, record, hash };
-  await importLibrary(db, library);
-  throw new UserError(`记录文件里的这条知识已经改过，刚刚才发布。请刷新页面，核对后再${action}`);
+/** 知识库里的一条设计知识，没有时返回 null */
+export async function publishedEntry(place: Place, recordId: string) {
+  const library = await loadGood(place);
+  const found = library.knowledge.find((k) => k.record.record_id === recordId)?.record;
+  return found ? { library, record: found, hash: knowledgeHash(library, found) } : null;
 }
 
 /** 更正并处理这条报错，存为待发布的改动；没有这条报错时返回 null。同一条已有待发布的更正时，以这次为准；voided 表示以前的审定已作废 */
 export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<{ voided: boolean } | null> =>
-  withRecords({ db, root }, async () => {
+  withRecords(db, async () => {
     const report = await getOpenReport(db, reportId);
     if (!report) return null;
     if (report.targetType !== 'knowledge') throw new UserError('这里只能更正设计知识，其他内容请直接修改记录');
     const { targetId } = report;
-    const found = await publishedEntry(db, root, targetId, '更正');
+    const found = await publishedEntry({ db, root }, targetId);
     if (!found) throw new UserError(`${targetId} 已经移除，不能更正`);
     const { library, record, hash } = found;
     const { correction } = await pendingKnowledge(db, targetId);

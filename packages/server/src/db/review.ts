@@ -6,7 +6,7 @@ import { type Db, UserError } from './client.ts';
 import { dataSources, documentConclusions, extractedConclusions, ingestJobs, labelFailures, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { enqueueManualJob, requestJob } from './jobs.ts';
 import type { Handler } from './overrides.ts';
-import { domainVocabularies, patentClaims, patentDocuments } from './schema.ts';
+import { domainVocabularies, patentClaims, patentDocuments, libraryHistory } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 const HANDLED_LIMIT = 200;
@@ -126,13 +126,14 @@ export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promis
   if (row.action) throw new UserError('这一条已经处理过，请刷新页面');
   return { title: row.title, draft: row.draft, recordId: row.target, version: conclusionVersion(row.reason!, row.draft) };
 }
-/** 写文件以前先存下预定的编号：中途退出时，下次才认得出文件里的那一条 */
+/** 写入以前先存下预定的编号，别的记录不再占用 */
 export const reserveRecordId = (db: Pick<Db, 'update'>, id: number, recordId: string) => db.update(reviewItems).set({ target: recordId }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
-/** 别的记录不能占用的编号：预定了还没有用上的，以及从文档或专利得出、可能已经被人删掉的，占用了就认不出是删掉的 */
-export const reservedRecordIds = async (db: Pick<Db, 'select'>) => [
+/** 别的记录不能占用的编号：预定了还没有用上的，以及从文档或专利得出、可能已经被人删掉的，占用了就认不出是删掉的；以前用过的也不再用，免得修改历史混在一起 */
+export const reservedRecordIds = async (db: Pick<Db, 'select' | 'selectDistinct'>) => [
   ...(await db.select({ id: reviewItems.target }).from(reviewItems).where(and(or(isNull(reviewItems.action), eq(reviewItems.action, 'edited')), isNotNull(reviewItems.target)))),
   ...(await db.select({ id: documentConclusions.recordId }).from(documentConclusions).where(isNotNull(documentConclusions.recordId))),
   ...(await db.select({ id: extractedConclusions.recordId }).from(extractedConclusions).where(isNotNull(extractedConclusions.recordId))),
+  ...(await db.selectDistinct({ id: libraryHistory.recordId }).from(libraryHistory).where(eq(libraryHistory.kind, 'knowledge'))),
 ].map((r) => r.id!);
 /** 同时处理的，只有先到的一个算数 */
 export async function closeConclusion(tx: Pick<Tx, 'update'>, id: number, change: { action: 'edited'; target: string; title: string } | { action: 'dropped'; target: null }, { by, on }: Handler): Promise<number> {

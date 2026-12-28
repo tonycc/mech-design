@@ -21,7 +21,6 @@ import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
-import { listStalePages } from '../db/wiki.ts';
 import { listRegister } from '../db/register.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
 import { labelDomain, listReview, placeFamily, refetchPatent } from '../db/review.ts';
@@ -60,11 +59,11 @@ export interface Reviewer {
 
 /** 管理品类和部位，立即生效，由启动方传入。slot 为空时指品类本身；没有这个品类或部位时返回 null */
 export interface DomainManager {
-  create: (input: DomainCreate) => Promise<object>;
+  create: (input: DomainCreate, handler: Handler) => Promise<object>;
   /** unchecked 是以前入库、还没有按新部位标注的家族数 */
-  addSlot: (domain: string, input: SlotCreate) => Promise<{ unchecked: number } | null>;
-  rename: (domain: string, slot: string | null, name: string) => Promise<object | null>;
-  remove: (domain: string, slot: string | null) => Promise<object | null>;
+  addSlot: (domain: string, input: SlotCreate, handler: Handler) => Promise<{ unchecked: number } | null>;
+  rename: (domain: string, slot: string | null, name: string, handler: Handler) => Promise<object | null>;
+  remove: (domain: string, slot: string | null, handler: Handler) => Promise<object | null>;
 }
 
 /** 审定，以及发布或撤回攒着的改动，由启动方传入 */
@@ -75,11 +74,9 @@ export interface Publisher {
   registerCoverage: (input: CoverageInput, handler: Handler) => Promise<object>;
   /** 没有这件专利时返回 null */
   registerCheck: (docId: string, input: RegisterCheckInput, handler: Handler) => Promise<object | null>;
-  /** 重新生成已过期的页面 */
-  rebuild: () => Promise<{ pages: number }>;
 }
 
-/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要读写 records/，由启动方传入；modelSecret 用来加密大模型的密钥 */
+/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
 export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
@@ -88,9 +85,9 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   /** 处理候选用语，存为待发布的改动 */
   resolveTerm?: (termId: string, decision: TermDecision, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
-  uploadFile?: (input: UploadCreate) => Promise<{ upload: UploadedFile; jobId: number | null }>;
+  uploadFile?: (input: UploadCreate, handler: Handler) => Promise<{ upload: UploadedFile; jobId: number | null }>;
   importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
-  createManualKnowledge?: (input: ManualKnowledgeCreate) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
+  createManualKnowledge?: (input: ManualKnowledgeCreate, handler: Handler) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
   /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
   correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<{ voided: boolean } | null>;
   domainManager?: DomainManager;
@@ -203,8 +200,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       return reply.send(response.body ? Readable.fromWeb(response.body as ReadableStream) : null);
     },
   });
-  // 页面过期只告诉能重新生成的人
-  app.get('/api/catalog', view, async (r) => ({ ...(await getCatalog(db)), collection, stale: can(r.session!.user.role, 'manage') ? (await listStalePages(db)).map((p) => p.slug) : [] }));
+  app.get('/api/catalog', view, async () => ({ ...(await getCatalog(db)), collection }));
   const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
   // 已停用的只给能恢复它的人看
   app.get('/api/knowledge', view, (r) => listKnowledge(db, { withDisabled: can(r.session!.user.role, 'approve') }));
@@ -317,12 +313,12 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     if (domainManager) {
       const slotId = (params: unknown) => (params as { slot: string }).slot;
       app.get('/api/domains', manage, () => listDomains(db));
-      app.post('/api/domains', manage, (r) => domainManager.create(parse(DomainCreate, r.body)));
-      app.put('/api/domains/:id', manage, async (r) => found(await domainManager.rename(id(r.params), null, parse(Rename, r.body).name)));
-      app.delete('/api/domains/:id', manage, async (r) => found(await domainManager.remove(id(r.params), null)));
-      app.post('/api/domains/:id/slots', manage, async (r) => found(await domainManager.addSlot(id(r.params), parse(SlotCreate, r.body))));
-      app.put('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.rename(id(r.params), slotId(r.params), parse(Rename, r.body).name)));
-      app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params))));
+      app.post('/api/domains', manage, (r) => domainManager.create(parse(DomainCreate, r.body), handler(r)));
+      app.put('/api/domains/:id', manage, async (r) => found(await domainManager.rename(id(r.params), null, parse(Rename, r.body).name, handler(r))));
+      app.delete('/api/domains/:id', manage, async (r) => found(await domainManager.remove(id(r.params), null, handler(r))));
+      app.post('/api/domains/:id/slots', manage, async (r) => found(await domainManager.addSlot(id(r.params), parse(SlotCreate, r.body), handler(r))));
+      app.put('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.rename(id(r.params), slotId(r.params), parse(Rename, r.body).name, handler(r))));
+      app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params), handler(r))));
     }
     if (reviewer) {
       app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
@@ -338,7 +334,6 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.put('/api/knowledge/:id/approval', approve, async (r) => found(await publisher.approve(id(r.params), parse(KnowledgeApproval, r.body), handler(r))));
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
-      app.post('/api/wiki/rebuild', manage, () => publisher.rebuild());
       app.get('/api/coverage', manage, () => listCoverage(db, today()));
       app.post('/api/coverage', manage, (r) => publisher.registerCoverage(parse(CoverageInput, r.body), handler(r)));
       app.get('/api/register', manage, () => listRegister(db));
@@ -352,13 +347,13 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     });
     app.get('/api/manual-sources', manage, () => listManualSources(db));
     if (uploadFile) {
-      app.post('/api/uploads', { ...manage, bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body)));
+      app.post('/api/uploads', { ...manage, bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body), handler(r)));
     }
     if (importPatentList) {
       app.post('/api/uploads/patent-list', manage, (r) => importPatentList(parse(PatentListImport, r.body)));
     }
     if (createManualKnowledge) {
-      app.post('/api/knowledge/manual', manage, (r) => createManualKnowledge(parse(ManualKnowledgeCreate, r.body)));
+      app.post('/api/knowledge/manual', manage, (r) => createManualKnowledge(parse(ManualKnowledgeCreate, r.body), handler(r)));
     }
   }
   if (webRoot) {
@@ -376,7 +371,7 @@ export interface Api {
   setup: { step: SetupStep };
   session: SessionUser;
   accounts: Awaited<ReturnType<typeof listAccounts>>;
-  catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean; stale: string[] };
+  catalog: Awaited<ReturnType<typeof getCatalog>> & { collection: boolean };
   mcpTokens: Awaited<ReturnType<typeof listMcpTokens>>;
   mcpTokenCreated: Awaited<ReturnType<typeof createMcpToken>>;
   mcpCalls: Awaited<ReturnType<typeof listMcpCalls>>;

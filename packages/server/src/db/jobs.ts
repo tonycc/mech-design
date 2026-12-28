@@ -156,15 +156,8 @@ async function changeFailed(db: Db | Tx, id: number, set: Partial<Row>): Promise
 }
 /** 从出错的那一步再来 */
 export const retryJob = (db: Db, id: number) => changeFailed(db, id, { state: 'queued', problem: null, interruptions: 0, finishedAt: null });
-/** 失败的任务可能已写入记录却没有发布，关闭后由后台补上 */
-export const closeJob = (db: Db, id: number) =>
-  db.transaction(async (tx) => {
-    const closed = await changeFailed(tx, id, { state: 'closed' });
-    if (closed && (await tx.$count(ingestJobs, and(eq(ingestJobs.id, id), ne(ingestJobs.kind, 'status'))))) await tx.insert(backgroundProblems).values({ kind: 'publish' }).onConflictDoNothing();
-    return closed;
-  });
+export const closeJob = (db: Db, id: number) => changeFailed(db, id, { state: 'closed' });
 
-export const hasUnpublished = async (db: Db) => (await db.$count(backgroundProblems, eq(backgroundProblems.kind, 'publish'))) > 0;
 export const clearProblem = (db: Db, kind: BackgroundKind) => db.delete(backgroundProblems).where(eq(backgroundProblems.kind, kind));
 /** 与上次的原因不同时返回 true */
 export async function saveProblem(db: Db, kind: BackgroundKind, message: string): Promise<boolean> {
@@ -191,10 +184,10 @@ export async function runScheduleNow(db: Db, kind: ScheduleKind) {
 }
 
 /** 到时间的定期任务，给每个家族排一个任务。停机期间错过的只补一次；数据源停用或暂停时先不排，等恢复 */
-export async function fireSchedules(db: Db, familiesOf: () => string[]): Promise<void> {
+export async function fireSchedules(db: Db, familiesOf: () => Promise<string[]>): Promise<void> {
   const due = and(eq(schedules.enabled, true), lte(schedules.nextRunAt, sql`now()`));
   if (!(await db.$count(schedules, due)) || !(await sourcesReady(db))) return;
-  const families = familiesOf();
+  const families = await familiesOf();
   await db.transaction(async (tx) => {
     const fired = await tx.update(schedules).set({ nextRunAt: sql`now() + ${schedules.days} * interval '1 day'` }).where(due).returning({ kind: schedules.kind });
     for (const { kind } of fired) await enqueueJobs(tx, kind, families);

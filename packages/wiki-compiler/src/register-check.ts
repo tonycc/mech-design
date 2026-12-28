@@ -1,17 +1,16 @@
 // 平台负责人登记官方登记簿的查册结果。先存为待发布的改动，发布时才改记录里的法律状态。白灯只从这里来
 
-import { join } from 'node:path';
 import { type Db, type Handler, pendingChanges, saveRegisterChange, UserError } from '@mech-design/server';
 import { type ChangeOf, countryName, OTHER_STATES, type PatentRecord, RECHECK, recordHash, type RegisterCheckInput, type RightRecord } from '@mech-design/shared';
 import { expandRights } from './check.ts';
-import { withRecords } from './commit-records.ts';
-import { type Changes, readGood, rewrite } from './family-records.ts';
+import { loadGood, withRecords } from './commit-records.ts';
 import type { Library } from './library.ts';
 import { hasGrant } from './patent-number.ts';
 import { mustApply } from './publish-changes.ts';
+import { change as setRecord, type Changes } from './records.ts';
 
 type Register = Omit<ChangeOf<'register'>, 'id'>;
-const patentOf = (library: Library, docId: string) => library.families.flatMap((f) => f.patents).find((p) => p.record.doc_id === docId);
+const patentOf = (library: Library, docId: string) => library.families.flatMap((f) => f.patents.map(({ record }) => ({ packageId: f.packageId, record }))).find((p) => p.record.doc_id === docId);
 
 /** 一国的登记所依据的内容；没有这一国的法律状态时返回 undefined。其他国家变了不影响 */
 function baseOf(record: PatentRecord, country: string): string | undefined {
@@ -33,20 +32,22 @@ function withCheck(record: PatentRecord, countries: string[], { payload: p, by, 
   });
 }
 
-export function applyRegister(root: string, library: Library, change: Register): Changes {
+export function applyRegister(library: Library, change: Register): Changes {
   const { docId, bases } = change.payload;
   const patent = patentOf(library, docId);
   if (!patent) throw new UserError(`${docId} 已经移除`);
-  const { where, record } = patent;
+  const { packageId, record } = patent;
   const changed = Object.entries(bases).filter(([country, base]) => baseOf(record, country) !== base).map(([country]) => countryName(country));
   if (changed.length) throw new UserError(`登记以后，这件专利在${changed.join('、')}的法律状态或公开文本又变了，请重新查册`);
-  return new Map([[where, rewrite(join(root, where), record, { ...record, rights: withCheck(record, Object.keys(bases), change) })]]);
+  const changes: Changes = new Map();
+  setRecord(changes, library, { kind: 'patent', id: docId, domainId: packageId, content: { ...record, rights: withCheck(record, Object.keys(bases), change) } });
+  return changes;
 }
 
 /** 同一件专利一次可以登记几个国家，合成一项；已有待发布的，这几国换成这一次的，其余国家不动 */
 export const registerCheck = ({ db, root }: { db: Db; root: string }, docId: string, { countries, publications, ...input }: RegisterCheckInput, handler: Handler): Promise<object | null> =>
-  withRecords({ db, root }, async () => {
-    const library = readGood(root);
+  withRecords(db, async () => {
+    const library = await loadGood({ db, root });
     const record = patentOf(library, docId)?.record;
     if (!record) return null;
     if (record.patent_right_type === 'design') throw new UserError('外观设计不在筛查范围，不用查册');

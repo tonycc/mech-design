@@ -1,4 +1,4 @@
-// 从备份恢复数据库、知识文件和原件。先核对备份是完整的，再改动；升级没有成功要退回时也用它
+// 从备份恢复数据库和原件；以前版本的备份另有知识文件。先核对备份是完整的，再改动；升级没有成功要退回时也用它
 import { createReadStream, existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -6,7 +6,8 @@ import { pipeline } from 'node:stream/promises';
 import { collectionSchema, connect, type Db, isNewer, schema, UserError } from '@mech-design/server';
 import { isNotNull, sql } from 'drizzle-orm';
 import { type BackupFile, claimPlace, databaseName, DUMP, hashFile, listBackups, listFiles, type Manifest, needRestoreSpace, poolPath, readManifest, runPg } from './backup.ts';
-import { checkLibrary } from './check.ts';
+import { errorsIn } from './build-library.ts';
+import { loadLibrary } from './commit-records.ts';
 import { knowledgeHash } from './content-hash.ts';
 import { readLibrary } from './library.ts';
 
@@ -79,12 +80,15 @@ async function restoreFiles(dir: string, files: BackupFile[], prefix: string, ro
 
 export interface RestoreResult { patents: number; knowledge: number; originals: number; notes: string[] }
 
-/** 恢复后核对：知识文件与数据库对得上，登记过的原件都在、校验值一致。对不上的只可能是备份时就这样，写明但不算恢复失败 */
+/** 恢复后核对：查询用的表与记录（以前的版本是记录文件）对得上，登记过的原件都在、校验值一致。对不上的只可能是备份时就这样，写明但不算恢复失败 */
 async function verify(db: Db, root: string): Promise<RestoreResult> {
   const notes: string[] = [];
-  const library = readLibrary(root);
-  const errors = checkLibrary(library).filter((i) => i.level === 'error');
-  if (errors.length) notes.push(`知识文件有 ${errors.length} 处不合格：${some(errors.map((e) => e.where))}`);
+  // 以前的版本备份的，记录还在文件里，启动时再导入数据库
+  const { rows: [state] } = await db.execute<{ found: boolean }>(sql`select to_regclass('library_state') is not null as found`);
+  const inDatabase = state!.found && (await db.$count(schema.libraryState)) > 0;
+  const library = inDatabase ? await loadLibrary({ db, root }) : readLibrary(root);
+  const errors = errorsIn(library);
+  if (errors.length) notes.push(`记录有 ${errors.length} 处不合格：${some(errors.map((e) => e.where))}`);
   const patents = library.families.flatMap((f) => f.patents.map((p) => p.record.doc_id));
   const knowledge = new Map(library.knowledge.map((k) => [k.record.record_id, knowledgeHash(library, k.record)]));
   const inDb = new Set((await db.select({ id: schema.patentDocuments.docId }).from(schema.patentDocuments)).map((r) => r.id));
@@ -93,7 +97,8 @@ async function verify(db: Db, root: string): Promise<RestoreResult> {
     ...patents.filter((id) => !inDb.has(id)), ...[...inDb].filter((id) => !patents.includes(id)),
     ...[...knowledge].filter(([id, hash]) => rows.get(id) !== hash).map(([id]) => id), ...[...rows.keys()].filter((id) => !knowledge.has(id)),
   ];
-  if (differ.length) notes.push(`备份时有改动还没有发布，启动时会补上：${some(differ)}`);
+  if (differ.length) notes.push(`${inDatabase ? '备份时查询用的内容与记录不一致，启动时会重新整理' : '备份时有改动还没有发布，启动时会补上'}：${some(differ)}`);
+  if (inDatabase) await db.update(schema.libraryState).set({ rules: '' });
   const { rawFiles, uploadedFiles } = collectionSchema;
   const originals = new Map([
     ...(await db.select({ path: rawFiles.path, sha256: rawFiles.sha256 }).from(rawFiles)),

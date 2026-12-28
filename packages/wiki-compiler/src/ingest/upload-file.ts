@@ -4,19 +4,19 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  attachUploadJob, BusyError, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUnregistered, listUploadRefIds, lockDomains, lockUploadUrl, markRegistered, patentSources, settlePending, sourcesReady, type UploadedFile, UserError,
+  attachUploadJob, BusyError, clearUnplaced, type Db, enqueueDocument, enqueueManualJob, findUploadBySha256, findUploadByUrl, getUpload, holdUnplaced, insertUpload, listUnregistered, listUploadRefIds, lockDomains, lockUploadUrl, markRegistered, patentSources, settlePending, sourcesReady, type UploadedFile, UserError, type Handler,
 } from '@mech-design/server';
-import { formatFromName, isDocumentKind, type KnowledgeFile, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
-import { parse, stringify } from 'yaml';
-import { withRecords } from '../commit-records.ts';
+import { formatFromName, isDocumentKind, type ReferenceRecord, UPLOAD_MAX_BYTES, type UploadCreate, type UploadFormat } from '@mech-design/shared';
+import { applyChanges, errorsIn, listErrors, tryChanges } from '../build-library.ts';
+import { commitRecords, loadGood, loadLibrary, type Tx, withRecords } from '../commit-records.ts';
 import { type Crawl, crawlFamily, type GetPage, type Member, readText } from '../crawler.ts';
-import { byTitle, type Changes, planFamily, readGood, type Target, tryChanges, write, writeFamily } from '../family-records.ts';
+import { byTitle, planFamily, type Target, writeFamily } from '../family-records.ts';
 import { checkRequest, type FetchOptions, type HeldJob, localToday, newlyFetched, placeNewFamily, rawDirOf, storer } from '../fetch-family.ts';
-import { COMMON, type Family, type Library, readLibrary } from '../library.ts';
+import { COMMON, type Family, type Library } from '../library.ts';
 import { cleanNumber, docIdOf, notMember, pageLanguages } from '../patent-number.ts';
 import { readPageFacts } from '../patent-page.ts';
+import { change, type Changes } from '../records.ts';
 import { pageFetcher, writeWhole } from '../sources/page-fetcher.ts';
-import { importLibrary } from '../sync-index.ts';
 import { extractText, verifyFileBytes } from './extract-text.ts';
 import { parsePlainPatent } from './patent-plain.ts';
 
@@ -43,15 +43,10 @@ function nextRefId(existing: Iterable<string>): string {
   return `REF-${String(max + 1).padStart(3, '0')}`;
 }
 
-function appendReference(root: string, domain: string, ref: ReferenceRecord): Changes {
-  const rel = `${packageDir(domain)}/records/knowledge/references.yaml`;
-  const full = join(root, rel);
-  const existing = existsSync(full) ? (parse(readFileSync(full, 'utf8')) as Partial<KnowledgeFile> | null) : null;
-  const content: KnowledgeFile = {
-    references: [...(existing?.references ?? []), ref],
-    knowledge: existing?.knowledge ?? [],
-  };
-  return new Map([[rel, stringify(content, { lineWidth: 0 })]]);
+function withReference(library: Library, domainId: string, content: ReferenceRecord): Changes {
+  const changes: Changes = new Map();
+  change(changes, library, { kind: 'reference', id: content.ref_id, domainId, content });
+  return changes;
 }
 
 function findFamilyByNumber(library: Library, publication: string): Family | undefined {
@@ -77,10 +72,11 @@ const WAIT_MS = 10_000;
 /** 能先存下、以后再登记的，不必等这么久 */
 const SHORT_WAIT_MS = 3_000;
 
-/** 上传文件或登记非专利出处。同一文件按 SHA-256 去重；非专利登记出处立即发布，记录正被占用时先存下、由后台登记，其中论文、标准和手册排队拆成单条结论；专利原件排队走专利流程 */
+/** 上传文件或登记非专利出处。同一文件按 SHA-256 去重；非专利登记出处立即生效，记录正被占用时先存下、由后台登记，其中论文、标准和手册排队拆成单条结论；专利原件排队走专利流程 */
 export async function uploadFile(
   { db, root, runsJobs, waitMs = runsJobs ? SHORT_WAIT_MS : WAIT_MS }: { db: Db; root: string; runsJobs: boolean; waitMs?: number },
   input: UploadCreate,
+  { by }: Handler,
 ): Promise<UploadResult> {
   const linkOnly = input.kind === 'product_literature' && !input.fileName && !input.contentBase64 && Boolean(input.url);
   let format: UploadFormat | null = null;
@@ -109,7 +105,7 @@ export async function uploadFile(
     const excluded = notMember(publication);
     if (excluded) throw new UserError(`${publication} 不能作为专利原件导入：${excluded.reason}`);
 
-    const library = readLibrary(root);
+    const library = await loadLibrary({ db, root });
     const vocabulary = input.domain === COMMON ? undefined : library.vocabularies.get(input.domain);
     if (!vocabulary) throw new UserError(`没有品类 ${input.domain}`);
     const wrongSlots = input.slots.filter((s) => !vocabulary.slots.has(s));
@@ -127,7 +123,7 @@ export async function uploadFile(
     try {
       const created = await db.transaction(async (tx) => {
         await lockDomains(tx, 'using');
-        checkRequest(root, publication, { domain: input.domain, slots: input.slots });
+        checkRequest(await loadLibrary({ db: tx, root }), publication, { domain: input.domain, slots: input.slots });
         const upload = await insertUpload(tx, {
           refId: null,
           domainId: packageId,
@@ -168,11 +164,11 @@ export async function uploadFile(
     }
   }
 
-  // 非专利文件或链接：登记出处到 records/knowledge/references.yaml 并立即发布
+  // 非专利文件或链接：登记出处，立即生效
   const file: NewFile = { input, format, bytes, sha256 };
   for (let tries = 1; ; tries++) {
     try {
-      return await registerNow({ db, root, runsJobs, waitMs }, file).catch((e: unknown) => {
+      return await registerNow({ db, root, runsJobs, waitMs }, file, by).catch((e: unknown) => {
         // 抓取和拆解要占用几分钟。不运行任务的门户没有后台来登记，只能请人稍后再试
         if (e instanceof BusyError && runsJobs) return holdUpload({ db, root }, file);
         throw e;
@@ -204,13 +200,11 @@ const referenceOf = (refId: string, x: Pick<UploadedFile, 'kind' | 'title' | 'au
 });
 
 /** 存下上传记录和原件，论文、标准和手册排上处理的任务。先占住编号再写原件，不会盖掉同时上传的另一份；事务没有成功的由 discard 删掉原件 */
-function storeUpload({ db, root }: { db: Db; root: string }, { input, format, bytes, sha256 }: NewFile, refId: string, more: { registered: boolean; runsJobs: boolean; check?: () => void }) {
+function storeUpload(root: string, { input, format, bytes, sha256 }: NewFile, refId: string, more: { registered: boolean; runsJobs: boolean }) {
   const path = bytes && format ? `${packageDir(input.domain)}/raw/documents/${refId}.${format}` : null;
   let wrote = false;
   const discard = () => { if (wrote) rmSync(join(root, path!), { force: true }); };
-  const save = () => db.transaction(async (tx) => {
-    await lockDomains(tx, 'using');
-    more.check?.();
+  const save = async (tx: Tx): Promise<UploadedFile> => {
     // 占用期间的上传不排队，同时登记同一链接的在这里错开；文件由库里的唯一约束拦下
     if (!sha256) {
       await lockUploadUrl(tx, input.url!);
@@ -225,59 +219,48 @@ function storeUpload({ db, root }: { db: Db; root: string }, { input, format, by
       writeWhole(join(root, path), bytes);
     }
     return more.runsJobs && path && isDocumentKind(input.kind) ? { ...created, jobId: await enqueueDocument(tx, { id: created.id, refId }) } : created;
-  });
+  };
   return { save, discard };
 }
 
-const registerNow = ({ db, root, runsJobs, waitMs }: { db: Db; root: string; runsJobs: boolean; waitMs: number }, file: NewFile): Promise<UploadResult> =>
-  withRecords({ db, root }, async (alive) => {
+const registerNow = ({ db, root, runsJobs, waitMs }: { db: Db; root: string; runsJobs: boolean; waitMs: number }, file: NewFile, by: string): Promise<UploadResult> =>
+  withRecords(db, async (alive) => {
     const { input } = file;
-    const library = readGood(root);
+    const library = await loadGood({ db, root });
     if (!library.vocabularies.has(input.domain)) throw new UserError(`没有品类 ${input.domain}`);
     await refuseDuplicate(db, file);
     const refId = await newRefId(db, library);
-    const changes = appendReference(root, input.domain, referenceOf(refId, { kind: input.kind, title: input.title!, authorOrPublisher: input.authorOrPublisher!, edition: input.edition!, url: input.url ?? null }));
-    const errors = tryChanges(root, changes);
-    if (errors.length) {
-      throw new UserError(`出处校验不通过，没有保存：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
-    }
-
-    const refAbs = join(root, `${packageDir(input.domain)}/records/knowledge/references.yaml`);
-    const beforeRef = existsSync(refAbs) ? readFileSync(refAbs, 'utf8') : null;
-    const { save, discard } = storeUpload({ db, root }, file, refId, { registered: true, runsJobs });
-
-    alive();
-    let upload: UploadedFile;
-    let wroteRef = false;
+    const changes = withReference(library, input.domain, referenceOf(refId, { kind: input.kind, title: input.title!, authorOrPublisher: input.authorOrPublisher!, edition: input.edition!, url: input.url ?? null }));
+    const errors = tryChanges(library, changes);
+    if (errors.length) throw new UserError(`出处校验不通过，没有保存：\n${listErrors(errors)}`);
+    const { save, discard } = storeUpload(root, file, refId, { registered: true, runsJobs });
+    let failure: unknown;
     try {
-      write(root, changes);
-      wroteRef = true;
-      upload = await save();
+      const upload = (await commitRecords({ db, root, alive }, library, changes, {
+        settle: async (tx) => {
+          await lockDomains(tx, 'using');
+          // 撞上唯一约束的由调用方换编号重试或说明，不当作程序出错
+          return save(tx).catch((e: unknown) => { failure = e; throw e; });
+        },
+        action: '上传', by, words: { action: '保存', untouched: '没有登记出处' },
+      }))!;
+      return { upload, jobId: upload.jobId };
     } catch (e) {
-      if (wroteRef) {
-        if (beforeRef === null) rmSync(refAbs, { force: true });
-        else writeWhole(refAbs, beforeRef);
-      }
       discard();
-      throw e;
+      throw violated(failure) === undefined ? e : failure;
     }
-
-    try {
-      await importLibrary(db, readLibrary(root));
-    } catch (e) {
-      console.error(e);
-      throw new UserError('文件与出处已保存，但未能发布到门户。请排除门户日志里的报错后重新启动门户');
-    }
-    return { upload, jobId: upload.jobId };
   }, waitMs);
 
 /** 记录正被抓取或拆解占用：先存下原件并排上任务，出处由后台登记 */
 async function holdUpload({ db, root }: { db: Db; root: string }, file: NewFile): Promise<UploadResult> {
   await refuseDuplicate(db, file);
-  const mustExist = () => { if (!readLibrary(root).vocabularies.has(file.input.domain)) throw new UserError(`没有品类 ${file.input.domain}`); };
-  const { save, discard } = storeUpload({ db, root }, file, await newRefId(db, readLibrary(root)), { registered: false, runsJobs: true, check: mustExist });
+  const { save, discard } = storeUpload(root, file, await newRefId(db, await loadLibrary({ db, root })), { registered: false, runsJobs: true });
   try {
-    const upload = await save();
+    const upload = await db.transaction(async (tx) => {
+      await lockDomains(tx, 'using');
+      if (!(await loadLibrary({ db: tx, root })).vocabularies.has(file.input.domain)) throw new UserError(`没有品类 ${file.input.domain}`);
+      return save(tx);
+    });
     return { upload, jobId: upload.jobId };
   } catch (e) {
     discard();
@@ -285,41 +268,45 @@ async function holdUpload({ db, root }: { db: Db; root: string }, file: NewFile)
   }
 }
 
-/** 登记抓取期间上传的出处并发布。发布以后才算登记好，中断的下次接着做；一份不合格的不影响其余。返回登记了几份 */
-export async function registerUploads(place: { db: Db; root: string }, onRegister?: () => void): Promise<number> {
-  const { db, root } = place;
+/** 登记抓取期间上传的出处，随即生效；一份不合格的不影响其余。返回登记了几份 */
+export async function registerUploads({ db, root }: { db: Db; root: string }, onRegister?: () => void): Promise<number> {
   if (!(await listUnregistered(db)).length) return 0;
-  return withRecords(place, async (alive) => {
-    const known = new Map(readGood(root).references.map((r) => [r.record.ref_id, r.record]));
+  return withRecords(db, async (alive) => {
+    const before = await loadGood({ db, root });
+    let library = before;
+    const all: Changes = new Map();
     const done: number[] = [];
     const problems: string[] = [];
     for (const x of await listUnregistered(db)) {
       const name = `${x.refId}（${x.title}）`;
       const reference = referenceOf(x.refId!, x);
-      const same = known.get(x.refId!);
+      const same = library.references.find((r) => r.record.ref_id === x.refId)?.record;
       if (same) {
-        // 上次写入以后、发布以前中断的，出处已在文件里；人另外写了一条同编号的，不能当作这一份
+        // 导入的文件里已有这一条；另有一条同编号的，不能当作这一份
         if ((Object.keys({ ...same, ...reference }) as (keyof ReferenceRecord)[]).every((k) => same[k] === reference[k])) done.push(x.id);
-        else problems.push(`${name}的编号已被另一条出处占用，没有登记。请把 references.yaml 里那条后加的出处改用别的编号`);
+        else problems.push(`${name}的编号已被另一条出处占用，没有登记。请把后加的那条出处改用别的编号`);
         continue;
       }
-      if (!readLibrary(root).vocabularies.has(x.domainId)) {
+      if (!library.vocabularies.has(x.domainId)) {
         problems.push(`${name}没有登记：没有品类 ${x.domainId}`);
         continue;
       }
-      const changes = appendReference(root, x.domainId, reference);
-      const errors = tryChanges(root, changes);
+      const changes = withReference(library, x.domainId, reference);
+      const next = applyChanges(library, changes);
+      const errors = errorsIn(next);
       if (errors.length) {
-        problems.push(`${name}的出处校验不通过，没有登记：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`);
+        problems.push(`${name}的出处校验不通过，没有登记：\n${listErrors(errors)}`);
         continue;
       }
-      alive();
-      write(root, changes);
+      library = next;
+      for (const [key, record] of changes) all.set(key, record);
       done.push(x.id);
     }
     if (done.length) {
-      await importLibrary(db, readLibrary(root));
-      await markRegistered(db, done);
+      await commitRecords({ db, root, alive }, before, all, {
+        settle: async (tx) => { await markRegistered(tx, done); return {}; },
+        action: '上传', words: { action: '登记', untouched: '出处还没有登记' },
+      });
       onRegister?.();
     }
     if (problems.length) throw new UserError(problems.join('\n'));
@@ -351,7 +338,7 @@ export async function ingestUploadedPatent(
 
   const publication = file.publication;
   const bytes = readFileSync(abs);
-  const library = readGood(root);
+  const library = await loadGood({ db, root });
   const existingFamily = findFamilyByNumber(library, publication);
   const packageId = existingFamily?.packageId ?? place.domain ?? file.domainId;
   const slots = place.slots ?? [];
@@ -466,7 +453,7 @@ export async function ingestUploadedPatent(
       { db, split, onPlace },
       library,
       packageId,
-      planFamily(root, crawl!, target, localToday(), false).records,
+      planFamily(library, crawl!, target, localToday(), false).records,
       byTitle(crawl!.members)[0]?.facts?.title ?? familyId,
       alive,
     );
@@ -478,7 +465,7 @@ export async function ingestUploadedPatent(
   }
 
   // 只有实际在线整簇抓取过才算全族核查；离线单件解析命中已有家族时按 partial 合并
-  const plan = await writeFamily(root, crawl!, target, localToday(), !crawledOnline && Boolean(family), storer(db, root, alive, onWrite));
+  const plan = await writeFamily(library, crawl!, target, localToday(), !crawledOnline && Boolean(family), storer({ db, root }, library, { job, alive }, onWrite));
   await clearUnplaced(db, publications);
   await settlePending(db, plan.settled);
   notes.push(...plan.notes);

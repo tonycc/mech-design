@@ -7,6 +7,7 @@ export * from './db/domains.ts';
 export * from './db/extractions.ts';
 export * from './db/fetching.ts';
 export * from './db/jobs.ts';
+export { RECORD_KINDS, type RecordKind } from './db/library-schema.ts';
 export * as collectionSchema from './db/collection-schema.ts';
 export * from './db/mcp-tokens.ts';
 export * from './db/migrations.ts';

@@ -1,11 +1,12 @@
 // 品类增加部位以后，按新部位补标以前入库的家族。只判断还没有判断过的部位，原来标好的不动
 
-import { join } from 'node:path';
 import { type CallOptions, callModel, clearLabelFailure, type Db, ModelCallError, requireStepModel, saveLabelFailure, UserError } from '@mech-design/server';
 import { withConfirmedKinds } from '@mech-design/shared';
-import { writeRecords } from './commit-records.ts';
-import { type Changes, joinSlots, readGood, rewrite, tryChanges } from './family-records.ts';
-import { type Family, type Library, readLibrary } from './library.ts';
+import { tryChanges } from './build-library.ts';
+import { loadGood, loadLibrary, writeRecords } from './commit-records.ts';
+import { joinSlots } from './family-records.ts';
+import type { Family, Library } from './library.ts';
+import { change, type Changes } from './records.ts';
 import { chooseSlots } from './split-claims.ts';
 import { callErrorCounter } from './split-family.ts';
 import { canLabel, checkedSlots, markChecked, uncheckedSlots } from './unchecked-slots.ts';
@@ -16,7 +17,9 @@ export interface LabelOptions {
   /** 解开大模型密钥用的主密钥 */
   secret: string | undefined;
   call?: CallOptions | undefined;
-  /** 即将改动 records/ 时调用，之后须发布 */
+  /** 由哪个任务写入 */
+  jobId?: number;
+  /** 写入记录以后调用 */
   onWrite: () => void;
   /** 一个家族处理完；problem 是没有标成的原因 */
   onResult: (title: string, found: string, problem?: string) => void;
@@ -40,14 +43,14 @@ export async function labelNewSlots(options: LabelOptions, alive: () => void, do
   return progress;
 }
 
-async function labelEach({ db, root, secret, call, onWrite, onResult }: LabelOptions, alive: () => void, domain: string, progress: { done: number; error?: string }): Promise<void> {
-  const todo = familiesToLabel(readGood(root), domain).map((x) => x.family.record.family_id);
+async function labelEach({ db, root, jobId, secret, call, onWrite, onResult }: LabelOptions, alive: () => void, domain: string, progress: { done: number; error?: string }): Promise<void> {
+  const todo = familiesToLabel(await loadGood({ db, root }), domain).map((x) => x.family.record.family_id);
   if (!todo.length) return;
   // 只用到标注部位的模型，别的步骤没有设置也能补标
   const model = await requireStepModel(db, 'slots', secret);
   const errors = callErrorCounter();
   for (const id of todo) {
-    const library = readGood(root);
+    const library = await loadGood({ db, root });
     const now = familiesToLabel(library, domain).find((x) => x.family.record.family_id === id);
     if (!now) continue;
     const { family, left } = now;
@@ -82,16 +85,17 @@ async function labelEach({ db, root, secret, call, onWrite, onResult }: LabelOpt
       }
     }
     if (answers.size) {
-      const changes = changesOf(root, family, domain, answers, slots.map((s) => s.id));
-      const errors = tryChanges(root, changes);
+      const changes = changesOf(library, family, domain, answers, slots.map((s) => s.id));
+      const errors = tryChanges(library, changes);
       // 只是这个家族写不进去，不耽误其余的
       if (errors.length) problem = `结果没有通过记录检查：${errors.map((e) => e.message).join('；')}`;
       else {
-        await writeRecords({ db, root, alive: () => { alive(); onWrite(); } }, changes);
+        await writeRecords({ db, root, alive }, library, changes, { action: '标注部位', jobId });
+        onWrite();
         progress.done += 1;
       }
     }
-    const missed = familiesToLabel(readLibrary(root), domain).find((x) => x.family.record.family_id === id)?.left ?? [];
+    const missed = familiesToLabel(await loadLibrary({ db, root }), domain).find((x) => x.family.record.family_id === id)?.left ?? [];
     const names = (ids: string[]) => slots.filter((s) => ids.includes(s.id)).map((s) => s.name).join('、');
     const none = left.filter((s) => !found.has(s) && !missed.includes(s));
     const hit = [...found].filter((s) => !missed.includes(s));
@@ -103,22 +107,22 @@ async function labelEach({ db, root, secret, call, onWrite, onResult }: LabelOpt
   }
 }
 
-function changesOf(root: string, family: Family, domain: string, answers: Map<string, { slots: string[]; checked: string[] }>, all: string[]): Changes {
+function changesOf(library: Library, family: Family, domain: string, answers: Map<string, { slots: string[]; checked: string[] }>, all: string[]): Changes {
   const changes: Changes = new Map();
   for (const patent of family.patents) {
-    const { where, record } = patent;
+    const { record } = patent;
     const answer = answers.get(record.doc_id);
     if (!answer) continue;
     const marked = markChecked(patent, domain, answer.checked);
     const { slots_pending: pending, ...rest } = record;
     // 以前没有标完的，全部部位都判断过就不用再标
     const complete = domain === family.packageId && all.every((s) => marked.slots_checked?.[domain]?.includes(s));
-    changes.set(where, rewrite(join(root, where), record, {
+    change(changes, library, { kind: 'patent', id: record.doc_id, domainId: family.packageId, content: {
       ...rest,
       ...(pending && !complete ? { slots_pending: true } : {}),
       domain_slots: answer.slots.length ? joinSlots(record.domain_slots, { [domain]: answer.slots }) : record.domain_slots,
       ...marked,
-    }));
+    } });
   }
   return changes;
 }

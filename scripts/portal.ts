@@ -1,21 +1,21 @@
-// 一条命令在本机打开门户：备好数据库、导入 records/、启动接口和页面，改代码后自动刷新
+// 一条命令在本机打开门户：备好数据库、启动接口和页面；数据库还是空的时导入样板数据，改代码后自动刷新
 import { type ChildProcess, execFileSync, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { type IncomingMessage, request, type ServerResponse } from 'node:http';
 import { createServer as createSocket } from 'node:net';
 import { devNull, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { collectionSchema, connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts } from '@mech-design/server';
-import { addTerms, writePages } from '@mech-design/wiki-compiler';
-import { ROLE_NAME } from '@mech-design/shared';
+import { connect, describeError, ensureFirstAccount, migrateAll, type NewAccount, resetDemoAccounts } from '@mech-design/server';
+import { addTerms, applyChanges, buildLibrary, type Changes, contentAfter, type Library, readLibrary, replaceLibrary, samplesIn } from '@mech-design/wiki-compiler';
+import { type PatentRecord, ROLE_NAME } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { createServer } from 'vite';
-import { importAtStart } from './import-at-start.ts';
 import { jobRunner } from './job-runner.ts';
 import { ensureModelSecret } from './model-secret.ts';
+import { openAtStart } from './open-at-start.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'packages/web');
@@ -89,24 +89,21 @@ async function demoDatabase(url: string): Promise<string> {
 }
 
 /** 虚构品类另加一条候选用语，用来演示处理和发布 */
-function addDemoTerm(root: string) {
-  const file = 'domains/demo-hinge/records/patents/FAM-DEMO/US90000001.yaml';
-  const changes = new Map<string, string | null>([[file, readFileSync(join(root, file), 'utf8').replace('[pin_joins_leaves, tapered_pin_end]', '[pin_joins_leaves, conical_pin_tip]')]]);
-  addTerms(root, changes, 'demo-hinge', [{ id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', synonyms: [], includes: [], key: true }]);
-  for (const [path, content] of changes) writeFileSync(join(root, path), content!);
+function withDemoTerm(library: Library): Library {
+  const changes: Changes = new Map();
+  addTerms(library, changes, 'demo-hinge', [{ id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', synonyms: [], includes: [], key: true }]);
+  const patent = contentAfter<PatentRecord>(changes, library, 'patent', 'US90000001')!;
+  const independent_claims = patent.independent_claims.map((c) => ({ ...c, elements: c.elements.map((e) => ({ ...e, structure_terms: e.structure_terms.map((t) => (t === 'tapered_pin_end' && e.structure_terms.includes('pin_joins_leaves') ? 'conical_pin_tip' : t)) })) }));
+  changes.set('patent/US90000001', { kind: 'patent', id: 'US90000001', domainId: 'demo-hinge', content: { ...patent, independent_claims } });
+  return applyChanges(library, changes);
 }
 
-/** 导入是整体替换，所以把仓库里的品类和虚构品类放到一起，一次导入。页面上的改动也只写进这份副本，退出时删除 */
-function demoLibrary(): string {
-  const merged = mkdtempSync(join(tmpdir(), 'mech-portal-'));
-  process.once('exit', () => rmSync(merged, { recursive: true, force: true }));
-  for (const from of [ROOT, DEMO_LIBRARY, DEMO_CHOICE]) {
-    for (const dir of ['common', 'domains']) if (existsSync(join(from, dir))) cpSync(join(from, dir), join(merged, dir), { recursive: true });
-  }
-  addDemoTerm(merged);
-  writePages(merged);
-  return merged;
-}
+/** 样板数据加上虚构品类。每次启动都换成这一份，页面上的改动不保留 */
+const demoLibrary = (root: string): Library => withDemoTerm(buildLibrary(root, new Map([samplesIn(ROOT), DEMO_LIBRARY, DEMO_CHOICE].flatMap((from) => {
+  const { issues, records } = readLibrary(from);
+  if (issues.length) throw new Error(`${from} 里的文件不合格：${issues.map((i) => `${i.where}  ${i.message}`).join('；')}`);
+  return [...records];
+})).values()));
 
 try {
   await checkPort(port);
@@ -121,10 +118,12 @@ const url = demo ? await demoDatabase(base) : base;
 const { db, close } = connect(url);
 await migrateAll(db, { collection: true });
 
-const libraryRoot = demo ? demoLibrary() : ROOT;
-// 演示的副本每次重新生成，上次没有写完的不用还原
-if (demo) await db.delete(collectionSchema.recordsCommits);
-if (!(await importAtStart(db, libraryRoot))) {
+// 原件放在这里。演示时上传的只放临时目录，退出时删除
+const libraryRoot = demo ? mkdtempSync(join(tmpdir(), 'mech-portal-')) : ROOT;
+if (demo) {
+  process.once('exit', () => rmSync(libraryRoot, { recursive: true, force: true }));
+  await replaceLibrary(db, demoLibrary(libraryRoot));
+} else if (!(await openAtStart({ db, root: ROOT }, samplesIn(ROOT)))) {
   await close();
   process.exit(1);
 }

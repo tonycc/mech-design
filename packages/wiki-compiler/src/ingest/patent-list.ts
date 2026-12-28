@@ -2,6 +2,7 @@
 
 import { type Db, enqueueManualJob, lockDomains, patentSources, UserError } from '@mech-design/server';
 import { parsePatentList, type PatentListImport } from '@mech-design/shared';
+import { loadLibrary } from '../commit-records.ts';
 import { checkRequest } from '../fetch-family.ts';
 import { notMember } from '../patent-number.ts';
 
@@ -32,13 +33,13 @@ export async function importPatentList(
   }
 
   // 校验品类和部位
-  checkRequest(root, numbers[0]!, { domain: input.domain, slots: input.slots });
+  checkRequest(await loadLibrary({ db, root }), numbers[0]!, { domain: input.domain, slots: input.slots });
   // 确认至少有一个启用的数据源
   await patentSources(db);
 
   const jobs = await db.transaction(async (tx) => {
     await lockDomains(tx, 'using');
-    checkRequest(root, numbers[0]!, { domain: input.domain, slots: input.slots });
+    checkRequest(await loadLibrary({ db: tx, root }), numbers[0]!, { domain: input.domain, slots: input.slots });
     const queued: ImportedPatentJob[] = [];
     for (const number of numbers) {
       const { id } = await enqueueManualJob(tx, 'fetch', number, {

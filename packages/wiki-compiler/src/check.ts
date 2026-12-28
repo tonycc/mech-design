@@ -3,12 +3,14 @@ import { join } from 'node:path';
 import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, requiresApproval, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
-import { foldName } from './wiki-files.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { hasGrant } from './patent-number.ts';
 import { compareAgain } from './claim-differences.ts';
 import { sourceState } from './source-basis.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
+
+/** 只差大小写或字符组合方式的，看起来是同一个名称 */
+export const foldName = (s: string) => s.normalize('NFC').toLowerCase();
 
 /** 展开法律状态：每个国家一条，EP 的 OTHERS 换成其余生效国 */
 export function expandRights(record: PatentRecord) {
@@ -20,7 +22,7 @@ export function expandRights(record: PatentRecord) {
   );
 }
 
-/** 返回全部问题，包括读文件时发现的 */
+/** 返回全部问题，包括读取时发现的 */
 export function checkLibrary(library: Library): Issue[] {
   const issues: Issue[] = [...library.issues];
   const error = (where: string, message: string) => issues.push({ level: 'error', where, message });
@@ -69,7 +71,7 @@ function checkSlots(library: Library, error: Report) {
       if (seen.has(slot.name)) error(packageId, `功能部位的名称“${slot.name}”重复`);
       const fold = foldName(slot.name);
       const same = names.get(fold);
-      // 名称用作页面的文件名
+      // 查找和提问时分不清是哪一个
       if (same && same !== slot.name) error(packageId, `功能部位的名称“${slot.name}”与“${same}”只差大小写或写法，请区分开`);
       names.set(fold, slot.name);
       seen.add(slot.id).add(slot.name);

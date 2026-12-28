@@ -1,12 +1,10 @@
 import { parseArgs } from 'node:util';
 import { connect, enqueueExtraction, migrateAll, SECRET_VARIABLE, UserError } from '@mech-design/server';
-import { withRecords } from './commit-records.ts';
+import { loadLibrary } from './commit-records.ts';
 import { familiesOf } from './jobs.ts';
-import { readLibrary } from './library.ts';
 import type { Spoil } from './split-claims.ts';
 import { splitWaiting } from './split-family.ts';
 import { showSplit, showStep } from './split-report.ts';
-import { importLibrary } from './sync-index.ts';
 
 const USAGE = `用法：
   pnpm patents:split                     拆解全部还没拆的专利，补标没有标完的部位；以前没有通过的除外
@@ -35,14 +33,8 @@ try {
   process.exitCode = 1;
 } finally {
   if (written) {
-    try {
-      await withRecords({ db, root }, () => importLibrary(db, readLibrary(root)), 10_000);
-      console.log('已写入 records/ 并发布，刷新门户即可看到');
-      await enqueueExtraction(db, familiesOf(readLibrary(root), split));
-    } catch (e) {
-      console.error(`记录已写入，但没有发布：${(e as Error).message}\n排除问题后运行 pnpm records:import`);
-      process.exitCode = 1;
-    }
+    console.log('已写入数据库，刷新门户即可看到');
+    await enqueueExtraction(db, familiesOf(await loadLibrary({ db, root }), split));
   }
   await close();
 }
