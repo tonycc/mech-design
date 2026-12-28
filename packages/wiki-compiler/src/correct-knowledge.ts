@@ -15,14 +15,30 @@ import { mustApply } from './publish-changes.ts';
 import { importLibrary } from './sync-index.ts';
 
 /** 单位的其他写法，按 NFKC 归一以后的样子 */
-export const UNIT_ALIASES: Record<string, string> = { 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY' };
+export const UNIT_ALIASES: Record<string, string> = { HRc: 'HRC', 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY' };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const UNIT = [...UNITS.filter((u) => u !== '1'), ...Object.keys(UNIT_ALIASES)].sort((a, b) => b.length - a.length).map((u) => escape(u.normalize('NFKC'))).join('|');
 /** “第 2 级”这类序号不算；不认识的单位照原文留着，不当作没有单位 */
 const QUANTITY = new RegExp(`(?<![\\d.]|第\\s*)(?:(?<![\\w%])(-))?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*\\.\\d+|\\d+)(?:\\s*(?:(${UNIT})(?![A-Za-z\\d/·*^])|([A-Za-zμΩ°%‰][^\\s,，。；;、）)]*)))?`, 'gu');
 
-/** 硬度标度常写在数前面：HRC58、HRC 58、HRC≥58。用于数以前的文字 */
-export const SCALE_BEFORE = new RegExp(`(?<![A-Za-z\\d])(${[...HARDNESS_SCALES].sort((a, b) => b.length - a.length).join('|')})[ \\t\\u202f]*(?:[≥≤><=≈]|>=|<=)?[ \\t\\u202f]*$`);
+const SCALE_BEFORE = new RegExp(`(?<![A-Za-z\\d])(${[...HARDNESS_SCALES].sort((a, b) => b.length - a.length).join('|')})[ \\t\\u202f]*(?:[≥≤><=≈]|>=|<=)?[ \\t\\u202f]*$`);
+/** 各标度能取的值；超出的不是硬度，如标准号 HB 2219 */
+const SCALE_LIMITS: Record<(typeof HARDNESS_SCALES)[number], [number, number]> = { HRC: [15, 75], HRA: [15, 100], HRB: [15, 130], HV: [0, 3000], HBW: [0, 700], HB: [0, 700] };
+/** 数后面跟着这些字的，是个数或编号，不是缺单位的量 */
+export const COUNTED = /^\s*[个個只件次倍级級层層齿齒歯圈颗顆根片条條道种種类類项項步處处章節节頁页图圖点點对對组組套代位号號]/u;
+const COUNTED_WORD = /^\s*(?:times|samples?|specimens?|points?|tests?|readings?|places?|locations?|parts?|pieces?|pcs)(?![A-Za-z])/i;
+/** 标度写在前面时，数后面的“度”和 min（最小）不是角度和时间：HRC58度、HRC58 min */
+export const SCALE_WORD = /^\s*(?:度|min(?![A-Za-z]))/;
+/** 硬度标度常写在数前面：HRC58、HRC 58、HRC≥58。before 和 after 是数前后的文字；length 是标度到数之间的长度 */
+export function scaleBefore(before: string, value: number, after: string): { unit: string; length: number } | undefined {
+  const [whole, unit] = SCALE_BEFORE.exec(before) ?? [];
+  if (!whole || !unit) return undefined;
+  const [least, most] = SCALE_LIMITS[unit as keyof typeof SCALE_LIMITS];
+  if (value < least || value > most || COUNTED.test(after) || COUNTED_WORD.test(after)) return undefined;
+  // 标准号带着年份：HB 231-76
+  if (unit === 'HB' && value >= 100 && /^-(?:(?:19|20)\d{2}|\d{2})(?![\d.])/.test(after)) return undefined;
+  return { unit, length: whole.length };
+}
 /** 范围和公差只写一次标度的，后一个数也是：HRC58~62、HRC 60±2 */
 export const SCALE_RANGE = /^\s*(?:[-~〜±]|\+\/-|(?:to|bis)(?![A-Za-z])|[至到])\s*$/;
 
@@ -36,13 +52,16 @@ export function quantities(text: string): Quantity[] {
   return [...source.matchAll(QUANTITY)].map((m) => {
     const [whole, sign, digits, known, other] = m;
     const between = source.slice(done, m.index);
-    const before = known || other ? null : SCALE_BEFORE.exec(between);
-    scale = known || other ? undefined : (before?.[1] ?? (SCALE_RANGE.test(between) ? scale : undefined));
+    const value = Number((sign ?? '') + digits!.replaceAll(',', ''));
+    const after = source.slice(m.index + (sign ?? '').length + digits!.length);
+    const bare = !known && !other;
+    const before = bare || SCALE_WORD.test(after) ? scaleBefore(between, value, after) : undefined;
+    scale = before?.unit ?? (bare && SCALE_RANGE.test(between) ? scale : undefined);
     done = m.index + whole.length;
     return {
-      value: Number((sign ?? '') + digits!.replaceAll(',', '')),
-      unit: known ? (UNIT_ALIASES[known] ?? known) : (other ?? scale ?? '1'),
-      text: `${before?.[0] ?? ''}${whole}`.trim(),
+      value,
+      unit: scale ?? (known ? (UNIT_ALIASES[known] ?? known) : (other ?? '1')),
+      text: `${before ? between.slice(-before.length) : ''}${whole}`.trim(),
     };
   });
 }

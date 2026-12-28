@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Db, reservedRecordIds, UserError } from '@mech-design/server';
-import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds } from '@mech-design/shared';
+import { type KnowledgeFile, type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfirmedKinds, metricName } from '@mech-design/shared';
 import { parse, parseDocument, stringify, type YAMLSeq } from 'yaml';
 import { withRecords, writeRecords } from '../commit-records.ts';
 import { type Changes, readGood, tryChanges } from '../family-records.ts';
@@ -119,7 +119,7 @@ export async function createManualKnowledge(
       kind: input.kind,
       statement: input.statement,
       ...(slot ? { applies_to: { component_slots: [slot], architectures: [] } } : {}),
-      ...(hasValue ? { metric: input.metric!, value: input.value!, unit: input.unit! as zUnit } : {}),
+      ...(hasValue ? { metric: metricName(input.metric!, input.unit), value: input.value!, unit: input.unit! as zUnit } : {}),
       ...(input.kind === 'failure_mode' ? { severity: input.severity ?? null, required_measure: input.requiredMeasure! } : {}),
       symptom_tags: [],
       related_records: [],

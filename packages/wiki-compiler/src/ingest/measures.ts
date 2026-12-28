@@ -1,7 +1,7 @@
 // 从资料原文和结论里读出数量。原文写法各异：小数逗号、科学计数法、范围里只写一次的单位；分不清的如实标明，不猜
 
-import { UNITS } from '@mech-design/shared';
-import { SCALE_BEFORE, SCALE_RANGE, UNIT_ALIASES } from '../correct-knowledge.ts';
+import { HARDNESS_SCALES, UNITS } from '@mech-design/shared';
+import { COUNTED, SCALE_RANGE, SCALE_WORD, scaleBefore, UNIT_ALIASES } from '../correct-knowledge.ts';
 
 export interface Measure {
   value: number;
@@ -35,7 +35,7 @@ export const isListed = (unit: string) => listed.has(unit);
 
 /** 只是写法不同、不用换算的 */
 const SPELLINGS: Record<string, string> = {
-  HRc: 'HRC', Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%', degree: 'deg', degrees: 'deg',
+  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%', degree: 'deg', degrees: 'deg',
 };
 /** 常见、但不在允许表内的单位；认得出来才能说明原因，也才知道引文有没有把它截断 */
 const OTHERS = new Set((
@@ -59,11 +59,11 @@ function unitOf(token: string): { unit: string; sure: boolean } {
 }
 
 /** 硬度标度后面写着试验力或球径：HV30、HV0.3/15、HBW 10/3000。整个照原文留着，不去掉 */
-const TESTED = /(?:HV|HK|HBW|HBS)(?:\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){0,2}| \d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){1,2})(?![A-Za-z\d])/y;
+const TESTED = /(?:HV|HK|HBW|HBS|HB)(?:\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){0,2}| \d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){1,2})(?![A-Za-z\d])/y;
 /** 标度写在前面、数又这么小的，可能是试验力或球径：HV 10、HBW 2.5 */
 const TEST_LIMIT: Record<string, number> = { HV: 100, HBW: 10, HB: 10 };
-/** 比这还大的不是硬度，多半是标准号：HB 5800 */
-const HARDEST = 3000;
+/** 数和标度后面又紧跟着一个数：600 HV 30、600 HV(30)、45 HRC 48～52 */
+const NUMBER_NEXT = /^[ \t\u202f]*[(（/-]?[ \t\u202f]*$/;
 
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿ';
 const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉₊₋₍₎';
@@ -151,8 +151,6 @@ const CODES = [
   /(?:[图表式]|步骤?|第|(?<![A-Za-z])(?:Fig\.?|Figure|Table|Eq\.?|Section|Step|Page|Chapter|No\.))\s*\d+(?:[.-]\d+)*/gi,
   /\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日/g,
 ];
-/** 数后面跟着这些字的，是个数或编号，不是缺单位的量 */
-const COUNTED = /^\s*[个個只件次倍级級層层齿齒歯圈颗顆根片条條道种種类類项項步处處章节節頁页图圖点點对對組组套代位号號]/u;
 const NUMBER = /(?:\d{1,3}(?:[ \u202f'’]\d{3}(?!\d))+(?:[.,]\d+)?|\d+(?:[.,]\d+)*|[.,]\d+)/y;
 const LATIN = '[A-Za-zμΩ°%‰]';
 const TOKEN = new RegExp(`1/K(?![A-Za-z])|[°%‰′″'"]?[A-Za-zμΩ]+(?:\\^-?\\d|-1(?![\\d.,])|\\d)?(?:[·*/.]${LATIN}+(?:\\^-?\\d|\\d)?)*|[°%‰′″'"]`, 'y');
@@ -198,7 +196,9 @@ const degreesAfter = (after: string) => /^\s+(?:(celsius|centigrade)|(fahrenheit
 /** 材料牌号和机型：7075-T6、EX-53、CH-47。后面跟着单位的是数量 */
 const GRADE = /(?<![A-Za-z\d.,-])(?:\d{4}-[A-Z]\d{0,4}|[A-Z]{1,5}-\d{1,4}[A-Z]?)(?![A-Za-z\d^]|[.,]\d|-\d|\s*[%°‰±~])/g;
 function gradeSpans(text: string): { at: number; end: number; name: string }[] {
-  return [...text.matchAll(GRADE)].map((m) => ({ at: m.index, end: m.index + m[0].length, name: m[0] })).filter(({ end }) => {
+  return [...text.matchAll(GRADE)].map((m) => ({ at: m.index, end: m.index + m[0].length, name: m[0] })).filter(({ end, name }) => {
+    // 600 HV-30 里的是试验力
+    if ((HARDNESS_SCALES as readonly string[]).includes(name.split('-')[0]!)) return false;
     const rest = text.slice(end).replace(/^[ \t\u202f]{0,2}/, '');
     TOKEN.lastIndex = 0;
     const unit = TOKEN.exec(rest)?.[0];
@@ -261,7 +261,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     if (code) { i = done = code.end; continue; }
     const before = text[i - 1] ?? '';
     let end = i + m[0].length;
-    const scale = SCALE_BEFORE.exec(text.slice(done, i));
+    const scale = scaleBefore(text.slice(done, i), Number(m[0].replace(',', '.')), text.slice(end, end + 20));
     // M8、H7、x_1 和不属于数的上标
     if (i > done && !scale && /[A-Za-zμΩ_^]/.test(before) && !(/[xX]/.test(before) && i - 1 === done)) {
       i = /^[\w.-]*/.exec(text.slice(i))!.index + i + /^\w*(?:[-./]\w+)*/.exec(text.slice(i))![0].length;
@@ -349,9 +349,9 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     const counted = unit === '1' && COUNTED.test(text.slice(end));
     const value = Number(`${negative ? '-' : ''}${digits}`);
     let scaled: number | undefined;
-    if (scale && unit === '1' && !counted && !term && value <= HARDEST) {
-      unit = scale[1]!;
-      at = scaled = i - scale[0].length;
+    if (scale && !term && (unit === '1' || SCALE_WORD.test(text.slice(digitsEnd, end + 1)))) {
+      unit = scale.unit;
+      at = scaled = i - scale.length;
       if (value <= (TEST_LIMIT[unit] ?? 0)) unclear ??= '分不清是硬度还是试验力';
     }
     found.push({ value, unit, at, digits: digitsEnd, end, needs: end, counted, ...(scaled === undefined ? {} : { scaled }), ...(term ? { symbol: sameTerm(term) } : {}), ...(unclear ? { unclear } : {}) });
@@ -367,9 +367,18 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     const [mine, next] = [found[i]!, found[i + 1]!];
     if (mine.unit !== '1') { joined = false; continue; }
     const between = text.slice(mine.digits, next.at);
-    const linked: boolean = JOINED.test(between) || (joined && LISTED.test(between)) || (between === '/' && next.value < 0);
+    // 标度写在后一个数前面的，只管后面：齿数为 20、HRC58
+    const linked: boolean = next.scaled === undefined && (JOINED.test(between) || (joined && LISTED.test(between)) || (between === '/' && next.value < 0));
     joined = linked && (next.unit !== '1' || next.counted);
     if (joined) Object.assign(mine, { unit: next.unit, counted: next.counted, needs: next.needs });
+  }
+  for (const [i, next] of found.entries()) {
+    const mine = found[i - 1];
+    if (!mine || mine.scaled !== undefined || !(HARDNESS_SCALES as readonly string[]).includes(mine.unit) || next.unit !== '1' || next.counted) continue;
+    const between = text.slice(mine.end, next.at);
+    // 换行以后的多半是下一条的编号；只有一个数就结束的才可能是试验力
+    const wrapped = /^\s*\n\s*$/.test(between) && !mine.unit.startsWith('HR') && /^\s*(?:[。；;，,]|$)/.test(text.slice(next.end));
+    if (NUMBER_NEXT.test(between) || wrapped) mine.unclear ??= '标度后面还有一个数，分不清是试验力还是另一个硬度';
   }
   if (!own) for (const row of tableRows(text)) {
     for (const f of found) {

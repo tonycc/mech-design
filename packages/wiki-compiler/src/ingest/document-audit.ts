@@ -1,7 +1,7 @@
 // 核对从文档拆出的单条结论：引文、页码、数值和单位都由程序对照原文，不信模型
 
 import {
-  ConclusionDraft, type DocumentKind, describeError, HARDNESS_SCALES, KnowledgeRecord, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
+  ConclusionDraft, type DocumentKind, describeError, KnowledgeRecord, metricName, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
 } from '@mech-design/shared';
 import { locate, pageName, type Passage, whereOf } from './document-pages.ts';
 import { type DecimalStyle, decimalStyle, equationNumbers, glosses, strangeGrades, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
@@ -121,10 +121,6 @@ export function isFigureLabel({ value, unit }: Pick<Measure, 'value' | 'unit'>, 
   }
   return false;
 }
-
-const SCALE_NAME = new RegExp(`\\s*[(（]?\\s*(?:${[...HARDNESS_SCALES].sort((a, b) => b.length - a.length).join('|')})\\s*[)）]?$`);
-/** 同一指标不能混用单位，硬度又不能换算，所以指标名称带上标度：表面硬度（HRC） */
-const metricOf = (metric: string, unit: string | undefined) => ((HARDNESS_SCALES as readonly (string | undefined)[]).includes(unit) ? `${metric.replace(SCALE_NAME, '') || '硬度'}（${unit}）` : metric);
 
 const show = (value: number, unit: string) => `${value}${unit === '1' ? '' : ` ${unit}`}`;
 const list = (all: string[]) => [...new Set(all)].join('、');
@@ -325,7 +321,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
     record: {
       kind, statement, conditions: claimed.conditions || NO_CONDITIONS,
       ...(goodSlots.length ? { applies_to: { component_slots: goodSlots, architectures: [] } } : {}),
-      ...(metric ? { metric: metricOf(metric, unit) } : {}), ...(value !== undefined && Number.isFinite(value) ? { value } : {}), ...(unit ? { unit } : {}),
+      ...(metric ? { metric: metricName(metric, unit) } : {}), ...(value !== undefined && Number.isFinite(value) ? { value } : {}), ...(unit ? { unit } : {}),
       ...(kind === 'failure_mode' && measure ? { required_measure: measure } : {}),
       symptom_tags: kind === 'failure_mode' ? symptoms.filter((s) => !wrongSymptoms.includes(s)) : [], related_records: [],
       ...(quotes.length ? { sources: [...new Set(quotes.map((q) => `${ctx.refId}#${q.where}`))] } : {}),

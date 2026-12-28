@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
-import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval, type Seen } from '@mech-design/shared';
+import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval, type Seen, metricName } from '@mech-design/shared';
 import { commitRecords, mustPass, type Tx, withRecords } from './commit-records.ts';
 import { otherNumbers } from './compare-versions.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
@@ -240,7 +240,7 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     const parsed = KnowledgeRecord.safeParse({
       ...kept, record_id: written ? written.record.record_id : taken || !reserved ? nextRecordId(library, await reservedRecordIds(options.db)) : reserved, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
       ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
-      ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: edit.metric } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
+      ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: metricName(edit.metric, edit.unit) } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
       ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
       // 严重度只由研发负责人审定时填
       ...(draft.kind === 'failure_mode' ? { severity: null } : {}),

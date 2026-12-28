@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { callModel } from '@mech-design/server';
-import { METHODS } from '@mech-design/shared';
+import { METHODS, metricName } from '@mech-design/shared';
 import {
   type AuditContext, auditConclusion, decimalStyle, findRepeats, judgePage, locate, measures, onlyRepeated, pageNames, PdfReader, readClaimed, readPassages, reasonsOf, reclaim, splitBatch, toDraft, toRecord, whereOf,
 } from '@mech-design/wiki-compiler';
@@ -511,6 +511,10 @@ describe('硬度', () => {
     ['Nitride the pin to 900 HV here.', '销轴渗氮到 900 HV', hard(900, 'HV')],
     ['The leaf has 220 HBW here.', '页板为 220 HBW', hard(220, 'HBW')],
     ['Harden to 1.2 mm (60 HRC) here.', '淬硬层 1.2 mm（60 HRC）'],
+    ['销轴表面硬度为 HRC58度。', '销轴表面取 58 HRC', hard(58, 'HRC')],
+    ['The pin surface is HRC58 min here.', '销轴表面不低于 58 HRC', hard(58, 'HRC')],
+    ['销轴齿数为 20、HRC58。', '销轴齿数为 20', { metric: '齿数', value: 20, unit: '1' }],
+    ['Pins were tested in HRC 3 times here.', '销轴测 3 次'],
   ])('写明标度的通过：%s', (quote, statement, more = {}) => {
     expect(plainCheck(quote, statement, more)).toBe('');
   });
@@ -523,6 +527,13 @@ describe('硬度', () => {
     ['HB 写成 HBW', '页板硬度不低于 220 HB。', '页板须达到 220 HBW', hard(220, 'HBW'), '引文里没有 220 HBW'],
     ['去掉试验力', 'Nitride the pin to 600 HV30 here.', '销轴渗氮到 600 HV', hard(600, 'HV'), '引文里没有 600 HV'],
     ['带试验力的照原文写', 'Nitride the pin to 600 HV30 here.', '销轴渗氮到 600 HV30', hard(600, 'HV30'), '单位 HV30 不在允许的单位表内'],
+    ...['600 HV 30', '600 HV 0.3', '600 HV(30)', '600 HV/30', '600 HV-30', '600 HV\n30'].map((x): [string, string, string, object, string] => [`试验力分开写：${x}`, `销轴表面硬度为 ${x}。`, '销轴表面须达到 600 HV', hard(600, 'HV'), '分不清']),
+    ...['HBW 10', 'HBW 10 / 3000', 'HB 10/3000'].map((x): [string, string, string, object, string] => [`球径分开写：${x}`, `页板硬度为 350 ${x}。`, `页板取 350 ${x.split(' ')[0]}`, hard(350, x.split(' ')[0]), x === 'HB 10/3000' ? '引文里没有' : '分不清']),
+    ['标度后面又有一个范围', '销轴材料取 45 HRC 48～52。', '销轴表面取 45 HRC', hard(45, 'HRC'), '分不清'],
+    ['硬度当成角度', '销轴表面硬度为 HRC58度。', '销轴表面取 58 度', hard(58, 'deg'), '引文里没有 58 deg'],
+    ['硬度当成时间', 'The pin surface is HRC58 min here.', '销轴表面取 58 min', hard(58, 'min'), '引文里没有 58 min'],
+    ['前面的个数当成硬度', '销轴齿数为 20、HRC58。', '销轴取 20 HRC', hard(20, 'HRC'), '引文里没有 20 HRC'],
+    ['标准号当成硬度', '按 HB 2219 检查页板表面。', '页板表面取 2219 HB', hard(2219, 'HB'), '引文里没有 2219 HB'],
     ['带球径和试验力', 'The leaf has 350 HBW 10/3000 here.', '页板为 350 HBW 10/3000', {}, '单位 HBW10/3000 不在允许的单位表内'],
   ])('仍要拦下：%s', (_, quote, statement, more, expected) => {
     expect(plainCheck(quote, statement, more)).toContain(expected);
@@ -546,6 +557,7 @@ describe('硬度', () => {
     expect([metric(hard(58, 'HRC')), metric(hard(900, 'HV')), metric({ ...hard(58, 'HRC'), metric: '表面硬度（HRC）' }), metric({ ...hard(900, 'HV'), metric: '表面硬度 (HRC)' })])
       .toEqual(['表面硬度（HRC）', '表面硬度（HV）', '表面硬度（HRC）', '表面硬度（HV）']);
     expect(metric({})).toBe('销轴磨损限值');
+    expect([metricName('洛氏硬度（最小 HRC）', 'HRC'), metricName('表面硬度（HRC）下限', 'HRC'), metricName('硬度 HB', 'HBW'), metricName('间隙', 'mm')]).toEqual(['洛氏硬度（最小 HRC）', '表面硬度（HRC）下限', '硬度（HBW）', '间隙']);
   });
 });
 
