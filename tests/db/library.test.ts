@@ -226,6 +226,13 @@ describe('导出', () => {
     };
     for (const command of ['check', 'import']) expect(run(command)).toMatch(/^1 找不到 .*private\/samples。真实样板不在仓库里/);
     expect(run('check', join(copy.root, '没有这个目录'))).toMatch(/^1 找不到 /);
+    const empty = mkdtempSync(join(tmpdir(), 'mech-empty-'));
+    try {
+      for (const command of ['check', 'import']) expect(run(command, empty)).toMatch(/^1 .*里没有记录文件/);
+      expect(await isOpened(db)).toBe(false);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
     expect(run('check', copy.root)).toMatch(/^0 [^]*错误 0/);
     expect(run('import', copy.root)).toMatch(/^0 [^]*已导入：1 个家族、5 件专利/);
     expect(run('import', copy.root)).toMatch(/^0 [^]*新增 0 条，更新 0 条/);

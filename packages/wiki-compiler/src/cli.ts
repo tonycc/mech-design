@@ -23,8 +23,15 @@ const summary = (library: Library) => {
   return `${library.families.length} 个家族、${patents} 件专利、${library.knowledge.length - structures} 条设计知识、${structures} 种结构`;
 };
 
-function check(from: string) {
+/** 写错目录时读到 0 条，不能算检查通过或已导入 */
+function readGiven(from: string): Library {
+  if (!existsSync(from)) throw new UserError(`找不到 ${from}。${given ? '' : '真实样板不在仓库里；请放到这里，或写明目录'}`);
   const library = readLibrary(from);
+  if (!library.records.size && !library.issues.length) throw new UserError(`${from} 里没有记录文件`);
+  return library;
+}
+function check(from: string) {
+  const library = readGiven(from);
   const issues = checkLibrary(library);
   for (const i of issues) console.log(`${i.level === 'error' ? '错误' : '提示'}  ${i.where}  ${i.message}`);
   const errors = issues.filter((i) => i.level === 'error').length;
@@ -46,10 +53,9 @@ const names = (list: StoredRecord[]) => list.map((r) => `  ${r.kind} ${r.id}`).j
 try {
   if (rest.length || (values.overwrite && command !== 'import')) throw new UserError(USAGE);
   const from = given ? resolve(given) : samplesIn(root);
-  // 读不到的目录会当成没有记录，不能算检查通过或已导入
-  if ((command === 'check' || command === 'import') && !existsSync(from)) throw new UserError(`找不到 ${from}。${given ? '' : '真实样板不在仓库里；请放到这里，或写明目录'}`);
   if (command === 'check') check(from);
   else if (command === 'import') {
+    readGiven(from);
     await withDatabase(async (place) => {
       if (!(await isOpened(place.db))) {
         await openLibrary(place, from);
