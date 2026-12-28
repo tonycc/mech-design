@@ -44,7 +44,7 @@ export const listApprovals = (db: Db) =>
   snapshot(db, async (tx) => {
     const byRecord: Record<string, { corrected: boolean; approval: Handler | null }> = {};
     for (const c of await pendingChanges(tx)) {
-      if (c.kind === 'term') continue;
+      if (c.kind !== 'correction' && c.kind !== 'approval') continue;
       const own = (byRecord[c.target] ??= { corrected: false, approval: null });
       if (c.kind === 'approval') own.approval = { by: c.by, on: c.on };
       else own.corrected = true;
@@ -103,6 +103,21 @@ export const saveTermChange = (db: Db, change: NewChange<'term'>) =>
   db.transaction(async (tx) => {
     await lockChanges(tx);
     await insertChange(change, tx);
+  });
+/** 存下采集记录，替换同一国家和部位还没有发布的 */
+export const saveCoverageChange = (db: Db, change: NewChange<'coverage'>) =>
+  db.transaction(async (tx) => {
+    await lockChanges(tx);
+    await tx.delete(recordChanges).where(and(isPending, eq(recordChanges.kind, 'coverage'), eq(recordChanges.target, change.target)));
+    await insertChange(change, tx);
+  });
+/** 存下官方查册；replaced 是被替换的几项，期间撤回的不存，免得把撤回的又带回来 */
+export const saveRegisterChange = (db: Db, changes: NewChange<'register'>[], replaced: number[]) =>
+  db.transaction(async (tx) => {
+    await lockChanges(tx);
+    const { rowCount } = await tx.delete(recordChanges).where(and(isPending, inArray(recordChanges.id, replaced)));
+    if (rowCount !== replaced.length) throw new UserError('待发布的改动刚刚变了，没有保存，请重试');
+    for (const change of changes) await insertChange(change, tx);
   });
 
 /** 撤回一条待发布的改动，没有这条时返回 null。撤回更正时，针对它的审定一并撤回，报错恢复为待处理 */

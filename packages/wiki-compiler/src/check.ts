@@ -207,6 +207,8 @@ function checkRights(where: string, record: PatentRecord, error: Report) {
   }
   if (record.grant_state === 'published_only' && rights.some((r) => r.public_source_status === 'GRANTED_ACTIVE')) {
     error(where, '只公开未授权的申请不能标为已授权有效');
+  } else if (record.grant_state === 'published_only' && rights.some((r) => r.status_light === 'RED')) {
+    error(where, '只公开未授权的申请不能标红灯');
   }
 }
 

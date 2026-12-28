@@ -1,0 +1,2 @@
+ALTER TABLE "record_changes" DROP CONSTRAINT "record_change_kind_valid";--> statement-breakpoint
+ALTER TABLE "record_changes" ADD CONSTRAINT "record_change_kind_valid" CHECK ("record_changes"."kind" in ('correction', 'approval', 'term', 'coverage', 'register'));

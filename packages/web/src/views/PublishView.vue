@@ -17,6 +17,8 @@ const stalePages = computed(() => [...new Set(data.value?.stalePages.map((p) => 
 function result(c: Change): string[] {
   if (c.kind === 'term') return [c.payload.into ? `并入：${c.payload.into.name}` : '作为新用语'];
   if (c.kind === 'approval') return c.payload.severity ? [`严重度${c.payload.severity}`] : [];
+  if (c.kind === 'coverage') return [c.payload.query, c.payload.dataSource, `与官方库核对：${c.payload.result ?? '未核对'}${c.payload.note ? `，${c.payload.note}` : ''}`];
+  if (c.kind === 'register') return [`${c.payload.result}　${c.payload.registerName} ${c.payload.queryRef}`];
   return [...(c.payload.statement === undefined ? [] : [`结论改为：${c.payload.statement}`]), ...(c.payload.conditions === undefined ? [] : [`适用条件改为：${c.payload.conditions}`])];
 }
 async function publish() {
@@ -39,7 +41,9 @@ async function rebuild() {
 }
 async function withdraw(c: Change) {
   const approved = c.kind === 'correction' && data.value!.changes.some((x) => x.kind === 'approval' && x.target === c.target);
-  const message = c.kind === 'correction' ? `报错恢复为待处理${approved ? '，针对它的审定一并撤回' : ''}` : c.kind === 'term' ? '恢复为候选用语' : '恢复为未审定';
+  const message = {
+    correction: `报错恢复为待处理${approved ? '，针对它的审定一并撤回' : ''}`, term: '恢复为候选用语', approval: '恢复为未审定', coverage: '这次登记的内容不保留', register: '这次登记的结果不保留',
+  }[c.kind];
   if (await act(() => saveApi('DELETE', `changes/${c.id}`, {}), { title: `撤回${CHANGE_KIND[c.kind]}`, message, button: '撤回' }) || failure.value) revision.value += 1;
 }
 </script>

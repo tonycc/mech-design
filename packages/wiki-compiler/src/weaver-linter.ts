@@ -52,7 +52,7 @@ function patentView(patent: PatentFile) {
   const split = new Map(r.independent_claims.map((c) => [c.claim_no, c]));
   const rights = sortBy(expandRights(r), (x) => x.country).map((x) => ({
     country: x.country, ...explainLight({ parseState: r.parse_state }, { publicSourceStatus: x.public_source_status, officialRegisterVerified: x.official_register_verified, statusLight: x.status_light }),
-    expiry: x.est_expiry ?? undefined, note: x.note, checkedBy: x.checked_by, checkedOn: x.checked_on, source: x.public_source_status, verified: x.official_register_verified,
+    expiry: x.est_expiry ?? undefined, note: x.note, checkedBy: x.checked_by, checkedOn: x.checked_on, registerName: x.register_name, queryRef: x.query_ref, source: x.public_source_status, verified: x.official_register_verified,
   }));
   const claims = [...text.claims].sort((a, b) => a.claim_no - b.claim_no).map((c) => {
     const own = split.get(c.claim_no);
@@ -351,7 +351,7 @@ function sourcePage(page: Page) {
         `${countries.join('、')}：${lightText(right)}`,
         right.expiry && `预计 ${right.expiry} 到期`,
         right.note && inline(right.note),
-        right.checkedBy && `官方查册：${inline(right.checkedBy)} ${right.checkedOn ?? ''}`.trim(),
+        right.checkedBy && `官方查册：${[right.registerName, right.queryRef, right.checkedBy, right.checkedOn].filter(Boolean).map((x) => inline(x!)).join(' ')}`,
         right.light === 'WHITE' && '仅排除本件专利权利，仍须核对同部位其他有效专利',
       ].filter(Boolean).join('；')),
       p.type === 'design' ? '外观设计，未筛查' : `${PARSE_STATE[p.parseState]}${p.problem ? `：${inline(p.problem)}` : ''}`,

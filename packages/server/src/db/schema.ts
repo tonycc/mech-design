@@ -82,6 +82,8 @@ export const patentRights = pgTable(
     note: text('note'),
     checkedBy: text('checked_by'),
     checkedOn: date('checked_on'),
+    registerName: text('register_name'),
+    queryRef: text('query_ref'),
   },
   (t) => [
     primaryKey({ columns: [t.docId, t.country] }),

@@ -36,7 +36,7 @@ const checkKey = (c: Check) => [c.statusLight, c.registerName, c.queryRef, c.che
 const groups = computed(() => {
   const map = new Map<string, Group>();
   for (const r of data.value?.rights ?? []) {
-    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn, r.product, r.customers.map(checkKey), r.shared.map(checkKey)]);
+    const key = JSON.stringify([r.light, r.reason, r.estExpiry, r.note, r.checkedBy, r.checkedOn, r.registerName, r.queryRef, r.product, r.customers.map(checkKey), r.shared.map(checkKey)]);
     const group = map.get(key);
     if (group) {
       group.rights.push(r);
@@ -94,8 +94,8 @@ async function revoke(g: Group, i: number) {
             <button v-if="can('check') && !g.customers.length" class="text-link check-actions" :aria-label="`登记 ${g.countries.map(countryName).join('、')} 的本公司查册`" @click="editing = targets(g, 0)">登记本公司查册</button>
           </div>
           <p v-if="g.note" class="muted">{{ g.note }}</p>
-          <p v-if="(g.customers.length && g.checkedBy) || g.conflict || g.outdated">知识库{{ g.checkedBy ? '查册' : '结论' }}：{{ LIGHT_NAME[g.product.light] }} {{ g.product.reason }}<template v-if="g.checkedBy">　{{ g.checkedBy }} {{ g.checkedOn }}</template></p>
-          <p v-else-if="g.checkedBy">官方查册：{{ g.checkedBy }} {{ g.checkedOn }}</p>
+          <p v-if="(g.customers.length && g.checkedBy) || g.conflict || g.outdated">知识库{{ g.checkedBy ? '查册' : '结论' }}：{{ LIGHT_NAME[g.product.light] }} {{ g.product.reason }}<template v-if="g.checkedBy">　{{ g.registerName }} <span class="mono">{{ g.queryRef }}</span>　{{ g.checkedBy }} {{ g.checkedOn }}</template></p>
+          <p v-else-if="g.checkedBy">官方查册：<template v-if="g.registerName">{{ g.registerName }} <span class="mono">{{ g.queryRef }}</span>　</template>{{ g.checkedBy }} {{ g.checkedOn }}</p>
           <template v-for="(c, i) in [...g.customers, ...g.shared]" :key="c.docId">
             <div class="line">
               <span>本公司查册：{{ CHECK_RESULT[c.statusLight] }}　{{ c.registerName }} <span class="mono">{{ c.queryRef }}</span>　{{ c.checkedBy }} {{ c.checkedOn }}</span>

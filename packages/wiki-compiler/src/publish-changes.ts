@@ -8,6 +8,8 @@ import { commitRecords, withRecords } from './commit-records.ts';
 import { applyCorrection } from './correct-knowledge.ts';
 import { type Changes, inCopy, readGood, tryChanges, write } from './family-records.ts';
 import { type Issue, type Library, readLibrary } from './library.ts';
+import { applyRegister } from './register-check.ts';
+import { applyCoverage } from './register-coverage.ts';
 import { applyTerm } from './resolve-term.ts';
 import { importPages, StalePages } from './sync-index.ts';
 import { stalePages } from './weaver-linter.ts';
@@ -18,6 +20,8 @@ const APPLY: { [K in ChangeKind]: { name: string; apply: (root: string, library:
   correction: { name: '更正', apply: applyCorrection },
   approval: { name: '审定', apply: applyApproval },
   term: { name: '用语', apply: applyTerm },
+  coverage: { name: '采集记录', apply: applyCoverage },
+  register: { name: '官方查册', apply: applyRegister },
 };
 const applyOne = <K extends ChangeKind>(root: string, library: Library, change: Proposed<K> & { kind: K }) => APPLY[change.kind].apply(root, library, change);
 const describe = (errors: Issue[]) => `改动后有 ${errors.length} 处不合格：\n${errors.map((e) => `${e.where}  ${e.message}`).join('\n')}`;

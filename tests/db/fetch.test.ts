@@ -155,6 +155,46 @@ it('再次抓取不改动人工写的内容；换成授权文本后要重新拆�
   expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001B', grant_state: 'granted', parse_state: 'not_split', rights: [{ status_light: 'RED' }] });
 });
 
+it('授权以前查过册的，有了授权文本后不再是白灯，须重新查册；取到之前查的也作废，知道有授权文本之后查的保留', async () => {
+  const cn = site.apps[1]!;
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  await fetchFamily('US10000001B2', options(), place);
+  const file = `${DIR}/CN202010000001.5.yaml`;
+  const lapsed = { official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2026-12-01', register_name: '示例', query_ref: '1' };
+  copy.edit(file, (d) => Object.assign(d.rights[0], lapsed));
+  cn.publications = ['CN111000001A', 'CN111000001B'];
+  const refetch = async () => {
+    await db.delete(c.rawFiles);
+    await fetchFamily('US10000001B2', options());
+    const { rights } = record('CN202010000001.5');
+    return rights[0]!;
+  };
+  // 授权文本还没有取到
+  site.broken.set('CN111000001B', down);
+  copy.edit(file, (d) => { d.parse_state = 'elements_done'; d.independent_claims = [{ claim_no: 1, elements: [{ id: 'CN-1', source_clause_quote: record('CN202010000001.5') && JSON.parse(readFileSync(copy.path(`${DIR}/CN202010000001.5.text.json`), 'utf8')).claims[0].text, feature: '示例', structure_terms: ['two_leaves'] }] }]; });
+  const waiting = await refetch();
+  expect(waiting).toMatchObject({ official_register_verified: false, status_light: 'YELLOW', note: expect.stringContaining('须重新查册') });
+  expect(waiting).not.toHaveProperty('checked_by');
+  // 知道已经授权以后查的，取到授权文本后仍有效
+  copy.edit(file, (d) => Object.assign(d.rights[0], lapsed));
+  site.broken.clear();
+  expect(await refetch()).toMatchObject({ status_light: 'WHITE', checked_by: '甲' });
+  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001B', grant_state: 'granted' });
+});
+
+it('授权文本直接取到时，以前的查册同样作废', async () => {
+  const cn = site.apps[1]!;
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  await fetchFamily('US10000001B2', options(), place);
+  copy.edit(`${DIR}/CN202010000001.5.yaml`, (d) => Object.assign(d.rights[0], { official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2026-12-01' }));
+  cn.publications = ['CN111000001A', 'CN111000001B'];
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(record('CN202010000001.5')).toMatchObject({ grant_state: 'granted', rights: [{ status_light: 'RED', official_register_verified: false, note: expect.stringMatching(/^公开源标为 .*须重新查册$/) }] });
+});
+
 it('补写已有记录时只动变化的字段，注释和排版不变', async () => {
   await fetchFamily('US10000001B2', options(), place);
   const file = copy.path(`${DIR}/US16000001.yaml`);

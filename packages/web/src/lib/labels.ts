@@ -27,7 +27,10 @@ export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'i
 export const REVIEW_ACTION: Record<ReviewAction, string> = {
   reviewed: '标为已核对', returned: '退回重拆', resplit: '重新拆解', refetch: '重新抓取', kinds: '确认类型', slots: '选定部位', edited: '修改', dropped: '不收录',
 };
-export const CHANGE_KIND: Record<ChangeKind, string> = { correction: '更正', approval: '审定', term: '标准用语' };
+export const CHANGE_KIND: Record<ChangeKind, string> = { correction: '更正', approval: '审定', term: '标准用语', coverage: '采集记录', register: '官方查册' };
+export type CoverageState = 'pending' | 'covered' | 'expired' | 'uncovered';
+export const COVERAGE_STATE: Record<CoverageState, string> = { pending: '待发布', covered: '已覆盖', expired: '已过期，未覆盖', uncovered: '未覆盖' };
+export const COVERAGE_TONE: Record<CoverageState, Tone> = { pending: 'info', covered: 'success', expired: 'warning', uncovered: 'warning' };
 export const REPORT_STATUS: Record<ReportStatus, string> = { open: '待处理', corrected_pending: '已更正，待发布', corrected: '已更正', transferred: '已转去修改记录', rejected: '不是错误' };
 export const REPORT_TONE: Record<ReportStatus, Tone> = { open: 'warning', corrected_pending: 'info', corrected: 'success', transferred: 'success', rejected: 'neutral' };
 export const REPORT_TARGET: Record<ReportTarget, string> = { patent: '专利', knowledge: '设计知识', structure: '结构方案' };

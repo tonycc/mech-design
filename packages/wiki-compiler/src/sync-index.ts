@@ -112,6 +112,8 @@ export async function importLibrary(db: Db | Tx, library: Library, { noStale = f
       note: r.note ?? null,
       checkedBy: r.checked_by ?? null,
       checkedOn: r.checked_on ?? null,
+      registerName: r.register_name ?? null,
+      queryRef: r.query_ref ?? null,
     })),
   );
   const claims = patents.flatMap(({ record, text }) => {

@@ -18,6 +18,8 @@ export * from './jobs.ts';
 export * from './legal-status.ts';
 export * from './manage-domains.ts';
 export * from './publish-changes.ts';
+export * from './register-check.ts';
+export * from './register-coverage.ts';
 export * from './resolve-term.ts';
 export * from './restore.ts';
 export * from './review.ts';

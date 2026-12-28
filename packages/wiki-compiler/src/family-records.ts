@@ -113,11 +113,17 @@ function keptKinds(old: PatentRecord | undefined, text: PatentText | undefined):
   return kept?.length ? { confirmed_claim_kinds: kept } : {};
 }
 
+const RECHECK = '授权以前的查册不再有效，须重新查册';
+/** 查册时还不知道已经授权。已注明有这份授权文本的，是后来查的 */
+const precedes = (r: RightRecord, granted: string) => r.official_register_verified && !r.note?.includes(granted);
+
 function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string): PatentRecord {
   const base = target.packageId === 'common' ? 'common/' : `domains/${target.packageId}/`;
   const raw = m.page?.rawFile;
   const confirmed = keptKinds(old, m.text);
-  const kept = old && (old.effective_publication === m.effective && old.parse_state !== 'not_fetched' || old.rights.some((r) => r.official_register_verified)) ? old.rights : undefined;
+  const verified = old?.rights.some((r) => r.official_register_verified);
+  const outdated = old && verified && grantStateOf(m.effective) === 'granted' && old.grant_state !== 'granted' && old.rights.some((r) => precedes(r, m.effective));
+  const kept = old && (old.effective_publication === m.effective && old.parse_state !== 'not_fetched' || (verified && !outdated)) ? old.rights : undefined;
   return {
     doc_id: m.docId,
     family_id: target.familyId,
@@ -133,7 +139,7 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
     source_url: m.url ?? `https://patents.google.com/patent/${m.effective}`,
     ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
     ...(old?.evidence_anchors ? { evidence_anchors: old.evidence_anchors } : {}),
-    rights: kept ?? rightsOf(m, on),
+    rights: kept ?? rightsOf(m, on).map((r) => (outdated ? { ...r, note: `${r.note}，${RECHECK}` } : r)),
     ...countClaims(m.text, confirmed),
     ...confirmed,
     independent_claims: [],
@@ -255,7 +261,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
         if (!blocked) notes.push(`${docId} 有更新的 ${best}，这次没有取到，暂时保留 ${old.effective_publication}${old.independent_claims.length ? '和拆好的要件' : ''}`);
         // 留下的是公开文本，不能再显示审查中
         if (grantStateOf(best) === 'granted' && old.grant_state !== 'granted') {
-          record.rights = old.rights.map((r) => (r.official_register_verified || r.note?.includes(best) ? r : { ...r, public_source_status: 'UNKNOWN', status_light: 'YELLOW', note: `已有授权文本 ${best}，还没有换用（${on}）` }));
+          record.rights = old.rights.map((r) => (r.note?.includes(best) ? r : { countries: r.countries, public_source_status: 'UNKNOWN', official_register_verified: false, status_light: 'YELLOW', ...(r.est_expiry ? { est_expiry: r.est_expiry } : {}), note: `已有授权文本 ${best}，还没有换用（${on}）${precedes(r, best) ? `，${RECHECK}` : ''}` }));
         }
       }
     } else {
