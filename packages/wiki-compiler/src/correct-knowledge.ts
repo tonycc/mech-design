@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { closeReport, type Db, getOpenReport, type Handler, pendingKnowledge, saveCorrection, schema, UserError } from '@mech-design/server';
-import { type ChangeOf, type ChangePayload, type KnowledgeCorrection, type KnowledgeRecord, UNITS } from '@mech-design/shared';
+import { type ChangeOf, type ChangePayload, type KnowledgeCorrection, HARDNESS_SCALES, type KnowledgeRecord, UNITS } from '@mech-design/shared';
 import { eq } from 'drizzle-orm';
 import { isMap, isScalar, isSeq, parse, parseDocument } from 'yaml';
 import { withRecords } from './commit-records.ts';
@@ -21,14 +21,31 @@ const UNIT = [...UNITS.filter((u) => u !== '1'), ...Object.keys(UNIT_ALIASES)].s
 /** “第 2 级”这类序号不算；不认识的单位照原文留着，不当作没有单位 */
 const QUANTITY = new RegExp(`(?<![\\d.]|第\\s*)(?:(?<![\\w%])(-))?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*\\.\\d+|\\d+)(?:\\s*(?:(${UNIT})(?![A-Za-z\\d/·*^])|([A-Za-zμΩ°%‰][^\\s,，。；;、）)]*)))?`, 'gu');
 
+/** 硬度标度常写在数前面：HRC58、HRC 58、HRC≥58。用于数以前的文字 */
+export const SCALE_BEFORE = new RegExp(`(?<![A-Za-z\\d])(${[...HARDNESS_SCALES].sort((a, b) => b.length - a.length).join('|')})[ \\t\\u202f]*(?:[≥≤><=≈]|>=|<=)?[ \\t\\u202f]*$`);
+/** 范围和公差只写一次标度的，后一个数也是：HRC58~62、HRC 60±2 */
+export const SCALE_RANGE = /^\s*(?:[-~〜±]|\+\/-|(?:to|bis)(?![A-Za-z])|[至到])\s*$/;
+
 export interface Quantity { value: number; unit: string; text: string }
 /** 文字里的数量；没有写单位的记为 1 */
-export const quantities = (text: string): Quantity[] =>
-  [...text.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').matchAll(QUANTITY)].map(([whole, sign, digits, known, other]) => ({
-    value: Number((sign ?? '') + digits!.replaceAll(',', '')),
-    unit: known ? (UNIT_ALIASES[known] ?? known) : (other ?? '1'),
-    text: whole.trim(),
-  }));
+export function quantities(text: string): Quantity[] {
+  const source = text.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-');
+  let done = 0;
+  /** 前一个数的标度写在它前面时，是哪个标度 */
+  let scale: string | undefined;
+  return [...source.matchAll(QUANTITY)].map((m) => {
+    const [whole, sign, digits, known, other] = m;
+    const between = source.slice(done, m.index);
+    const before = known || other ? null : SCALE_BEFORE.exec(between);
+    scale = known || other ? undefined : (before?.[1] ?? (SCALE_RANGE.test(between) ? scale : undefined));
+    done = m.index + whole.length;
+    return {
+      value: Number((sign ?? '') + digits!.replaceAll(',', '')),
+      unit: known ? (UNIT_ALIASES[known] ?? known) : (other ?? scale ?? '1'),
+      text: `${before?.[0] ?? ''}${whole}`.trim(),
+    };
+  });
+}
 
 /** 结论里有与这个单位相同的数，却没有一个等于这个数值时，返回这些数 */
 export function mismatchedValues(statement: string, value: number, unit: string): string[] {

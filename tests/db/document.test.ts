@@ -141,6 +141,15 @@ it('去掉单位、去掉来源、页码写错、数值不在引文里：重拆 
   expect(await act.dropConclusion(first!.id, (await listReview(db)).conclusions[0]!.version, handler)).toEqual({});
 });
 
+it('同一指标的两种硬度标度都能发布；没有写标度的进入待处理', async () => {
+  await useModels();
+  model.spoil = (said) => ({ ...said, metric: '表面硬度' });
+  const { upload: { refId } } = await upload(buildTestPdf([page('Pin limit is 58 HRC', 'Leaf limit is 900 HV', 'Bush limit is 60')]));
+  expect(await runNext(options())).toMatchObject({ state: 'done' });
+  expect(published(refId!).map((r) => [r.metric, r.value, r.unit])).toEqual([['表面硬度（HRC）', 58, 'HRC'], ['表面硬度（HV）', 900, 'HV']]);
+  expect((await listReview(db)).conclusions.map((x) => x.reason)).toEqual([expect.stringContaining('有数值没有单位')]);
+});
+
 it('范围只在最后写一次单位的照常发布', async () => {
   await useModels();
   model.spoil = (said) => ({ ...said, statement: '间隙为 0.1 至 0.3 mm', metric: null, value: null, unit: null, quotes: [{ page: 1, text: 'Gap from 0.1 to 0.3 mm.' }] });

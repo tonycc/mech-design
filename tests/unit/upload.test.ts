@@ -168,6 +168,10 @@ describe('上传与导入契约校验', () => {
       }).success,
     ).toBe(false);
 
+    // 硬度须写标度
+    const hard = { domain: 'demo-hinge', kind: 'baseline', statement: '销轴表面硬度不低于 58 HRC', conditions: '常规铰链', value: 58, metric: '表面硬度', sourceRef: 'REF-001', sourceAnchor: '12' };
+    expect(['HRC', 'HV', 'HBW', 'HRA', 'HRB', 'HB', 'HR', undefined].map((unit) => ManualKnowledgeCreate.safeParse({ ...hard, unit }).success)).toEqual([true, true, true, true, true, true, false, false]);
+
     // 填单位不填数值报错
     expect(
       ManualKnowledgeCreate.safeParse({

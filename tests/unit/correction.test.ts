@@ -49,6 +49,12 @@ describe('带数值的知识，结论不能与数值矛盾', () => {
   });
 });
 
+it('硬度的标度写在前面或后面都认得，换了数或标度的拒绝', () => {
+  const hard = { statement: '销轴表面硬度不低于 58 HRC', value: 58, unit: 'HRC' as const };
+  for (const same of ['销轴表面须达到 HRC58', '销轴表面 HRC≥58', '销轴表面58HRC以上']) expect(conflictingValue(hard, same)).toBeUndefined();
+  for (const [other, conflict] of [['表面为 HRC62', 'HRC62'], ['表面为 HRC58~62', '62'], ['表面为 58 HV', '58 HV'], ['表面为 58', '58']] as const) expect(conflictingValue(hard, other)).toBe(conflict);
+});
+
 describe('结论里同单位的数至少有一个等于数值', () => {
   it.each([
     ['写了同单位的别的数', '间隙不超过 0.08 mm', 0.05, 'mm', ['0.08 mm']],

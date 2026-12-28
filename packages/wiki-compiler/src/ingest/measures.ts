@@ -1,7 +1,7 @@
 // 从资料原文和结论里读出数量。原文写法各异：小数逗号、科学计数法、范围里只写一次的单位；分不清的如实标明，不猜
 
 import { UNITS } from '@mech-design/shared';
-import { UNIT_ALIASES } from '../correct-knowledge.ts';
+import { SCALE_BEFORE, SCALE_RANGE, UNIT_ALIASES } from '../correct-knowledge.ts';
 
 export interface Measure {
   value: number;
@@ -13,7 +13,7 @@ export interface Measure {
   end: number;
   /** 单位写在后面别的数上的，到那个单位为止；引文要包括到这里才算写明了单位 */
   needs: number;
-  /** 单位写在表格行首的，从那一行的开头起；引文要包括这里才算写明了单位 */
+  /** 单位写在表格行首的，从那一行的开头起；硬度范围只在前面写了一次标度的，从标度起；引文要包括这里才算写明了单位 */
   since?: number;
   /** 后面跟着“次”“个”等，是个数或编号 */
   counted: boolean;
@@ -35,12 +35,12 @@ export const isListed = (unit: string) => listed.has(unit);
 
 /** 只是写法不同、不用换算的 */
 const SPELLINGS: Record<string, string> = {
-  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%', degree: 'deg', degrees: 'deg',
+  HRc: 'HRC', Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%', degree: 'deg', degrees: 'deg',
 };
 /** 常见、但不在允许表内的单位；认得出来才能说明原因，也才知道引文有没有把它截断 */
 const OTHERS = new Set((
   'ksi psi bar mbar Pa kPa hPa Mpa MPA KN lbf lb lbs oz inch inches ft cm dm km nm pm mil mils thou t ton tons K F °F C J kJ mJ kW MW mW hp A mA µA V kV mV Ω kΩ MΩ ohm ohms L l ml mL cc cP cSt St rad mrad kgf gf dyn daN mN MN T mT G Gs H F Wb lx lm cd mol ppm ppb '
-  + 'HRC HRA HRB HB HBW HV HK day days d week weeks month months year years yr ms us μs ns cycles rev kHz MHz GHz km/h mph rps min-1 s-1 Grad μ Kg KG GPA kHZ'
+  + 'HBS HRBW HK day days d week weeks month months year years yr ms us μs ns cycles rev kHz MHz GHz km/h mph rps min-1 s-1 Grad μ Kg KG GPA kHZ'
 ).split(' ').map((u) => u.normalize('NFKC')));
 /** 长的在前 */
 const CHINESE = ['转每分钟', '转每分', '转/分钟', '转/分', '平方毫米', '立方毫米', '平方米', '立方米', '牛顿', '千牛', '牛·米', '牛米', '兆帕', '千帕', '吉帕', '帕', '厘米', '分米', '千米', '公里', '纳米', '丝', '公斤', '毫克', '吨', '赫兹', '千赫', '英寸', '英尺', '磅', '毫秒', '弧度', '毫升', '升', '分贝', '牛', '转', '天', '周', '年', '月', '日'];
@@ -57,6 +57,13 @@ function unitOf(token: string): { unit: string; sure: boolean } {
   const compound = /[·*/^]/.test(token) && parts(token).every((p) => p && (known(p) || OTHERS.has(p)));
   return { unit: token, sure: compound || OTHERS.has(token) || OTHERS.has(plain(token)) || /^[A-Za-zμ]+[23]$/.test(token) && Boolean(known(token.slice(0, -1)) || OTHERS.has(token.slice(0, -1))) };
 }
+
+/** 硬度标度后面写着试验力或球径：HV30、HV0.3/15、HBW 10/3000。整个照原文留着，不去掉 */
+const TESTED = /(?:HV|HK|HBW|HBS)(?:\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){0,2}| \d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?){1,2})(?![A-Za-z\d])/y;
+/** 标度写在前面、数又这么小的，可能是试验力或球径：HV 10、HBW 2.5 */
+const TEST_LIMIT: Record<string, number> = { HV: 100, HBW: 10, HB: 10 };
+/** 比这还大的不是硬度，多半是标准号：HB 5800 */
+const HARDEST = 3000;
 
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿ';
 const SUBSCRIPT = '₀₁₂₃₄₅₆₇₈₉₊₋₍₎';
@@ -140,6 +147,7 @@ export const knownEquations = (source: string): Set<string> => new Set([...equat
 const CODES = [
   EQUATIONS,
   /(?<![A-Za-z])(?:ISO|DIN|EN|GB|JB|HB\/T|JIS|KS|ANSI|ASME|ASTM|SAE|AISI|IEC|BS|NF|UNI|GOST|VDI|AGMA|API)(?:[\s/-]*[A-Z]{1,5})*[\s-]*\d[\d.:/-]*/g,
+  /(?<![A-Za-z])HB\s*\d{3,5}-(?:(?:19|20)\d{2}|\d{2})(?![\d.])/g,
   /(?:[图表式]|步骤?|第|(?<![A-Za-z])(?:Fig\.?|Figure|Table|Eq\.?|Section|Step|Page|Chapter|No\.))\s*\d+(?:[.-]\d+)*/gi,
   /\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日/g,
 ];
@@ -242,7 +250,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
   const { text, from, to } = normalize(source);
   const codes = [...CODES.flatMap((r) => [...text.matchAll(r)].map((m) => ({ at: m.index, end: m.index + m[0].length }))), ...gradeSpans(text)];
   const stickAt = (r: RegExp, i: number) => { r.lastIndex = i; return r.exec(text); };
-  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; since?: number; counted: boolean; symbol?: string; unclear?: string }
+  interface Raw { value: number; unit: string; at: number; digits: number; end: number; needs: number; since?: number; counted: boolean; symbol?: string; scaled?: number; unclear?: string }
   const found: Raw[] = [];
   /** 上一个数量到这里为止 */
   let done = 0;
@@ -253,8 +261,9 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     if (code) { i = done = code.end; continue; }
     const before = text[i - 1] ?? '';
     let end = i + m[0].length;
+    const scale = SCALE_BEFORE.exec(text.slice(done, i));
     // M8、H7、x_1 和不属于数的上标
-    if (i > done && /[A-Za-zμΩ_^]/.test(before) && !(/[xX]/.test(before) && i - 1 === done)) {
+    if (i > done && !scale && /[A-Za-zμΩ_^]/.test(before) && !(/[xX]/.test(before) && i - 1 === done)) {
       i = /^[\w.-]*/.exec(text.slice(i))!.index + i + /^\w*(?:[-./]\w+)*/.exec(text.slice(i))![0].length;
       done = i;
       continue;
@@ -306,14 +315,15 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     const start = end + gap.length;
     const chinese = CHINESE_UNITS.find((u) => text.startsWith(u, start));
     const term = chinese || gap.includes('\n') ? undefined : termAt(text, i, start);
-    let token = term ? undefined : chinese ?? stickAt(TOKEN, start)?.[0];
-    if (token && !chinese && !unitOf(token).sure) {
+    const tested = chinese || gap.includes('\n') ? undefined : stickAt(TESTED, start)?.[0];
+    let token = term ? undefined : chinese ?? tested ?? stickAt(TOKEN, start)?.[0];
+    if (token && !chinese && !tested && !unitOf(token).sure) {
       // “5 mm.The next” 这样少了空格的，取前面认得的一段
       const cut = token.split('.')[0]!;
       if (cut && cut !== token && unitOf(cut).sure) token = cut;
     }
     if (token) {
-      const { unit: name, sure } = chinese ? { unit: UNIT_ALIASES[chinese] ?? chinese, sure: true } : unitOf(token);
+      const { unit: name, sure } = chinese ? { unit: UNIT_ALIASES[chinese] ?? chinese, sure: true } : tested ? { unit: tested.replace(' ', ''), sure: true } : unitOf(token);
       const glued = !gap;
       const upper = /^[A-Z]/.test(token);
       const wrapped = gap.includes('\n');
@@ -326,7 +336,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       if (isUnit && !degrees?.[3]) {
         unit = degrees ? (degrees[1] ? 'degC' : degrees[2] ? '°F' : `degrees ${(degrees[4] ?? degrees[5])!.trim()}`) : name;
         end = start + token.length + (degrees?.[0].length ?? 0);
-        const longer = chinese || degrees ? undefined : extendUnit(token, text.slice(end, end + 60));
+        const longer = chinese || tested || degrees ? undefined : extendUnit(token, text.slice(end, end + 60));
         if (longer) {
           unit = unitOf(longer.token).unit;
           end += longer.length;
@@ -336,8 +346,21 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     if (term) end = start + term.length;
     // “温度 - 20 degC” 里的横线可能是负号
     if (!negative && unit === 'degC' && /(?:^|[^\d\s)%])\s*-\s+$/.test(text.slice(Math.max(done, i - 6), i))) unclear ??= '分不清前面的横线是不是负号';
-    found.push({ value: Number(`${negative ? '-' : ''}${digits}`), unit, at, digits: digitsEnd, end, needs: end, counted: unit === '1' && COUNTED.test(text.slice(end)), ...(term ? { symbol: sameTerm(term) } : {}), ...(unclear ? { unclear } : {}) });
+    const counted = unit === '1' && COUNTED.test(text.slice(end));
+    const value = Number(`${negative ? '-' : ''}${digits}`);
+    let scaled: number | undefined;
+    if (scale && unit === '1' && !counted && !term && value <= HARDEST) {
+      unit = scale[1]!;
+      at = scaled = i - scale[0].length;
+      if (value <= (TEST_LIMIT[unit] ?? 0)) unclear ??= '分不清是硬度还是试验力';
+    }
+    found.push({ value, unit, at, digits: digitsEnd, end, needs: end, counted, ...(scaled === undefined ? {} : { scaled }), ...(term ? { symbol: sameTerm(term) } : {}), ...(unclear ? { unclear } : {}) });
     i = done = Math.max(end, i + 1);
+  }
+  // 标度写在前面的范围：HRC58~62
+  for (const [i, next] of found.entries()) {
+    const mine = found[i - 1];
+    if (mine?.scaled !== undefined && next.unit === '1' && !next.counted && !next.symbol && SCALE_RANGE.test(text.slice(mine.digits, next.at))) Object.assign(next, { unit: mine.unit, scaled: mine.scaled, since: mine.scaled });
   }
   let joined = false;
   for (let i = found.length - 2; i >= 0; i--) {
@@ -356,7 +379,7 @@ export function measures(source: string, { style = 'point', own = false }: Optio
       if (unit) Object.assign(f, { unit, since: row.at });
     }
   }
-  return found.map(({ digits, since, ...f }) => ({
+  return found.map(({ digits, since, scaled: _, ...f }) => ({
     ...f, text: text.slice(f.at, f.end), at: from[f.at]!, end: to[f.end - 1]!, needs: to[f.needs - 1]!, ...(since === undefined ? {} : { since: from[since]! }),
   }));
 }
