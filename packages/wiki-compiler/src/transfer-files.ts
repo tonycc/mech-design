@@ -67,18 +67,20 @@ async function lastImported({ db }: Pick<Place, 'db'>): Promise<Map<string, Stor
   const rows = await db.selectDistinctOn([h.kind, h.recordId], { kind: h.kind, id: h.recordId, domainId: h.domainId, content: h.content }).from(h).where(eq(h.action, IMPORT)).orderBy(h.kind, h.recordId, desc(h.id));
   return new Map(rows.flatMap((r) => (r.content ? [[recordKey(r.kind, r.id), { ...r, content: r.content }] as const] : [])));
 }
-export async function compareFiles(place: Place, library: Library, files: Library): Promise<FileComparison> {
+/** 一条记录在文件和知识库里各是什么情况，含义见 FileComparison */
+export type FileState = 'added' | 'updated' | 'conflicts' | 'newer' | 'same';
+export async function classify(place: Place, library: Library, files: Library): Promise<{ state: FileState; now: StoredRecord | undefined; file: StoredRecord }[]> {
   const base = await lastImported(place);
-  const result: FileComparison = { added: [], updated: [], conflicts: [], newer: 0, same: 0, missing: [...library.records.keys()].filter((k) => !files.records.has(k)).length };
-  for (const [key, file] of files.records) {
+  return [...files.records].map(([key, file]) => {
     const [now, last] = [library.records.get(key), base.get(key)];
-    if (sameRecord(now, file)) result.same++;
-    else if (sameRecord(last, file)) result.newer++;
-    else if (!now && !last) result.added.push(file);
-    else if (now && last && sameRecord(last, now)) result.updated.push(file);
-    else result.conflicts.push(file);
-  }
-  return result;
+    const state: FileState = sameRecord(now, file) ? 'same' : sameRecord(last, file) ? 'newer' : !now && !last ? 'added' : now && last && sameRecord(last, now) ? 'updated' : 'conflicts';
+    return { state, now, file };
+  });
+}
+export async function compareFiles(place: Place, library: Library, files: Library): Promise<FileComparison> {
+  const found = await classify(place, library, files);
+  const list = (state: FileState) => found.filter((f) => f.state === state).map((f) => f.file);
+  return { added: list('added'), updated: list('updated'), conflicts: list('conflicts'), newer: list('newer').length, same: list('same').length, missing: [...library.records.keys()].filter((k) => !files.records.has(k)).length };
 }
 
 /** 把一个目录里的文件导入。有冲突的，overwrite 为真才以文件为准，否则一条也不导入 */

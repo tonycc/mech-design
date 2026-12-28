@@ -3,6 +3,7 @@ import { isReviewed, requiresApproval } from '@mech-design/shared/review-state';
 import { computed } from 'vue';
 import type { Api } from '../lib/api.ts';
 import ApproveKnowledge from './ApproveKnowledge.vue';
+import HistoryLink from './HistoryLink.vue';
 import DisableKnowledge, { type Disabled } from './DisableKnowledge.vue';
 import KnowledgeReview from './KnowledgeReview.vue';
 import MarkedText from './MarkedText.vue';
@@ -33,7 +34,7 @@ const patentLink = (docId: string, claimNo: number | null) => `/patent/${encodeU
       </template>
     </div>
     <slot />
-    <ReportError class="report" :target-id="item.recordId" :label="item.statement"><KnowledgeReview :item="item" /><ApproveKnowledge :item="item" /><DisableKnowledge :record-id="item.recordId" :label="item.statement" :disabled="item.disabled" /></ReportError>
+    <ReportError class="report" :target-id="item.recordId" :label="item.statement"><KnowledgeReview :item="item" /><ApproveKnowledge :item="item" /><DisableKnowledge :record-id="item.recordId" :label="item.statement" :disabled="item.disabled" /><HistoryLink kind="knowledge" :record-id="item.recordId" :label="item.statement" /></ReportError>
   </article>
 </template>
 

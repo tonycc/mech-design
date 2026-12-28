@@ -15,7 +15,7 @@ export type { Tx };
 /** root 是原件所在的目录 */
 export interface Place { db: Db; root: string }
 /** 记入修改历史：谁在做什么，由哪个任务做，随哪一版发布 */
-export interface Origin { action: string; by?: string | undefined; jobId?: number | undefined; version?: number | undefined }
+export interface Origin { action: string | ((key: string) => string); by?: string | undefined; jobId?: number | undefined; version?: number | undefined }
 type Held = Place & { alive: () => void };
 const { libraryRecords, libraryHistory, libraryState } = schema;
 const CHUNK = 200;
@@ -83,7 +83,7 @@ async function writeRows(tx: Tx, now: ReadonlyMap<string, StoredRecord>, changes
   }
   const history = changed.map(([key, next]) => {
     const { kind, id, domainId } = next ?? now.get(key)!;
-    return { revision, kind, recordId: id, domainId, content: next?.content ?? null, action, by: by ?? null, jobId: jobId ?? null, version: version ?? null };
+    return { revision, kind, recordId: id, domainId, content: next?.content ?? null, action: typeof action === 'string' ? action : action(key), by: by ?? null, jobId: jobId ?? null, version: version ?? null };
   });
   for (let i = 0; i < history.length; i += CHUNK) await tx.insert(libraryHistory).values(history.slice(i, i + CHUNK));
   return changed.length;
@@ -127,8 +127,8 @@ export const refreshTables = (place: Place): Promise<boolean> =>
 interface Commit<T> extends Omit<Origin, 'action' | 'version'> {
   /** 与改动同成同败：记下处理结果、排上任务等。返回 null 表示没有这一条，不再往下做 */
   settle?: (tx: Tx) => Promise<T | null>;
-  /** 记入修改历史的说法，默认与 words.action 相同 */
-  action?: string;
+  /** 记入修改历史的说法，默认与 words.action 相同；各条不同的，按记录的键取 */
+  action?: Origin['action'];
   /** settle 的结果对应哪一版 */
   version?: (settled: T) => number;
   /** 出错时的说法：在做什么；哪些没有改动；接下来会怎样 */

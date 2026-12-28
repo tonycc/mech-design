@@ -49,4 +49,7 @@ export * from './records.ts';
 export * from './build-library.ts';
 export * from './open-library.ts';
 export * from './transfer-files.ts';
+export * from './describe-record.ts';
+export * from './record-history.ts';
+export * from './transfer-archive.ts';
 export * from './audit-tables.ts';

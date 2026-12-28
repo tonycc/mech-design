@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -76,8 +76,22 @@ export interface Publisher {
   registerCheck: (docId: string, input: RegisterCheckInput, handler: Handler) => Promise<object | null>;
 }
 
+/** 修改历史、恢复，和记录文件的导入导出，由启动方传入 */
+export interface RecordKeeper {
+  list: (query: HistoryQuery) => Promise<HistoryList>;
+  /** 没有这一条时返回 null */
+  history: (kind: string, recordId: string) => Promise<RecordHistory | null>;
+  /** 存为待发布的改动；没有这一版时返回 null */
+  restore: (historyId: number, basis: string, handler: Handler) => Promise<object | null>;
+  exported: () => Promise<ExportState>;
+  /** 全部记录的 .zip */
+  export: (handler: Handler) => Promise<Buffer>;
+  compare: (data: string) => Promise<Compared>;
+  import: (input: ImportInput, handler: Handler) => Promise<{ imported: number }>;
+}
+
 /** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
+export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
@@ -92,6 +106,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<{ voided: boolean } | null>;
   domainManager?: DomainManager;
   publisher?: Publisher;
+  recordKeeper?: RecordKeeper;
   modelSecret?: string | undefined;
   /** 新装的系统先在页面上完成首次配置 */
   setup?: boolean;
@@ -116,7 +131,7 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
   app.setErrorHandler((error: Error & { statusCode?: number }, request, reply) => {
     if (error instanceof UserError) return reply.code(error.statusCode ?? 400).send({ message: error.message });
     if (error.statusCode === 413) {
-      return reply.code(413).send({ message: request.url.startsWith('/api/uploads') ? '文件超过 30 MB 上限' : '请求内容过大' });
+      return reply.code(413).send({ message: request.url.startsWith('/api/uploads') ? '文件超过 30 MB 上限' : request.url.startsWith('/api/library') ? `文件超过 ${TRANSFER_MAX_MB} MB 上限` : '请求内容过大' });
     }
     if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: '请求不正确' });
     console.error(describeError(error));
@@ -340,6 +355,20 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.post('/api/patents/:id/register-check', manage, async (r) => found(await publisher.registerCheck(id(r.params), parse(RegisterCheckInput, r.body), handler(r))));
       app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
     }
+    if (recordKeeper) {
+      app.get('/api/history', manage, (r) => recordKeeper.list(parse(HistoryQuery, r.query)));
+      app.get('/api/history/:kind/:id', manage, async (r) => found(await recordKeeper.history((r.params as { kind: string }).kind, id(r.params))));
+      app.post('/api/history/:id/restore', manage, async (r) => found(await recordKeeper.restore(parse(RowId, id(r.params)), parse(RestoreInput, r.body).basis, handler(r))));
+      app.get('/api/library', manage, () => recordKeeper.exported());
+      app.post('/api/library/export', manage, async (r, reply) => {
+        const data = await recordKeeper.export(handler(r));
+        return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="records-${today()}.zip"`).send(data);
+      });
+      // 按 base64 传，约多三分之一
+      const large = { ...manage, bodyLimit: Math.ceil((TRANSFER_MAX_MB * 1024 * 1024 * 4) / 3) + 4 * 1024 * 1024 };
+      app.post('/api/library/compare', large, (r) => recordKeeper.compare(parse(CompareInput, r.body).data));
+      app.post('/api/library/import', large, (r) => recordKeeper.import(parse(ImportInput, r.body), handler(r)));
+    }
     app.get('/api/uploads', manage, () => listUploads(db));
     app.post('/api/uploads/:id/process', manage, async (r) => {
       mustRun();
@@ -410,6 +439,11 @@ export interface Api {
   published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
   domainLabelled: NonNullable<Awaited<ReturnType<typeof labelDomain>>>;
+  history: HistoryList;
+  recordHistory: RecordHistory;
+  exportState: ExportState;
+  compared: Compared;
+  recordsImported: { imported: number };
   uploads: Awaited<ReturnType<typeof listUploads>>;
   uploadProcessed: NonNullable<Awaited<ReturnType<typeof processUpload>>>;
   manualSources: Awaited<ReturnType<typeof listManualSources>>;

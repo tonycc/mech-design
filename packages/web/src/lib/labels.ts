@@ -1,6 +1,6 @@
 import type { BackgroundKind, ChangeKind, DataSourceSettings, JobKind, JobState, LogLevel, ReportStatus, ReportTarget, ReviewAction } from '@mech-design/shared';
 
-export { CLAIM_KIND, KNOWLEDGE_KIND, LIGHT_NAME, RIGHT_TYPE, VERDICT_NAME } from '@mech-design/shared/labels';
+export { CLAIM_KIND, KNOWLEDGE_KIND, LIGHT_NAME, RECORD_NAME, RIGHT_TYPE, VERDICT_NAME } from '@mech-design/shared/labels';
 
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -27,7 +27,7 @@ export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'i
 export const REVIEW_ACTION: Record<ReviewAction, string> = {
   reviewed: '标为已核对', returned: '退回重拆', resplit: '重新拆解', refetch: '重新抓取', kinds: '确认类型', slots: '选定部位', edited: '修改', dropped: '不收录',
 };
-export const CHANGE_KIND: Record<ChangeKind, string> = { correction: '更正', approval: '审定', term: '标准用语', coverage: '采集记录', register: '官方查册' };
+export const CHANGE_KIND: Record<ChangeKind, string> = { correction: '更正', approval: '审定', term: '标准用语', coverage: '采集记录', register: '官方查册', restore: '恢复' };
 export type CoverageState = 'pending' | 'covered' | 'expired' | 'uncovered';
 export const COVERAGE_STATE: Record<CoverageState, string> = { pending: '待发布', covered: '已覆盖', expired: '已过期，未覆盖', uncovered: '未覆盖' };
 export const COVERAGE_TONE: Record<CoverageState, Tone> = { pending: 'info', covered: 'success', expired: 'warning', uncovered: 'warning' };

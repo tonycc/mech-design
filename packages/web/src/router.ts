@@ -6,6 +6,7 @@ import CoverageView from './views/CoverageView.vue';
 import DomainsView from './views/DomainsView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
+import HistoryView from './views/HistoryView.vue';
 import JobsView from './views/JobsView.vue';
 import JobView from './views/JobView.vue';
 import KnowledgeView from './views/KnowledgeView.vue';
@@ -15,6 +16,7 @@ import ModelsView from './views/ModelsView.vue';
 import PatentsView from './views/PatentsView.vue';
 import PatentView from './views/PatentView.vue';
 import PublishView from './views/PublishView.vue';
+import RecordHistoryView from './views/RecordHistoryView.vue';
 import RegisterView from './views/RegisterView.vue';
 import ReviewView from './views/ReviewView.vue';
 import ReportsView from './views/ReportsView.vue';
@@ -26,6 +28,7 @@ import StatusView from './views/StatusView.vue';
 import StructureView from './views/StructureView.vue';
 import TermsView from './views/TermsView.vue';
 import TodoView from './views/TodoView.vue';
+import TransferView from './views/TransferView.vue';
 import UploadView from './views/UploadView.vue';
 
 declare module 'vue-router' {
@@ -75,6 +78,9 @@ export const router = createRouter({
     { path: '/register/:tab(unknown|pending|active)?', component: RegisterView, meta: { title: '官方查册', nav: 'register', allow: 'manage' } },
     { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },
     { path: '/publish', component: PublishView, meta: { title: '发布更新', nav: 'publish', allow: 'manage' } },
+    { path: '/history', component: HistoryView, meta: { title: '修改历史', nav: 'history', allow: 'manage' } },
+    { path: '/history/:kind/:id', component: RecordHistoryView, meta: { nav: 'history', back: '/history', allow: 'manage' } },
+    { path: '/transfer', component: TransferView, meta: { title: '记录文件', nav: 'transfer', allow: 'manage' } },
     { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },
     { path: '/:rest(.*)*', redirect: '/' },
   ],

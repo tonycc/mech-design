@@ -8,6 +8,7 @@ import { commitRecords, loadGood, withRecords } from './commit-records.ts';
 import { applyCorrection } from './correct-knowledge.ts';
 import type { Issue, Library } from './library.ts';
 import type { Changes } from './records.ts';
+import { applyRestore } from './record-history.ts';
 import { applyRegister } from './register-check.ts';
 import { applyCoverage } from './register-coverage.ts';
 import { applyTerm } from './resolve-term.ts';
@@ -20,12 +21,14 @@ const APPLY: { [K in ChangeKind]: { name: string; apply: (library: Library, chan
   term: { name: '用语', apply: applyTerm },
   coverage: { name: '采集记录', apply: applyCoverage },
   register: { name: '官方查册', apply: applyRegister },
+  restore: { name: '恢复', apply: applyRestore },
 };
 const applyOne = <K extends ChangeKind>(library: Library, change: Proposed<K> & { kind: K }) => APPLY[change.kind].apply(library, change);
 const describe = (errors: Issue[]) => `改动后有 ${errors.length} 处不合格：\n${listErrors(errors)}`;
 
-/** 依次重做，每一项都以前几项改好的内容为准，不存；problems 指明哪几项不行 */
-export function replay(library: Library, list: Proposed[]): { changes: Changes; problems: { change: Proposed; message: string }[] } {
+/** 依次重做，每一项都以前几项改好的内容为准，不存；problems 指明哪几项不行；names 是每条记录由哪几种改动改成 */
+export function replay(library: Library, list: Proposed[]): { changes: Changes; problems: { change: Proposed; message: string }[]; names: Map<string, Set<string>> } {
+  const names = new Map<string, Set<string>>();
   const changes: Changes = new Map();
   const problems: { change: Proposed; message: string }[] = [];
   const steps: { change: Proposed; upTo: Changes }[] = [];
@@ -36,7 +39,10 @@ export function replay(library: Library, list: Proposed[]): { changes: Changes; 
     try {
       const own = applyOne(now, change);
       now = applyChanges(now, own);
-      for (const [key, record] of own) changes.set(key, record);
+      for (const [key, record] of own) {
+        changes.set(key, record);
+        names.set(key, (names.get(key) ?? new Set()).add(APPLY[change.kind].name));
+      }
       steps.push({ change, upTo: new Map(changes) });
     } catch (e) {
       if (!(e instanceof UserError)) throw e;
@@ -52,7 +58,7 @@ export function replay(library: Library, list: Proposed[]): { changes: Changes; 
       break;
     }
   }
-  return { changes, problems };
+  return { changes, problems, names };
 }
 
 /** 提出时先试一遍，做不成的不存。library 须是刚读的 */
@@ -68,11 +74,12 @@ export const publishChanges = ({ db, root }: { db: Db; root: string }, checksum:
     mustMatch(pending, checksum);
     if (!pending.length) throw new UserError('没有待发布的改动');
     const library = await loadGood({ db, root });
-    const { changes, problems } = replay(library, pending);
+    const { changes, problems, names } = replay(library, pending);
     if (problems.length) throw new UserError(`没有发布，知识库内容不变。请撤回以下改动，需要的重新提出：\n${problems.map(({ change, message }) => `${APPLY[change.kind].name}“${change.title}”（${change.target}）：${message}`).join('\n')}`);
     const { version } = (await commitRecords({ db, root, alive }, library, changes, {
       settle: (tx) => releaseChanges(tx, checksum, handler),
       by: handler.by,
+      action: (key) => [...names.get(key)!].join('、'),
       version: (released) => released.version,
       words: { action: '发布', untouched: '记录和待发布的改动都没有变' },
     }))!;

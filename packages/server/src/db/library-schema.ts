@@ -54,4 +54,7 @@ export const libraryState = pgTable('library_state', {
   revision: integer('revision').notNull(),
   /** 查询用的各表是按哪一版规则整理的；规则变了，启动时重新整理 */
   rules: text('rules').notNull(),
+  /** 上次在页面上导出全部记录 */
+  exportedAt: timestamp('exported_at', { withTimezone: true }),
+  exportedBy: text('exported_by'),
 }, (t) => [check('library_state_single', sql`${t.id} = 1`)]);

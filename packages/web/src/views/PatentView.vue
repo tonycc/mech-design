@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ClaimKind from '../components/ClaimKind.vue';
 import CustomerCheckDialog, { type Target } from '../components/CustomerCheckDialog.vue';
+import HistoryLink from '../components/HistoryLink.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
@@ -78,7 +79,7 @@ async function revoke(g: Group, i: number) {
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
       <div class="line"><span class="muted">{{ data.patent.assigneeOrAuthor }}</span><span v-if="isReviewed(data.patent)" class="muted">{{ data.patent.reviewedBy }} 已核对 {{ data.patent.reviewedOn }}</span><StatusTag v-else tone="warning">未经人工核对</StatusTag></div>
-      <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication"><PatentReview :data="data" /></ReportError>
+      <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication"><PatentReview :data="data" /><HistoryLink kind="patent" :record-id="data.patent.docId" :label="data.patent.effectivePublication" /></ReportError>
       <div class="status-tabs">
         <RouterLink v-for="m in data.members" :key="m.docId" class="status-tab" :class="{ active: m.docId === data.patent.docId }" replace :to="`/patent/${encodeURIComponent(m.docId)}`">
           <span v-if="m.light" class="dot" :class="`dot--${m.light}`" />{{ countryName(m.country) }} <span class="mono">{{ m.effectivePublication }}</span>

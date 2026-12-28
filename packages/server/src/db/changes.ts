@@ -119,6 +119,16 @@ export const saveRegisterChange = (db: Db, changes: NewChange<'register'>[], rep
     for (const change of changes) await insertChange(change, tx);
   });
 
+/** 存下恢复，替换同一条以前选的那一版。同一条另有待发布的改动时，两边会互相覆盖，不存 */
+export const saveRestore = (db: Db, change: NewChange<'restore'>) =>
+  db.transaction(async (tx) => {
+    await lockChanges(tx);
+    const others = (await pendingChanges(tx)).filter((c) => c.kind !== 'restore' && (c.target === change.target || (c.kind === 'register' && c.payload.docId === change.target)));
+    if (others.length) throw new UserError('这一条另有待发布的改动，没有保存。请先在“发布更新”页发布或撤回');
+    await tx.delete(recordChanges).where(and(isPending, eq(recordChanges.kind, 'restore'), eq(recordChanges.target, change.target)));
+    await insertChange(change, tx);
+  });
+
 /** 撤回一条待发布的改动，没有这条时返回 null。撤回更正时，针对它的审定一并撤回，报错恢复为待处理 */
 export const withdrawChange = (db: Db, id: number) =>
   db.transaction(async (tx) => {
