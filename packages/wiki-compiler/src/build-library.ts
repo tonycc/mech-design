@@ -67,7 +67,9 @@ export function buildLibrary(root: string, stored: Iterable<StoredRecord>): Libr
     const where = fileOf(one);
     if ('problems' in result) {
       library.records.set(recordKey(one.kind, one.id), one);
-      issues.push(...result.problems.map((message): Issue => ({ level: 'error', where, message })));
+      // 这几类一个文件里有很多条，须写明是哪一条
+      const which = ['knowledge', 'reference', 'coverage'].includes(one.kind) ? `${one.id}：` : '';
+      issues.push(...result.problems.map((message): Issue => ({ level: 'error', where, message: `${which}${message}` })));
       continue;
     }
     const { data } = result;

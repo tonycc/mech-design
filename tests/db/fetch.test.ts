@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, migrateAll, reserveFetch, withFetchLock } from '@mech-design/server';
-import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+
 import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -36,7 +36,7 @@ beforeEach(async () => {
   await db.execute(sql`truncate review_items, data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches restart identity cascade`);
   const [source] = await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 2, state: 'enabled' }).returning();
   sourceId = source!.id;
-  copy = new Copy();
+  copy = new Copy(db);
   site = new Site(sampleApps());
   waits = [];
 });
@@ -47,7 +47,7 @@ const place = { domain: 'demo-hinge', slots: ['pin_joint'] };
 const DIR = `${DOMAIN}/records/patents/FAM-US16000001`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
 const portal = async (id: string) => {
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   const app = signedIn(buildApp({ db }), db);
   try {
     return (await app.inject({ url: `/api/patents/${id}` })).json<Api['patent']>();
@@ -111,7 +111,7 @@ it('新家族没有指明部位时只列出成员，不写入；再次运行不�
   expect(record('US16000001').domain_slots).toEqual({ 'demo-hinge': ['pin_joint'] });
   // 原件先前放在 common，路径要对得上
   expect(existsSync(copy.path(record('US16000001').raw_file))).toBe(true);
-  expect(readLibrary(copy.root).issues).toEqual([]);
+  expect(copy.library().issues).toEqual([]);
   await expect(fetchFamily('US10000001B2', options(), { domain: 'demo-hinge', slots: ['nope'] })).rejects.toThrow('没有部位 nope');
 });
 
@@ -199,7 +199,7 @@ it('作废后没有重新查册的一直列入待查册，换用授权文本后�
   copy.edit(`${DIR}/CN202010000001.5.yaml`, (d) => { Object.assign(d.rights[0], lapsed); d.parse_state = 'elements_done'; d.independent_claims = [{ claim_no: 1, elements: [{ id: 'CN-1', source_clause_quote: JSON.parse(readFileSync(copy.path(`${DIR}/CN202010000001.5.text.json`), 'utf8')).claims[0].text, feature: '示例', structure_terms: ['two_leaves'] }] }]; });
   copy.edit(`${DIR}/EP20000001.1.yaml`, (d) => { d.rights.unshift({ ...d.rights[0], ...lapsed, countries: ['DE'] }); });
   const due = async () => {
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     return (await getTodo(db, '2026-12-28')).rechecks.map((r) => [r.docId, r.countries]);
   };
   const refetch = async () => {
@@ -235,13 +235,12 @@ it('授权文本直接取到时，以前的查册同样作废', async () => {
   expect(record('CN202010000001.5')).toMatchObject({ grant_state: 'granted', rights: [{ status_light: 'RED', official_register_verified: false, note: expect.stringMatching(/^公开源标为 .*须重新查册$/) }] });
 });
 
-it('补写已有记录时只动变化的字段，注释和排版不变', async () => {
+it('补写已有记录时只动变化的字段', async () => {
   await fetchFamily('US10000001B2', options(), place);
-  const file = copy.path(`${DIR}/US16000001.yaml`);
-  const lines = readFileSync(file, 'utf8').replace(/publications:\n(?: +- .*\n)+/, 'publications: ["US10000001B2"]    # 文本\n').replace('doc_id: ', 'doc_id:   ');
-  writeFileSync(file, lines);
+  copy.edit(`${DIR}/US16000001.yaml`, (d) => { d.publications = ['US10000001B2']; });
+  const before = record('US16000001');
   await fetchFamily('US10000001B2', options());
-  expect(readFileSync(file, 'utf8')).toBe(lines.replace('["US10000001B2"]', '["US10000001B2", "US20200000001A1"]'));
+  expect(record('US16000001')).toEqual({ ...before, publications: ['US10000001B2', 'US20200000001A1'] });
 });
 
 it.each([['公开文本取得到', false], ['公开文本也取不到', true]])('页面漏列授权文本时保留已有的授权文本：%s', async (_, broken) => {
@@ -539,7 +538,7 @@ it('其他页面已写明申请号、自己的页面却没取到的，不能当�
   await makeDue();
   expect((await retryMissing(options())).flatMap((r) => r.members.map((m) => m.docId))).toEqual(['HU0800001']);
   expect(record('HU0800001')).toMatchObject({ raw_file: expect.stringContaining('HU0800001D0'), rights: [{ note: expect.stringMatching(/^只登记了申请，没有公开文本/) }] });
-  expect(readLibrary(copy.root).issues).toEqual([]);
+  expect(copy.library().issues).toEqual([]);
   expect(await pendingNow()).toEqual([]);
   expect(await retryMissing(options(), true)).toEqual([]);
   await fetchFamily('US10000001B2', options());

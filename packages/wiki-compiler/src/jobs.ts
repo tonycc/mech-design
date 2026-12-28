@@ -45,8 +45,6 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   const resumed = job.runs > 1;
   let step = job.step;
   let { targets } = job;
-  /** 这次开始以前就有的家族。续跑时分不出来 */
-  let before = new Set<string>();
   /** 这次有拆好的 */
   let extracting = step === 'publish_split';
   let written = resumed || job.kind === 'fetch' || job.kind === 'upload';
@@ -123,7 +121,6 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     }
     if (step === 'fetch' || step === 'place') {
       let familyId = job.request;
-      if (!resumed) before = new Set((await loadLibrary(options)).families.map((f) => f.record.family_id));
       if (step === 'place') enter('fetch');
       if (job.kind === 'upload') {
         const uploadId = job.place.uploadId;
@@ -164,7 +161,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     }
     if (step === 'publish') {
       if (written) {
-        if (job.kind === 'fetch' || job.kind === 'upload') await registerNewFamilies(db, familiesOf(await loadLibrary(options), targets).filter((id) => !before.has(id)));
+        if (job.kind === 'fetch' || job.kind === 'upload') await registerNewFamilies(db, job.id, familiesOf(await loadLibrary(options), targets));
         await publish();
       }
       if (!targets.length || !waitingIn(await loadLibrary(options), targets, false).length) return { state: 'done' };

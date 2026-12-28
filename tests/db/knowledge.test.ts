@@ -5,10 +5,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { parse, stringify } from 'yaml';
 import { collectionSchema as c, conclusionVersion, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
 import { type ConclusionDraft, recordHash } from '@mech-design/shared';
-import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, importLibrary, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext, stalePages } from '@mech-design/wiki-compiler';
+import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { failWith, reply } from '../document-model.ts';
 import { type Item, KnowledgeModel } from '../knowledge-model.ts';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, DOMAIN, FAMILY, wikiBody } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 
@@ -40,7 +40,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.execute(sql`truncate error_reports, extracted_conclusions, knowledge_extractions, review_items, record_changes, releases, background_problems, ingest_jobs, job_logs, model_settings, model_steps, data_sources restart identity cascade`);
-  copy = new Copy();
+  copy = new Copy(db);
   model = new KnowledgeModel();
   describeIn(`Door hinge. ${WEAR} ${GAP} ${SAG}`);
   // 另两件拆不成，不等它们
@@ -50,8 +50,8 @@ beforeEach(async () => {
 });
 afterEach(() => copy.dispose());
 
-/** 直接改过文件以后，重新生成页面并发布 */
-const publish = () => importLibrary(db, readLibrary(copy.pages().root));
+/** 直接改过文件以后，存进数据库 */
+const publish = () => copy.save();
 const describeIn = (text: string) => copy.edit(`${FAMILY}/US90000001.text.json`, (d) => { d.description = text; });
 async function useModels() {
   const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
@@ -77,10 +77,10 @@ const held = () => db.select().from(c.reviewItems).where(isNotNull(c.reviewItems
 /** 页面上看到的那一版 */
 const versionOf = (item: { reason: string | null; draft: ConclusionDraft | null }) => conclusionVersion(item.reason!, item.draft!);
 const review = () => reviewer({ db, root: copy.root, runsJobs: true });
-const hashOf = (id: string) => { const l = readLibrary(copy.root); return knowledgeHash(l, l.knowledge.find((k) => k.record.record_id === id)!.record); };
+const hashOf = (id: string) => { const l = copy.library(); return knowledgeHash(l, l.knowledge.find((k) => k.record.record_id === id)!.record); };
 const inDb = async (id: string) => (await db.execute<any>(sql`select * from design_knowledge where record_id = ${id}`)).rows[0];
 const mark = (id: string) => review().markKnowledgeReviewed(id, hashOf(id), by);
-const noErrors = () => expect(checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error')).toEqual([]);
+const noErrors = () => expect(checkLibrary(copy.library()).filter((i) => i.level === 'error')).toEqual([]);
 
 it('从说明书和各国权利要求提炼，连同逐字引文自动发布，标明没有实测、未经审核', async () => {
   const { job } = await extract();
@@ -230,7 +230,7 @@ describe('与同族其他国家的原文对照', () => {
     const edit = { version: versionOf(item!), statement: 'sleeve 的间隙取 0.02 mm', conditions: '按韩国文本', metric: 'sleeve_gap', value: 0.02, unit: 'mm', sources: ['KR1020900000002#description'], requiredMeasure: undefined };
     await review().editConclusion(item!.id, edit, by);
     noErrors();
-    const sleeve = () => readLibrary(copy.root).knowledge.filter((k) => k.record.statement.startsWith('sleeve')).map((k) => k.record);
+    const sleeve = () => copy.library().knowledge.filter((k) => k.record.statement.startsWith('sleeve')).map((k) => k.record);
     const { record_id: id } = sleeve()[0]!;
     expect(sleeve()[0]).toMatchObject({ value: 0.02, sources: ['KR1020900000002#description'], source_quotes: [{ source: 'KR1020900000002#description', text: '상기 슬리브의 간극은 0.02 mm이다.' }], source_basis: { texts: { 'KR1020900000002#description': expect.any(String) } } });
     expect((await inDb(id)).source_changed).toBe(false);
@@ -960,51 +960,37 @@ describe('来源消失、恢复、再变', () => {
 });
 
 describe('Wiki 页面', () => {
-  const [PAGE, SLOT] = [`${DOMAIN}/wiki/sources/${FAM}.md`, `${DOMAIN}/wiki/components/销轴连接.md`];
-  const page = (file = PAGE) => readFileSync(copy.path(file), 'utf8');
-  const stale = () => stalePages(readLibrary(copy.root)).map((p) => p.where);
-  const itemOf = (id: string) => page().split('\n- **').find((x) => x.includes(`[${id}]\n`))!;
+  const page = (slug = `source/${FAM}`) => wikiBody(db, slug);
+  const itemOf = async (id: string) => (await page()).split('\n- **').find((x) => x.includes(`[${id}]\n`))!;
 
-  it('提炼发布时一起更新：写明逐字引文、未经人工核对和各国结果，不写校验值；来源变了只加提示，重新提炼后去掉', async () => {
+  it('提炼时一起更新：写明逐字引文、未经人工核对和各国结果，不写校验值；来源变了只加提示，重新提炼后去掉', async () => {
     await publish();
     await extract();
-    expect(stale()).toEqual([]);
     const { record_id: id, source_basis } = find('pin 的磨损');
-    expect(itemOf(id)).toContain('未经人工核对');
-    expect(itemOf(id)).toContain(`  - 引文 [US90000001#description]：\n\n    > ${WEAR}\n`);
+    expect(await itemOf(id)).toContain('未经人工核对');
+    expect(await itemOf(id)).toContain(`  - 引文 [US90000001#description]：\n\n    > ${WEAR}\n`);
     const around = find('不采用带锥度的销轴端部');
     expect(around.literal_check).toContain('不能判断');
-    expect(itemOf(around.record_id)).toContain(`字面：${around.literal_check}`);
-    expect(itemOf(around.record_id)).toContain('未经专利代理人审核');
-    expect(page(SLOT)).toContain('leaf 会失效');
-    for (const x of [...Object.values(source_basis.texts), around.source_basis.comparison.hash]) expect(page().split('---').slice(2).join('---')).not.toContain(x);
-    expect(page()).not.toContain('source_basis');
+    expect(await itemOf(around.record_id)).toContain(`字面：${around.literal_check}`);
+    expect(await itemOf(around.record_id)).toContain('未经专利代理人审核');
+    expect(await page('slot/demo-hinge/pin_joint')).toContain('leaf 会失效');
+    for (const x of [...Object.values(source_basis.texts), around.source_basis.comparison.hash]) expect(await page()).not.toContain(x);
+    expect(await page()).not.toContain('source_basis');
     // 说明书换了，还没有重新提炼
     describeIn(`Door hinge. ${GAP} ${SAG}`);
     await publish();
-    const before = itemOf(id);
+    const before = await itemOf(id);
     expect(before).toContain('来源已变；未经人工核对');
     expect(before).toContain('pin 的磨损来自 dust enters the hole');
-    expect(itemOf(around.record_id)).not.toContain('来源已变');
+    expect(await itemOf(around.record_id)).not.toContain('来源已变');
     const grit = 'The pin wears because grit enters the hole.';
     model.spoil = (said) => (said.statement.startsWith('pin') ? { ...said, statement: 'pin 的磨损来自 grit', quotes: [{ text: grit }] } : said);
     describeIn(`Door hinge. ${grit} ${GAP} ${SAG}`);
-    copy.pages();
     await update();
-    expect(itemOf(id)).toContain(grit);
-    expect([page().includes('来源已变'), stale()]).toEqual([false, []]);
+    expect(await itemOf(id)).toContain(grit);
+    expect(await page()).not.toContain('来源已变');
   });
 
-  it('受影响的页面被人改过：保留原文件，写进任务日志；其余页面照常更新', async () => {
-    await publish();
-    const mine = `${page()}手工加的一行\n`;
-    copy.write(PAGE, mine);
-    const { job } = await extract();
-    expect([page(), stale()]).toEqual([mine, [PAGE]]);
-    expect(page(SLOT)).toContain('leaf 会失效');
-    expect((await getJob(db, job.id))!.logs).toContainEqual(expect.objectContaining({ level: 'warn', message: expect.stringMatching(/1 个页面仍为过期，记录或页面被人改过，没有自动更新/) }));
-    expect(find('pin 的磨损')).toBeDefined();
-  });
 });
 
 describe('任务', () => {

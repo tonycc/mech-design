@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { sql } from 'drizzle-orm';
+import { join } from 'node:path';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, lockDomains, migrateAll, schema } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { addTerms, domainManager, importLibrary, importPatentList, importRecords, readLibrary, stalePages, uploadFile } from '@mech-design/wiki-compiler';
-import { write } from '../../packages/wiki-compiler/src/family-records.ts';
+import { addTerms, domainManager, importPatentList, loadLibrary, openLibrary, uploadFile, withRecords, writeRecords } from '@mech-design/wiki-compiler';
 import { fetchFamily } from '../held.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await db.execute(sql`truncate review_items, uploaded_files, data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, records_commits, domain_vocabularies, patent_documents, patent_coverage, design_knowledge, wiki_pages restart identity cascade`);
-  copy = new Copy();
+  copy = new Copy(db);
 });
 afterEach(() => copy.dispose());
 
@@ -40,7 +40,7 @@ const SCHEMA = `${DOMAIN}/domain_schema.yaml`;
 const US = `${FAMILY}/US90000001.yaml`;
 const END_STOP = { id: 'end_stop', name: '开度限位' };
 const LATCH = { id: 'demo-latch', name: '插销（虚构示例）', slot: { id: 'bolt_guide', name: '插杆导向' } };
-const publish = () => importLibrary(db, readLibrary(copy.root));
+const publish = () => copy.save();
 const text = (file: string) => readFileSync(copy.path(file), 'utf8');
 const slotsIn = (file = SCHEMA) => parse(text(file)).component_slots;
 async function call<T = any>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload: object = {}, role: Role = 'platform_lead'): Promise<{ status: number; body: T }> {
@@ -55,8 +55,6 @@ async function call<T = any>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: st
 const ok = async (...args: Parameters<typeof call>) => {
   const { status, body } = await call(...args);
   expect([status, body.message]).toEqual([200, undefined]);
-  // 改动记录的，页面一起更新
-  if (args[0] !== 'GET') expect(stalePages(readLibrary(copy.root)).map((p) => p.where)).toEqual([]);
   return body;
 };
 const refused = async (...args: Parameters<typeof call>) => {
@@ -67,14 +65,19 @@ const refused = async (...args: Parameters<typeof call>) => {
 const list = async (): Promise<Api['domains']> => ok('GET', 'domains');
 const catalog = async () => (await ok('GET', 'catalog')).domains.map((d: any) => [d.id, d.name, d.slots.map((s: any) => s.name)]);
 /** 换成什么都没有的系统 */
-const empty = () => { for (const dir of ['common', 'domains']) rmSync(copy.path(dir), { recursive: true, force: true }); };
+const empty = async () => {
+  await db.execute(sql`truncate library_records, library_history, library_state, domain_vocabularies, patent_documents, patent_coverage, design_knowledge, wiki_pages cascade`);
+  for (const dir of ['common', 'domains']) rmSync(join(copy.root, dir), { recursive: true, force: true });
+  return openLibrary({ db, root: copy.root });
+};
 
 it('空系统：能启动，新建第一个品类后就能导入专利；删掉唯一的空品类后又回到空的', async () => {
-  empty();
-  expect((await importRecords({ db, root: copy.root })).result?.written).toMatchObject({ patents: 0, vocabularies: 1 });
+  await copy.save();
+  expect((await empty())?.written).toMatchObject({ patents: 0, vocabularies: 1 });
   expect(await list()).toEqual([]);
   await ok('POST', 'domains', LATCH);
-  expect(text('domains/demo-latch/domain_schema.yaml')).toBe('name: 插销（虚构示例）\ncomponent_slots:\n  - {id: bolt_guide, name: 插杆导向}\nstructure_terms: []\n');
+  await copy.pull();
+  expect(parse(text('domains/demo-latch/domain_schema.yaml'))).toMatchObject({ name: LATCH.name, component_slots: [LATCH.slot], structure_terms: [] });
   expect(await list()).toEqual([{ id: 'demo-latch', name: LATCH.name, terms: 0, removable: true, slots: [{ ...LATCH.slot, families: 0, knowledge: 0, removable: false }] }]);
   await ok('DELETE', 'domains/demo-latch');
   expect(existsSync(copy.path('domains/demo-latch'))).toBe(false);
@@ -87,18 +90,18 @@ it('空系统：能启动，新建第一个品类后就能导入专利；删掉�
   await publish();
   expect((await list())[0]).toMatchObject({ removable: false, slots: [{ families: 1 }] });
   // 拆解时登记候选用语，新品类的用语表是空的
-  const changes = new Map<string, string | null>();
-  addTerms(copy.root, changes, 'demo-latch', [{ id: 'bolt', kind: '零件', name: '插杆', synonyms: [], includes: [], key: true }]);
-  write(copy.root, changes);
-  expect(text('domains/demo-latch/domain_schema.yaml')).toContain('structure_terms:\n  - {id: bolt, kind: 零件, name: 插杆, key: true, candidate: true}\n');
-  await publish();
+  await withRecords(db, async (alive) => {
+    const place = { db, root: copy.root, alive };
+    const [library, changes] = [await loadLibrary(place), new Map()];
+    addTerms(library, changes, 'demo-latch', [{ id: 'bolt', kind: '零件', name: '插杆', synonyms: [], includes: [], key: true }]);
+    await writeRecords(place, library, changes, { action: '拆解' });
+  });
+  expect(parse(text('domains/demo-latch/domain_schema.yaml')).structure_terms).toMatchObject([{ id: 'bolt', kind: '零件', name: '插杆', key: true, candidate: true }]);
 });
 
-it('增加部位：立即生效，注释保留；以前入库的家族列入待补标', async () => {
-  copy.write(SCHEMA, text(SCHEMA).replace('component_slots:\n', '# 部位清单\ncomponent_slots:\n')).pages();
+it('增加部位：立即生效；以前入库的家族列入待补标', async () => {
   await publish();
   expect(await ok('POST', 'domains/demo-hinge/slots', END_STOP)).toEqual({ unchecked: 1 });
-  expect(text(SCHEMA)).toContain('# 部位清单\ncomponent_slots:');
   expect(await catalog()).toContainEqual(['demo-hinge', '合页（虚构示例）', ['销轴连接', '开度限位']]);
   expect((await ok('GET', 'review')).labels).toMatchObject([{ domain: 'demo-hinge', families: [{ familyId: 'FAM-DEMO', slots: ['开度限位'] }] }]);
   expect((await list())[0]!.slots).toMatchObject([{ id: 'pin_joint', families: 1, removable: false }, { ...END_STOP, families: 0, knowledge: 0, removable: true }]);
@@ -112,12 +115,11 @@ it('改名：编号不变，页面换成新名称；只改大小写也可以', a
   await ok('PUT', 'domains/demo-hinge', { name: '合页' });
   expect(await catalog()).toContainEqual(['demo-hinge', '合页', ['销轴配合', 'STOP']]);
   expect(slotsIn()).toEqual([{ id: 'pin_joint', name: '销轴配合' }, { id: 'end_stop', name: 'STOP' }]);
-  expect(existsSync(copy.path(`${DOMAIN}/wiki/components/销轴配合.md`))).toBe(true);
-  expect(existsSync(copy.path(`${DOMAIN}/wiki/components/销轴连接.md`))).toBe(false);
-  // 没有改动的不写文件
-  const before = text(SCHEMA);
+  expect((await db.select().from(schema.wikiPages)).find((p) => p.slug === 'slot/demo-hinge/pin_joint')).toMatchObject({ title: '销轴配合', body: expect.stringContaining('销轴配合') });
+  // 没有改动的不记入修改历史
+  const before = await db.$count(schema.libraryHistory);
   await ok('PUT', 'domains/demo-hinge', { name: '合页' });
-  expect(text(SCHEMA)).toBe(before);
+  expect(await db.$count(schema.libraryHistory)).toBe(before);
 });
 
 it('名称或编号重复、不合规的不保存，写明原因', async () => {
@@ -155,14 +157,14 @@ it('还有内容的不能删除', async () => {
 
   // 只有设计知识、采集记录或结构选项写着它
   const kept = text(`${DOMAIN}/records/knowledge/basics.yaml`);
-  copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge[0].applies_to = { component_slots: ['pin_joint', 'end_stop'], architectures: [] }; }).pages();
+  copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge[0].applies_to = { component_slots: ['pin_joint', 'end_stop'], architectures: [] }; });
   await publish();
   expect(await removeSlot()).toContain('已有设计知识');
   expect((await list())[0]!.slots[1]).toMatchObject({ knowledge: 1, removable: false });
-  copy.write(`${DOMAIN}/records/knowledge/basics.yaml`, kept).edit(SCHEMA, (d) => { d.structure_options[0].component_slots.push('end_stop'); }).pages();
+  copy.write(`${DOMAIN}/records/knowledge/basics.yaml`, kept).edit(SCHEMA, (d) => { d.structure_options[0].component_slots.push('end_stop'); });
   await publish();
   expect(await removeSlot()).toContain('已有结构选项');
-  copy.edit(SCHEMA, (d) => { d.structure_options[0].component_slots.pop(); }).pages();
+  copy.edit(SCHEMA, (d) => { d.structure_options[0].component_slots.pop(); });
 
   // 任务和待处理的结论只在采集库里
   const [job] = await db.insert(c.ingestJobs).values({ kind: 'fetch', request: 'US1', state: 'queued', step: 'check' }).returning();
@@ -188,7 +190,7 @@ it('没有内容的品类：最后一个部位不能单独删，目录里有别�
   const raw = copy.path('domains/demo-latch/raw/documents/REF-001.txt');
   mkdirSync(copy.path('domains/demo-latch/raw/documents'), { recursive: true });
   writeFileSync(raw, '虚构原件');
-  expect(await refused('DELETE', 'domains/demo-latch')).toBe(`不能删除“${LATCH.name}”：domains/demo-latch/ 里还有别的文件：domains/demo-latch/raw/documents/REF-001.txt`);
+  expect(await refused('DELETE', 'domains/demo-latch')).toBe(`不能删除“${LATCH.name}”：domains/demo-latch/ 里还有文件：domains/demo-latch/raw/documents/REF-001.txt`);
   expect(existsSync(raw)).toBe(true);
   rmSync(raw);
   await db.insert(c.uploadedFiles).values({ refId: 'REF-001', domainId: 'demo-latch', kind: 'paper', title: '虚构文献', sourceUrl: 'https://example.test/' } as typeof c.uploadedFiles.$inferInsert);
@@ -196,14 +198,13 @@ it('没有内容的品类：最后一个部位不能单独删，目录里有别�
   await db.delete(c.uploadedFiles);
   // 人写在品类定义里的内容
   const file = 'domains/demo-latch/domain_schema.yaml';
-  const plain = text(file);
-  writeFileSync(copy.path(file), `${plain}parameters:\n  - {id: bolt_length, name: 插杆长度, type: number, unit: mm}\n`);
-  expect(await refused('DELETE', 'domains/demo-latch')).toContain('有人写的 parameters');
-  writeFileSync(copy.path(file), plain);
-  // 人改过的页面和别处留下的空目录随品类一起删
-  mkdirSync(copy.path('domains/demo-latch/records/knowledge'), { recursive: true });
-  mkdirSync(copy.path('domains/demo-latch/wiki/assets'), { recursive: true });
-  writeFileSync(copy.path('domains/demo-latch/wiki/legal_status.md'), `${text('domains/demo-latch/wiki/legal_status.md')}\n改过`);
+  copy.edit(file, (d) => { d.parameters = [{ id: 'bolt_length', name: '插杆长度', type: 'number', unit: 'mm' }]; });
+  expect(await refused('DELETE', 'domains/demo-latch')).toContain('有导入的 parameters');
+  copy.edit(file, (d) => { delete d.parameters; });
+  // 以前的版本留下的文件和空目录不挡住删除
+  mkdirSync(join(copy.root, 'domains/demo-latch/records/knowledge'), { recursive: true });
+  mkdirSync(join(copy.root, 'domains/demo-latch/wiki'), { recursive: true });
+  writeFileSync(join(copy.root, 'domains/demo-latch/wiki/legal_status.md'), '旧页面');
   await ok('DELETE', 'domains/demo-latch');
   expect(existsSync(copy.path('domains/demo-latch'))).toBe(false);
   expect(await catalog()).not.toContainEqual(expect.arrayContaining(['demo-latch']));
@@ -212,11 +213,10 @@ it('没有内容的品类：最后一个部位不能单独删，目录里有别�
 it('删掉部位后用同一编号再建，仍列入待补标', async () => {
   await publish();
   await ok('POST', 'domains/demo-hinge/slots', END_STOP);
-  const { family, patent } = (() => { const f = readLibrary(copy.root).families[0]!; return { family: f, patent: f.patents.map((p) => p.where) }; })();
+  const { family, patent } = (() => { const f = copy.library().families[0]!; return { family: f, patent: f.patents.map((p) => p.where) }; })();
   // 全家族都按它判断过，没有一件涉及它
   const { markChecked } = await import('../../packages/wiki-compiler/src/unchecked-slots.ts');
   for (const [i, where] of patent.entries()) copy.edit(where, (d) => { Object.assign(d, markChecked(family.patents[i]!, 'demo-hinge', ['pin_joint', 'end_stop'])); });
-  copy.pages();
   await publish();
   expect((await ok('GET', 'review')).labels).toEqual([]);
   await db.insert(c.labelFailures).values({ domainId: 'demo-hinge', familyId: 'FAM-DEMO', slots: ['end_stop'], reason: '没有标成' });
@@ -226,35 +226,25 @@ it('删掉部位后用同一编号再建，仍列入待补标', async () => {
   expect(parse(text(US)).slots_checked).toEqual({ 'demo-hinge': ['pin_joint'] });
 });
 
-it('发布不成功时，文件和目录都还原', async () => {
+it('保存不成功时，什么都不变', async () => {
   await publish();
   await ok('POST', 'domains', LATCH);
   const file = 'domains/demo-latch/domain_schema.yaml';
-  const page = 'domains/demo-latch/wiki/legal_status.md';
-  const before = [text(file), text(page)];
+  const before = text(file);
   await db.execute(sql`create function refuse_write() returns trigger language plpgsql as $$ begin raise exception '写不进去'; end $$`);
   await db.execute(sql`create trigger refuse_write before insert or update or delete on domain_vocabularies for each statement execute function refuse_write()`);
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    expect(await refused('DELETE', 'domains/demo-latch')).toContain('记录已还原');
-    expect(await refused('POST', 'domains', { ...LATCH, id: 'demo-lock', name: '锁' })).toContain('记录已还原');
+    expect(await refused('DELETE', 'domains/demo-latch')).toContain('品类与部位没有改动');
+    expect(await refused('POST', 'domains', { ...LATCH, id: 'demo-lock', name: '锁' })).toContain('品类与部位没有改动');
   } finally {
     quiet.mockRestore();
     await db.execute(sql`drop trigger refuse_write on domain_vocabularies`);
     await db.execute(sql`drop function refuse_write()`);
   }
-  expect([text(file), text(page)]).toEqual(before);
+  expect(text(file)).toBe(before);
   expect(existsSync(copy.path('domains/demo-lock'))).toBe(false);
   expect(await db.select().from(schema.domainVocabularies)).toHaveLength(3);
-});
-
-it('只建了品类、还没有内容时，品类目录丢失也不导入，不会清空', async () => {
-  empty();
-  await importRecords({ db, root: copy.root });
-  await ok('POST', 'domains', LATCH);
-  rmSync(copy.path('domains'), { recursive: true });
-  await expect(importRecords({ db, root: copy.root })).rejects.toThrow('没有找到任何品类');
-  expect(await list()).toHaveLength(1);
 });
 
 it('正在删除品类时上传或导入清单：等删除完再确认，品类没有了就不保存，也不留下目录', async () => {
@@ -266,7 +256,7 @@ it('正在删除品类时上传或导入清单：等删除完再确认，品类�
   await db.transaction(async (tx) => {
     await lockDomains(tx, 'removing');
     waiting = Promise.allSettled([
-      uploadFile(place, { kind: 'patent', domain: 'demo-latch', slots: [], publication: 'US10000001B2', fileName: 'a.txt', contentBase64: Buffer.from('虚构原件').toString('base64') } as Parameters<typeof uploadFile>[1]),
+      uploadFile(place, { kind: 'patent', domain: 'demo-latch', slots: [], publication: 'US10000001B2', fileName: 'a.txt', contentBase64: Buffer.from('虚构原件').toString('base64') } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' }),
       importPatentList(place, { domain: 'demo-latch', slots: [], numbers: 'US10000001B2', query: '虚构检索式' }),
     ]);
     // 两个都已通过最初的检查，正等着锁
@@ -274,7 +264,8 @@ it('正在删除品类时上传或导入清单：等删除完再确认，品类�
       const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`);
       expect(rows[0]!.n).toBe(2);
     }, 5_000);
-    rmSync(copy.path('domains/demo-latch'), { recursive: true });
+    await tx.delete(schema.libraryRecords).where(eq(schema.libraryRecords.id, 'demo-latch'));
+    await tx.update(schema.libraryState).set({ revision: sql`revision + 1`, rules: '' });
   });
   for (const r of await waiting) expect(r).toMatchObject({ status: 'rejected', reason: { message: '没有品类 demo-latch' } });
   expect(existsSync(copy.path('domains/demo-latch'))).toBe(false);

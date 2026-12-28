@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { MCP_TOOL_NAMES } from '@mech-design/shared';
 import { type Api, buildApp, collectionSchema, connect, type Db, hasPgroonga, migrateAll, schema } from '@mech-design/server';
-import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { readLibrary, replaceLibrary } from '@mech-design/wiki-compiler';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -26,7 +26,7 @@ beforeAll(async () => {
   await admin.db.execute(sql`create database ${sql.identifier(name)}`);
   ({ db, close } = connect(url.href));
   await migrateAll(db, { withoutSearch: !search, collection: true });
-  await importLibrary(db, readLibrary(DEMO));
+  await replaceLibrary(db, readLibrary(DEMO));
   app = buildApp({ db, collection: true, today: () => '2026-12-23' });
   await app.listen({ host: '127.0.0.1', port: 0 });
   endpoint = new URL(`http://127.0.0.1:${(app.server.address() as AddressInfo).port}/mcp`);
@@ -272,7 +272,7 @@ describe('客户数据', () => {
     expect(pages[0].structures[0].results.find((r: any) => r.doc_id === US)).toMatchObject({ light: 'WHITE', result: '已查册失效，没有比对' });
   });
   it('没有客户查册时，正文不加说明', async () => {
-    expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'status' })).page).toMatchObject({ stale: false, body_note: null, body: expect.stringContaining('# 各国法律状态') });
+    expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'status' })).page).toMatchObject({ body_note: null, body: expect.stringContaining('# 各国法律状态') });
   });
   it('本地停用的知识在四个工具里都查不到，引用它的页面正文不给出', async () => {
     expect((await request('rd_lead', 'PUT', 'knowledge/DK-DEMO-002/state', { enabled: false })).status).toBe(200);
@@ -421,13 +421,7 @@ describe('读目录和页面', () => {
     }
     expect(page.records).toEqual(expect.arrayContaining([US, 'ST-DEMO-001', 'DK-DEMO-002']));
   });
-  it('过期的页面注明，没有生成的也写明', async () => {
-    await db.update(schema.wikiPages).set({ stale: true });
-    try {
-      expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-DEMO' })).page).toMatchObject({ stale: true, body_note: expect.stringContaining('已过期') });
-    } finally {
-      await db.update(schema.wikiPages).set({ stale: false });
-    }
+  it('参数不全或没有这一项的，说明原因', async () => {
     expect(await refused('navigate_domain_wiki', { entry_type: 'slot' })).toContain('须填写 domain');
     expect(await refused('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-NONE' })).toContain('没有专利家族');
   });

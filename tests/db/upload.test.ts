@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, listManualSources, listUnregistered, migrateAll, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
 import {
-  createManualKnowledge, fetchNow, importLibrary, importPatentList, type JobOptions, readLibrary, registerUploads, runBackground, runNext, uploadFile,
+  createManualKnowledge, fetchNow, importPatentList, type JobOptions, readLibrary, registerUploads, runBackground, runNext, uploadFile,
 } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 import { Model } from '../model.ts';
@@ -37,10 +37,10 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
-  copy = new Copy();
+  copy = new Copy(db);
   site = new Site(sampleApps());
   model = new Model();
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
 });
 afterEach(() => copy.disposeFresh());
 
@@ -59,9 +59,9 @@ async function call<T = any>(
     db,
     collection: true,
     runsJobs,
-    uploadFile: (input) => uploadFile({ db, root: copy.root, runsJobs }, input),
+    uploadFile: (input, handler) => uploadFile({ db, root: copy.root, runsJobs }, input, handler),
     importPatentList: (input) => importPatentList({ db, root: copy.root, runsJobs }, input),
-    createManualKnowledge: (input) => createManualKnowledge({ db, root: copy.root }, input),
+    createManualKnowledge: (input, handler) => createManualKnowledge({ db, root: copy.root }, input, handler),
   }), db);
   try {
     const r = await server.inject({ method, url: `/api/${path}`, ...(method === 'GET' ? {} : { payload: payload ?? {} }) });
@@ -312,7 +312,7 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   const newState = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'US11999999B2'`)).rows[0]?.s;
   expect(newState).toBe('elements_done');
   // 指明了一处的，拆解时也按全部部位判断过，不会列为待补标
-  expect(readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US11999999B2')!.record.slots_checked).toEqual({ 'demo-hinge': ['pin_joint'] });
+  expect(copy.library().families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US11999999B2')!.record.slots_checked).toEqual({ 'demo-hinge': ['pin_joint'] });
 
   // 上传坏专利原件（中国专利给英文机器翻译）：任务失败并明确写明原因
   const badPatent = await call<Api['uploadCreated']>('POST', 'uploads', {
@@ -406,7 +406,7 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   expect(missingPage.body.message).toContain('页码或章节');
 
   // 引用已入库专利但权利要求号不存在 -> 拒绝保存
-  const existingDoc = readLibrary(copy.root).families[0]!.patents[0]!.record.doc_id;
+  const existingDoc = copy.library().families[0]!.patents[0]!.record.doc_id;
   const badClaim = await call('POST', 'knowledge/manual', {
     payload: {
       domain: 'demo-hinge',
@@ -553,8 +553,7 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
   deRec.rights[0].status_light = 'YELLOW';
   const { stringify } = await import('yaml');
   writeFileSync(deYamlPath, stringify(deRec, { lineWidth: 0 }));
-  copy.pages();
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
 
   // 停用在线数据源，上传 DE 授权文本 HTML（带原公开号和申请号）
   await db.update(c.dataSources).set({ state: 'disabled' });
@@ -587,8 +586,8 @@ describe('抓取或拆解占用记录时上传', () => {
     domain: 'demo-hinge', kind: 'handbook' as const, slots: [], fileName: `guide-${n}.txt`, contentBase64: Buffer.from(`Guide ${n}`).toString('base64'), title: `手册 ${n}`, authorOrPublisher: '示例出版社', edition: '2025', ...more,
   });
   const link = { domain: 'demo-hinge', kind: 'product_literature' as const, slots: [], title: '样册', authorOrPublisher: '示例厂', edition: '2025', url: 'https://vendor.example.test/busy' };
-  const upload = (input: Parameters<typeof uploadFile>[1], runsJobs = true) => uploadFile({ db, root: copy.root, runsJobs, waitMs: 0 }, input);
-  const refs = () => readLibrary(copy.root).references.map((r) => r.record.ref_id);
+  const upload = (input: Parameters<typeof uploadFile>[1], runsJobs = true) => uploadFile({ db, root: copy.root, runsJobs, waitMs: 0 }, input, { by: '测试账号', on: '2026-12-28' });
+  const refs = () => copy.library().references.map((r) => r.record.ref_id);
 
   it('先存下原件并排队，占用结束后登记出处再处理；没有登记以前不处理，也不能引用', async () => {
     const before = refs();

@@ -64,12 +64,10 @@ describe('过期', () => {
   ])('%s', (_name, change, pages) => {
     change();
     expect([errors(), stale()]).toEqual([[], [...pages].sort()]);
-    copy.pages();
     expect(stale()).toEqual([]);
   });
   it('只引用它的页面过期，别的家族和部位不受影响', () => {
     addFamily();
-    copy.pages();
     expect([errors(), stale()]).toEqual([[], []]);
     copy.edit(`${OTHER}/US90000009.yaml`, (d) => { d.rights[0].note = '新的备注'; });
     expect(stale()).toEqual([STATUS, `${DOMAIN}/wiki/components/限位.md`, `${DOMAIN}/wiki/sources/FAM-OTHER.md`].sort());
@@ -79,14 +77,11 @@ describe('过期', () => {
     addFamily();
     const page = `${DOMAIN}/wiki/sources/FAM-OTHER.md`;
     expect(stale()).toEqual([STATUS, `${DOMAIN}/wiki/components/限位.md`, page].sort());
-    copy.pages();
     copy.edit(SCHEMA, (d) => { d.component_slots[1].name = '限位块'; });
     expect(stale()).toEqual([STATUS, `${DOMAIN}/wiki/components/限位.md`, `${DOMAIN}/wiki/components/限位块.md`, page].sort());
-    copy.pages();
     expect([existsSync(copy.path(`${DOMAIN}/wiki/components/限位.md`)), existsSync(copy.path(`${DOMAIN}/wiki/components/限位块.md`))]).toEqual([false, true]);
     copy.remove(OTHER);
     expect(stale()).toContain(page);
-    copy.pages();
     expect([existsSync(copy.path(page)), stale()]).toEqual([false, []]);
   });
   it('新增一条设计知识', () => {
@@ -118,7 +113,7 @@ describe('wiki/ 里的文件', () => {
   });
   it('部位名称不能作文件名，或与别的部位的编号相同的，改用编号', () => {
     copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'a1', name: '轴/孔' }, { id: 'a2', name: 'Pin' }, { id: 'a3', name: 'A4' }, { id: 'a4', name: '页板' }); });
-    expect(readdirSync(copy.pages().path(`${DOMAIN}/wiki/components`)).sort()).toEqual(['Pin.md', 'a1.md', 'a3.md', '页板.md', '销轴连接.md'].sort());
+    expect(readdirSync(copy.path(`${DOMAIN}/wiki/components`)).sort()).toEqual(['Pin.md', 'a1.md', 'a3.md', '页板.md', '销轴连接.md'].sort());
     expect(stale()).toEqual([]);
   });
 });
@@ -129,7 +124,7 @@ it('两个部位的名称只差大小写时报错', () => {
 });
 it('部位名称只改大小写：重新生成一次就好，只留新文件；程序改动时也一样', () => {
   const names = () => readdirSync(copy.path(`${DOMAIN}/wiki/components`)).sort();
-  copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'ring', name: 'O 形圈' }); }).pages();
+  copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'ring', name: 'O 形圈' }); });
   copy.edit(SCHEMA, (d) => { d.component_slots[1].name = 'o 形圈'; });
   expect(writePages(copy.root)).toBeGreaterThan(0);
   expect([names(), stale()]).toEqual([['o 形圈.md', '销轴连接.md'], []]);
@@ -194,7 +189,6 @@ describe('内容', () => {
     mkdirSync(copy.path('common/records/patents'), { recursive: true });
     renameSync(copy.path(FAMILY), copy.path('common/records/patents/FAM-DEMO'));
     expect(errors()).toEqual([]);
-    copy.pages();
     expect([existsSync(copy.path(SOURCE)), existsSync(copy.path('common/wiki/sources/FAM-DEMO.md')), stale()]).toEqual([false, true, []]);
     expect(text(SLOT)).toContain('](<../../../../common/wiki/sources/FAM-DEMO.md>)');
   });
@@ -202,7 +196,6 @@ describe('内容', () => {
 
 it('程序改记录时只带上受影响的页面，人改文件造成的过期不会被盖掉', () => {
   addFamily();
-  copy.pages();
   swap(US, 'total_claims_count: 5', 'total_claims_count: 5 # 说明');
   copy.edit(US, (d) => { d.rights[0].note = '人改的'; });
   const mine = stale();
@@ -219,6 +212,5 @@ it('受影响的页面被人手工改过：保留原文件，仍为过期；缺�
   expect([...all.keys()].sort()).toEqual([STATUS, SOURCE, US].sort());
   write(copy.root, all);
   expect([text(SLOT), stale()]).toEqual([mine, [SLOT]]);
-  copy.pages();
   expect([text(SLOT).includes('手工加的一行'), text(SLOT).includes('US90000001'), stale()]).toEqual([false, true, []]);
 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { type SQL, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Api, buildApp, connect, type Db, hasPgroonga, migrateAll, requireFetchSource } from '@mech-design/server';
-import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
+import { readLibrary, replaceLibrary } from '@mech-design/wiki-compiler';
 import { DEMO, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -28,7 +28,7 @@ beforeAll(async () => {
   await migrateAll(db, { withoutSearch });
   customerHasTable = await hasTable();
   await migrateAll(db, { withoutSearch, collection: true });
-  await importLibrary(db, readLibrary(DEMO));
+  await replaceLibrary(db, readLibrary(DEMO));
   app = signedIn(buildApp({ db, collection: true }), db);
 });
 afterAll(async () => {
@@ -144,7 +144,7 @@ it.each([
 });
 it('重新导入知识、重新启动后，数据源不变', async () => {
   const before = await list();
-  await importLibrary(db, readLibrary(DEMO));
+  await replaceLibrary(db, readLibrary(DEMO));
   await migrateAll(db, { withoutSearch, collection: true });
   expect(await list()).toEqual(before);
 });

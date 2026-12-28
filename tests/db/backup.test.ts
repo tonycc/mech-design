@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BusyError, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, holdLock, isNewer, migrateAll, schema } from '@mech-design/server';
-import { type BackupPlace, backupIfDue, checkBackup, checkLibrary, hashFile, importRecords, listBackups, listFiles, poolPath, readLibrary, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
+import { type BackupPlace, backupIfDue, checkBackup, checkLibrary, hashFile, importRecords, listBackups, listFiles, poolPath, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 
 // 本机没有装 pg_dump 时跳过；CI 里必须有
@@ -44,7 +44,7 @@ beforeAll(async () => {
   await migrateAll(db, { withoutSearch: !search, collection: true });
 });
 beforeEach(async () => {
-  copy = new Copy();
+  copy = new Copy(db);
   home = mkdtempSync(join(tmpdir(), 'mech-backup-'));
   for (const d of ['store', 'certs']) mkdirSync(join(home, d));
   writeFileSync(join(home, 'certs/privkey.pem'), 'key');
@@ -92,7 +92,7 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(result).toMatchObject({ originals: 1 });
     expect(result.patents).toBeGreaterThan(0);
     expect(files()).toEqual(before);
-    expect(checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error')).toEqual([]);
+    expect(checkLibrary(copy.library()).filter((i) => i.level === 'error')).toEqual([]);
     expect(text(`private/before-restore/${DOMAIN}/raw/uploads/later.txt`)).toBe('后来的原件');
     expect(readFileSync(join(home, 'certs/privkey.pem'), 'utf8')).toBe('key');
     expect(await db.$count(schema.errorReports)).toBe(1);

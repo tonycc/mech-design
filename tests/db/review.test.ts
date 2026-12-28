@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse } from 'yaml';
 import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, schema, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, ConclusionEdit, MODEL_STEPS, textHash } from '@mech-design/shared';
-import { checkLibrary, fetchNow, importLibrary, type JobOptions, patentHash, readLibrary, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { checkLibrary, fetchNow, type JobOptions, patentHash, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { Model } from '../model.ts';
@@ -34,10 +34,10 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.execute(sql`truncate review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
-  copy = new Copy();
+  copy = new Copy(db);
   site = new Site(sampleApps());
   model = new Model();
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
 });
 afterEach(() => copy.disposeFresh());
 
@@ -74,7 +74,7 @@ const record = (file = US) => parse(text(file));
 const patent = async (id = 'US90000001') => (await call<Api['patent']>('GET', `patents/${id}`)).body;
 const review = async () => (await call<Api['review']>('GET', 'review')).body;
 const jobs = () => db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id));
-const errors = () => checkLibrary(readLibrary(copy.root)).filter((i) => i.level === 'error').map((i) => i.message);
+const errors = () => checkLibrary(copy.library()).filter((i) => i.level === 'error').map((i) => i.message);
 const ok = async (method: 'POST' | 'PUT', path: string, payload: object = {}) => {
   const r = await call(method, path, payload);
   expect([r.status, r.body.message]).toEqual([200, undefined]);
@@ -133,14 +133,14 @@ describe('标为已核对和退回重拆', () => {
     // 核对后直接改了文件：不再算核对过；改回来的照旧
     const checked = text(US);
     copy.edit(US, (d) => { d.independent_claims[0].elements[0].feature = '又改过'; });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect((await patent()).patent).toMatchObject({ reviewedBy: null, reviewedOn: null });
     copy.write(US, checked);
     copy.edit(US, (d) => { d.independent_claims[0].elements[1].structure_terms.pop(); });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect((await patent()).patent).toMatchObject({ reviewedBy: BY, reviewedOn: TODAY });
     copy.edit(US, (d) => { delete d.reviewed_hash; });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect((await patent()).patent).toMatchObject({ reviewedBy: null, reviewedOn: null });
   });
 
@@ -199,17 +199,17 @@ describe('标为已核对和退回重拆', () => {
     expect(record()).toMatchObject({ independent_claims: old, reviewed_by: BY });
   });
 
-  it('重拆换下的候选用语，别处不再用到的从用语表删去；还在用的、别人写的和注释都不动', async () => {
+  it('重拆换下的候选用语，别处不再用到的从用语表删去；还在用的和别人写的都不动', async () => {
     await useModels();
     await confirm('dependent');
     const SCHEMA = `${DOMAIN}/domain_schema.yaml`;
-    const line = (id: string) => `  - {id: ${id}, kind: 零件, name: 名称${id}, key: true, candidate: true}   # ${id} 的注释\n`;
+    const line = (id: string) => `  - {id: ${id}, kind: 零件, name: 名称${id}, key: true, candidate: true}\n`;
     const original = text(SCHEMA);
     const at = original.indexOf('structure_terms:\n') + 'structure_terms:\n'.length;
     copy.write(SCHEMA, original.slice(0, at) + ['only_here', 'shared', 'untouched'].map(line).join('') + original.slice(at));
     copy.edit(US, (d) => { d.independent_claims[0].elements[0].structure_terms.push('only_here', 'shared'); });
     copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms.push('shared'); });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     const ids = () => parse(text(SCHEMA)).structure_terms.map((t: any) => t.id);
     const before = ids();
     // 没有拆成的不删
@@ -222,8 +222,6 @@ describe('标为已核对和退回重拆', () => {
     await act('split');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(ids()).toEqual([...before.filter((id: string) => id !== 'only_here'), 'cup']);
-    expect(text(SCHEMA)).toContain('# shared 的注释');
-    expect(text(SCHEMA)).toContain('# untouched 的注释');
     expect(errors()).toEqual([]);
   });
 
@@ -251,9 +249,9 @@ describe('标为已核对和退回重拆', () => {
   });
 });
 
-it('发布失败时，文件、任务和处理记录都不变，如实说明；排除后再点就成功', async () => {
+it('保存失败时，记录、任务和处理记录都不变，如实说明；排除后再点就成功', async () => {
   const { version } = await patent();
-  await failing(() => refused('POST', 'patents/US90000001/split', { version }, '没有发布成功，记录已还原'));
+  await failing(() => refused('POST', 'patents/US90000001/split', { version }, '没有处理成功，记录没有改动'));
   expect((await patent()).version).toBe(version);
   await act('split');
 });
@@ -264,7 +262,7 @@ it('排队期间专利换了编号：不重复列出，任务照样只拆这一�
   await act('split', OLD);
   copy.edit(`${FAMILY}/${OLD}.yaml`, (d) => { d.doc_id = NEW; }).edit(`${FAMILY}/${OLD}.text.json`, (d) => { d.doc_id = NEW; }).edit(`${FAMILY}/family.yaml`, (d) => { d.members = d.members.map((m: string) => (m === OLD ? NEW : m)); });
   for (const end of ['.yaml', '.text.json']) renameSync(copy.path(`${FAMILY}/${OLD}${end}`), copy.path(`${FAMILY}/${NEW}${end}`));
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   expect((await review()).split.map((p) => p.docId)).not.toContain(NEW);
   expect((await call('PUT', `patents/${OLD}/review`, { version: '000000000000' })).status).toBe(404);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
@@ -340,7 +338,7 @@ describe('确认权利要求类型', () => {
     copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { for (const k of d.knowledge) k.sources = ['US90000001#description']; });
     copy.edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const k of d.knowledge) k.sources = ['US90000001#description']; });
     expect(errors()).toEqual([]);
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     await ok('PUT', 'patents/US90000001/claim-kinds', await kinds('independent', 1));
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record()).toMatchObject({ parse_state: 'elements_done', same_model_review: true });
@@ -356,7 +354,7 @@ describe('确认权利要求类型', () => {
 describe('解析失败的', () => {
   it('不能确认类型或拆解，仍是解析失败，只列在未取全里', async () => {
     copy.edit(US, (d) => { d.parse_state = 'failed'; d.independent_claims = []; });
-    await importLibrary(db, readLibrary(copy.root));
+    await copy.save();
     expect(errors()).toEqual([]);
     const { version } = await patent();
     await refused('PUT', 'patents/US90000001/claim-kinds', { version, kinds: [{ claimNo: 5, kind: 'independent' }] }, '请先重新抓取');
@@ -414,9 +412,9 @@ describe('重新抓取', () => {
       copy.edit(`${JP}.text.json`, (d) => { d.description_incomplete = true; change(d); });
       const hash = claimsHash(JSON.parse(text(`${JP}.text.json`)).claims);
       copy.edit(`${JP}.yaml`, (d) => { Object.assign(d, { confirmed_claim_kinds: [{ claim_no: 2, kind: 'dependent', hash, confirmed_by: BY, confirmed_on: TODAY }], reviewed_by: BY, reviewed_on: TODAY }); });
-      const now = readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'JP2019000001')!;
+      const now = copy.library().families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'JP2019000001')!;
       copy.edit(`${JP}.yaml`, (d) => { d.reviewed_hash = patentHash(now); });
-      await importLibrary(db, readLibrary(copy.root));
+      await copy.save();
     };
     await incomplete();
     await ok('POST', 'patents/JP2019000001/refetch');
@@ -457,7 +455,7 @@ describe('选定部位', () => {
     await useModels();
     model.slots = [];
     const html = site.page('US10000001B2', 'en')!;
-    await uploadFile({ db, root: copy.root, runsJobs: true }, { domain: 'demo-hinge', kind: 'patent', fileName: 'US10000001B2.html', contentBase64: Buffer.from(html).toString('base64'), publication: 'US10000001B2', slots: [] });
+    await uploadFile({ db, root: copy.root, runsJobs: true }, { domain: 'demo-hinge', kind: 'patent', fileName: 'US10000001B2.html', contentBase64: Buffer.from(html).toString('base64'), publication: 'US10000001B2', slots: [] }, { by: '测试账号', on: '2026-12-28' });
     expect(await runNext(options())).toMatchObject({ state: 'needs_slots' });
     const [held] = (await review()).slots;
     const { jobId } = await ok('PUT', `unplaced/${held!.familyId}/slots`, place(['pin_joint']));
@@ -528,9 +526,9 @@ describe('单条结论', () => {
     await refused('POST', `conclusions/${id}/drop`, { version: undefined }, '缺少内容校验值');
     await ok('POST', `conclusions/${id}/drop`, { version: (await review()).conclusions[0]!.version });
   });
-  it('发布失败时如实说明并还原文件，即使这一条已被别人处理', async () => {
+  it('保存失败时如实说明，什么都不变，即使这一条已被别人处理', async () => {
     const id = await holdConclusion(db, '示例', draft);
-    await failing(() => refusedEdit(id, '没有发布成功，记录已还原'));
+    await failing(() => refusedEdit(id, '没有处理成功，记录没有改动'));
     expect([existsSync(copy.path(MANUAL)), (await item(id)).action]).toEqual([false, null]);
     // 回滚后、查有没有提交以前，被另一人标为不收录：不能因为“处理过”就当成自己保存成功
     const raced = new Proxy(db, { get: (target, key) => (key !== 'transaction' ? Reflect.get(target, key) : async (...args: Parameters<Db['transaction']>) => {
@@ -541,7 +539,7 @@ describe('单条结论', () => {
         throw e;
       }
     }) });
-    await failing(async () => expect(reviewer({ db: raced, root: copy.root, runsJobs: true }).editConclusion(id, ConclusionEdit.parse(await seen(`conclusions/${id}`, edit)), { by: BY, on: TODAY })).rejects.toThrow('没有发布成功，记录已还原'));
+    await failing(async () => expect(reviewer({ db: raced, root: copy.root, runsJobs: true }).editConclusion(id, ConclusionEdit.parse(await seen(`conclusions/${id}`, edit)), { by: BY, on: TODAY })).rejects.toThrow('没有处理成功，记录没有改动'));
     expect([existsSync(copy.path(MANUAL)), (await item(id)).action]).toEqual([false, 'dropped']);
   });
   const refusedEdit = async (id: number, message: string) => {
@@ -606,7 +604,7 @@ describe('单条结论', () => {
   });
   it('写文件以前先存下编号；预定的编号别的记录不占用，被直接写进文件的另一条占用时另取编号', async () => {
     const [first, second] = [await holdConclusion(db, '示例', draft), await holdConclusion(db, '示例', draft)];
-    await failing(() => refusedEdit(first, '没有发布成功'));
+    await failing(() => refusedEdit(first, '没有处理成功'));
     const { target } = await item(first);
     expect(target).toMatch(/^DK-MAN-/);
     await ok('PUT', `conclusions/${second}`, { ...edit, statement: '另一条' });
@@ -615,16 +613,6 @@ describe('单条结论', () => {
     copy.edit(MANUAL, (d) => { d.knowledge[0].credibility = '别的来路'; });
     await ok('PUT', `conclusions/${first}`, edit);
     expect(manual().map((k: any) => k.statement)).toEqual(['另一条', edit.statement]);
-  });
-  it('标为已核对只动核对的那几行，其余排版和注释不变', async () => {
-    const file = `${DOMAIN}/records/knowledge/basics.yaml`;
-    const before = text(file).replace('kind: "failure_mode"', 'kind: "mechanism"').replace('    symptom_tags: ["leaf_sagging"]\n', '').replace('    severity: null\n', '').replace(/ {4}required_measure: .*\n/, '').replace('statement: "销轴磨损后页板下垂"', 'statement: "销轴磨损后页板下垂"      # 对齐的注释');
-    copy.write(file, before);
-    await importLibrary(db, readLibrary(copy.root));
-    const { contentHash } = (await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === 'DK-DEMO-002')!;
-    await ok('PUT', 'knowledge/DK-DEMO-002/review', { version: contentHash });
-    const at = before.lastIndexOf('reviewed_by: null');
-    expect(text(file)).toBe(`${before.slice(0, at)}reviewed_by: "${BY}"\n    reviewed_on: "${TODAY}"\n    reviewed_hash: "${contentHash}"${before.slice(at + 'reviewed_by: null'.length)}`);
   });
   it('不收录：不再列出，留下记录；专利不能这样处理', async () => {
     const id = await holdConclusion(db, '来源不完整', draft);
@@ -643,6 +631,6 @@ describe('单条结论', () => {
 
 it('待办列出候选用语，按品类归拢', async () => {
   copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => { d.structure_terms.push({ id: 'pin_cap', kind: '零件', name: '销帽', key: true, candidate: true }); });
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   expect((await call<Api['todo']>('GET', 'todo')).body.terms).toEqual([{ domain: 'demo-hinge', names: ['销帽'] }]);
 });

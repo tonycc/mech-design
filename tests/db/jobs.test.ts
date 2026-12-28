@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueExtraction, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, requestExtraction, schema, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
-import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, importLibrary, type JobOptions, patentHash, readLibrary, retryNow, reviewer, runBackground, runNext, stalePages, withRecords } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, REPO } from '../library.ts';
+import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, type JobOptions, patentHash, retryNow, reviewer, runBackground, runNext, withRecords } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN, REPO, whileFailing, wikiBody } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { signedIn } from '../login.ts';
@@ -37,10 +37,10 @@ beforeEach(async () => {
   await db.execute(sql`truncate knowledge_extractions, review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.execute(sql`update schedules set enabled = true, days = 30, revision = 1, next_run_at = now() + interval '30 days'`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
-  copy = new Copy();
+  copy = new Copy(db);
   site = new Site(sampleApps());
   model = new Model();
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
 });
 afterEach(() => copy.disposeFresh());
 
@@ -54,7 +54,7 @@ const placed = { ...hinge, slots: ['pin_joint'] };
 const FAM = 'FAM-US16000001';
 const DIR = `${DOMAIN}/records/patents/${FAM}`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
-const record0 = () => readLibrary(copy.root).families[0]!.patents[0]!.record;
+const record0 = () => copy.library().families[0]!.patents[0]!.record;
 const down = () => new Response('', { status: 500 });
 /** 拆解以后接着提炼设计知识的另算 */
 const only = async () => {
@@ -125,7 +125,7 @@ it('拆解中途停下时已拆好的先发布，重试只拆其余的', async (
   await useModels();
   model.downFrom = 6;
   expect(await fetchNow(options(), 'US10000001B2', placed)).toMatchObject({ state: 'failed', problem: expect.stringMatching(/\d 件没有处理完/) });
-  const done = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!.patents.filter((p) => p.record.parse_state === 'elements_done').map((p) => p.record.doc_id);
+  const done = copy.library().families.find((f) => f.record.family_id === FAM)!.patents.filter((p) => p.record.parse_state === 'elements_done').map((p) => p.record.doc_id);
   expect(done.length).toBeGreaterThan(0);
   for (const id of done) expect(await published(id)).toBe('elements_done');
   model.downFrom = Infinity;
@@ -146,7 +146,7 @@ it('拆解时服务中断：下次从中断处继续，已拆好的不重拆', a
   await expect(fetchNow(slow, 'US10000001B2', placed)).rejects.toThrow('数据库连接断开');
   expect(await only()).toMatchObject({ state: 'running', step: 'split' });
   const asked = site.asked.length;
-  const rest = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!.patents.filter((p) => p.record.parse_state === 'not_split').length;
+  const rest = copy.library().families.find((f) => f.record.family_id === FAM)!.patents.filter((p) => p.record.parse_state === 'not_split').length;
   expect(rest).toBeLessThan(6);
   model.special = undefined;
   model.asked = [];
@@ -217,24 +217,6 @@ it('已在排队的改用后来指明的品类和部位；已经取过的不改�
   expect((await only()).place).toEqual(placed);
 });
 
-it('没有发布就关闭的任务，内容由后台补上；补不上时列入待办', async () => {
-  await useModels();
-  await db.execute(sql`create function no_publish() returns trigger language plpgsql as $$ begin raise exception '写不进去'; end $$`);
-  await db.execute(sql`create trigger no_publish before insert on patent_documents for each row execute function no_publish()`);
-  try {
-    expect((await fetchNow(options(), 'US10000001B2', placed)).state).toBe('failed');
-    await call('POST', `jobs/${(await only()).id}/close`);
-    expect((await todo()).background).toEqual([]);
-    expect(await runBackground(options(), 'publish')).toBe(false);
-    expect((await todo()).background).toMatchObject([{ kind: 'publish' }]);
-  } finally {
-    await db.execute(sql`drop function no_publish cascade`);
-  }
-  expect(await published('US16000001')).toBeUndefined();
-  expect(await runBackground(options(), 'publish')).toBe(true);
-  expect([await published('US16000001'), (await todo()).background]).toEqual(['not_split', []]);
-});
-
 it('标注部位没有完成的，隔了一天再重试也不重新抓取', async () => {
   await useModels();
   model.downFrom = 1;
@@ -246,20 +228,6 @@ it('标注部位没有完成的，隔了一天再重试也不重新抓取', asyn
   const asked = site.asked.length;
   await call('POST', `jobs/${(await only()).id}/retry`);
   expect([(await runNext(options()))?.state, site.asked.length]).toEqual(['done', asked]);
-});
-
-it('写了记录却没有发布的，停在发布这一步，重试时补上', async () => {
-  await db.execute(sql`create function refuse() returns trigger language plpgsql as $$ begin raise exception '磁盘已满'; end $$`);
-  await db.execute(sql`create trigger refuse before insert on patent_documents execute function refuse()`);
-  try {
-    expect((await fetchNow(options(), 'US10000001B2', placed)).state).toBe('failed');
-  } finally {
-    await db.execute(sql`drop function refuse cascade`);
-  }
-  expect([(await only()).step, existsSync(copy.path(DIR)), await published('US16000001')]).toEqual(['publish', true, undefined]);
-  await useModels();
-  await call('POST', `jobs/${(await only()).id}/retry`);
-  expect([(await runNext(options()))?.state, await published('US16000001')]).toEqual(['done', 'elements_done']);
 });
 
 it('别的操作占着锁时任务留在队列里；手动的排在自动的前面', async () => {
@@ -325,7 +293,7 @@ it('一个家族重试出错时推迟再试，不影响其他家族', async () =
   expect([pending!.publication, pending!.failures, pending!.nextTryAt > new Date()]).toEqual(['JP7000001B2', 2, true]);
 });
 
-it('一个家族写文件失败，不影响后面的家族写入', async () => {
+it('一个家族写入失败，不影响后面的家族写入', async () => {
   await useModels();
   const other = new Site([{ application: 'CN209900000001.0A', publications: ['CN333000001B'], status: 'Active' }, { application: 'US19/000,001', publications: ['US19000001B2'], status: 'Active' }]);
   const both = { ...options(), tools: { sleep: async () => {}, fetch: ((u: string) => (/CN333|US19000/.test(u) ? other : site).fetch(u)) as typeof fetch } };
@@ -336,29 +304,12 @@ it('一个家族写文件失败，不影响后面的家族写入', async () => {
   other.broken.clear();
   site.broken.clear();
   // 第一次写入时提交失败，之后照常
-  await db.execute(sql.raw(`create sequence nth_write; create function fail_write() returns trigger language plpgsql as $$ begin
-    if nextval('nth_write') = 1 then raise exception '模拟失败'; end if; return old; end $$;
-    create constraint trigger fail_write after delete on records_commits deferrable initially deferred for each row execute function fail_write()`));
-  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
+  await whileFailing(db, (n) => n === 1, async () => {
     const results = await retryNow(both);
-    expect(results).toMatchObject([{ state: 'failed', problem: expect.stringContaining('没有写入成功，记录已还原') }, { state: 'done' }]);
-  } finally {
-    quiet.mockRestore();
-    await db.execute(sql.raw('drop trigger fail_write on records_commits; drop function fail_write(); drop sequence nth_write'));
-  }
-  expect([await published('CN209900000001.0'), await db.$count(c.recordsCommits)]).toEqual(['elements_done', 0]);
+    expect(results).toMatchObject([{ state: 'failed', problem: expect.stringContaining('没有写入成功，记录没有改动') }, { state: 'done' }]);
+  });
+  expect(await published('CN209900000001.0')).toBe('elements_done');
   expect(await retryNow(both)).toMatchObject([{ state: 'done' }]);
-});
-
-it('人改过的页面：任务照常写入和发布，不盖掉它，日志里说明', async () => {
-  await useModels();
-  const page = `${DOMAIN}/wiki/legal_status.md`;
-  const mine = `${readFileSync(copy.path(page), 'utf8')}手工加的一行\n`;
-  copy.write(page, mine);
-  expect((await fetchNow(options(), 'US10000001B2', placed)).state).toBe('done');
-  expect([readFileSync(copy.path(page), 'utf8'), stalePages(readLibrary(copy.root)).map((p) => p.where)]).toEqual([mine, [page]]);
-  expect((await db.select().from(c.jobLogs)).filter((l) => l.level === 'warn').map((l) => l.message)).toContain('1 个页面仍为过期，记录或页面被人改过，没有自动更新。请在“发布更新”页重新生成：各国法律状态');
 });
 
 it('定期任务到时间才排队，错过几次只补一次；数据源恢复后才开始', async () => {
@@ -371,7 +322,7 @@ it('定期任务到时间才排队，错过几次只补一次；数据源恢复�
   await db.update(c.dataSources).set({ pausedUntil: null });
   await enqueueScheduled(db, copy.root);
   await enqueueScheduled(db, copy.root);
-  const families = readLibrary(copy.root).families.length;
+  const families = copy.library().families.length;
   expect(await db.$count(c.ingestJobs)).toBe(families);
   const [{ nextRunAt } = { nextRunAt: new Date(0) }] = await db.select().from(c.schedules).where(eq(c.schedules.kind, 'status'));
   expect(Math.round((nextRunAt.getTime() - Date.now()) / 86_400_000)).toBe(30);
@@ -396,7 +347,7 @@ it('现有记录不合格时自动任务不排队，改好后照常', async () =
   copy.edit(family, (d) => d.members.pop());
   expect([await runBackground(options(), 'retry'), await runBackground(options(), 'schedule')]).toEqual([true, true]);
   expect((await todo()).background).toEqual([]);
-  expect(await db.$count(c.ingestJobs)).toBe(4 + readLibrary(copy.root).families.length);
+  expect(await db.$count(c.ingestJobs)).toBe(4 + copy.library().families.length);
 });
 
 it('法律状态有变化的列入待查册，不改记录和灯号；取不到的不算变化，查册后移出', async () => {
@@ -429,7 +380,7 @@ it('法律状态有变化的列入待查册，不改记录和灯号；取不到�
   expect(new Set(site.asked.map((a) => a.split('/')[0]))).toEqual(new Set(['DE102020000001B4']));
 
   copy.edit(`${DIR}/US16000001.yaml`, (d) => { d.rights = [{ countries: ['US'], public_source_status: 'INACTIVE_REPORTED', official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2099-01-01' }]; });
-  await importLibrary(db, readLibrary(copy.root));
+  await copy.save();
   expect((await todo()).statuses.map((s) => s.docId)).toEqual(['EP20000001.1']);
   // 状态又变回去的，再查一次后移出
   of('EP20000001.1A').status = 'Active';
@@ -452,6 +403,7 @@ it('复查时原文页取不到的改看英文页', async () => {
   // 外观设计不筛查，也不能登记查册，不列
   await db.update(schema.patentDocuments).set({ patentRightType: 'design' }).where(eq(schema.patentDocuments.docId, 'JP2019000001'));
   expect((await todo()).statuses).toEqual([]);
+  await db.update(schema.patentDocuments).set({ patentRightType: 'invention' }).where(eq(schema.patentDocuments.docId, 'JP2019000001'));
 });
 
 it('只有公开文本的，由 Pending 变为 Active 也算变化', () => {
@@ -487,7 +439,7 @@ it('记录文件写坏时抓取任务标为失败并说明，不停在运行中'
 
 describe('发布后提炼设计知识', () => {
   const extractions = () => db.$count(c.ingestJobs, eq(c.ingestJobs.kind, 'knowledge'));
-  const splitAgain = (id: string) => reviewer({ db, root: copy.root, runsJobs: true }).splitAgain(id, patentHash(readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === id)!), { by: '测试账号', on: '2026-12-20' });
+  const splitAgain = (id: string) => reviewer({ db, root: copy.root, runsJobs: true }).splitAgain(id, patentHash(copy.library().families.flatMap((f) => f.patents).find((p) => p.record.doc_id === id)!), { by: '测试账号', on: '2026-12-20' });
   /** 当作升级以前入库的 */
   const forget = async () => {
     await db.delete(c.jobLogs);
@@ -584,40 +536,42 @@ it('修改定期任务：从现在起算；旧版本、不合格的和停用后�
   expect((await call('POST', 'schedules/nope/run')).body.message).toBe('没有这项定期任务');
 });
 
-it.each([['写入抓取结果', 'family.yaml'], ['写入拆解结果', 'elements_done']])('%s时进程被强行结束：记录和页面还原，任务继续后结果不丢', async (_, mark) => {
+it.each([['写入抓取结果', 1], ['写入拆解结果', 2]])('%s时进程被强行结束：没有写了一半的内容，任务继续后结果不丢', async (_, nth) => {
   await useModels();
   await enqueueFetch(db, 'US10000001B2', placed);
-  // 写到这个文件时结束自己，其余文件还没有换好
+  const revision = async () => (await db.select().from(schema.libraryState))[0]!.revision;
+  const before = await revision();
+  // 第几次写入时，在提交以前结束自己
   const child = `
-    import fs from 'node:fs';
-    import { syncBuiltinESMExports } from 'node:module';
     import { connect } from '@mech-design/server';
     import { runNext } from '@mech-design/wiki-compiler';
     import { Model } from '${REPO}tests/model.ts';
     import { sampleApps, Site } from '${REPO}tests/patent-site.ts';
-    const [root, mark] = process.argv.slice(1);
-    const rename = fs.renameSync;
-    fs.renameSync = (from, to) => {
-      rename(from, to);
-      if (to.startsWith(root) && to.endsWith('.yaml') && (to.endsWith(mark) || fs.readFileSync(to, 'utf8').includes(mark))) process.kill(process.pid, 'SIGKILL');
+    import pg from 'pg';
+    const [root, nth] = process.argv.slice(1);
+    const query = pg.Client.prototype.query;
+    let [saved, writes] = [false, 0];
+    pg.Client.prototype.query = function (q, ...rest) {
+      const text = typeof q === 'string' ? q : q.text;
+      if (text === 'begin') saved = false;
+      if (text.startsWith('insert into "library_state"')) saved = true;
+      if (text === 'commit' && saved && ++writes === Number(nth)) process.kill(process.pid, 'SIGKILL');
+      return query.call(this, q, ...rest);
     };
-    syncBuiltinESMExports();
     await runNext({ db: connect().db, root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: new Model().fetch } } });`;
-  const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root, mark], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href }, stdio: 'ignore' });
+  const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root, String(nth)], { cwd: `${REPO}packages/server`, env: { ...process.env, DATABASE_URL: url.href }, stdio: ['ignore', 'ignore', 'inherit'] });
   expect(await new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); })).toBe('SIGKILL');
-  expect([await db.$count(c.recordsCommits), existsSync(copy.path(DIR))]).toEqual([1, true]);
-  // 访达打开过目录
-  writeFileSync(copy.path(`${DIR}/.DS_Store`), '');
-  // 先只还原，确认没有留下写了一半的
-  await vi.waitFor(() => withRecords({ db, root: copy.root }, async () => {}), { timeout: 10_000 });
-  expect([existsSync(copy.path(DIR)), stalePages(readLibrary(copy.root))]).toEqual([mark !== 'family.yaml', []]);
+  await vi.waitFor(() => withRecords(db, async () => {}), { timeout: 10_000 });
+  expect(await revision()).toBe(before + nth - 1);
+  await copy.pull();
+  expect(existsSync(copy.path(DIR))).toBe(nth > 1);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
-  const { patents } = readLibrary(copy.root).families.find((f) => f.record.family_id === FAM)!;
+  const { patents } = copy.library().families.find((f) => f.record.family_id === FAM)!;
   for (const { record: r } of patents) expect([r.doc_id, r.parse_state, await published(r.doc_id)]).toEqual([r.doc_id, 'elements_done', 'elements_done']);
-  expect([stalePages(readLibrary(copy.root)), await db.$count(c.recordsCommits), (await only()).state]).toEqual([[], 0, 'done']);
+  expect((await only()).state).toBe('done');
 }, 60_000);
 
-it('门户的后台任务进程写记录时，页面也一起更新并发布', async () => {
+it('门户的后台任务进程写记录时，页面也一起更新', async () => {
   await useModels();
   await db.update(c.dataSources).set({ intervalSeconds: 1 });
   await enqueueFetch(db, 'US10000001B2', placed);
@@ -640,8 +594,5 @@ it('门户的后台任务进程写记录时，页面也一起更新并发布', a
     runner.stop();
   }
   expect([said, publications > 0, await published('US16000001')]).toEqual([[], true, 'elements_done']);
-  const library = readLibrary(copy.root);
-  expect([stalePages(library), await db.$count(c.recordsCommits)]).toEqual([[], 0]);
-  expect(library.pages.find((p) => p.where.endsWith(`/sources/${FAM}.md`))!.content).toContain('已拆解');
-  expect((await db.select().from(schema.wikiPages)).filter((p) => p.stale || !p.body)).toEqual([]);
+  expect(await wikiBody(db, `source/${FAM}`)).toContain('已拆解');
 }, 60_000);

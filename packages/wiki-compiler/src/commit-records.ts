@@ -107,7 +107,8 @@ export const replaceLibrary = (db: Db | Tx, library: Library, origin: Origin = {
     const changes: Changes = new Map([...library.records]);
     for (const key of now.keys()) if (!library.records.has(key)) changes.set(key, null);
     // 多半是目录放错或丢失
-    if (now.size && !library.records.size) throw new Error('没有找到任何记录，未导入');
+    const hasContent = (records: ReadonlyMap<string, StoredRecord>) => [...records.values()].some((r) => r.kind !== 'domain');
+    if (hasContent(now) && !hasContent(library.records)) throw new Error('没有找到任何记录，未导入');
     return save(tx, now, library, changes, revision! + 1, origin);
   });
 
