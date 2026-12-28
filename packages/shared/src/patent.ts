@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { Jurisdiction, PatentOffice } from './countries.ts';
 
 export const PATENT_RIGHT_TYPES = ['invention', 'utility_model', 'design'] as const;
+/** 查册作废后附在备注末尾，这一国列入待查册，重新查册后去掉 */
+export const RECHECK = '授权以前的查册不再有效，须重新查册';
 export const GRANT_STATES = ['granted', 'published_only', 'unknown'] as const;
 /** not_fetched 是没取到原文：只有记录，没有全文文件 */
 export const PARSE_STATES = ['elements_done', 'not_split', 'not_fetched', 'failed'] as const;

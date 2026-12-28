@@ -4,7 +4,7 @@ import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange, getTodo } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
 import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, registerCheck, registerCoverage, resolveTerm, reviewer, runNext, stalePages, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
@@ -949,9 +949,12 @@ describe('官方查册', () => {
   it('授权文本还没有换用的，查得有效也变红灯；作废时留下的提示在重新查册后去掉', async () => {
     copy.edit(EP, (d) => { d.publications.push('EP9000003B1'); d.rights[0].note = '已有授权文本 EP9000003B1，还没有换用（2026-12-01），授权以前的查册不再有效，须重新查册'; }).pages();
     await importLibrary(db, readLibrary(copy.root));
+    const due = async () => (await getTodo(db, '2026-12-28')).rechecks[0]?.countries ?? [];
+    expect(await due()).toContain('DE');
     await ok(register(EP_ID, ['DE'], { result: '有效' }));
     expect((await publish()).status).toBe(200);
     expect(await right(EP_ID, 'DE')).toMatchObject({ statusLight: 'RED', note: '已有授权文本 EP9000003B1，还没有换用（2026-12-01）' });
+    expect(await due()).not.toContain('DE');
   });
   it('欧洲专利逐国登记：选中的几国生效，其余生效国仍是黄灯', async () => {
     await ok(register(EP_ID, ['DE', 'FR', 'IT']));

@@ -2,10 +2,10 @@
 
 import { join } from 'node:path';
 import { type Db, type Handler, pendingChanges, saveRegisterChange, UserError } from '@mech-design/server';
-import { type ChangeOf, countryName, OTHER_STATES, type PatentRecord, recordHash, type RegisterCheckInput, type RightRecord } from '@mech-design/shared';
+import { type ChangeOf, countryName, OTHER_STATES, type PatentRecord, RECHECK, recordHash, type RegisterCheckInput, type RightRecord } from '@mech-design/shared';
 import { expandRights } from './check.ts';
 import { withRecords } from './commit-records.ts';
-import { type Changes, readGood, RECHECK, rewrite } from './family-records.ts';
+import { type Changes, readGood, rewrite } from './family-records.ts';
 import type { Library } from './library.ts';
 import { hasGrant } from './patent-number.ts';
 import { mustApply } from './publish-changes.ts';
@@ -28,7 +28,7 @@ function withCheck(record: PatentRecord, countries: string[], { payload: p, by, 
     if (!own.length) return [right];
     const rest = right.countries.filter((c) => !own.includes(c));
     const checked: RightRecord = { ...right, countries: own, official_register_verified: true, status_light: light, checked_by: by, checked_on: on, register_name: p.registerName, query_ref: p.queryRef };
-    if (checked.note) checked.note = checked.note.replace(RECHECK, '');
+    if (checked.note) checked.note = checked.note.replace(`，${RECHECK}`, '');
     return [checked, ...(rest.length ? [{ ...right, countries: rest }] : [])];
   });
 }

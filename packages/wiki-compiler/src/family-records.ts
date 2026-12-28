@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { UserError } from '@mech-design/server';
-import { claimsHash, OTHER_STATES, type PatentRecord, type PatentText, type RightRecord, withConfirmedKinds } from '@mech-design/shared';
+import { claimsHash, countryName, OTHER_STATES, type PatentRecord, type PatentText, RECHECK, type RightRecord, withConfirmedKinds } from '@mech-design/shared';
 import { parseDocument, stringify } from 'yaml';
 import { checkLibrary } from './check.ts';
 import type { Crawl, Member } from './crawler.ts';
@@ -113,9 +113,23 @@ function keptKinds(old: PatentRecord | undefined, text: PatentText | undefined):
   return kept?.length ? { confirmed_claim_kinds: kept } : {};
 }
 
-/** 附在备注末尾，重新查册后去掉 */
-export const RECHECK = '，授权以前的查册不再有效，须重新查册';
 const WAITING = '还没有换用';
+
+/** 须重新查册的国家：刚知道已经授权时查过的，和以前作废后还没有重新查的 */
+const dueCountries = (rights: RightRecord[], firstGrant: boolean) =>
+  rights.filter((r) => (r.official_register_verified ? firstGrant : r.note?.endsWith(RECHECK))).flatMap((r) => r.countries);
+
+/** 只给这几国写上须重新查册；它们归在 OTHERS 里的，拆成单独一条 */
+function markRecheck(rights: RightRecord[], due: string[]): RightRecord[] {
+  const named = new Set(rights.flatMap((r) => r.countries));
+  return rights.flatMap((right) => {
+    const own = due.filter((c) => right.countries.includes(c) || (right.countries.includes(OTHER_STATES) && !named.has(c)));
+    if (!own.length) return [right];
+    const rest = right.countries.filter((c) => !own.includes(c));
+    const note = !right.note ? RECHECK : right.note.endsWith(RECHECK) ? right.note : `${right.note}，${RECHECK}`;
+    return [{ ...right, countries: own, note }, ...(rest.length ? [{ ...right, countries: rest }] : [])];
+  });
+}
 
 function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string, firstGrant: boolean): PatentRecord {
   const base = target.packageId === 'common' ? 'common/' : `domains/${target.packageId}/`;
@@ -140,7 +154,7 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
     source_url: m.url ?? `https://patents.google.com/patent/${m.effective}`,
     ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
     ...(old?.evidence_anchors ? { evidence_anchors: old.evidence_anchors } : {}),
-    rights: kept ?? fresh.map((r) => (outdated ? { ...r, note: `${r.note}${RECHECK}` } : r)),
+    rights: kept ?? fresh,
     ...countClaims(m.text, confirmed),
     ...confirmed,
     independent_claims: [],
@@ -264,7 +278,7 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
         if (!blocked) notes.push(`${docId} 有更新的 ${best}，这次没有取到，暂时保留 ${old.effective_publication}${old.independent_claims.length ? '和拆好的要件' : ''}`);
         // 留下的是公开文本，不能再显示审查中
         if (grantStateOf(best) === 'granted' && old.grant_state !== 'granted') {
-          record.rights = old.rights.map((r) => (r.note?.includes(best) || (r.official_register_verified && !firstGrant) ? r : { countries: r.countries, public_source_status: 'UNKNOWN', official_register_verified: false, status_light: 'YELLOW', ...(r.est_expiry ? { est_expiry: r.est_expiry } : {}), note: `已有授权文本 ${best}，${WAITING}（${on}）${r.official_register_verified ? RECHECK : ''}` }));
+          record.rights = old.rights.map((r) => (r.note?.includes(best) || (r.official_register_verified && !firstGrant) ? r : { countries: r.countries, public_source_status: 'UNKNOWN', official_register_verified: false, status_light: 'YELLOW', ...(r.est_expiry ? { est_expiry: r.est_expiry } : {}), note: `已有授权文本 ${best}，${WAITING}（${on}）` }));
         }
       }
     } else {
@@ -276,6 +290,9 @@ export function planFamily(root: string, crawl: Crawl, target: Target, on: strin
       if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.slots_checked ? { slots_checked: old.slots_checked, slots_checked_claims: old.slots_checked_claims } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
       else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
     }
+    const due = old ? dueCountries(old.rights, firstGrant) : [];
+    record = { ...record, rights: markRecheck(record.rights, due) };
+    if (firstGrant && due.length) notes.push(`${docId} 已经授权，授权以前在${due.map((c) => (c === OTHER_STATES ? '其余生效国' : countryName(c))).join('、')}的查册不再有效，须重新查册`);
     files.set(m, join(dir, docId));
     records.set(docId, { record, text, from: old?.doc_id ?? docId });
     if (lacksText(chooseEffective(record.publications), record.raw_file)) textless.add(m);

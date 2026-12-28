@@ -1,7 +1,7 @@
 // 任务的排队、进度和结果；定期任务和待办
 
-import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, MODEL_STEPS, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
+import { and, asc, desc, eq, inArray, isNotNull, like, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules } from './collection-schema.ts';
@@ -223,6 +223,11 @@ export const getTodo = (db: Db, on: string) =>
       from: sql<string>`${legalStatusChecks.changedFrom}`, to: legalStatusChecks.latest, changedOn: sql<string>`${legalStatusChecks.changedOn}`,
     }).from(legalStatusChecks).innerJoin(patentDocuments, eq(patentDocuments.docId, legalStatusChecks.docId))
       .where(and(isNotNull(legalStatusChecks.changedFrom), ne(patentDocuments.patentRightType, 'design'), notInArray(legalStatusChecks.docId, checkedSince))).orderBy(desc(legalStatusChecks.changedOn), asc(legalStatusChecks.docId));
+    const rechecks = await tx.select({
+      docId: patentRights.docId, publication: patentDocuments.effectivePublication, country: patentDocuments.country, title: patentDocuments.title,
+      countries: sql<string[]>`array_agg(${patentRights.country} order by ${patentRights.country})`,
+    }).from(patentRights).innerJoin(patentDocuments, eq(patentDocuments.docId, patentRights.docId))
+      .where(and(like(patentRights.note, `%${RECHECK}`), ne(patentDocuments.patentRightType, 'design'))).groupBy(patentRights.docId, patentDocuments.docId).orderBy(asc(patentRights.docId));
     const coverage = await tx.select({ domain: patentCoverage.domainId, country: patentCoverage.country, slot: patentCoverage.componentSlot, validUntil: patentCoverage.validUntil }).from(patentCoverage)
       .where(sql`${patentCoverage.validUntil} <= ${on}::date + ${COVERAGE_NOTICE_DAYS}::int`).orderBy(asc(patentCoverage.validUntil), asc(patentCoverage.domainId), asc(patentCoverage.country), asc(patentCoverage.componentSlot));
     const { missing, kinds, split, slots, labels, conclusions } = await readReview(tx);
@@ -244,5 +249,5 @@ export const getTodo = (db: Db, on: string) =>
     const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
     const chosen = (await tx.select({ step: modelSteps.step }).from(modelSteps)).map((s) => s.step);
     const models = { none: !(await tx.$count(modelSettings)), steps: MODEL_STEPS.filter((s) => !chosen.includes(s)) };
-    return { background, jobs, review, terms, statuses, coverage, reports, changes, models };
+    return { background, jobs, review, terms, statuses: statuses.filter((s) => !rechecks.some((r) => r.docId === s.docId)), rechecks, coverage, reports, changes, models };
   });
