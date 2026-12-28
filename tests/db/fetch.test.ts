@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, reserveFetch, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, migrateAll, reserveFetch, withFetchLock } from '@mech-design/server';
 import { importLibrary, readLibrary } from '@mech-design/wiki-compiler';
 import { fetchFamily, retryMissing } from '../held.ts';
 import { Copy, DOMAIN } from '../library.ts';
@@ -153,6 +153,86 @@ it('再次抓取不改动人工写的内容；换成授权文本后要重新拆�
   expect(again.familyId).toBe('FAM-US16000001');
   expect(readFileSync(copy.path(`${DIR}/US16000001.yaml`), 'utf8')).toBe(before);
   expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001B', grant_state: 'granted', parse_state: 'not_split', rights: [{ status_light: 'RED' }] });
+});
+
+it('授权以前查过册的，有了授权文本后不再是白灯，须重新查册；取到之前查的也作废，知道有授权文本之后查的保留', async () => {
+  const cn = site.apps[1]!;
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  await fetchFamily('US10000001B2', options(), place);
+  const file = `${DIR}/CN202010000001.5.yaml`;
+  const lapsed = { official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2026-12-01', register_name: '示例', query_ref: '1' };
+  copy.edit(file, (d) => Object.assign(d.rights[0], lapsed));
+  cn.publications = ['CN111000001A', 'CN111000001B'];
+  const refetch = async () => {
+    await db.delete(c.rawFiles);
+    await fetchFamily('US10000001B2', options());
+    const { rights } = record('CN202010000001.5');
+    return rights[0]!;
+  };
+  // 授权文本还没有取到
+  site.broken.set('CN111000001B', down);
+  copy.edit(file, (d) => { d.parse_state = 'elements_done'; d.independent_claims = [{ claim_no: 1, elements: [{ id: 'CN-1', source_clause_quote: record('CN202010000001.5') && JSON.parse(readFileSync(copy.path(`${DIR}/CN202010000001.5.text.json`), 'utf8')).claims[0].text, feature: '示例', structure_terms: ['two_leaves'] }] }]; });
+  const waiting = await refetch();
+  expect(waiting).toMatchObject({ official_register_verified: false, status_light: 'YELLOW', note: expect.stringContaining('须重新查册') });
+  expect(waiting).not.toHaveProperty('checked_by');
+  // 知道已经授权以后查的，又出现另一份授权文本、取到授权文本后都保留
+  const active = { ...lapsed, status_light: 'RED' };
+  copy.edit(file, (d) => Object.assign(d.rights[0], active));
+  cn.publications.push('CN111000001C');
+  site.broken.set('CN111000001C', down);
+  expect(await refetch()).toMatchObject({ status_light: 'RED', checked_by: '甲' });
+  site.broken.clear();
+  const kept = await refetch();
+  expect(kept).toMatchObject({ status_light: 'RED', checked_by: '甲', query_ref: '1' });
+  expect(kept.note).not.toMatch(/还没有换用|须重新查册/);
+  expect(record('CN202010000001.5')).toMatchObject({ grant_state: 'granted' });
+});
+
+it('作废后没有重新查册的一直列入待查册，换用授权文本后也在；欧洲专利只列查过的国家', async () => {
+  const [cn, ep] = [site.apps[1]!, site.apps.find((a) => a.application === 'EP20000001.1A')!];
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  ep.publications = ['EP3000001A1'];
+  await fetchFamily('US10000001B2', options(), place);
+  const lapsed = { official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2026-12-01', register_name: '示例', query_ref: '1' };
+  copy.edit(`${DIR}/CN202010000001.5.yaml`, (d) => { Object.assign(d.rights[0], lapsed); d.parse_state = 'elements_done'; d.independent_claims = [{ claim_no: 1, elements: [{ id: 'CN-1', source_clause_quote: JSON.parse(readFileSync(copy.path(`${DIR}/CN202010000001.5.text.json`), 'utf8')).claims[0].text, feature: '示例', structure_terms: ['two_leaves'] }] }]; });
+  copy.edit(`${DIR}/EP20000001.1.yaml`, (d) => { d.rights.unshift({ ...d.rights[0], ...lapsed, countries: ['DE'] }); });
+  const due = async () => {
+    await importLibrary(db, readLibrary(copy.root));
+    return (await getTodo(db, '2026-12-28')).rechecks.map((r) => [r.docId, r.countries]);
+  };
+  const refetch = async () => {
+    await db.delete(c.rawFiles);
+    return fetchFamily('US10000001B2', options());
+  };
+  expect(await due()).toEqual([]);
+  cn.publications.push('CN111000001B');
+  ep.publications.push('EP3000001B1');
+  site.broken.set('CN111000001B', down);
+  const both = [['CN202010000001.5', ['CN']], ['EP20000001.1', ['DE']]];
+  expect((await refetch()).notes.join()).toContain('CN202010000001.5 已经授权，授权以前在中国的查册不再有效');
+  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001A' });
+  expect(await due()).toEqual(both);
+  site.broken.clear();
+  await refetch();
+  expect(record('CN202010000001.5')).toMatchObject({ effective_publication: 'CN111000001B' });
+  expect(await due()).toEqual(both);
+  expect(record('EP20000001.1').rights.map((r: { countries: string[]; note: string }) => [r.countries, r.note.includes('须重新查册')])).toEqual([[['DE'], true], [['OTHERS'], false]]);
+  expect((await refetch()).notes.join()).not.toContain('授权以前');
+  expect(await due()).toEqual(both);
+});
+
+it('授权文本直接取到时，以前的查册同样作废', async () => {
+  const cn = site.apps[1]!;
+  cn.publications = ['CN111000001A'];
+  site.apps[2]!.parent![1] = 'CN111000001A';
+  await fetchFamily('US10000001B2', options(), place);
+  copy.edit(`${DIR}/CN202010000001.5.yaml`, (d) => Object.assign(d.rights[0], { official_register_verified: true, status_light: 'WHITE', checked_by: '甲', checked_on: '2026-12-01' }));
+  cn.publications = ['CN111000001A', 'CN111000001B'];
+  await db.delete(c.rawFiles);
+  await fetchFamily('US10000001B2', options());
+  expect(record('CN202010000001.5')).toMatchObject({ grant_state: 'granted', rights: [{ status_light: 'RED', official_register_verified: false, note: expect.stringMatching(/^公开源标为 .*须重新查册$/) }] });
 });
 
 it('补写已有记录时只动变化的字段，注释和排版不变', async () => {

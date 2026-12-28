@@ -37,7 +37,7 @@ const webRoot = mkdtempSync(join(tmpdir(), 'mech-web-'));
 const refuse = () => Promise.reject(new Error('不应调用'));
 /** 打开全部可选功能，免得漏掉路由 */
 const fullApp = (on: Db) => buildApp({
-  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { approve: refuse, publish: refuse, withdraw: refuse, rebuild: refuse }, modelSecret: undefined,
+  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { approve: refuse, publish: refuse, withdraw: refuse, registerCoverage: refuse, registerCheck: refuse, rebuild: refuse }, modelSecret: undefined,
 });
 
 beforeAll(async () => {
@@ -102,6 +102,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'GET /api/reports': ALL, 'POST /api/reports': ALL, 'GET /api/reports/handling': LEAD, 'PUT /api/reports/:id': LEAD, 'PUT /api/reports/:id/correction': LEAD,
   'PUT /api/knowledge/:id/state': ['rd_lead'], 'GET /api/approvals': ['rd_lead'], 'GET /api/approvals/:id': ['rd_lead'], 'PUT /api/knowledge/:id/approval': ['rd_lead'],
   'GET /api/changes': LEAD, 'POST /api/changes/publish': LEAD, 'DELETE /api/changes/:id': LEAD, 'POST /api/wiki/rebuild': LEAD,
+  'GET /api/coverage': LEAD, 'POST /api/coverage': LEAD, 'GET /api/register': LEAD, 'POST /api/patents/:id/register-check': LEAD,
   'GET /api/accounts': LEAD, 'POST /api/accounts': LEAD, 'PUT /api/accounts/:id/state': LEAD, 'PUT /api/accounts/:id/password': LEAD,
   'GET /api/mcp/tokens': ALL, 'POST /api/mcp/tokens': ALL, 'DELETE /api/mcp/tokens/:id': ALL, 'POST /api/mcp/tools/:id': ALL, 'GET /api/mcp/calls': LEAD,
   'GET /mcp': 'token', 'POST /mcp': 'token', 'DELETE /mcp': 'token',

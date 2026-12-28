@@ -4,9 +4,9 @@ import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange, getTodo } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, resolveTerm, reviewer, runNext, stalePages, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, importLibrary, importRecords, type JobOptions, knowledgeHash, publishChanges, readLibrary, rebuildPages, registerCheck, registerCoverage, resolveTerm, reviewer, runNext, stalePages, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -59,7 +59,7 @@ const start = () => {
     db, collection: true, today: () => TODAY, reviewer: reviewer({ db, root, runsJobs: true }),
     resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
     correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler),
-    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id), rebuild: () => rebuildPages({ db, root }) },
+    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id), registerCoverage: (input, handler) => registerCoverage({ db, root }, input, handler), registerCheck: (docId, input, handler) => registerCheck({ db, root }, docId, input, handler), rebuild: () => rebuildPages({ db, root }) },
   });
 };
 beforeEach(async () => {
@@ -813,7 +813,7 @@ describe('过期的页面', () => {
 it('没有采集用的表时，查看、报告、回复和停用照常；没有审定和发布', async () => {
   const customer = await newDatabase(false);
   const { root } = copy;
-  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } });
+  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用')), rebuild: () => Promise.reject(new Error('不应调用')) } });
   try {
     const { status, stdout } = spawnSync(process.execPath, [join(REPO, 'packages/wiki-compiler/src/cli.ts'), 'import'], { cwd: root, env: { ...process.env, DATABASE_URL: Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names.at(-1)!}` }).href }, encoding: 'utf8' });
     expect([status, stdout]).toEqual([0, expect.stringContaining('已导入')]);
@@ -840,4 +840,162 @@ it.each([
 ])('%s时拒绝写入', async (_name, change, constraint) => {
   await ok(merge());
   await expect(db.insert(c.recordChanges).values({ kind: 'term', target: 'conical_pin_tip', title: '示例', payload: { into: null, doubts: [] }, baseHash: 'x', proposedBy: '甲', proposedOn: TODAY, ...change })).rejects.toMatchObject({ cause: { constraint } });
+});
+
+const COVERAGE = `${DOMAIN}/records/coverage.yaml`;
+const EP = `${FAMILY}/EP90000003.1.yaml`;
+const KR = `${FAMILY}/KR1020900000002.yaml`;
+const CELL = { domain: 'demo-hinge', slot: 'pin_joint', country: 'DE', query: 'Scharnier AND Stift', dataSource: '示例官方库', result: '一致', note: null };
+const cover = (change: object = {}) => call(LEAD, 'POST', 'coverage', { ...CELL, ...change });
+const cells = async () => (await get('coverage', 'coverage')).map((r) => [r.country, r.state, r.query]);
+const gaps = async (countries: string) => (await get('patents', `patents?domain=demo-hinge&slot=pin_joint&countries=${countries}`)).uncovered;
+
+describe('采集记录', () => {
+  it('发布后才算已覆盖；核对人和日期取自登录的账号，90 天后恢复为未覆盖；其他记录和写法不动', async () => {
+    copy.write(COVERAGE, text(COVERAGE).replace('  - {country: "DE"', '  # 德国说明\n  - {country: "DE"')).pages();
+    const before = text(COVERAGE);
+    expect(await gaps('US,DE')).toEqual(['DE']);
+    await ok(cover());
+    expect(text(COVERAGE)).toBe(before);
+    expect(await gaps('US,DE')).toEqual(['DE']);
+    expect(await cells()).toEqual([['DE', 'pending', CELL.query], ['DE', 'uncovered', 'Scharnier'], ['US', 'covered', 'hinge AND pin']]);
+    expect((await list()).changes).toMatchObject([{ kind: 'coverage', target: 'demo-hinge/pin_joint/DE' }]);
+    expect((await publish()).status).toBe(200);
+    expect(await gaps('US,DE')).toEqual([]);
+    const [us, de] = readLibrary(copy.root).coverage.map((x) => x.record);
+    expect(us).toMatchObject({ country: 'US', query: 'hinge AND pin' });
+    expect(de).toEqual({ country: 'DE', component_slot: 'pin_joint', query: CELL.query, data_source: '示例官方库', searched_on: TODAY, official_check_result: '一致', checked_by: expect.stringMatching(/./), valid_until: '2027-03-25' });
+    expect(text(COVERAGE).split('\n')[1]).toBe(before.split('\n')[1]);
+    expect(text(COVERAGE)).toContain('# 德国说明');
+    const later = buildApp({ db, collection: true, today: () => '2027-03-26', publisher: { approve: () => Promise.reject(), publish: () => Promise.reject(), withdraw: () => Promise.reject(), registerCoverage: () => Promise.reject(), registerCheck: () => Promise.reject(), rebuild: () => Promise.reject() } });
+    const rows = (await signedIn(later, db, LEAD).inject({ method: 'GET', url: '/api/coverage' })).json() as Api['coverage'];
+    expect(rows.map((r) => r.state)).toEqual(['expired', 'expired']);
+    await later.close();
+  });
+  it('没有这个文件的品类新建一份；同一国家和部位再登记的替换待发布的', async () => {
+    copy.remove(COVERAGE).pages();
+    await importLibrary(db, readLibrary(copy.root));
+    await ok(cover({ result: null }));
+    await ok(cover({ result: '不一致', note: '少两件' }));
+    expect((await list()).changes).toHaveLength(1);
+    expect((await publish()).status).toBe(200);
+    expect(readLibrary(copy.root).coverage.map((x) => x.record)).toMatchObject([{ country: 'DE', official_check_result: '不一致', official_check_note: '少两件' }]);
+    expect(await cells()).toEqual([['DE', 'uncovered', CELL.query]]);
+    expect(await gaps('DE')).toEqual(['DE']);
+  });
+  it('没有核对的不写核对人，仍是未覆盖', async () => {
+    await ok(cover({ result: null, note: '不该留下' }));
+    expect((await publish()).status).toBe(200);
+    expect((await get('coverage', 'coverage'))[0]).toMatchObject({ country: 'DE', state: 'uncovered', checkedBy: null, officialCheckNote: null });
+  });
+  it.each([
+    ['没有写差异', { result: '不一致', note: ' ' }, '请写明差异'],
+    ['没有检索式', { query: ' ' }, '请填写检索式'],
+    ['没有数据源', { dataSource: '' }, '请填写数据源'],
+    ['地区局不是国家', { country: 'EP' }, 'EP 是地区局代码'],
+    ['部位不存在', { slot: 'nope' }, '这个部位已经不在'],
+    ['品类不存在', { domain: '../common' }, '这个部位已经不在'],
+  ])('不接受：%s', async (_, change, message) => {
+    const { status, body } = await cover(change);
+    expect([status, body.message]).toEqual([400, expect.stringContaining(message)]);
+    expect((await list()).changes).toEqual([]);
+  });
+  it('登记以后记录又变了的不发布；撤回后恢复原样', async () => {
+    await ok(cover());
+    swap(COVERAGE, 'query: "Scharnier"', 'query: "Scharniere"');
+    await importLibrary(db, readLibrary(copy.root));
+    await refusedToPublish('采集记录又变了');
+    await ok(call(LEAD, 'DELETE', `changes/${(await list()).changes[0]!.id}`));
+    expect(await cells()).toEqual([['DE', 'uncovered', 'Scharniere'], ['US', 'covered', 'hinge AND pin']]);
+  });
+});
+
+describe('官方查册', () => {
+  const publicationsOf = async (docId: string) => (await get('patent', `patents/${docId}`)).patent.publications;
+  const register = async (docId: string, countries: string[], change: object = {}, role: Role = LEAD) =>
+    call(role, 'POST', `patents/${docId}/register-check`, { countries, result: '失效', registerName: '示例登记簿', queryRef: 'Q-1', publications: await publicationsOf(docId), ...change });
+  const right = async (docId: string, country: string) => (await get('patent', `patents/${docId}`)).rights.find((r) => r.country === country)!;
+  const EP_ID = 'EP90000003.1';
+  const KR_ID = 'KR1020900000002';
+
+  it('发布后才变白灯，写明查册人、日期、登记簿和编号，移到单独的清单；公开源的状态不改', async () => {
+    const before = await right(KR_ID, 'KR');
+    await ok(register(KR_ID, ['KR']));
+    expect(await right(KR_ID, 'KR')).toEqual(before);
+    expect((await get('register', 'register')).find((r) => r.docId === KR_ID)).toMatchObject({ light: 'YELLOW', check: null, pending: { result: '失效', queryRef: 'Q-1' } });
+    expect((await publish()).status).toBe(200);
+    expect(await right(KR_ID, 'KR')).toMatchObject({ light: 'WHITE', reason: '已查册失效', publicSourceStatus: 'INACTIVE_REPORTED', registerName: '示例登记簿', queryRef: 'Q-1', checkedOn: TODAY, checkedBy: expect.stringMatching(/./) });
+    expect((await get('expired', 'patents/expired')).flatMap((f) => f.patents.map((p) => p.docId))).toContain(KR_ID);
+    expect(text(`${DOMAIN}/wiki/sources/FAM-DEMO.md`)).toContain('官方查册：示例登记簿 Q-1');
+    // 查错了可以重新登记
+    await ok(register(KR_ID, ['KR'], { result: '有效', queryRef: 'Q-2' }));
+    expect((await publish()).status).toBe(200);
+    expect(await right(KR_ID, 'KR')).toMatchObject({ light: 'RED', reason: '已查册有效', queryRef: 'Q-2' });
+  });
+  it.each(['INACTIVE_REPORTED', 'UNKNOWN'])('公开源是 %s、查得有效的变红灯', async (status) => {
+    copy.edit(KR, (d) => { d.rights[0].public_source_status = status; }).pages();
+    await importLibrary(db, readLibrary(copy.root));
+    await ok(register(KR_ID, ['KR'], { result: '有效' }));
+    expect((await publish()).status).toBe(200);
+    expect(await right(KR_ID, 'KR')).toMatchObject({ light: 'RED', reason: '已查册有效', publicSourceStatus: status });
+  });
+  it('只有公开文本的查得有效仍是黄灯；与本公司查得的有效不算不一致', async () => {
+    await ok(register(EP_ID, ['DE'], { result: '有效' }));
+    expect((await publish()).status).toBe(200);
+    expect(await right(EP_ID, 'DE')).toMatchObject({ light: 'YELLOW', reason: expect.stringContaining('已查册有效，未见授权文本') });
+    await ok(call(RD, 'POST', `patents/${EP_ID}/customer-checks/DE`, { statusLight: 'RED', registerName: '示例', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: await publicationsOf(EP_ID) }));
+    expect(await right(EP_ID, 'DE')).toMatchObject({ light: 'YELLOW', conflict: false });
+  });
+  it('授权文本还没有换用的，查得有效也变红灯；作废时留下的提示在重新查册后去掉', async () => {
+    copy.edit(EP, (d) => { d.publications.push('EP9000003B1'); d.rights[0].note = '已有授权文本 EP9000003B1，还没有换用（2026-12-01），授权以前的查册不再有效，须重新查册'; }).pages();
+    await importLibrary(db, readLibrary(copy.root));
+    const due = async () => (await getTodo(db, '2026-12-28')).rechecks[0]?.countries ?? [];
+    expect(await due()).toContain('DE');
+    await ok(register(EP_ID, ['DE'], { result: '有效' }));
+    expect((await publish()).status).toBe(200);
+    expect(await right(EP_ID, 'DE')).toMatchObject({ statusLight: 'RED', note: '已有授权文本 EP9000003B1，还没有换用（2026-12-01）' });
+    expect(await due()).not.toContain('DE');
+  });
+  it('欧洲专利逐国登记：选中的几国生效，其余生效国仍是黄灯', async () => {
+    await ok(register(EP_ID, ['DE', 'FR', 'IT']));
+    await ok(register(EP_ID, ['AT'], { result: '有效', queryRef: 'Q-3' }));
+    expect((await publish()).status).toBe(200);
+    const rights = (await get('patent', `patents/${EP_ID}`)).rights;
+    expect(rights.filter((r) => r.light === 'WHITE').map((r) => r.country).sort()).toEqual(['DE', 'FR', 'IT']);
+    expect(rights.filter((r) => r.officialRegisterVerified).map((r) => r.country).sort()).toEqual(['AT', 'DE', 'FR', 'IT']);
+    expect(rights.length).toBeGreaterThan(30);
+    expect(readLibrary(copy.root).families[0]!.patents.find((p) => p.record.doc_id === EP_ID)!.record.rights.at(-1)).toMatchObject({ countries: ['OTHERS'], official_register_verified: false });
+  });
+  it('待发布时重新登记其中一国，只换这一国；撤回只撤那一项', async () => {
+    await ok(register(EP_ID, ['DE', 'FR']));
+    await ok(register(EP_ID, ['FR'], { result: '有效', queryRef: 'Q-9' }));
+    const { changes } = await list();
+    expect(changes.map((x) => [x.target, x.kind === 'register' && x.payload.result])).toEqual([[`${EP_ID}/DE`, '失效'], [`${EP_ID}/FR`, '有效']]);
+    await ok(call(LEAD, 'DELETE', `changes/${changes[1]!.id}`));
+    expect((await publish()).status).toBe(200);
+    expect([(await right(EP_ID, 'DE')).light, (await right(EP_ID, 'FR')).officialRegisterVerified]).toEqual(['WHITE', false]);
+  });
+  it('登记以后又有新公开文本的不发布', async () => {
+    await ok(register(KR_ID, ['KR']));
+    copy.edit(KR, (d) => { d.publications.push('KR900000002C1'); }).pages();
+    await importLibrary(db, readLibrary(copy.root));
+    await refusedToPublish('请重新查册');
+  });
+  it('审定人看不到采集和查册的改动', async () => {
+    await ok(cover());
+    await ok(register(KR_ID, ['KR']));
+    expect((await call(RD, 'GET', 'approvals')).body).toEqual({});
+  });
+  it('不接受：没选国家、没写登记簿或编号、没有这一国、外观设计、页面已过期、没有这件专利', async () => {
+    const refused = async (sent: ReturnType<typeof call>) => { const { status, body } = await sent; return [status, body.message]; };
+    expect(await refused(register(KR_ID, []))).toEqual([400, '请选择国家或地区']);
+    expect(await refused(register(KR_ID, ['KR'], { registerName: ' ' }))).toEqual([400, '请填写登记簿']);
+    expect(await refused(register(KR_ID, ['KR'], { queryRef: '' }))).toEqual([400, '请填写查询编号']);
+    expect(await refused(register(KR_ID, ['US']))).toEqual([400, `${KR_ID} 在 US 没有法律状态，不能登记查册`]);
+    expect(await refused(register('CN209000000005', ['CN']))).toEqual([400, expect.stringContaining('外观设计')]);
+    expect(await refused(register(KR_ID, ['KR'], { publications: [] }))).toEqual([400, expect.stringContaining('请刷新页面')]);
+    expect((await call(LEAD, 'POST', 'patents/NOPE/register-check', { countries: ['KR'], result: '失效', registerName: 'a', queryRef: 'b', publications: [] })).status).toBe(404);
+    expect((await get('register', 'register')).some((r) => r.docId === 'CN209000000005')).toBe(false);
+    expect((await list()).changes).toEqual([]);
+  });
 });

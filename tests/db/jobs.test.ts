@@ -449,6 +449,9 @@ it('复查时原文页取不到的改看英文页', async () => {
   await enqueueJobs(db, 'status', [FAM]);
   expect((await runNext(o))?.state).toBe('done');
   expect((await todo()).statuses).toMatchObject([{ docId: 'JP2019000001', from: 'Expired - Fee Related', to: 'Active' }]);
+  // 外观设计不筛查，也不能登记查册，不列
+  await db.update(schema.patentDocuments).set({ patentRightType: 'design' }).where(eq(schema.patentDocuments.docId, 'JP2019000001'));
+  expect((await todo()).statuses).toEqual([]);
 });
 
 it('只有公开文本的，由 Pending 变为 Active 也算变化', () => {

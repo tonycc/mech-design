@@ -1,8 +1,9 @@
-import { Jurisdiction } from '@mech-design/shared';
-import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
-import { UserError } from './client.ts';
+import { type ChangeOf, coverageOf, Jurisdiction } from '@mech-design/shared';
+import { and, asc, eq, isNotNull, or, sql } from 'drizzle-orm';
+import { pendingChanges } from './changes.ts';
+import { type Db, UserError } from './client.ts';
 import { patentCoverage, patentDocuments } from './schema.ts';
-import type { Tx } from './snapshot.ts';
+import { snapshot, type Tx } from './snapshot.ts';
 
 export interface Gap {
   domain: string;
@@ -36,3 +37,19 @@ export async function findGaps(tx: Tx, areas: { domain: string; slots: string[] 
     .flatMap(({ domain, slots }) => lands.flatMap((country) => [...new Set(slots)].map((slot) => ({ domain, country, slot }))))
     .filter((g) => !done.has(key(g)));
 }
+
+/** “采集记录”页：已发布的和待发布的，同一国家和部位的待发布排在前面 */
+export const listCoverage = (db: Db, on: string) =>
+  snapshot(db, async (tx) => {
+    const published = (await tx.select().from(patentCoverage).orderBy(asc(patentCoverage.domainId), asc(patentCoverage.componentSlot), asc(patentCoverage.country))).map((r) => ({
+      ...r, state: r.officialCheckResult !== '一致' || !r.checkedBy ? 'uncovered' as const : r.validUntil < on ? 'expired' as const : 'covered' as const,
+    }));
+    const pending = ((await pendingChanges(tx)).filter((c) => c.kind === 'coverage') as ChangeOf<'coverage'>[]).map((c) => {
+      const r = coverageOf(c);
+      return {
+        domainId: c.payload.domain, country: r.country, componentSlot: r.component_slot, query: r.query, dataSource: r.data_source, searchedOn: r.searched_on,
+        officialCheckResult: r.official_check_result, officialCheckNote: r.official_check_note ?? null, checkedBy: r.checked_by, validUntil: r.valid_until, state: 'pending' as const,
+      };
+    });
+    return [...pending, ...published];
+  });

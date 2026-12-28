@@ -2,6 +2,7 @@ import type { Permission } from '@mech-design/shared/account';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import AccountsView from './views/AccountsView.vue';
 import CatalogView from './views/CatalogView.vue';
+import CoverageView from './views/CoverageView.vue';
 import DomainsView from './views/DomainsView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
@@ -14,6 +15,7 @@ import ModelsView from './views/ModelsView.vue';
 import PatentsView from './views/PatentsView.vue';
 import PatentView from './views/PatentView.vue';
 import PublishView from './views/PublishView.vue';
+import RegisterView from './views/RegisterView.vue';
 import ReviewView from './views/ReviewView.vue';
 import ReportsView from './views/ReportsView.vue';
 import SchedulesView from './views/SchedulesView.vue';
@@ -69,6 +71,8 @@ export const router = createRouter({
     { path: '/review/:tab(handled)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
     { path: '/domains', component: DomainsView, meta: { title: '品类与部位', nav: 'domains', allow: 'manage' } },
+    { path: '/coverage', component: CoverageView, meta: { title: '采集记录', nav: 'coverage', allow: 'manage' } },
+    { path: '/register/:tab(unknown|pending|active)?', component: RegisterView, meta: { title: '官方查册', nav: 'register', allow: 'manage' } },
     { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },
     { path: '/publish', component: PublishView, meta: { title: '发布更新', nav: 'publish', allow: 'manage' } },
     { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },

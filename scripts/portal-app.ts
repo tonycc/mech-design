@@ -1,6 +1,6 @@
 // 组装门户的接口：开发环境的 api.ts 和安装后的 serve.ts 共用
 import { buildApp, type Db, SECRET_VARIABLE } from '@mech-design/server';
-import { approveKnowledge, correctKnowledge, createManualKnowledge, domainManager, importPatentList, publishChanges, rebuildPages, resolveTerm, reviewer, uploadFile, withdraw } from '@mech-design/wiki-compiler';
+import { approveKnowledge, correctKnowledge, createManualKnowledge, domainManager, importPatentList, publishChanges, rebuildPages, registerCheck, registerCoverage, resolveTerm, reviewer, uploadFile, withdraw } from '@mech-design/wiki-compiler';
 
 type Options = Pick<Parameters<typeof buildApp>[0], 'webRoot' | 'sessionCookie' | 'setup' | 'https'>;
 
@@ -23,6 +23,8 @@ export const portalApp = ({ db, root, runsJobs, ...rest }: Options & { db: Db; r
           approve: (recordId, input, handler) => approveKnowledge({ db, root }, recordId, input, handler),
           publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler),
           withdraw: (id) => withdraw({ db, root }, id),
+          registerCoverage: (input, handler) => registerCoverage({ db, root }, input, handler),
+          registerCheck: (docId, input, handler) => registerCheck({ db, root }, docId, input, handler),
           rebuild: () => rebuildPages({ db, root }),
         },
         createManualKnowledge: (input) => createManualKnowledge({ db, root }, input),

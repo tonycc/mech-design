@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { Jurisdiction, PatentOffice } from './countries.ts';
 
 export const PATENT_RIGHT_TYPES = ['invention', 'utility_model', 'design'] as const;
+/** 查册作废后附在备注末尾，这一国列入待查册，重新查册后去掉 */
+export const RECHECK = '授权以前的查册不再有效，须重新查册';
 export const GRANT_STATES = ['granted', 'published_only', 'unknown'] as const;
 /** not_fetched 是没取到原文：只有记录，没有全文文件 */
 export const PARSE_STATES = ['elements_done', 'not_split', 'not_fetched', 'failed'] as const;
@@ -47,8 +49,14 @@ export const RightRecord = z
     note: z.string().optional(),
     checked_by: nonEmpty.optional(),
     checked_on: isoDate.optional(),
+    /** 查的是哪个官方登记簿，和在其中的查询编号 */
+    register_name: nonEmpty.optional(),
+    query_ref: nonEmpty.optional(),
   })
   .superRefine((r, ctx) => {
+    if ((r.register_name || r.query_ref) && !r.official_register_verified) {
+      ctx.addIssue({ code: 'custom', message: '没有查册的不写登记簿和查询编号' });
+    }
     if (r.countries.includes(OTHER_STATES) && r.status_light !== 'YELLOW') {
       ctx.addIssue({ code: 'custom', message: `${OTHER_STATES} 只能是黄灯，红灯和白灯须逐国写明` });
     }
@@ -58,6 +66,8 @@ export const RightRecord = z
       }
       return;
     }
+    // 查得有效的以登记簿为准，不看公开源怎么说；没有授权的仍是黄灯，见 check.ts
+    if (r.official_register_verified && r.checked_by && r.checked_on && r.status_light === 'RED') return;
     const expected = r.public_source_status === 'GRANTED_ACTIVE' ? 'RED' : 'YELLOW';
     if (r.status_light !== expected) {
       ctx.addIssue({ code: 'custom', message: `状态 ${r.public_source_status} 应为 ${expected}，现为 ${r.status_light}` });

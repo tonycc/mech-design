@@ -174,6 +174,9 @@ it('还有内容的不能删除', async () => {
   await db.insert(c.reviewItems).values({ title: '一条结论', reason: '没有通过检查', draft: { domain: 'demo-hinge', record: { kind: 'mechanism', statement: '甲', credibility: '论文', applies_to: { component_slots: ['end_stop'], architectures: [] } } } });
   expect(await removeSlot()).toContain('有待处理的结论写着它');
   await db.delete(c.reviewItems);
+  await db.insert(c.recordChanges).values({ kind: 'coverage', target: 'demo-hinge/end_stop/DE', title: '德国', payload: {} as never, baseHash: 'x', proposedBy: '甲', proposedOn: '2026-12-28' });
+  expect(await removeSlot()).toContain('有待发布的采集记录');
+  await db.delete(c.recordChanges);
   await ok('DELETE', 'domains/demo-hinge/slots/end_stop');
   expect(slotsIn()).toHaveLength(1);
 });

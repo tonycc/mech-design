@@ -39,6 +39,9 @@ export function grantStateOf(publication: string): (typeof GRANT_STATES)[number]
   return 'unknown';
 }
 
+/** 公开号里有没有授权文本；有的话就已经授权，即使还没有换用 */
+export const hasGrant = (publications: string[]) => publications.some((p) => grantStateOf(p) === 'granted');
+
 /** 澳大利亚临时申请：2002 年 7 月起年份后的第一位是 9，此前以 P 加一个字母开头 */
 const isAustralianProvisional = (publication: string) => /^AU(?:\d{4}9\d{5}|P[A-Z]\d{6})A0$/.test(publication);
 

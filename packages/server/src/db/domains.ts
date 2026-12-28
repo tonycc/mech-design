@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
-import { ingestJobs, labelFailures, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
+import { ingestJobs, labelFailures, recordChanges, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { vocabulariesOf } from './portal.ts';
 import { designKnowledge, patentCoverage, patentDocuments } from './schema.ts';
 import { snapshot } from './snapshot.ts';
@@ -40,6 +40,8 @@ export async function domainInUse(tx: Tx, domain: string, slot: string | null): 
   if (jobs.some((j) => (j.place.domain === domain && (slot === null || j.place.slots?.includes(slot))) || (slot === null && j.kind === 'label' && j.request === domain))) return '有失败的任务指定了它，请先在“任务”页处理';
   const drafts = await tx.select({ draft: reviewItems.draft }).from(reviewItems).where(isNull(reviewItems.action));
   if (drafts.some(({ draft }) => draft && (slot === null ? draft.domain === domain : [domain, COMMON].includes(draft.domain) && draft.record.applies_to?.component_slots?.includes(slot)))) return '有待处理的结论写着它，请先在“待处理”页处理';
+  const coverage = await tx.select({ target: recordChanges.target }).from(recordChanges).where(and(eq(recordChanges.kind, 'coverage'), isNull(recordChanges.version)));
+  if (coverage.some(({ target }) => target.startsWith(slot === null ? `${domain}/` : `${domain}/${slot}/`))) return '有待发布的采集记录，请先在“发布更新”页发布或撤回';
   if (slot !== null) return undefined;
   if (await tx.$count(unplacedFamilies, eq(unplacedFamilies.domainId, domain))) return '有专利家族等着选部位，请先在“待处理”页处理';
   if (await tx.$count(uploadedFiles, eq(uploadedFiles.domainId, domain))) return '已有上传的文件或登记的出处';

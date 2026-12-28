@@ -2,13 +2,14 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, ConclusionEdit, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
 import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
+import { listCoverage } from '../db/coverage.ts';
 import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { listDomains } from '../db/domains.ts';
@@ -21,6 +22,7 @@ import {
   findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
 import { listStalePages } from '../db/wiki.ts';
+import { listRegister } from '../db/register.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
 import { labelDomain, listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { checkSetupCode, createFirstLead, finishSetup, type SetupStep, setupStep } from '../db/setup.ts';
@@ -70,6 +72,9 @@ export interface Publisher {
   approve: (recordId: string, input: KnowledgeApproval, handler: Handler) => Promise<object | null>;
   publish: (checksum: string, handler: Handler) => Promise<{ version: number }>;
   withdraw: (id: number) => Promise<object | null>;
+  registerCoverage: (input: CoverageInput, handler: Handler) => Promise<object>;
+  /** 没有这件专利时返回 null */
+  registerCheck: (docId: string, input: RegisterCheckInput, handler: Handler) => Promise<object | null>;
   /** 重新生成已过期的页面 */
   rebuild: () => Promise<{ pages: number }>;
 }
@@ -334,6 +339,10 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
       app.post('/api/wiki/rebuild', manage, () => publisher.rebuild());
+      app.get('/api/coverage', manage, () => listCoverage(db, today()));
+      app.post('/api/coverage', manage, (r) => publisher.registerCoverage(parse(CoverageInput, r.body), handler(r)));
+      app.get('/api/register', manage, () => listRegister(db));
+      app.post('/api/patents/:id/register-check', manage, async (r) => found(await publisher.registerCheck(id(r.params), parse(RegisterCheckInput, r.body), handler(r))));
       app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
@@ -400,6 +409,8 @@ export interface Api {
   approvals: Awaited<ReturnType<typeof listApprovals>>;
   approval: NonNullable<Awaited<ReturnType<typeof getApproval>>>;
   changes: Awaited<ReturnType<typeof listChanges>>;
+  coverage: Awaited<ReturnType<typeof listCoverage>>;
+  register: Awaited<ReturnType<typeof listRegister>>;
   corrected: { voided: boolean };
   published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
