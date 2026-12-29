@@ -91,9 +91,14 @@ export async function createReport(db: Db, { targetId, description }: ReportCrea
     if (via !== undefined) await tx.execute(sql`lock table ${errorReports} in share row exclusive mode`);
     const target = (await findTargets(tx, [targetId])).get(targetId);
     if (!target || (via !== undefined && target.disabled)) return null;
-    const [same] = via === undefined ? [] : await tx.select({ id: errorReports.id }).from(errorReports)
-      .where(and(eq(errorReports.targetId, target.id), eq(errorReports.description, description), eq(errorReports.reportedBy, by), eq(errorReports.status, 'open'))).limit(1);
-    if (same) return same;
+    if (via !== undefined) {
+      const said = await tx.select({ id: errorReports.id, targetId: errorReports.targetId }).from(errorReports)
+        .where(and(eq(errorReports.description, description), eq(errorReports.reportedBy, by), eq(errorReports.status, 'open')));
+      // 专利换过编号的，以前的报错记的是旧编号
+      const renamed = await findRenamed(tx, said.map((x) => x.targetId));
+      const same = said.find((x) => x.targetId === target.id || renamed.get(x.targetId) === target.id);
+      if (same) return { id: same.id };
+    }
     const [added] = await tx.insert(errorReports).values({
       targetType: target.type, targetId: target.id, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, reportedVia: via ?? null, status: 'open',
     }).returning({ id: errorReports.id });
@@ -102,24 +107,34 @@ export async function createReport(db: Db, { targetId, description }: ReportCrea
 }
 
 const shown = {
-  id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn, reportedVia: errorReports.reportedVia,
+  id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn,
   status: errorReports.status, resolutionNote: errorReports.resolutionNote, resolvedBy: errorReports.resolvedBy, resolvedOn: errorReports.resolvedOn,
 };
-/** 全部报告，显示在各条内容旁边；新的在前 */
+/** 已转去修改记录、但内容还是报告时那样的：错误还在，仍要提示 */
+async function unchanged(tx: Tx): Promise<Set<number>> {
+  const rows = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, hash: errorReports.targetHash }).from(errorReports).where(eq(errorReports.status, 'transferred'));
+  const targets = await findTargets(tx, [...new Set(rows.map((r) => r.targetId))]);
+  return new Set(rows.filter((r) => targets.get(r.targetId)?.hash === r.hash).map((r) => r.id));
+}
+const isWaiting = (r: { id: number; status: ReportStatus }, waiting: Set<number>) => r.status === 'open' || r.status === 'corrected_pending' || waiting.has(r.id);
+
+/** 全部报告，显示在各条内容旁边；新的在前。unresolved 是还没有处理完的 */
 export const listReports = (db: Db) =>
   snapshot(db, async (tx) => {
     const rows = await tx.select({ ...shown, targetType: errorReports.targetType }).from(errorReports).orderBy(desc(errorReports.id));
     const renamed = await findRenamed(tx, [...new Set(rows.filter((r) => r.targetType === 'patent').map((r) => r.targetId))]);
-    return rows.map(({ targetType, ...r }) => ({ ...r, targetId: (targetType === 'patent' && renamed.get(r.targetId)) || r.targetId }));
+    const waiting = await unchanged(tx);
+    return rows.map(({ targetType, ...r }) => ({ ...r, unresolved: isWaiting(r, waiting), targetId: (targetType === 'patent' && renamed.get(r.targetId)) || r.targetId }));
   });
 
-/** 还没有处理完的报错，更正后还没有发布的也算；以内容现在的编号为键，新的在前。不带报错人 */
+/** 还没有处理完的报错，更正后还没有发布的、转去修改记录后内容还没有改的也算；以内容现在的编号为键，新的在前。不带报错人 */
 export async function openReports(tx: Tx): Promise<Map<string, { description: string; reported_on: string }[]>> {
-  const rows = await tx.select({ type: errorReports.targetType, id: errorReports.targetId, description: errorReports.description, reported_on: errorReports.reportedOn })
-    .from(errorReports).where(inArray(errorReports.status, ['open', 'corrected_pending'])).orderBy(desc(errorReports.id));
+  const waiting = await unchanged(tx);
+  const rows = (await tx.select({ report: { id: errorReports.id, status: errorReports.status }, type: errorReports.targetType, id: errorReports.targetId, description: errorReports.description, reported_on: errorReports.reportedOn })
+    .from(errorReports).where(inArray(errorReports.status, ['open', 'corrected_pending', 'transferred'])).orderBy(desc(errorReports.id))).filter((r) => isWaiting(r.report, waiting));
   const renamed = await findRenamed(tx, [...new Set(rows.filter((r) => r.type === 'patent').map((r) => r.id))]);
   const found = new Map<string, { description: string; reported_on: string }[]>();
-  for (const { type, id, ...r } of rows) {
+  for (const { type, id, report: _, ...r } of rows) {
     const now = (type === 'patent' && renamed.get(id)) || id;
     found.set(now, [...(found.get(now) ?? []), r]);
   }
@@ -129,7 +144,7 @@ export async function openReports(tx: Tx): Promise<Map<string, { description: st
 /** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除。collection 为 true 时另附待发布的更正 */
 export const listReportsToHandle = (db: Db, collection = false) =>
   snapshot(db, async (tx) => {
-    const rows = await tx.select({ ...shown, targetType: errorReports.targetType, domainId: errorReports.domainId, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));
+    const rows = await tx.select({ ...shown, reportedVia: errorReports.reportedVia, targetType: errorReports.targetType, domainId: errorReports.domainId, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));
     const targets = await findTargets(tx, [...new Set(rows.map((r) => r.targetId))]);
     const corrections = collection ? (await pendingChanges(tx)).filter((c) => c.kind === 'correction') : [];
     return rows.map(({ targetHash, ...r }) => {
@@ -138,6 +153,8 @@ export const listReportsToHandle = (db: Db, collection = false) =>
       return {
         ...r,
         targetId: target?.id ?? r.targetId,
+        /** 已转去修改记录，内容还没有改 */
+        unchanged: r.status === 'transferred' && target?.hash === targetHash,
         /** 报告之后内容又改过 */
         changed: r.status === 'open' && target !== undefined && target.hash !== targetHash,
         target: target ? { label: target.label, disabled: target.disabled, knowledge: target.knowledge, /** 待发布的更正，再改时以它为准 */ pending: pending && target.knowledge ? { statement: pending.statement ?? target.knowledge.statement, conditions: pending.conditions ?? target.knowledge.conditions, contentHash: pending.hash } : null } : null,
@@ -154,9 +171,9 @@ export async function getOpenReport(db: Db, id: number) {
   return report ?? null;
 }
 
-/** 记下处理结果。两个人同时处理同一条时，后一个报错；没有这条时返回 null */
-export async function closeReport(db: Db | Tx, id: number, status: Exclude<ReportStatus, 'open'>, note: string, { by, on }: Handler) {
-  const { rowCount } = await db.update(errorReports).set({ status, resolutionNote: note, resolvedBy: by, resolvedOn: on }).where(and(eq(errorReports.id, id), eq(errorReports.status, 'open')));
+/** 记下处理结果。again 为真时，改的是已转去修改记录的那条：后来发现不是错误。两个人同时处理同一条时，后一个报错；没有这条时返回 null */
+export async function closeReport(db: Db | Tx, id: number, status: Exclude<ReportStatus, 'open'>, note: string, { by, on }: Handler, again = false) {
+  const { rowCount } = await db.update(errorReports).set({ status, resolutionNote: note, resolvedBy: by, resolvedOn: on }).where(and(eq(errorReports.id, id), eq(errorReports.status, again ? 'transferred' : 'open')));
   if (rowCount) return {};
   const [report] = await db.select({ by: errorReports.resolvedBy }).from(errorReports).where(eq(errorReports.id, id));
   if (report) throw handled(report.by);

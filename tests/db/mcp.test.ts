@@ -447,10 +447,20 @@ describe('报错', () => {
   it('没有处理完的，查到时带上说明，不带报错人；更正后还没有发布的也算，处理完就没有', async () => {
     for (const id of ['DK-DEMO-001', 'ST-DEMO-001', US]) {
       await send(id);
-      const own = id.startsWith('ST') ? (await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] })) : await flags(id);
-      if (!id.startsWith('ST')) expect(own).toMatchObject({ error_reported: true, error_reports: [{ description: WRONG, reported_on: '2026-12-23' }] });
+      const own = await flags(id);
+      expect(own).toMatchObject({ error_reported: true, error_reports: [{ description: WRONG, reported_on: '2026-12-23' }] });
       expect(JSON.stringify(own)).not.toContain('测试账号');
     }
+    const said = { error_reported: true, error_reports: [{ description: WRONG }] };
+    const { families } = await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] });
+    expect(families.flatMap((f: any) => f.patents).find((p: any) => p.doc_id === US)).toMatchObject(said);
+    const page = await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint', countries: ['US'] });
+    expect(page.patents.find((p: any) => p.doc_id === US)).toMatchObject(said);
+    expect(page.structures.find((s: any) => s.record_id === 'ST-DEMO-001')).toMatchObject(said);
+    expect(page.records.find((k: any) => k.record_id === 'DK-DEMO-001')).toMatchObject({ ...said, caution: '采用前请结合实际工况确认' });
+    // 转去修改记录、内容还没有改的，错误还在
+    await db.update(schema.errorReports).set({ status: 'transferred', resolutionNote: '示例', resolvedBy: '示例', resolvedOn: '2026-12-23' });
+    for (const id of ['DK-DEMO-001', US]) expect(await flags(id)).toMatchObject(said);
     await db.update(schema.errorReports).set({ status: 'corrected_pending', resolutionNote: '示例', resolvedBy: '示例', resolvedOn: '2026-12-23' });
     expect(await flags('DK-DEMO-001')).toMatchObject({ error_reported: true });
     await db.update(schema.errorReports).set({ status: 'rejected' });

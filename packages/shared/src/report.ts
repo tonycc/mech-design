@@ -17,7 +17,8 @@ export type ReportCreate = z.infer<typeof ReportCreate>;
 
 const note = z.string('请填写回复').trim().min(1, '请填写回复').max(1000, '回复最多 1000 个字');
 
-export const ReportReply = z.strictObject({ result: z.enum(['transferred', 'rejected'], '请选择结果'), note });
+export const ReportReply = z.strictObject({ result: z.enum(['transferred', 'rejected'], '请选择结果'), note, again: z.literal(true).optional() })
+  .refine((r) => !r.again || r.result === 'rejected', '已转去修改记录的，只能改成不是错误');
 export type ReportReply = z.infer<typeof ReportReply>;
 
 export const KnowledgeCorrection = z.strictObject({

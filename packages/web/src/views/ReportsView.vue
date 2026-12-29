@@ -39,12 +39,12 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
         <ElTableColumn label="状态" min-width="220">
           <template #default="{ row }: { row: Report }">
             <div class="stack-cell">
-              <span class="tags"><StatusTag :tone="REPORT_TONE[row.status]">{{ REPORT_STATUS[row.status] }}</StatusTag><StatusTag v-if="row.changed" tone="info">报告后已改过</StatusTag></span>
+              <span class="tags"><StatusTag :tone="REPORT_TONE[row.status]">{{ REPORT_STATUS[row.status] }}</StatusTag><StatusTag v-if="row.changed" tone="info">报告后已改过</StatusTag><StatusTag v-if="row.unchanged" tone="warning">内容还没有改</StatusTag></span>
               <template v-if="row.status !== 'open'"><span class="text">{{ row.resolutionNote }}</span><span class="muted">{{ row.resolvedBy }} {{ row.resolvedOn }}</span></template>
             </div>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Report }"><button v-if="row.status === 'open'" class="text-link" :aria-label="`处理：${row.description}`" @click="handling = row">处理</button></template></ElTableColumn>
+        <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Report }"><button v-if="row.status === 'open' || row.unchanged" class="text-link" :aria-label="`处理：${row.description}`" @click="handling = row">处理</button></template></ElTableColumn>
       </ElTable>
     </section>
     <HandleReportDialog v-if="handling && data" :report="handling" :can-correct="data.canCorrect" @close="closed" />

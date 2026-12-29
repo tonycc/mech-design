@@ -3,9 +3,9 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, schema, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, listChanges, migrateAll, reserveRecordId, schema, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, ConclusionEdit, MODEL_STEPS, textHash } from '@mech-design/shared';
-import { checkLibrary, fetchNow, type JobOptions, patentHash, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { checkLibrary, fetchNow, type JobOptions, patentHash, publishChanges, recordHistory, restoreRecord, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { signKnowledge } from '../signed.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
@@ -180,6 +180,22 @@ describe('退回重拆', () => {
     const asked = model.asked.length;
     expect(await runNext(options())).toBeUndefined();
     expect(model.asked).toHaveLength(asked);
+
+    // 要用回原来的，在修改历史里恢复
+    const place = { db, root: copy.root };
+    const failed = text(US);
+    const by = { by: BY, on: TODAY };
+    const { basis, versions } = (await recordHistory(place, 'patent', 'US90000001'))!;
+    const rows = await db.select().from(schema.libraryHistory).where(eq(schema.libraryHistory.recordId, 'US90000001'));
+    const good = versions.find((v) => rows.some((r) => r.id === v.id && (r.content as { parse_state?: string } | null)?.parse_state === 'elements_done'))!;
+    expect(good.state).toBe('restorable');
+    await restoreRecord(place, good.id, basis, by);
+    await publishChanges(place, (await listChanges(db)).checksum, by);
+    expect(record()).toMatchObject({ parse_state: 'elements_done', independent_claims: old });
+    expect([record().elements_outdated, record().split_problem]).toEqual([undefined, undefined]);
+    expect(await splits()).toEqual([]);
+    copy.write(US, failed);
+    await copy.save();
 
     model.wrong = undefined;
     await act('split');

@@ -6,10 +6,12 @@ import { REPORT_STATUS } from '../lib/labels.ts';
 const props = defineProps<{ report: Api['reportsToHandle']['reports'][number]; canCorrect: boolean }>();
 defineEmits<{ close: [] }>();
 
-const target = props.canCorrect ? props.report.target : null;
+/** 已转去修改记录、内容还没有改的，只能改成不是错误 */
+const again = props.report.status === 'transferred';
+const target = props.canCorrect && !again ? props.report.target : null;
 /** 已有待发布的更正时，接着它改 */
 const knowledge = target?.knowledge ? { ...target.knowledge, ...target.pending } : null;
-const results = [...(knowledge ? ['corrected' as const] : []), 'transferred' as const, 'rejected' as const];
+const results = [...(knowledge ? ['corrected' as const] : []), ...(again ? [] : ['transferred' as const]), 'rejected' as const];
 const form = reactive({ result: null as (typeof results)[number] | null, statement: knowledge?.statement ?? '', conditions: knowledge?.conditions ?? '', note: '' });
 const visible = ref(true);
 const saving = ref(false);
@@ -35,7 +37,7 @@ async function save() {
   try {
     if (correcting) {
       await saveApi('PUT', `reports/${props.report.id}/correction`, { statement, conditions, note, contentHash: knowledge.contentHash });
-    } else await saveApi('PUT', `reports/${props.report.id}`, { result, note });
+    } else await saveApi('PUT', `reports/${props.report.id}`, { result, note, ...(again ? { again } : {}) });
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;

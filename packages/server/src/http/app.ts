@@ -225,8 +225,8 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   const correct = collection ? correctKnowledge : undefined;
   app.get('/api/reports/handling', manage, async () => ({ canCorrect: Boolean(correct), reports: await listReportsToHandle(db, collection) }));
   app.put('/api/reports/:id', manage, async (r) => {
-    const { result, note } = parse(ReportReply, r.body);
-    return found(await closeReport(db, parse(RowId, id(r.params)), result, note, handler(r)));
+    const { result, note, again } = parse(ReportReply, r.body);
+    return found(await closeReport(db, parse(RowId, id(r.params)), result, note, handler(r), again));
   });
   if (correct) app.put('/api/reports/:id/correction', manage, async (r) => found(await correct(parse(RowId, id(r.params)), parse(KnowledgeCorrection, r.body), handler(r))));
   /** 还没有标注部位的家族数。按部位查不到它们，须另行注明 */
