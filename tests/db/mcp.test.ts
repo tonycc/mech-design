@@ -93,16 +93,16 @@ const customerCheck = async (statusLight: string, docId = US, country = 'US') =>
 };
 
 describe('协议', () => {
-  it.each(['legacy', 'auto'] as const)('%s：能连接，列出 4 个只读工具，都有输入输出格式和使用规则', async (era) => {
+  it.each(['legacy', 'auto'] as const)('%s：能连接，列出全部工具，除报错外都是只读的，都有输入输出格式和使用规则', async (era) => {
     await connected(async (client) => {
       expect(client.getProtocolEra()).toBe(era === 'auto' ? 'modern' : 'legacy');
       expect(client.getInstructions()).toContain('查出 0 件不等于没有风险');
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([...MCP_TOOL_NAMES].sort());
       for (const t of tools) {
-        expect(t).toMatchObject({ annotations: { readOnlyHint: true, destructiveHint: false }, inputSchema: { type: 'object', additionalProperties: false }, outputSchema: { type: 'object' } });
+        expect(t).toMatchObject({ annotations: { readOnlyHint: t.name !== 'report_error', destructiveHint: false }, inputSchema: { type: 'object', additionalProperties: false }, outputSchema: { type: 'object' } });
         expect(t.inputSchema.properties).not.toHaveProperty('brief_id');
-        expect(Object.keys(t.outputSchema!.properties!)).toEqual(expect.arrayContaining(['uncovered', 'coverage_note', 'families_without_slot', 'notice']));
+        if (t.name !== 'report_error') expect(Object.keys(t.outputSchema!.properties!)).toEqual(expect.arrayContaining(['uncovered', 'coverage_note', 'families_without_slot', 'notice']));
       }
     }, { era });
     expect((await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] }, era)).total).toBe(1);
@@ -226,7 +226,7 @@ describe('按国家和部位取专利', () => {
     expect(flat.sort()).toEqual(portal.families.flatMap((f) => f.patents.map((p) => [p.docId, p.country, p.light, p.reason])).sort());
     expect(found.total).toBe(new Set(flat.map(([id]) => id)).size);
     expect(found.uncovered).toEqual([{ domain: 'demo-hinge', component_slot: 'pin_joint', name: '销轴连接', countries: portal.uncovered }]);
-    expect(found.families[0].patents[0]).toMatchObject({ human_checked: false });
+    expect(found.families[0].patents[0]).toMatchObject({ error_reported: false, error_reports: [] });
   });
   it('没有查到时写明没有记录和未覆盖', async () => {
     const found = await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['BR'] });
@@ -313,11 +313,11 @@ it('外观设计写明类型', async () => {
 });
 
 describe('查设计知识', () => {
-  it('带来源、所引专利的法律状态和是否核对；没写国家时说明无法判断', async () => {
+  it('带来源、所引专利的法律状态、依据和提醒；没写国家时说明无法判断', async () => {
     const found = await ask('query_domain_evidences', { domain: 'demo-hinge', kinds: ['failure_mode'] });
     expect(found).toMatchObject({
       total: 1, next_offset: null, uncovered: null, coverage_note: expect.stringContaining('没有指明国家'),
-      records: [{ record_id: 'DK-DEMO-002', symptoms: ['页板下垂'], sources: [{ source: 'US90000001#2', label: 'US9000001B2 权利要求 2' }], human_checked: false }],
+      records: [{ record_id: 'DK-DEMO-002', symptoms: ['页板下垂'], sources: [{ source: 'US90000001#2', label: 'US9000001B2 权利要求 2' }], origin: '人工录入', caution: '采用前请结合实际工况确认', error_reported: false, error_reports: [] }],
       cited_patents: [{ doc_id: US, legal_status: [{ countries: ['US'], light: 'RED', status: '已授权有效' }] }],
     });
     expect((await ask('query_domain_evidences', { countries: ['US'] })).uncovered).toEqual([]);
@@ -424,6 +424,62 @@ describe('读目录和页面', () => {
   it('参数不全或没有这一项的，说明原因', async () => {
     expect(await refused('navigate_domain_wiki', { entry_type: 'slot' })).toContain('须填写 domain');
     expect(await refused('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-NONE' })).toContain('没有专利家族');
+  });
+});
+
+describe('报错', () => {
+  const WRONG = '间隙没有写明是单边还是双边';
+  const send = (record_id: string, description = WRONG) => raw('report_error', { record_id, description });
+  const saved = () => db.select().from(schema.errorReports).orderBy(schema.errorReports.id);
+  const flags = async (id: string) => (await ask('get_source_evidence_detail', id === US ? { doc_ids: [id], countries: ['US'] } : { record_ids: [id], countries: ['US'] }))[id === US ? 'patents' : 'records'][0];
+  afterEach(async () => { await db.delete(schema.errorReports); });
+
+  it('报错人取自令牌的账号，写明令牌；知识不变，平台负责人在“处理报错”里看到', async () => {
+    const before = await db.select().from(schema.libraryRecords).orderBy(schema.libraryRecords.kind, schema.libraryRecords.id);
+    const result = await send('DK-DEMO-001', ` ${WRONG} `);
+    const [row] = await saved();
+    expect(result.structuredContent).toEqual({ report_id: row!.id, status: '待处理' });
+    expect(row).toMatchObject({ targetId: 'DK-DEMO-001', targetType: 'knowledge', description: WRONG, reportedBy: '测试账号', reportedVia: '示例工具', reportedOn: '2026-12-23', status: 'open' });
+    expect(await db.select().from(schema.libraryRecords).orderBy(schema.libraryRecords.kind, schema.libraryRecords.id)).toEqual(before);
+    expect((await request('platform_lead', 'GET', 'reports/handling')).body.reports).toMatchObject([{ targetId: 'DK-DEMO-001', reportedVia: '示例工具' }]);
+    expect(await lastCall()).toMatchObject({ tool: 'report_error', outcome: 'ok' });
+  });
+  it('没有处理完的，查到时带上说明，不带报错人；更正后还没有发布的也算，处理完就没有', async () => {
+    for (const id of ['DK-DEMO-001', 'ST-DEMO-001', US]) {
+      await send(id);
+      const own = id.startsWith('ST') ? (await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] })) : await flags(id);
+      if (!id.startsWith('ST')) expect(own).toMatchObject({ error_reported: true, error_reports: [{ description: WRONG, reported_on: '2026-12-23' }] });
+      expect(JSON.stringify(own)).not.toContain('测试账号');
+    }
+    await db.update(schema.errorReports).set({ status: 'corrected_pending', resolutionNote: '示例', resolvedBy: '示例', resolvedOn: '2026-12-23' });
+    expect(await flags('DK-DEMO-001')).toMatchObject({ error_reported: true });
+    await db.update(schema.errorReports).set({ status: 'rejected' });
+    expect(await flags('DK-DEMO-001')).toMatchObject({ error_reported: false, error_reports: [] });
+  });
+  it('同一个人重复提交同样的话只算一条；处理完以后可以再报', async () => {
+    const ids = [];
+    for (const text of [WRONG, WRONG, '另一处不对']) ids.push(((await send('DK-DEMO-001', text)).structuredContent as { report_id: number }).report_id);
+    expect(ids[1]).toBe(ids[0]);
+    expect(await saved()).toHaveLength(2);
+    const twice = await Promise.all([1, 2, 3].map(() => send(US)));
+    expect(new Set(twice.map((t) => (t.structuredContent as { report_id: number }).report_id)).size).toBe(1);
+    await db.delete(schema.errorReports).where(eq(schema.errorReports.targetId, US));
+    await db.update(schema.errorReports).set({ status: 'rejected', resolutionNote: '示例', resolvedBy: '示例', resolvedOn: '2026-12-23' });
+    await send('DK-DEMO-001');
+    expect(await saved()).toHaveLength(3);
+  });
+  it('没有这一条、已停用的、没写问题的都不收；存不了的字符去掉', async () => {
+    await db.insert(schema.domainOverrides).values({ kind: 'knowledge_disabled', targetId: 'DK-DEMO-002', domainId: 'demo-hinge', setBy: '示例', setOn: '2026-12-23' });
+    for (const id of ['NONE', 'DK-DEMO-002']) expect(await refused('report_error', { record_id: id, description: WRONG })).toContain(`没有 ${id} 这条内容`);
+    expect(await refused('report_error', { record_id: 'DK-DEMO-001', description: ' ' })).toBeTruthy();
+    expect(await refused('report_error', { record_id: 'DK-DEMO-001', description: WRONG, reported_by: '别人' })).toBeTruthy();
+    expect(await saved()).toEqual([]);
+    expect((await send('DK-DEMO-001', '不\0对')).isError).toBeFalsy();
+    expect(await saved()).toMatchObject([{ description: '不对' }]);
+  });
+  it('页面上不能试用，免得误报', async () => {
+    expect((await request('engineer', 'POST', 'mcp/tools/report_error', { record_id: 'DK-DEMO-001', description: WRONG })).status).toBe(400);
+    expect(await saved()).toEqual([]);
   });
 });
 

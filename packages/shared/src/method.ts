@@ -2,16 +2,15 @@ import { MODEL_STEP_NAME, type ModelStep } from './model.ts';
 
 export interface MethodStep {
   name: string;
-  by: '程序' | '研发负责人' | { model: ModelStep };
+  by: '程序' | { model: ModelStep };
   checks: string;
   otherwise: string;
   /** 已经能运行；做完一步改一步，说明须与实际运行一致 */
   open: boolean;
 }
 
-const step = (name: string, by: '程序' | '研发负责人', checks: string, otherwise: string, open = false): MethodStep => ({ name, by, checks, otherwise, open });
+const step = (name: string, by: '程序', checks: string, otherwise: string, open = false): MethodStep => ({ name, by, checks, otherwise, open });
 const byModel = (model: ModelStep, checks: string, otherwise: string, open = false): MethodStep => ({ name: MODEL_STEP_NAME[model], by: { model }, checks, otherwise, open });
-const approval = step('审定', '研发负责人', '设计基线和失效模式', '审定前不用于判定', true);
 
 /** 两条处理流程。检查规则由程序固定，不能在页面上关闭 */
 export const METHODS: Record<'patent' | 'document', { name: string; steps: MethodStep[] }> = {
@@ -30,7 +29,6 @@ export const METHODS: Record<'patent' | 'document', { name: string; steps: Metho
       step('核对出处', '程序', '引文逐字出自原文，数值和单位也在引文里；规避参考所说的国家和技术特征与比对结果相符，不写是否侵权', '自动重新提炼，合计最多 3 次，仍不通过的进入待处理；原文没有写明对应措施的失效模式直接进入待处理，不补', true),
       byModel('knowledge_review', '原文能支持结论；用的是提炼设计知识的同一个模型时，标注“同模型复核”', '带着理由重新提炼，与前面合计最多 3 次，仍不通过或没有给出复核结果的进入待处理', true),
       step('发布设计知识', '程序', '重新读取记录，再核对一遍，全部通过；与已有的完全相同的只补充出处', '不合格的，以及复核认为与已有的意思相同的，进入待处理；来源以后变了的自动重新提炼，人改过的，以及别的出处仍支持原来说法的，不覆盖，进入待处理', true),
-      approval,
     ],
   },
   document: {
@@ -43,8 +41,7 @@ export const METHODS: Record<'patent' | 'document', { name: string; steps: Metho
       step('检查来源与单位', '程序', '引文逐字出自所标的页，不从数字或单位中间截断，数值和单位也在引文里；有数值就有单位，且在允许的单位表内，公制后面与原文成对的英制括注除外；公式编号和符号不当作数值和单位；不照抄原文', '自动重拆，仍不通过的进入待处理；原文没有写单位、单位不在表内、数值的写法分不清，以及没有写明对应措施的失效模式，直接进入待处理，不补', true),
       byModel('knowledge_review', '原文能支持结论、适用条件、数值和对应措施；用的是拆成单条结论的同一个模型时，标注“同模型复核”', '带着理由重拆，与前面合计最多 3 次，仍不通过或没有给出复核结果的进入待处理', true),
       byModel('terms', '没有现成用语的列为候选', '按候选用语先发布；对应不成的照常发布结论，并在任务里注明', true),
-      step('发布', '程序', '重新读取记录，再核对一遍，全部通过', '不合格的进入待处理，其余照常发布；重新处理时，没有核对过、很确定是同一件事的换成新的，其余换了说法的进入待处理', true),
-      approval,
+      step('发布', '程序', '重新读取记录，再核对一遍，全部通过', '不合格的进入待处理，其余照常发布；重新处理时，没有人改过、很确定是同一件事的换成新的，其余换了说法的进入待处理', true),
     ],
   },
 };

@@ -6,9 +6,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, holdConclusion, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, setKnowledgeEnabled, withdrawChange, withFetchLock } from '@mech-design/server';
 import { textHash, type UploadProcess } from '@mech-design/shared';
-import { approveKnowledge, correctKnowledge, type JobOptions, knowledgeHash, publishChanges, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { correctKnowledge, type JobOptions, knowledgeHash, publishChanges, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { sourceText } from '../../packages/wiki-compiler/src/source-basis.ts';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
+import { signKnowledge } from '../signed.ts';
 import { Copy } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf, scanned } from '../pdf.ts';
@@ -76,7 +77,6 @@ async function again(id: number, redo: UploadProcess['redo'] = 'all') {
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   return model.asked.slice(before);
 }
-/** 机理可以直接标为已核对，设计基线须审定 */
 const asMechanism = (x: Said): Said => ({ ...x, kind: 'mechanism' });
 
 describe('重新识别', () => {
@@ -131,7 +131,7 @@ describe('重新拆解', () => {
     expect(await held()).toEqual([]);
   });
 
-  it('失效模式没有审定的也换成新的', async () => {
+  it('失效模式也换成新的，严重度留空', async () => {
     const slot = copy.library().vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
     const failure = (x: Said): Said => ({ ...x, kind: 'failure_mode', slots: [slot], required_measure: '更换销轴', measure_quote: x.quotes });
     model.spoil = failure;
@@ -141,11 +141,10 @@ describe('重新拆解', () => {
     expect(published(refId)).toMatchObject([{ kind: 'failure_mode', statement: 'Wear 不宜超过 0.2 mm', severity: null }]);
   });
 
-  it('已核对、已审定、更正过、待发布更正、待处理里改好收录、停用和直接改过文件的都保持原样，新的说法交给人', async () => {
+  it('以前核对过、审定过、更正过、待发布更正、待处理里改好收录、停用和直接改过文件的都保持原样，新的说法交给人', async () => {
     model.spoil = (x) => (/^(Checked|Edited)/.test(String(x.statement)) ? asMechanism(x) : x);
     const { id, refId } = await processed(page('Checked limit is 1 mm', 'Approved limit is 2 mm', 'Corrected limit is 3 mm', 'Pending limit is 4 mm', 'Edited limit is 5', 'Disabled limit is 6 mm', 'Touched limit is 7 mm', 'Free limit is 8 mm'));
     const idOf = (x: string) => published(refId).find((r) => r.statement.startsWith(x)).record_id as string;
-    const versionOf = (x: string) => { const library = copy.library(); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === x)!.record); };
     const correct = async (x: string) => {
       const target = idOf(x);
       await createReport(db, { targetId: target, description: '示例' } as Parameters<typeof createReport>[1], by);
@@ -153,8 +152,8 @@ describe('重新拆解', () => {
       const [row] = await db.select().from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, target));
       await correctKnowledge({ db, root: copy.root }, report.id, { statement: `${row!.statement}（示例更正）`, conditions: row!.conditions, note: '已核实', contentHash: row!.contentHash }, by);
     };
-    await act().markKnowledgeReviewed(idOf('Checked'), versionOf(idOf('Checked')), by);
-    await approveKnowledge({ db, root: copy.root }, idOf('Approved'), { version: versionOf(idOf('Approved')) }, by);
+    await signKnowledge(copy, idOf('Checked'), by);
+    await signKnowledge(copy, idOf('Approved'), by);
     await correct('Corrected');
     await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
     await correct('Pending');
@@ -615,11 +614,7 @@ describe('处理与已发布的一条有关的', () => {
   });
 
   const reopen = () => db.update(c.reviewItems).set({ action: null, handledBy: null, handledOn: null }).where(eq(c.reviewItems.action, 'edited'));
-  const hashOf = (id: string) => { const library = copy.library(); return knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === id)!.record); };
-  const approve = async (id: string) => {
-    await approveKnowledge({ db, root: copy.root }, id, { version: hashOf(id) }, by);
-    await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
-  };
+  const approve = (id: string) => signKnowledge(copy, id, by);
 
   it('“保存为”必须选一项，没有选的不保存', async () => {
     const { refId, first, next } = await asked(0.3);
@@ -640,7 +635,7 @@ describe('处理与已发布的一条有关的', () => {
     await edit(item!, true);
   });
 
-  it('列出时就已审定的可以换掉，换掉以后须重新审定', async () => {
+  it('列出时就已审定的可以换掉，换掉以后不留核对人', async () => {
     const { refId, first, next } = await asked(0.3);
     await approve(first.record_id);
     const [item] = await next();
@@ -723,7 +718,7 @@ describe('处理与已发布的一条有关的', () => {
     const [first] = published(refId);
     expect(first.applies_to).toEqual({ component_slots: ['pin_joint'], architectures: [] });
     // 核对过的：没有再动过部位，仍是模型写的
-    await act().markKnowledgeReviewed(first.record_id, hashOf(first.record_id), by);
+    await signKnowledge(copy, first.record_id, by);
     list({ ...wear({ kind: 'mechanism', conditions: '', symptoms: [] }, 0.3), slots: [] });
     await again(id);
     const [item] = await waiting();

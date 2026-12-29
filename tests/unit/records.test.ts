@@ -199,24 +199,10 @@ describe('不合格的记录会被拦下', () => {
     copy.edit(US, (d) => { d.domain_slots['demo-hinge'].push('gone_slot'); });
     expect(errors(copy.root).join('\n')).toContain('demo-hinge 没有功能部位 gone_slot');
   });
-  it('核对后内容改过，或没有校验值的，只提示、不拦下；只改标准用语的不提示', () => {
-    const notes = () => checkLibrary(readLibrary(copy.root)).map((i) => `${i.level} ${i.message}`);
-    const patentOf = () => readLibrary(copy.root).families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US90000001')!;
-    const signed = { reviewed_by: '示例', reviewed_on: '2026-12-01' };
+  it('以前标的核对人，内容改过或没有校验值的不算数，也不提示', () => {
+    const signed = { reviewed_by: '示例', reviewed_on: '2026-12-01', reviewed_hash: '000000000000' };
     copy.edit(US, (d) => { Object.assign(d, signed); }).edit(KNOWLEDGE, (d) => { Object.assign(d.knowledge[1], signed); });
-    expect(notes()).toEqual([expect.stringMatching(/^warning 写了核对人和日期，没有核对时的校验值/), expect.stringMatching(/^warning DK-DEMO-002 写了核对人和日期，没有核对时的校验值/)]);
-    const library = readLibrary(copy.root);
-    const knowledge = library.knowledge.find((k) => k.record.record_id === 'DK-DEMO-002')!.record;
-    copy.edit(US, (d) => { d.reviewed_hash = patentHash(patentOf()); }).edit(KNOWLEDGE, (d) => { d.knowledge[1].reviewed_hash = knowledgeHash(library, knowledge); });
-    expect(notes()).toEqual([]);
-    copy.edit(US, (d) => { element(d, 0, 1).structure_terms.pop(); });
-    expect(notes()).toEqual([]);
-    copy.edit(US, (d) => { element(d).feature = '改过的说明'; }).edit(KNOWLEDGE, (d) => { d.knowledge[1].conditions = '改过'; });
-    expect(notes()).toEqual([expect.stringMatching(/^warning 核对后内容改过/), expect.stringMatching(/^warning DK-DEMO-002 核对后内容改过/)]);
-  });
-  it('须审定的设计知识，提示由研发负责人审定，不说在门户核对', () => {
-    copy.edit(KNOWLEDGE, (d) => { Object.assign(d.knowledge[0], { reviewed_by: '示例', reviewed_on: '2026-12-01' }); });
-    expect(checkLibrary(readLibrary(copy.root)).map((i) => i.message)).toEqual(['DK-DEMO-001 写了核对人和日期，没有核对时的校验值，按未经人工核对显示，须由研发负责人审定']);
+    expect(checkLibrary(readLibrary(copy.root))).toEqual([]);
   });
   it('结构引用另一品类的记录', () => {
     mkdirSync(copy.path('domains/demo-two/records/knowledge'), { recursive: true });

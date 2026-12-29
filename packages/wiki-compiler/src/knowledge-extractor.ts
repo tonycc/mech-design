@@ -505,7 +505,7 @@ const sameReason = (library: Library, id: string) => {
   return `复核认为与 ${id} 意思相同，没有自动合并：${twin?.statement ?? ''}`;
 };
 
-/** 失效模式的严重度由审定时填，不算改过内容。校验值与各栏的先后有关，先按记录的格式排好 */
+/** 失效模式的严重度由人填，不算改过内容。校验值与各栏的先后有关，先按记录的格式排好 */
 const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(library, KnowledgeRecord.parse(record.kind === 'failure_mode' ? { ...record, severity: null } : record));
 
 /** 要写进 recordId 的一条；没有 wrote 的只记下结果，不改记录。draft 是退下来时放进待处理的内容 */
@@ -594,7 +594,6 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
       if (entry) {
         // 内容没有变的保留核对和审定，只换上新的校验值
         const same = hash(record) === hash(base!);
-        if (!same && base!.reviewed_by) log('warn', `${recordId} 的内容随来源更新，原来的核对作废，须重新核对`);
         works.set(recordId, { packageId: entry.packageId, record: same ? { ...base!, source_basis: record.source_basis } : record });
         chosen.push({ row, draft, recordId, wrote: true });
         continue;

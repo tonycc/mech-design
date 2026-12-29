@@ -5,9 +5,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { parse, stringify } from 'yaml';
 import { collectionSchema as c, conclusionVersion, connect, createReport, type Db, findBySymptom, getJob, hasPgroonga, listChanges, listKnowledge, migrateAll, requestExtraction, retryJob } from '@mech-design/server';
 import { type ConclusionDraft, recordHash } from '@mech-design/shared';
-import { approveKnowledge, checkLibrary, correctKnowledge, fetchNow, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext } from '@mech-design/wiki-compiler';
+import { checkLibrary, correctKnowledge, fetchNow, type JobOptions, knowledgeHash, publishChanges, readLibrary, reviewer, runBackground, runNext } from '@mech-design/wiki-compiler';
 import { failWith, reply } from '../document-model.ts';
 import { type Item, KnowledgeModel } from '../knowledge-model.ts';
+import { signKnowledge } from '../signed.ts';
 import { Copy, DOMAIN, FAMILY, wikiBody } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
@@ -79,7 +80,7 @@ const versionOf = (item: { reason: string | null; draft: ConclusionDraft | null 
 const review = () => reviewer({ db, root: copy.root, runsJobs: true });
 const hashOf = (id: string) => { const l = copy.library(); return knowledgeHash(l, l.knowledge.find((k) => k.record.record_id === id)!.record); };
 const inDb = async (id: string) => (await db.execute<any>(sql`select * from design_knowledge where record_id = ${id}`)).rows[0];
-const mark = (id: string) => review().markKnowledgeReviewed(id, hashOf(id), by);
+const mark = (id: string) => signKnowledge(copy, id, by);
 const noErrors = () => expect(checkLibrary(copy.library()).filter((i) => i.level === 'error')).toEqual([]);
 
 it('从说明书和各国权利要求提炼，连同逐字引文自动发布，标明没有实测、未经审核', async () => {
@@ -358,7 +359,7 @@ describe('与已有的相同', () => {
     await mark('DK-DEMO-009');
     const before = existing();
     const { job } = await extract();
-    expect([existing(), find('pin 的磨损')]).toEqual([before, undefined]);
+    expect([existing(), find('pin 的磨损')]).toEqual([{ ...before, related_records: [], symptom_tags: [] }, undefined]);
     expect((await getJob(db, job.id))!.extraction!.conclusions.find((x) => x.sameAs)).toMatchObject({ sameAs: 'DK-DEMO-009' });
   });
 
@@ -567,7 +568,7 @@ describe('随来源更新', () => {
       expect(records().find((r) => r.record_id === id)).toMatchObject({ statement: '改过的说法' });
     });
 
-    it('列出时就已核对的可以换掉，换掉以后须重新核对', async () => {
+    it('列出时就已核对的可以换掉，换掉以后不留核对人', async () => {
       await extract();
       const { record_id: id } = find('不采用带锥度的销轴端部');
       await mark(id);
@@ -967,11 +968,11 @@ describe('Wiki 页面', () => {
   const page = (slug = `source/${FAM}`) => wikiBody(db, slug);
   const itemOf = async (id: string) => (await page()).split('\n- **').find((x) => x.includes(`[${id}]\n`))!;
 
-  it('提炼时一起更新：写明逐字引文、未经人工核对和各国结果，不写校验值；来源变了只加提示，重新提炼后去掉', async () => {
+  it('提炼时一起更新：写明逐字引文和各国结果，不写校验值；来源变了只加提示，重新提炼后去掉', async () => {
     await publish();
     await extract();
     const { record_id: id, source_basis } = find('pin 的磨损');
-    expect(await itemOf(id)).toContain('未经人工核对');
+    expect(await page()).not.toMatch(/未经人工核对|审定/);
     expect(await itemOf(id)).toContain(`  - 引文 [US90000001#description]：\n\n    > ${WEAR}\n`);
     const around = find('不采用带锥度的销轴端部');
     expect(around.literal_check).toContain('不能判断');
@@ -984,7 +985,7 @@ describe('Wiki 页面', () => {
     describeIn(`Door hinge. ${GAP} ${SAG}`);
     await publish();
     const before = await itemOf(id);
-    expect(before).toContain('来源已变；未经人工核对');
+    expect(before).toContain('  - 来源已变\n');
     expect(before).toContain('pin 的磨损来自 dust enters the hole');
     expect(await itemOf(around.record_id)).not.toContain('来源已变');
     const grit = 'The pin wears because grit enters the hole.';
@@ -1063,7 +1064,7 @@ describe('任务', () => {
   });
 });
 
-it('失效模式审定前没有严重度、标为未审定，且不影响部位和专利的判定；审定后随来源更新作废', async () => {
+it('失效模式没有严重度，不影响部位和专利的判定；以前审定过的，内容没有变就保留，随来源更新则去掉', async () => {
   const judged = async () => { const { families, structures } = await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US'], on: '2026-12-20' }); return recordHash([families, structures]); };
   const modes = async () => (await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US'], on: '2026-12-20' })).failureModes;
   const before = await judged();
@@ -1071,9 +1072,8 @@ it('失效模式审定前没有严重度、标为未审定，且不影响部位�
   const { record_id: id } = find('leaf 会失效');
   expect(await judged()).toBe(before);
   expect((await modes()).find((k) => k.recordId === id)).toMatchObject({ severity: null, reviewedBy: null });
-  await expect(mark(id)).rejects.toThrow('须由研发负责人审定');
-  await approveKnowledge({ db, root: copy.root }, id, { version: hashOf(id), severity: '高' } as Parameters<typeof approveKnowledge>[2], by);
-  await publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
+  copy.edit(FILE, (d) => { d.knowledge.find((r: Item) => r.record_id === id).severity = '高'; });
+  await mark(id);
   expect(await judged()).toBe(before);
   expect((await modes()).find((k) => k.recordId === id)).toMatchObject({ severity: '高', reviewedBy: '测试账号' });
   // 别处更新不影响审定

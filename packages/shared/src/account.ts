@@ -13,8 +13,8 @@ export const PERMISSIONS = {
   report: ROLES,
   /** 登记本公司查册 */
   check: ['rd_lead'],
-  /** 停用和恢复设计知识；审定失效模式、设计基线和结构方案 */
-  approve: ['rd_lead'],
+  /** 停用和恢复设计知识 */
+  disable: ['rd_lead'],
   /** 采集、处理、维护、大模型和账号 */
   manage: ['platform_lead'],
 } as const satisfies Record<string, readonly Role[]>;

@@ -84,20 +84,25 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
   return found;
 }
 
-/** 报告一条内容的错误；没有这条内容时返回 null */
-export async function createReport(db: Db, { targetId, description }: ReportCreate, { by, on }: Handler) {
+/** 报告一条内容的错误；没有这条内容时返回 null。via 是 Agent 所用令牌的名称：Agent 看不到已停用的内容，也不能报；同一个人重复提交同样的话，只算一条 */
+export async function createReport(db: Db, { targetId, description }: ReportCreate, { by, on }: Handler, via?: string) {
   return db.transaction(async (tx) => {
+    // 工具等不到回应会重发，两次同时到时排队，免得各写一条。只有锁表不先取快照，后到的才看得见先到的
+    if (via !== undefined) await tx.execute(sql`lock table ${errorReports} in share row exclusive mode`);
     const target = (await findTargets(tx, [targetId])).get(targetId);
-    if (!target) return null;
-    await tx.insert(errorReports).values({
-      targetType: target.type, targetId: target.id, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, status: 'open',
-    });
-    return {};
+    if (!target || (via !== undefined && target.disabled)) return null;
+    const [same] = via === undefined ? [] : await tx.select({ id: errorReports.id }).from(errorReports)
+      .where(and(eq(errorReports.targetId, target.id), eq(errorReports.description, description), eq(errorReports.reportedBy, by), eq(errorReports.status, 'open'))).limit(1);
+    if (same) return same;
+    const [added] = await tx.insert(errorReports).values({
+      targetType: target.type, targetId: target.id, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, reportedVia: via ?? null, status: 'open',
+    }).returning({ id: errorReports.id });
+    return added!;
   }, { isolationLevel: 'repeatable read' });
 }
 
 const shown = {
-  id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn,
+  id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn, reportedVia: errorReports.reportedVia,
   status: errorReports.status, resolutionNote: errorReports.resolutionNote, resolvedBy: errorReports.resolvedBy, resolvedOn: errorReports.resolvedOn,
 };
 /** 全部报告，显示在各条内容旁边；新的在前 */
@@ -107,6 +112,19 @@ export const listReports = (db: Db) =>
     const renamed = await findRenamed(tx, [...new Set(rows.filter((r) => r.targetType === 'patent').map((r) => r.targetId))]);
     return rows.map(({ targetType, ...r }) => ({ ...r, targetId: (targetType === 'patent' && renamed.get(r.targetId)) || r.targetId }));
   });
+
+/** 还没有处理完的报错，更正后还没有发布的也算；以内容现在的编号为键，新的在前。不带报错人 */
+export async function openReports(tx: Tx): Promise<Map<string, { description: string; reported_on: string }[]>> {
+  const rows = await tx.select({ type: errorReports.targetType, id: errorReports.targetId, description: errorReports.description, reported_on: errorReports.reportedOn })
+    .from(errorReports).where(inArray(errorReports.status, ['open', 'corrected_pending'])).orderBy(desc(errorReports.id));
+  const renamed = await findRenamed(tx, [...new Set(rows.filter((r) => r.type === 'patent').map((r) => r.id))]);
+  const found = new Map<string, { description: string; reported_on: string }[]>();
+  for (const { type, id, ...r } of rows) {
+    const now = (type === 'patent' && renamed.get(id)) || id;
+    found.set(now, [...(found.get(now) ?? []), r]);
+  }
+  return found;
+}
 
 /** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除。collection 为 true 时另附待发布的更正 */
 export const listReportsToHandle = (db: Db, collection = false) =>

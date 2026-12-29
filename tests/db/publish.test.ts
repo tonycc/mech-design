@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange, getTodo } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { approveKnowledge, auditTables, correctKnowledge, type JobOptions, knowledgeHash, type Library, loadLibrary, publishChanges, registerCheck, registerCoverage, replaceLibrary, resolveTerm, reviewer, runNext, setKnowledge, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
+import { auditTables, correctKnowledge, type JobOptions, knowledgeHash, type Library, loadLibrary, publishChanges, registerCheck, registerCoverage, replaceLibrary, resolveTerm, reviewer, runNext, setKnowledge, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO, whileFailing, wikiBody } from '../library.ts';
 import { signedIn } from '../login.ts';
 
@@ -60,7 +60,7 @@ const start = () => {
     db, collection: true, today: () => TODAY, reviewer: reviewer({ db, root, runsJobs: true }),
     resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
     correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler),
-    publisher: { approve: (id, input, handler) => approveKnowledge({ db, root }, id, input, handler), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id), registerCoverage: (input, handler) => registerCoverage({ db, root }, input, handler), registerCheck: (docId, input, handler) => registerCheck({ db, root }, docId, input, handler) },
+    publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id), registerCoverage: (input, handler) => registerCoverage({ db, root }, input, handler), registerCheck: (docId, input, handler) => registerCheck({ db, root }, docId, input, handler) },
   });
 };
 beforeEach(async () => {
@@ -103,11 +103,12 @@ async function correct(target = FAILURE, change: object = { statement: NEW }) {
   const { statement, conditions, contentHash } = (report.target!.pending ?? report.target!.knowledge)!;
   return { id: report.id, ...(await call(LEAD, 'PUT', `reports/${report.id}/correction`, { statement, conditions, contentHash, note: '已核实', ...change })) };
 }
-/** 按审定人现在看到的内容审定 */
-async function approve(target = FAILURE, input: object = target === FAILURE ? { severity: '高' } : {}, role: Role = RD) {
-  const { body } = await call(RD, 'GET', `approvals/${target}`);
-  const version = body.version ?? (await known(target)).contentHash;
-  return call(role, 'PUT', `knowledge/${target}/approval`, { version, ...input });
+/** 审定已经取消，这里造一条以前提出、还没有发布的 */
+async function approve(target = FAILURE) {
+  const own = (await list()).changes.find((x) => x.kind === 'correction' && x.target === target);
+  const row = await known(target);
+  const payload = own?.kind === 'correction' ? own.payload : undefined;
+  await db.insert(c.recordChanges).values({ kind: 'approval', target, title: payload?.statement ?? row.statement, payload: target === FAILURE ? { severity: '高' } : {}, baseHash: payload?.hash ?? row.contentHash, proposedBy: '测试账号', proposedOn: TODAY });
 }
 const merge = (id = 'conical_pin_tip', into: string | null = 'tapered_pin_end') => call(LEAD, 'PUT', `terms/${id}`, { into, sameScope: into !== null });
 const shownTerms = async () => (await get('patent', 'patents/US90000001')).claims.flatMap((x) => x.elements ?? []).flatMap((e) => e.terms);
@@ -126,7 +127,7 @@ async function refusedToPublish(message: string | RegExp, run = publish) {
 
 it('任务自动发布和重新导入时，待发布的改动不生效，也不丢', async () => {
   await ok(correct());
-  await ok(approve());
+  await approve();
   await ok(merge());
   const [before, waiting, saved] = [await portal(), await list(), files()];
   expect(waiting.changes.map((x) => x.kind)).toEqual(['correction', 'approval', 'term']);
@@ -146,8 +147,8 @@ it('三种改动一起发布，同时生效，版本加一；账号、报错、�
   await ok(call(RD, 'POST', 'patents/US90000001/customer-checks/US', { statusLight: 'WHITE', registerName: '示例登记簿', queryRef: '1', checkedBy: '示例', checkedOn: '2026-12-01', publications: (await get('patent', 'patents/US90000001')).patent.publications }));
   await setKnowledgeEnabled(db, BASELINE, false, { by: '示例', on: TODAY });
   await ok(correct());
-  await ok(approve());
-  await ok(approve(STRUCTURE));
+  await approve();
+  await approve(STRUCTURE);
   await ok(merge());
   await ok(merge('pin_cap', null));
   const before = await portal();
@@ -189,7 +190,7 @@ it('三种改动一起发布，同时生效，版本加一；账号、报错、�
 describe('有一项不行就全部不发布，并指明是哪一项；撤回后其余的能发布', () => {
   it('更正所依据的内容变了', async () => {
     await ok(correct());
-    await ok(approve());
+    await approve();
     await ok(merge());
     swap(BASICS, OLD, '别人改的');
     const message = await refusedToPublish(`更正“${OLD}”（${FAILURE}）：更正以后，记录里的内容又变了`);
@@ -199,7 +200,7 @@ describe('有一项不行就全部不发布，并指明是哪一项；撤回后�
     expect([(await known(FAILURE)).statement, (await reports())[0]!.status]).toEqual(['别人改的', 'open']);
   });
   it('审定以后内容变了', async () => {
-    await ok(approve(BASELINE));
+    await approve(BASELINE);
     swap(BASICS, 'value: 0.05', 'value: 0.08');
     await refusedToPublish(`审定“销轴与孔的间隙”（${BASELINE}）：审定以后内容已经变了`);
   });
@@ -302,33 +303,21 @@ it('同时发布两次，只成一次', async () => {
   expect([(await list()).version, await db.$count(c.releases)]).toEqual([1, 1]);
 });
 
-describe('更正与审定的先后', () => {
-  it('先更正后审定：审定的是更正后的内容，看着旧内容的不能审定', async () => {
+describe('更正，以及以前留下的审定', () => {
+  it('更正以后，以前留下的审定一并去掉', async () => {
+    await approve();
     await ok(correct());
-    const old = (await known(FAILURE)).contentHash;
-    expect((await get('approvals', 'approvals', RD))[FAILURE]).toEqual({ corrected: true, approval: null });
-    expect((await call(RD, 'PUT', `knowledge/${FAILURE}/approval`, { version: old, severity: '高' })).body.message).toContain('内容已经变了');
-    await ok(approve());
-    expect((await approve()).body.message).toContain('已经审定过');
-    expect((await get('approvals', 'approvals', RD))[FAILURE]!.approval).toEqual({ by: '测试账号', on: TODAY });
-    expect((await publish()).status).toBe(200);
-    expect(await known(FAILURE)).toMatchObject({ statement: NEW, severity: '高', reviewedBy: '测试账号' });
-    expect((await approve()).body.message).toContain('已经审定过');
-  });
-  it('先审定后更正：审定作废，要重新审定', async () => {
-    await ok(approve());
-    expect((await correct()).body).toEqual({ voided: true });
     expect((await list()).changes.map((x) => x.kind)).toEqual(['correction']);
     expect((await publish()).status).toBe(200);
     expect(await known(FAILURE)).toMatchObject({ statement: NEW, severity: null, reviewedBy: null });
   });
   it('再改即替换：只留一项，两条报错一起发布；审定也作废', async () => {
     await ok(correct());
-    await ok(approve());
+    await approve();
     expect((await correct(FAILURE, { statement: NEW })).body.message).toContain('都没有改动');
     expect((await correct(FAILURE, { statement: OLD })).body.message).toContain('撤回原来的更正');
     await db.delete(schema.errorReports).where(eq(schema.errorReports.status, 'open'));
-    expect((await correct(FAILURE, { conditions: '新条件' })).body).toEqual({ voided: true });
+    await ok(correct(FAILURE, { conditions: '新条件' }));
     const { changes } = await list();
     expect(changes).toMatchObject([{ kind: 'correction', title: OLD, payload: { statement: NEW, conditions: '新条件' } }]);
     expect((await publish()).status).toBe(200);
@@ -338,7 +327,7 @@ describe('更正与审定的先后', () => {
   it('撤回更正：报错都恢复待处理，针对它的审定一并撤回；候选用语撤回后重新列出', async () => {
     await ok(correct());
     await ok(correct(FAILURE, { statement: '再改' }));
-    await ok(approve());
+    await approve();
     await ok(merge());
     const { changes } = await list();
     const before = await portal();
@@ -384,25 +373,6 @@ describe('更正与审定的先后', () => {
   });
 });
 
-describe('审定', () => {
-  it.each<Role>(['platform_lead', 'engineer'])('%s 不能审定', async (role) => {
-    expect((await approve(FAILURE, { severity: '高' }, role)).status).toBe(403);
-    expect((await list()).changes).toEqual([]);
-  });
-  it('失效模式须选严重度，其他的不能填；不用审定的、停用的和不存在的不收', async () => {
-    expect((await approve(FAILURE, {})).body.message).toBe('请选择严重度');
-    expect((await approve(FAILURE, { severity: '很高' })).body.message).toBe('请选择严重度');
-    expect((await approve(BASELINE, { severity: '高' })).body.message).toContain('只有失效模式');
-    copy.edit(BASICS, (d) => { d.knowledge.push({ ...d.knowledge[0], record_id: 'DK-DEMO-009', kind: 'mechanism' }); });
-    await copy.save();
-    expect((await approve('DK-DEMO-009')).body.message).toContain('不用审定');
-    await setKnowledgeEnabled(db, FAILURE, false, { by: '示例', on: TODAY });
-    expect((await approve()).body.message).toContain('已停用');
-    expect((await call(RD, 'PUT', 'knowledge/NONE/approval', { version: '000000000000' })).status).toBe(404);
-    expect((await list()).changes).toEqual([]);
-  });
-});
-
 describe('发布中断', () => {
   /** 发布的事务结束后断开；commits 为 false 时没有提交成 */
   const interrupted = async (commits: boolean, reachable: boolean) => {
@@ -434,7 +404,7 @@ describe('发布中断', () => {
   };
   beforeEach(async () => {
     await ok(correct());
-    await ok(approve());
+    await approve();
     await ok(merge());
     await ok(merge('pin_cap', null));
   });
@@ -467,7 +437,7 @@ describe('发布写入时进程被强行结束', () => {
   beforeEach(async () => {
     const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${names[0]!}` }).href;
     await ok(correct());
-    await ok(approve());
+    await approve();
     await ok(merge());
     [before, seen] = [files(), await portal()];
     const { checksum } = await list();
@@ -494,7 +464,7 @@ describe('发布写入时进程被强行结束', () => {
       if (kind !== 'approval') await vi.waitFor(() => ok(call(LEAD, 'DELETE', `changes/${id}`)), { timeout: 10_000 });
     }
     expect([files(), await portal(), (await list()).changes, (await reports())[0]!.status]).toEqual([before, seen, [], 'open']);
-    // 重新更正成同样的内容，仍须重新审定
+    // 重新更正成同样的内容，也不带出以前的审定
     await ok(correct());
     expect((await publish()).body).toEqual({ version: 1 });
     expect(await known(FAILURE)).toMatchObject({ statement: NEW, severity: null, reviewedBy: null });
@@ -511,33 +481,6 @@ it('改动记录都占着抓取锁：抓取锁只在一处取得', () => {
   expect(sources.filter((f) => readFileSync(join(REPO, f), 'utf8').includes('withFetchLock'))).toEqual(['packages/wiki-compiler/src/commit-records.ts']);
 });
 
-describe('审定时看到的就是提交的', () => {
-  const shown = (id = FAILURE) => call(RD, 'GET', `approvals/${id}`);
-  it('给出整条内容和它的校验值，已套用待发布的更正', async () => {
-    expect((await shown()).body).toMatchObject({ statement: OLD, corrected: false, version: (await known(FAILURE)).contentHash });
-    await ok(correct());
-    const { body } = await shown();
-    expect(body).toMatchObject({ statement: NEW, corrected: true, requiredMeasure: expect.any(String), links: [{ label: expect.stringContaining('权利要求') }] });
-    // 看过以后又更正的，用看到的那一份审定不了
-    await ok(correct(FAILURE, { conditions: '新条件' }));
-    expect((await call(RD, 'PUT', `knowledge/${FAILURE}/approval`, { version: body.version, severity: '高' })).body.message).toContain('内容已经变了');
-    expect((await list()).changes).toHaveLength(1);
-    const again = (await shown()).body;
-    expect(again).toMatchObject({ statement: NEW, conditions: '新条件' });
-    await ok(call(RD, 'PUT', `knowledge/${FAILURE}/approval`, { version: again.version, severity: '高' }));
-    // 发布后的内容就是审定时看到的
-    await publish();
-    expect(await known(FAILURE)).toMatchObject({ statement: again.statement, conditions: again.conditions, reviewedBy: '测试账号' });
-  });
-  it('结构方案写明含有哪些用语；不用审定的和不存在的没有；更正所依据的内容变了的，请人重做', async () => {
-    expect((await shown(STRUCTURE)).body).toMatchObject({ structure: expect.arrayContaining([expect.objectContaining({ presence: 'yes', name: expect.any(String) })]), related: expect.any(Array) });
-    expect((await shown('NONE')).status).toBe(404);
-    await ok(correct());
-    swap(BASICS, OLD, '别人改的');
-    await copy.save();
-    expect((await shown()).body.message).toContain('撤回原来的更正');
-  });
-});
 it('更正以后记录又变了的，再次更正不会悄悄覆盖，须先撤回', async () => {
   await ok(correct());
   copy.edit(BASICS, (d) => { d.knowledge[1].conditions = '别人改的条件'; });
@@ -549,16 +492,6 @@ it('更正以后记录又变了的，再次更正不会悄悄覆盖，须先撤�
   await ok(correct(FAILURE, { statement: '再改' }));
   expect((await publish()).status).toBe(200);
   expect(await known(FAILURE)).toMatchObject({ statement: '再改', conditions: '别人改的条件' });
-});
-
-it('标为已核对仍立即生效，不影响待发布的更正', async () => {
-  copy.edit(BASICS, (d) => { Object.assign(d.knowledge[0], { kind: 'tolerance' }); });
-  await copy.save();
-  await ok(correct(BASELINE, { conditions: '新条件' }));
-  await ok(call(LEAD, 'PUT', `knowledge/${BASELINE}/review`, { version: (await known(BASELINE)).contentHash }));
-  expect((await known(BASELINE)).reviewedBy).toBe('测试账号');
-  expect((await publish()).status).toBe(200);
-  expect(await known(BASELINE)).toMatchObject({ conditions: '新条件', reviewedBy: null });
 });
 
 describe('Wiki 页面', () => {
@@ -648,9 +581,9 @@ describe('写入记录', () => {
   });
 });
 
-it('没有采集用的表时，查看、报告、回复和停用照常；没有审定和发布', async () => {
+it('没有采集用的表时，查看、报告、回复和停用照常；没有发布', async () => {
   const customer = await newDatabase(false);
-  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
+  const portal = buildApp({ db: customer.db, today: () => TODAY, publisher: { publish: () => Promise.reject(new Error('不应调用')), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
   try {
     await replaceLibrary(customer.db, copy.library());
     const ask = async (role: Role, method: 'GET' | 'POST' | 'PUT', path: string, payload?: object) => (await signedIn(portal, customer.db, role).inject({ method, url: `/api/${path}`, ...(payload ? { payload } : {}) })).statusCode;
@@ -663,7 +596,7 @@ it('没有采集用的表时，查看、报告、回复和停用照常；没有�
     expect(await ask(LEAD, 'PUT', 'reports/1', { result: 'transferred', note: '示例' })).toBe(200);
     expect(await ask(RD, 'PUT', `knowledge/${FAILURE}/state`, { enabled: false })).toBe(200);
     expect(await getWikiPage(customer.db, { domain: 'demo-hinge', kind: 'slot', id: 'pin_joint' })).toMatchObject({ body: await wikiBody(db, PAGES[0]!) });
-    for (const path of ['changes', 'approvals']) expect(await ask(LEAD, 'GET', path)).toBe(404);
+    for (const path of ['changes']) expect(await ask(LEAD, 'GET', path)).toBe(404);
   } finally {
     await portal.close();
     await customer.close();
@@ -700,7 +633,7 @@ describe('采集记录', () => {
     const [us, de] = ['US', 'DE'].map((country) => copy.library().coverage.map((x) => x.record).find((x) => x.country === country));
     expect(us).toMatchObject({ country: 'US', query: 'hinge AND pin' });
     expect(de).toEqual({ country: 'DE', component_slot: 'pin_joint', query: CELL.query, data_source: '示例官方库', searched_on: TODAY, official_check_result: '一致', checked_by: expect.stringMatching(/./), valid_until: '2027-03-25' });
-    const later = buildApp({ db, collection: true, today: () => '2027-03-26', publisher: { approve: () => Promise.reject(), publish: () => Promise.reject(), withdraw: () => Promise.reject(), registerCoverage: () => Promise.reject(), registerCheck: () => Promise.reject()} });
+    const later = buildApp({ db, collection: true, today: () => '2027-03-26', publisher: { publish: () => Promise.reject(), withdraw: () => Promise.reject(), registerCoverage: () => Promise.reject(), registerCheck: () => Promise.reject()} });
     const rows = (await signedIn(later, db, LEAD).inject({ method: 'GET', url: '/api/coverage' })).json() as Api['coverage'];
     expect(rows.map((r) => r.state)).toEqual(['expired', 'expired']);
     await later.close();
@@ -813,11 +746,6 @@ describe('官方查册', () => {
     copy.edit(KR, (d) => { d.publications.push('KR900000002C1'); });
     await copy.save();
     await refusedToPublish('请重新查册');
-  });
-  it('审定人看不到采集和查册的改动', async () => {
-    await ok(cover());
-    await ok(register(KR_ID, ['KR']));
-    expect((await call(RD, 'GET', 'approvals')).body).toEqual({});
   });
   it('不接受：没选国家、没写登记簿或编号、没有这一国、外观设计、页面已过期、没有这件专利', async () => {
     const refused = async (sent: ReturnType<typeof call>) => { const { status, body } = await sent; return [status, body.message]; };

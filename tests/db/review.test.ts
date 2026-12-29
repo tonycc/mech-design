@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import { type Api, buildApp, closeConclusion, collectionSchema as c, conclusionVersion, connect, type Db, hasPgroonga, holdConclusion, migrateAll, reserveRecordId, schema, setKnowledgeEnabled, withFetchLock } from '@mech-design/server';
 import { claimsHash, type ConclusionDraft, ConclusionEdit, MODEL_STEPS, textHash } from '@mech-design/shared';
 import { checkLibrary, fetchNow, type JobOptions, patentHash, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { signKnowledge } from '../signed.ts';
 import { Copy, DOMAIN, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { Model } from '../model.ts';
@@ -106,31 +107,17 @@ const BY = '测试账号';
 /** 样例里本来就有两件从没拆过、也没有任务 */
 const splits = async () => (await review()).split.filter((p) => !['DE209000000004', 'EP90000003.1'].includes(p.docId));
 
-describe('标为已核对和退回重拆', () => {
-  it('类型都确认后才能标；记下登录的姓名和日期，重抓后仍在', async () => {
-    expect((await patent()).patent).toMatchObject({ reviewedBy: null, reviewedOn: null });
-    await refused('PUT', 'patents/US90000001/review', { version: (await patent()).version }, '权利要求 5 的类型还没有确认');
+/** 以前标的核对人，现在不再新增 */
+const signPatent = async () => {
+  const { version } = await patent();
+  copy.edit(US, (d) => { Object.assign(d, { reviewed_by: BY, reviewed_on: TODAY, reviewed_hash: version }); });
+  await copy.save();
+};
+describe('退回重拆', () => {
+  it('以前标的核对人：核对后改过内容的不算数，改回来或只改用语的照旧', async () => {
     await confirm('dependent');
-    // 只确认为从属，不用重拆
-    expect([record().parse_state, await jobs()]).toEqual(['elements_done', []]);
-    // 核对人不接受页面传来的
-    expect((await call('PUT', 'patents/US90000001/review', { version: (await patent()).version, by: '别人' })).status).toBe(400);
-    await act('review');
-    expect(record()).toMatchObject({ reviewed_by: BY, reviewed_on: TODAY, reviewed_hash: (await patent()).version });
+    await signPatent();
     expect((await patent()).patent).toMatchObject({ reviewedBy: BY, reviewedOn: TODAY });
-    expect(await handled()).toEqual([['reviewed', 'US90000001', BY, TODAY], ['kinds', 'US90000001', BY, TODAY]]);
-    expect(await db.$count(c.backgroundProblems)).toBe(0);
-    expect(errors()).toEqual([]);
-  });
-
-  it('看到的不是现在的内容时不能标；没有发布的改动随即发布', async () => {
-    await confirm('dependent');
-    const { version } = await patent();
-    copy.edit(US, (d) => { d.independent_claims[0].elements[0].feature = '改过的说明'; });
-    await refused('PUT', 'patents/US90000001/review', { version }, '内容已经变了');
-    expect((await patent()).claims[0]!.elements![0]).toMatchObject({ feature: '改过的说明' });
-    await act('review');
-    // 核对后直接改了文件：不再算核对过；改回来的照旧
     const checked = text(US);
     copy.edit(US, (d) => { d.independent_claims[0].elements[0].feature = '又改过'; });
     await copy.save();
@@ -139,14 +126,20 @@ describe('标为已核对和退回重拆', () => {
     copy.edit(US, (d) => { d.independent_claims[0].elements[1].structure_terms.pop(); });
     await copy.save();
     expect((await patent()).patent).toMatchObject({ reviewedBy: BY, reviewedOn: TODAY });
-    copy.edit(US, (d) => { delete d.reviewed_hash; });
-    await copy.save();
-    expect((await patent()).patent).toMatchObject({ reviewedBy: null, reviewedOn: null });
+    expect(errors()).toEqual([]);
   });
 
-  it('退回后保留原来的技术特征但标明，不算已核对；没有模型时停下说明，设置后重试拆成', async () => {
+  it('看到的不是现在的内容时不能退回；不能再标为已核对', async () => {
+    const { version } = await patent();
+    copy.edit(US, (d) => { d.independent_claims[0].elements[0].feature = '改过的说明'; });
+    await refused('POST', 'patents/US90000001/split', { version }, '内容已经变了');
+    expect((await patent()).claims[0]!.elements![0]).toMatchObject({ feature: '改过的说明' });
+    expect((await call('PUT', 'patents/US90000001/review', { version: (await patent()).version })).status).toBe(404);
+  });
+
+  it('退回后保留原来的技术特征但标明，以前的核对人不留；没有模型时停下说明，设置后重试拆成', async () => {
     await confirm('dependent');
-    await act('review');
+    await signPatent();
     const old = record().independent_claims;
     const original = text(US_TEXT);
     await act('split');
@@ -174,7 +167,7 @@ describe('标为已核对和退回重拆', () => {
     expect(errors()).toEqual([]);
   });
 
-  it('一直拆不成的保留原来的技术特征，列入待处理，不自动再拆；可以恢复原来的，也可以再拆', async () => {
+  it('一直拆不成的保留原来的技术特征，列入待处理，不自动再拆；人再点才拆', async () => {
     await useModels();
     await confirm('dependent');
     const old = record().independent_claims;
@@ -191,12 +184,8 @@ describe('标为已核对和退回重拆', () => {
     model.wrong = undefined;
     await act('split');
     expect(record().split_problem).toBeUndefined();
-    // 排队期间标为已核对，等于撤回退回，任务不再调用模型
-    await act('review');
-    expect(record()).toMatchObject({ parse_state: 'elements_done', independent_claims: old, reviewed_by: BY });
     expect(await runNext(options())).toMatchObject({ state: 'done' });
-    expect(model.asked).toHaveLength(asked);
-    expect(record()).toMatchObject({ independent_claims: old, reviewed_by: BY });
+    expect(record()).toMatchObject({ parse_state: 'elements_done' });
   });
 
   it('重拆换下的候选用语，别处不再用到的从用语表删去；还在用的和别人写的都不动', async () => {
@@ -245,7 +234,7 @@ describe('标为已核对和退回重拆', () => {
     const results = await Promise.all([1, 2].map(() => call('POST', 'patents/US90000001/split', { version })));
     expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
     expect(await jobs()).toHaveLength(1);
-    expect((await call('PUT', 'patents/US1/review', { version })).status).toBe(404);
+    expect((await call('POST', 'patents/US1/split', { version })).status).toBe(404);
   });
 });
 
@@ -264,7 +253,7 @@ it('排队期间专利换了编号：不重复列出，任务照样只拆这一�
   for (const end of ['.yaml', '.text.json']) renameSync(copy.path(`${FAMILY}/${OLD}${end}`), copy.path(`${FAMILY}/${NEW}${end}`));
   await copy.save();
   expect((await review()).split.map((p) => p.docId)).not.toContain(NEW);
-  expect((await call('PUT', `patents/${OLD}/review`, { version: '000000000000' })).status).toBe(404);
+  expect((await call('POST', `patents/${OLD}/split`, { version: '000000000000' })).status).toBe(404);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   expect(model.asked.filter((a) => a.step === 'split')).toHaveLength(1);
   expect((await patent(NEW)).patent.parseState).toBe('elements_done');
@@ -278,8 +267,6 @@ describe('确认权利要求类型', () => {
     await refused('PUT', 'patents/US90000001/claim-kinds', { version: (await patent()).version, kinds: [{ claimNo: 2, kind: 'independent' }] }, '权利要求 2 不用确认类型');
     await confirm('independent');
     expect(record()).toMatchObject({ parse_state: 'not_split', elements_outdated: true, independent_claim_numbers: [1, 3, 5], to_confirm_claim_numbers: [], confirmed_claim_kinds: [{ claim_no: 5, kind: 'independent', confirmed_by: BY, confirmed_on: TODAY }] });
-    // 原来的技术特征不全，不能直接恢复
-    await refused('PUT', 'patents/US90000001/review', { version: (await patent()).version }, '还有独立权利要求没有拆解');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record().independent_claims.map((x: any) => x.claim_no)).toEqual([1, 3, 5]);
     const page = await patent();
@@ -294,7 +281,7 @@ describe('确认权利要求类型', () => {
     expect(await shown()).toEqual([[2, 'dependent', false], [5, 'to_confirm', false]]);
     await refused('PUT', 'patents/US90000001/claim-kinds', await kinds('to_confirm'), '类型没有改变');
     await confirm('dependent');
-    await act('review');
+    await signPatent();
     expect(await shown()).toEqual([[2, 'dependent', false], [5, 'dependent', true]]);
     await refused('PUT', 'patents/US90000001/claim-kinds', await kinds('dependent'), '类型没有改变');
     await refused('PUT', 'patents/US90000001/claim-kinds', await kinds('to_confirm', 2), '权利要求 2 不用确认类型');
@@ -314,7 +301,7 @@ describe('确认权利要求类型', () => {
     expect((await review()).kinds).toMatchObject([{ docId: 'US90000001', claims: [{ claimNo: 5 }] }]);
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record()).toMatchObject({ parse_state: 'elements_done' });
-    expect((await review()).handled.map((h) => h.detail)).toEqual(['权利要求 5 撤销确认', '权利要求 5 独立', null, '权利要求 5 从属']);
+    expect((await review()).handled.map((h) => h.detail)).toEqual(['权利要求 5 撤销确认', '权利要求 5 独立', '权利要求 5 从属']);
     expect(errors()).toEqual([]);
   });
 
@@ -478,7 +465,7 @@ describe('单条结论', () => {
     }
     expect(parse(text(MANUAL)).knowledge.map((k: { metric: string }) => k.metric)).toEqual(['表面硬度（HRC）', '表面硬度（HV）']);
   });
-  it('修改：不合格的不保存；合格的写入并发布，仍标为未经核对，另一人再处理时被拒绝', async () => {
+  it('修改：不合格的不保存；合格的写入并发布，另一人再处理时被拒绝', async () => {
     const id = await holdConclusion(db, '单位不在允许的单位表内', draft);
     expect((await review()).conclusions).toMatchObject([{ id, title: '销轴须润滑', reason: '单位不在允许的单位表内', draft }]);
     await refused('PUT', `conclusions/${id}`, { ...edit, sources: ['US90000001#9'] }, '来源 US90000001#9 不存在');
@@ -491,19 +478,6 @@ describe('单条结论', () => {
     expect(await handled()).toEqual([['edited', written.record_id, BY, TODAY]]);
     await refused('PUT', `conclusions/${id}`, edit, '已经处理过');
     await refused('POST', `conclusions/${id}/drop`, {}, '已经处理过');
-
-    // 标为已核对，内容校验值不变
-    await ok('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash });
-    expect(parse(text(MANUAL)).knowledge[0]).toMatchObject({ reviewed_by: BY, reviewed_on: TODAY });
-    expect((await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === written.record_id)).toMatchObject({ contentHash: found.contentHash, reviewedBy: BY, reviewedOn: TODAY });
-    await setKnowledgeEnabled(db, written.record_id, false, { by: BY, on: TODAY });
-    await refused('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash }, '已停用');
-    await setKnowledgeEnabled(db, written.record_id, true, { by: BY, on: TODAY });
-    expect(parse(text(MANUAL)).knowledge[0].reviewed_hash).toBe(found.contentHash);
-    copy.edit(MANUAL, (d) => { d.knowledge[0].statement = '又改过'; });
-    await refused('PUT', `knowledge/${written.record_id}/review`, { version: found.contentHash }, '内容已经变了');
-    // 直接改了文件，不再算核对过
-    expect((await known()).find((k) => k.recordId === written.record_id)).toMatchObject({ statement: '又改过', reviewedBy: null, reviewedOn: null });
   });
   const known = async () => (await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body;
   const manual = () => (existsSync(copy.path(MANUAL)) ? parse(text(MANUAL)).knowledge : []);
@@ -574,9 +548,9 @@ describe('单条结论', () => {
   });
   it('写好文件后中断的，之后又有人核对、停用或更正过：不再盖掉；不收录时记录留着，如实记成已经收录', async () => {
     const touch: [string, (recordId: string) => Promise<unknown>][] = [
-      ['核对', async (id) => ok('PUT', `knowledge/${id}/review`, { version: (await known()).find((k) => k.recordId === id)!.contentHash })],
+      ['核对', (id) => signKnowledge(copy, id, { by: BY, on: TODAY })],
       ['停用', (id) => setKnowledgeEnabled(db, id, false, { by: BY, on: TODAY })],
-      ['更正或审定', (id) => db.insert(c.recordChanges).values({ kind: 'correction', target: id, title: '示例', payload: { statement: '示例', hash: '000000000000', reports: [1] }, baseHash: '000000000000', proposedBy: BY, proposedOn: TODAY })],
+      ['更正', (id) => db.insert(c.recordChanges).values({ kind: 'correction', target: id, title: '示例', payload: { statement: '示例', hash: '000000000000', reports: [1] }, baseHash: '000000000000', proposedBy: BY, proposedOn: TODAY })],
     ];
     for (const [why, act] of touch) {
       const { id, recordId } = await interrupted();
@@ -622,10 +596,6 @@ describe('单条结论', () => {
     expect((await call('POST', 'conclusions/999/drop')).status).toBe(404);
     expect((await call('POST', 'conclusions/US90000001/drop')).status).toBe(400);
     await expect(db.insert(c.reviewItems).values({ target: 'US90000001', title: 'x', action: 'dropped', handledBy: BY, handledOn: TODAY })).rejects.toThrow();
-  });
-  it.each(['DK-DEMO-001', 'DK-DEMO-002'])('%s 须由研发负责人审定，不能标为已核对', async (id) => {
-    const { contentHash } = (await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === id)!;
-    await refused('PUT', `knowledge/${id}/review`, { version: contentHash }, '须由研发负责人审定');
   });
 });
 

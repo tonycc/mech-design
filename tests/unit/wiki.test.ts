@@ -104,9 +104,9 @@ describe('内容', () => {
     copy.edit(US, (d) => { d.rights.push({ ...d.rights[0], countries: ['JP'] }, { ...d.rights[0], countries: ['TW'] }); });
     expect(bodyOf(STATUS)).toMatch(/\| 专利 \| 家族 \|.* JP、TW \|/);
   });
-  it('如实写明未覆盖、未拆解和未经人工核对；0 件不写成没有风险', () => {
+  it('如实写明未覆盖、未拆解；0 件不写成没有风险', () => {
     expect(bodyOf(SLOT)).toMatch(/CN、KR：未覆盖，没有采集记录/);
-    expect(bodyOf(SOURCE)).toMatch(/未拆解，没有参与比对[^]*未经人工核对/);
+    expect(bodyOf(SOURCE)).toMatch(/未拆解，没有参与比对/);
     copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'empty', name: '空部位' }); });
     expect(bodyOf('slot/demo-hinge/empty')).toMatch(/不代表没有风险[^]*没有列出的国家都未覆盖[^]*还没有录入结构方案[^]*库里没有查到专利，不代表没有风险/);
   });
@@ -129,13 +129,13 @@ describe('内容', () => {
     const fresh = bodyOf(SOURCE);
     for (const body of [fresh, bodyOf(SLOT)]) {
       expect(body.split(`  - 引文 [US90000001#description]：\n\n    > ${QUOTE}\n`)).toHaveLength(2);
-      expect(body).toMatch(/\*\* 销轴磨损 \[DK-DEMO-009\]\n  - 未经人工核对，研发负责人未审定\n/);
+      expect(body).toMatch(/\*\* 销轴磨损 \[DK-DEMO-009\]\n  - (?!来源已变)/);
       expect(body).not.toContain(textHash(QUOTE));
     }
     add('000000000000');
     expect(bodyOf(SOURCE)).toBe(fresh);
     copy.edit(`${FAMILY}/US90000001.text.json`, (d) => { d.description = 'Other words.'; });
-    expect(bodyOf(SOURCE)).toMatch(/\*\* 销轴磨损 \[DK-DEMO-009\]\n  - 来源已变；未经人工核对，研发负责人未审定\n/);
+    expect(bodyOf(SOURCE)).toMatch(/\*\* 销轴磨损 \[DK-DEMO-009\]\n  - 来源已变\n/);
     expect(bodyOf(SOURCE)).toContain(`> ${QUOTE}`);
   });
   it('不写今天的日期，也不判断采集记录今天有没有过期', () => {

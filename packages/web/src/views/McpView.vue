@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MCP_OUTCOME_NAME, MCP_TOOL_NAMES, MCP_TOOLS, type McpOutcome, type McpToolName } from '@mech-design/shared/mcp';
+import { MCP_OUTCOME_NAME, type McpOutcome, type McpQueryName, MCP_TOOL_NAMES, MCP_TOOLS } from '@mech-design/shared/mcp';
 import { ElMessageBox } from 'element-plus';
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -34,7 +34,7 @@ const busy = ref(false);
 async function revoke(t: Token) {
   if (busy.value) return;
   try {
-    await ElMessageBox.confirm(`停用后，使用“${t.name}”的工具立即不能查询，不能恢复`, '停用令牌', { confirmButtonText: '停用', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' });
+    await ElMessageBox.confirm(`停用后，使用“${t.name}”的工具立即不能查询和报错，不能恢复`, '停用令牌', { confirmButtonText: '停用', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' });
   } catch {
     return;
   }
@@ -52,20 +52,20 @@ async function revoke(t: Token) {
 
 const chosen = computed(() => domains.value.some((d) => d.id === scope.domain && d.slots.some((s) => s.id === scope.slot)));
 /** 按所选部位和地区试查，参数与第三方工具发来的写法相同 */
-const sample = (name: McpToolName, docId?: string): object => ({
+const sample = (name: McpQueryName, docId?: string): object => ({
   fetch_jurisdiction_fto_set: { domain: scope.domain, countries: places.value, component_slots: [scope.slot] },
   query_domain_evidences: { domain: scope.domain, component_slot: scope.slot, countries: places.value },
   get_source_evidence_detail: { doc_ids: docId ? [docId] : [], countries: places.value },
   navigate_domain_wiki: { domain: scope.domain, entry_type: 'slot', slug: scope.slot, countries: places.value },
 })[name];
 const trial = ref<{ input: object; output: Api['mcpTrial'] } | null>(null);
-const trying = ref<McpToolName | null>(null);
-async function run(name: McpToolName) {
+const trying = ref<McpQueryName | null>(null);
+async function run(name: McpQueryName) {
   if (trying.value) return;
   failure.value = '';
   trial.value = null;
   trying.value = name;
-  const ask = (tool: McpToolName, input: object) => saveApi<Api['mcpTrial']>('POST', `mcp/tools/${tool}`, input);
+  const ask = (tool: McpQueryName, input: object) => saveApi<Api['mcpTrial']>('POST', `mcp/tools/${tool}`, input);
   try {
     let docId: string | undefined;
     if (name === 'get_source_evidence_detail') {
@@ -124,7 +124,7 @@ const TOOL_ROWS = MCP_TOOL_NAMES.map((name) => ({ name, title: MCP_TOOLS[name] }
         <ElTable :data="TOOL_ROWS" row-key="name" class="data-table">
           <ElTableColumn label="工具" min-width="240"><template #default="{ row }: { row: (typeof TOOL_ROWS)[number] }"><span class="mono">{{ row.name }}</span></template></ElTableColumn>
           <ElTableColumn label="用途" min-width="180" prop="title" />
-          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof TOOL_ROWS)[number] }"><button class="text-link" :disabled="!chosen || !places.length || trying !== null" :aria-label="`试查 ${row.title}`" @click="run(row.name)">试查</button></template></ElTableColumn>
+          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof TOOL_ROWS)[number] }"><button v-if="row.name !== 'report_error'" class="text-link" :disabled="!chosen || !places.length || trying !== null" :aria-label="`试查 ${row.title}`" @click="run(row.name)">试查</button></template></ElTableColumn>
         </ElTable>
       </section>
       <PageState v-if="trying" loading />

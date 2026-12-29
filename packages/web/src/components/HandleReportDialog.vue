@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ElMessage } from 'element-plus';
 import { reactive, ref } from 'vue';
 import { type Api, saveApi } from '../lib/api.ts';
 import { REPORT_STATUS } from '../lib/labels.ts';
@@ -35,8 +34,7 @@ async function save() {
   saving.value = true;
   try {
     if (correcting) {
-      const { voided } = await saveApi<Api['corrected']>('PUT', `reports/${props.report.id}/correction`, { statement, conditions, note, contentHash: knowledge.contentHash });
-      if (voided) ElMessage.warning('这条知识待发布的审定已作废，须由研发负责人重新审定');
+      await saveApi('PUT', `reports/${props.report.id}/correction`, { statement, conditions, note, contentHash: knowledge.contentHash });
     } else await saveApi('PUT', `reports/${props.report.id}`, { result, note });
     visible.value = false;
   } catch (e) {

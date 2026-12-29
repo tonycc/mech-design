@@ -41,7 +41,7 @@ beforeEach(async () => {
   await db.delete(schema.domainOverrides);
   await copy.save();
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
 });
 afterEach(async () => {
   await app.close();
@@ -58,7 +58,7 @@ const get = async <K extends keyof Api>(_kind: K, path: string, role: Role = 'en
   return body;
 };
 const report = async (targetId: string, description = '示例：写得不对') => {
-  expect(await call('engineer', 'POST', 'reports', { targetId, description })).toEqual({ status: 200, body: {} });
+  expect(await call('engineer', 'POST', 'reports', { targetId, description })).toEqual({ status: 200, body: { id: expect.any(Number) } });
   return (await get('reports', 'reports'))[0]!;
 };
 /** 人确认第 5 条是从属 */

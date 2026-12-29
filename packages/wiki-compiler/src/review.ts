@@ -1,7 +1,7 @@
-// 人工处理：标为已核对、退回重拆、确认权利要求类型、修改单条结论。改动立即生效，处理人和日期另记一行
+// 人工处理：退回重拆、确认权利要求类型、修改单条结论。改动立即生效，处理人和日期另记一行
 
 import { closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
-import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, requiresApproval, type Seen, metricName } from '@mech-design/shared';
+import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, type Seen, metricName } from '@mech-design/shared';
 import { mustPass } from './build-library.ts';
 import { commitRecords, loadGood, type Tx, withRecords } from './commit-records.ts';
 import { otherNumbers } from './compare-versions.ts';
@@ -65,24 +65,6 @@ async function requestSplit(tx: Tx, { doc_id, family_id, effective_publication }
   // 编号可能在排队期间更换，另以公开号指明
   if (!(await requestJob(tx, 'split', doc_id, family_id, [doc_id, effective_publication]))) throw new UserError('正在重新拆解，请等它结束');
 }
-
-/** 与原文核对过。已退回而上一次的技术特征仍完整的，等于撤回退回 */
-export const markReviewed = (options: ReviewOptions, docId: string, version: string, handler: Handler) =>
-  change(options, handler, async (library) => {
-    const patent = findPatent(library, docId);
-    if (!patent) return null;
-    const { record } = patent;
-    if (patentHash(patent) !== version) return 'changed';
-    if (!record.independent_claims.length) throw new UserError('这一件还没有拆解技术特征，不能标为已核对');
-    if (record.to_confirm_claim_numbers.length) throw new UserError(`权利要求 ${record.to_confirm_claim_numbers.join('、')} 的类型还没有确认，请先在“待处理”中确认`);
-    if (record.independent_claims.length !== record.independent_claim_numbers.length) throw new UserError('还有独立权利要求没有拆解，不能标为已核对');
-    const { elements_outdated: _old, split_problem: _problem, ...rest } = record;
-    const next: PatentRecord = { ...rest, parse_state: 'elements_done', reviewed_by: handler.by, reviewed_on: handler.on };
-    return {
-      changes: patentChange(library, patent, { ...next, reviewed_hash: patentHash({ record: next, text: patent.text }) }),
-      settle: (tx) => logHandled(tx, 'reviewed', { target: docId, title: titleOf(library, patent) }, handler),
-    };
-  });
 
 /** 退回重拆，或把没有拆成的再拆一次。只拆这一件 */
 export async function splitAgain(options: ReviewOptions, docId: string, version: string, handler: Handler): Promise<Record<string, never> | null> {
@@ -148,20 +130,6 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
     };
   });
 
-/** 设计知识与来源核对过。会参与判定的须由研发负责人审定，这里不接受 */
-export const markKnowledgeReviewed = (options: ReviewOptions, recordId: string, version: string, handler: Handler) =>
-  change(options, handler, async (library) => {
-    const found = library.knowledge.find((k) => k.record.record_id === recordId);
-    if (!found) return null;
-    if (knowledgeHash(library, found.record) !== version) return 'changed';
-    if (requiresApproval(found.record.kind)) throw new UserError('这一类设计知识须由研发负责人审定，不能标为已核对');
-    if (await isKnowledgeDisabled(options.db, recordId)) throw new UserError('这一条已停用，请先恢复再标为已核对');
-    return {
-      changes: setKnowledge(library, found.packageId, { ...found.record, reviewed_by: handler.by, reviewed_on: handler.on, reviewed_hash: version }),
-      settle: (tx) => logHandled(tx, 'reviewed', { target: recordId, title: found.record.statement }, handler),
-    };
-  });
-
 /** 上次修改时已经写进记录的那一条。预定的编号被直接写进文件的另一条占用时，不能当成它 */
 const writtenOf = (library: Library, { draft: { domain, record, replaces }, recordId }: { draft: ConclusionDraft; recordId: string | null }) =>
   replaces ? library.knowledge.find((k) => k.record.record_id === replaces) :
@@ -190,7 +158,7 @@ function isAsSeen(library: Library, now: KnowledgeRecord, { hash, review }: Seen
 }
 /** 上次写好文件后中断的那一条，之后有没有人动过；动过的不能再盖掉或删掉 */
 async function touchedSince(db: Db, { record_id: id, reviewed_by: by }: KnowledgeRecord): Promise<string | undefined> {
-  return by ? '核对' : (await isKnowledgeDisabled(db, id)) ? '停用' : (await hasChanges(db, id)) ? '更正或审定' : undefined;
+  return by ? '核对' : (await isKnowledgeDisabled(db, id)) ? '停用' : (await hasChanges(db, id)) ? '更正' : undefined;
 }
 
 /** 去掉了的来源，引文和校验值也不留；没有引文的不由程序跟踪 */
@@ -208,7 +176,7 @@ function withVersions({ record: { source_quotes: quotes = [], source_basis: basi
   return [[...quotes, ...chosen.flatMap((v) => v.quotes!.map((text) => ({ source: v.source, text })))], { ...basis, texts: { ...basis?.texts, ...Object.fromEntries(chosen.map((v) => [v.source, v.hash!])) } }];
 }
 
-/** 改好没有通过检查的单条结论，合格的写入并发布。改过不等于核对过，仍标为未经人工核对 */
+/** 改好没有通过检查的单条结论，合格的写入并发布 */
 export const editConclusion = (options: ReviewOptions, id: number, edit: ConclusionEdit, handler: Handler) =>
   change(options, handler, async (library) => {
     const item = await openConclusion(options.db, id);
@@ -238,7 +206,7 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
       ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
       ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: metricName(edit.metric, edit.unit) } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
       ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
-      // 严重度只由研发负责人审定时填
+      // 严重度不用模型写的
       ...(draft.kind === 'failure_mode' ? { severity: null } : {}),
     });
     if (!parsed.success) throw new UserError(describeError(parsed.error).join('\n'));
@@ -287,10 +255,8 @@ export const dropConclusion = (options: ReviewOptions, id: number, version: stri
 
 /** 门户处理待处理内容所需的全部操作 */
 export const reviewer = (options: ReviewOptions) => ({
-  markReviewed: (docId: string, version: string, handler: Handler) => markReviewed(options, docId, version, handler),
   splitAgain: (docId: string, version: string, handler: Handler) => splitAgain(options, docId, version, handler),
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => confirmKinds(options, docId, input, handler),
-  markKnowledgeReviewed: (recordId: string, version: string, handler: Handler) => markKnowledgeReviewed(options, recordId, version, handler),
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => editConclusion(options, id, edit, handler),
   dropConclusion: (id: number, version: string, handler: Handler) => dropConclusion(options, id, version, handler),
 });

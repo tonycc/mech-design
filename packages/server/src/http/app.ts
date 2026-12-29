@@ -2,12 +2,12 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
-import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
+import { listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
 import { listCoverage } from '../db/coverage.ts';
 import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
@@ -50,10 +50,8 @@ const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字'
 
 /** 处理时要改动记录并发布的操作，由启动方传入。没有这一条时返回 null */
 export interface Reviewer {
-  markReviewed: (docId: string, version: string, handler: Handler) => Promise<object | null>;
   splitAgain: (docId: string, version: string, handler: Handler) => Promise<object | null>;
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => Promise<object | null>;
-  markKnowledgeReviewed: (recordId: string, version: string, handler: Handler) => Promise<object | null>;
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => Promise<object | null>;
   dropConclusion: (id: number, version: string, handler: Handler) => Promise<object | null>;
 }
@@ -67,9 +65,8 @@ export interface DomainManager {
   remove: (domain: string, slot: string | null, handler: Handler) => Promise<object | null>;
 }
 
-/** 审定，以及发布或撤回攒着的改动，由启动方传入 */
+/** 发布或撤回攒着的改动，由启动方传入 */
 export interface Publisher {
-  approve: (recordId: string, input: KnowledgeApproval, handler: Handler) => Promise<object | null>;
   publish: (checksum: string, handler: Handler) => Promise<{ version: number }>;
   withdraw: (id: number) => Promise<object | null>;
   registerCoverage: (input: CoverageInput, handler: Handler) => Promise<object>;
@@ -106,7 +103,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
   createManualKnowledge?: (input: ManualKnowledgeCreate, handler: Handler) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
   /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
-  correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<{ voided: boolean } | null>;
+  correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<object | null>;
   domainManager?: DomainManager;
   publisher?: Publisher;
   recordKeeper?: RecordKeeper;
@@ -121,7 +118,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   const app: FastifyInstance = fastify({ routerOptions: { maxParamLength: 200 }, ...(https ? { https } : {}) });
   const cookie = guard(app, db, sessionCookie, Boolean(https));
   const needs = (allow: Permission) => ({ config: { allow } });
-  const [view, report, check, approve, manage] = [needs('view'), needs('report'), needs('check'), needs('approve'), needs('manage')];
+  const [view, report, check, disable, manage] = [needs('view'), needs('report'), needs('check'), needs('disable'), needs('manage')];
   const parse = <S extends z.ZodType>(schema: S, value: unknown): z.output<S> => {
     const result = schema.safeParse(value);
     if (!result.success) throw new UserError(result.error.issues[0]?.message ?? '参数不正确');
@@ -200,7 +197,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   app.get('/api/mcp/calls', manage, () => listMcpCalls(db));
   /** 在页面上试查，返回的与第三方工具得到的相同；不计入调用记录 */
   app.post('/api/mcp/tools/:id', view, async (r) => {
-    const name = parse(z.enum(MCP_TOOL_NAMES, '没有这个工具'), id(r.params));
+    const name = parse(z.enum(MCP_QUERY_NAMES, '没有这个工具'), id(r.params));
     const { input } = toolSpec(name);
     return { tool: name, title: MCP_TOOLS[name], result: await runTool(mcpContext, name, parse(input, r.body)) };
   });
@@ -221,8 +218,8 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   app.get('/api/catalog', view, async () => ({ ...(await getCatalog(db)), collection }));
   const handler = (r: FastifyRequest): Handler => ({ by: r.session!.user.displayName, on: today() });
   // 已停用的只给能恢复它的人看
-  app.get('/api/knowledge', view, (r) => listKnowledge(db, { withDisabled: can(r.session!.user.role, 'approve') }));
-  app.put('/api/knowledge/:id/state', approve, async (r) => found(await setKnowledgeEnabled(db, id(r.params), parse(KnowledgeState, r.body).enabled, handler(r))));
+  app.get('/api/knowledge', view, (r) => listKnowledge(db, { withDisabled: can(r.session!.user.role, 'disable') }));
+  app.put('/api/knowledge/:id/state', disable, async (r) => found(await setKnowledgeEnabled(db, id(r.params), parse(KnowledgeState, r.body).enabled, handler(r))));
   app.get('/api/reports', view, () => listReports(db));
   app.post('/api/reports', report, async (r) => found(await createReport(db, parse(ReportCreate, r.body), handler(r))));
   const correct = collection ? correctKnowledge : undefined;
@@ -349,17 +346,12 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
       app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params), handler(r))));
     }
     if (reviewer) {
-      app.put('/api/patents/:id/review', manage, async (r) => found(await reviewer.markReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/patents/:id/claim-kinds', manage, async (r) => found(await reviewer.confirmKinds(id(r.params), parse(ConfirmKinds, r.body), handler(r))));
-      app.put('/api/knowledge/:id/review', manage, async (r) => found(await reviewer.markKnowledgeReviewed(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/conclusions/:id', manage, async (r) => found(await reviewer.editConclusion(parse(RowId, id(r.params)), parse(ConclusionEdit, r.body), handler(r))));
     }
     if (publisher) {
-      app.get('/api/approvals', approve, () => listApprovals(db));
-      app.get('/api/approvals/:id', approve, async (r) => found(await getApproval(db, id(r.params))));
-      app.put('/api/knowledge/:id/approval', approve, async (r) => found(await publisher.approve(id(r.params), parse(KnowledgeApproval, r.body), handler(r))));
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
       app.get('/api/coverage', manage, () => listCoverage(db, today()));
@@ -450,12 +442,9 @@ export interface Api {
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
   review: Awaited<ReturnType<typeof listReview>>;
-  approvals: Awaited<ReturnType<typeof listApprovals>>;
-  approval: NonNullable<Awaited<ReturnType<typeof getApproval>>>;
   changes: Awaited<ReturnType<typeof listChanges>>;
   coverage: Awaited<ReturnType<typeof listCoverage>>;
   register: Awaited<ReturnType<typeof listRegister>>;
-  corrected: { voided: boolean };
   published: { version: number };
   familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
   domainLabelled: NonNullable<Awaited<ReturnType<typeof labelDomain>>>;

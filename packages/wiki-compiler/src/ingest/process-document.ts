@@ -517,7 +517,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
       words: { action: '处理', untouched: '记录没有改动', still: '，结论都已存下，重试时直接发布' },
     });
     if (done === null) return;
-    log('ok', chosen.length ? `已发布 ${chosen.length} 条结论${replaced.length ? `，其中 ${replaced.length} 条换掉以前没有核对过的` : ''}` : '没有可以发布的结论');
+    log('ok', chosen.length ? `已发布 ${chosen.length} 条结论${replaced.length ? `，其中 ${replaced.length} 条换掉以前的` : ''}` : '没有可以发布的结论');
     if (repeated.length) log('ok', `${repeated.length} 条与以前的完全相同，没有重复收录`);
     if (dropped.length) log('ok', `候选用语 ${dropped.join('、')} 已没有内容用到，从用语表删去`);
     const wrong = held.filter((h) => h.reason).length;

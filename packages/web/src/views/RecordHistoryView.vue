@@ -59,7 +59,7 @@ async function restore() {
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <template v-if="chosen">
         <DifferenceTable :rows="chosen.preview" :heads="['现在', '恢复后']" />
-        <p class="muted note">先列入“发布更新”，发布后生效。以前的人工核对不再有效，须重新核对。{{ data?.kind === 'patent' ? '法律状态和公开文本保留现在的。' : '' }}</p>
+        <p class="muted note">先列入“发布更新”，发布后生效。{{ data?.kind === 'patent' ? '法律状态和公开文本保留现在的。' : '' }}</p>
       </template>
       <template #footer><ElButton :disabled="saving" @click="visible = false">取消</ElButton><ElButton type="primary" :loading="saving" @click="restore">列入发布更新</ElButton></template>
     </ElDialog>

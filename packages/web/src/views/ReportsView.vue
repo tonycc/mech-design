@@ -24,7 +24,7 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
     <section v-else class="content-panel content-panel--flush">
       <ElTable :data="data.reports" row-key="id" class="data-table" empty-text="没有报错">
         <ElTableColumn label="报错" min-width="260">
-          <template #default="{ row }: { row: Report }"><div class="stack-cell"><span class="text">{{ row.description }}</span><span class="muted">{{ row.reportedBy }} {{ row.reportedOn }}</span></div></template>
+          <template #default="{ row }: { row: Report }"><div class="stack-cell"><span class="text">{{ row.description }}</span><span class="muted">{{ row.reportedBy }}{{ row.reportedVia ? `，令牌“${row.reportedVia}”` : '' }} <span class="tabular day">{{ row.reportedOn }}</span></span></div></template>
         </ElTableColumn>
         <ElTableColumn label="内容" min-width="260">
           <template #default="{ row }: { row: Report }">
@@ -52,6 +52,7 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
 </template>
 
 <style scoped>
+.day { white-space: nowrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .text { white-space: pre-line; }
 </style>

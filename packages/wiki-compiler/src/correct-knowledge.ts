@@ -101,8 +101,8 @@ export async function publishedEntry(place: Place, recordId: string) {
   return found ? { library, record: found, hash: knowledgeHash(library, found) } : null;
 }
 
-/** 更正并处理这条报错，存为待发布的改动；没有这条报错时返回 null。同一条已有待发布的更正时，以这次为准；voided 表示以前的审定已作废 */
-export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<{ voided: boolean } | null> =>
+/** 更正并处理这条报错，存为待发布的改动；没有这条报错时返回 null。同一条已有待发布的更正时，以这次为准 */
+export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportId: number, input: KnowledgeCorrection, handler: Handler): Promise<object | null> =>
   withRecords(db, async () => {
     const report = await getOpenReport(db, reportId);
     if (!report) return null;
@@ -124,8 +124,8 @@ export const correctKnowledge = ({ db, root }: { db: Db; root: string }, reportI
     const change = { kind: 'correction' as const, target: targetId, title: record.statement, payload: { ...texts, hash: knowledgeHash(library, corrected(record, texts)), reports: [reportId] }, baseHash: hash, ...handler };
     mustApply(library, [change]);
     return db.transaction(async (tx) => {
-      const voided = await saveCorrection(tx, change, correction?.id);
+      await saveCorrection(tx, change, correction?.id);
       // 别人刚刚处理了这条报错时抛错，更正也不存
-      return (await closeReport(tx, reportId, 'corrected_pending', input.note, handler)) && { voided };
+      return closeReport(tx, reportId, 'corrected_pending', input.note, handler);
     });
   });

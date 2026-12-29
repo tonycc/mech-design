@@ -65,7 +65,7 @@ async function redoAll() {
   const d = data.value!.document!;
   const unclear = d.unclear.length ? `，${d.unclear.length} ${d.unit}识别不清的先重新识别` : '';
   try {
-    await ElMessageBox.confirm(`重新拆解全部 ${d.ready + d.unclear.length + d.failed.length} ${d.unit}${unclear}。没有核对过、很确定是同一件事的换成新的，其余换了说法的进入待处理`, '重新处理', { confirmButtonText: '重新处理', cancelButtonText: '取消' });
+    await ElMessageBox.confirm(`重新拆解全部 ${d.ready + d.unclear.length + d.failed.length} ${d.unit}${unclear}。没有人改过、很确定是同一件事的换成新的，其余换了说法的进入待处理`, '重新处理', { confirmButtonText: '重新处理', cancelButtonText: '取消' });
   } catch {
     return;
   }

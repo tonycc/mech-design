@@ -1,7 +1,7 @@
 // 规避参考的成文与复核。哪国缺少哪个要件由程序算好（claim-differences.ts），模型只把“去掉哪个结构”写成一句话，写到各国结论的一律不收
 
 import { ModelAnswerError } from '@mech-design/server';
-import { type ConclusionDraft, countryName } from '@mech-design/shared';
+import { type ConclusionDraft, countryName, EXTRACTED_BY_MODEL } from '@mech-design/shared';
 import { ISO_COUNTRIES } from '@mech-design/shared/country-codes';
 import { z } from 'zod';
 import type { Comparison } from './claim-differences.ts';
@@ -41,7 +41,7 @@ const Answer = z.object({ arounds: z.array(z.unknown()) });
 const One = z.object({ id: z.string().trim(), skip: z.boolean().nullish(), statement: z.string().trim().nullish(), lacking: z.array(z.string().trim()).nullish() });
 
 export const AROUND_CONDITIONS = '只看字面，逐国判断，不得用一国结论套用他国';
-export const AROUND_CREDIBILITY = '由大模型提炼，未经专利代理人审核';
+export const AROUND_CREDIBILITY = `${EXTRACTED_BY_MODEL}，未经专利代理人审核`;
 /** 各国结果、来源和引文都来自比对，只有 statement 由模型写 */
 export const aroundRecord = (c: Comparison, statement: string): ConclusionDraft['record'] => ({
   kind: 'design_around', statement, literal_check: c.text, sources: c.sources, conditions: AROUND_CONDITIONS, credibility: AROUND_CREDIBILITY, symptom_tags: [], related_records: [],

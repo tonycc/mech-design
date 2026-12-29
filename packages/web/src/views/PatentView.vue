@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { isReviewed } from '@mech-design/shared/review-state';
 import { ElMessageBox } from 'element-plus';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -160,7 +159,7 @@ async function revoke(g: Group, i: number) {
       </template>
       <section v-if="!got || tab === 'claims'" class="content-panel content-panel--flush">
         <div class="panel-header review">
-          <span v-if="isReviewed(data.patent)" class="muted">{{ data.patent.reviewedBy }} 已核对 {{ data.patent.reviewedOn }}</span><StatusTag v-else tone="warning">未经人工核对</StatusTag><StatusTag v-if="data.patent.sameModelReview" tone="warning">同模型复核</StatusTag>
+          <StatusTag v-if="data.patent.sameModelReview" tone="warning">同模型复核</StatusTag>
           <ReportError :key="data.patent.docId" :target-id="data.patent.docId" :label="data.patent.effectivePublication" class="panel-end"><PatentReview :data="data" /><HistoryLink kind="patent" :record-id="data.patent.docId" :label="data.patent.effectivePublication" /></ReportError>
         </div>
         <template v-if="got">

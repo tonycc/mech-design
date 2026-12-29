@@ -48,8 +48,14 @@ export async function findMcpToken(db: Db, token: string): Promise<number | null
   return found?.id ?? null;
 }
 
+/** 令牌的名称和所属的人，报错时记下 */
+export async function mcpTokenOwner(db: Db, id: number): Promise<{ by: string; via: string }> {
+  const [found] = await db.select({ by: users.displayName, via: mcpTokens.name }).from(mcpTokens).innerJoin(users, eq(users.id, mcpTokens.userId)).where(eq(mcpTokens.id, id));
+  return found!;
+}
+
 /** 数据库存不了空字符和残缺的字符，去掉后再存 */
-const storable = (value: unknown): unknown => {
+export const storable = (value: unknown): unknown => {
   if (typeof value === 'string') return value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '\uFFFD');
   if (Array.isArray(value)) return value.map(storable);
   return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [storable(k), storable(v)])) : value;

@@ -36,7 +36,7 @@ async function toggle() {
 </script>
 
 <template>
-  <button v-if="can('approve')" class="text-link" :disabled="busy" :aria-label="`${disabled ? '恢复' : '停用'}：${label}`" @click="toggle">{{ disabled ? '恢复' : '停用' }}</button>
+  <button v-if="can('disable')" class="text-link" :disabled="busy" :aria-label="`${disabled ? '恢复' : '停用'}：${label}`" @click="toggle">{{ disabled ? '恢复' : '停用' }}</button>
   <span v-if="disabled" class="muted">{{ disabled.by }} {{ disabled.on }} 停用</span>
 </template>
 

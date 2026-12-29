@@ -1,7 +1,7 @@
 // 核对从文档拆出的单条结论：引文、页码、数值和单位都由程序对照原文，不信模型
 
 import {
-  ConclusionDraft, type DocumentKind, describeError, KnowledgeRecord, metricName, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
+  ConclusionDraft, type DocumentKind, describeError, EXTRACTED_BY_MODEL, KnowledgeRecord, metricName, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
 } from '@mech-design/shared';
 import { locate, pageName, type Passage, whereOf } from './document-pages.ts';
 import { type DecimalStyle, decimalStyle, equationNumbers, glosses, strangeGrades, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
@@ -14,8 +14,8 @@ export const PATENT_KINDS = ['mechanism', 'material', 'tolerance', 'failure_mode
 
 const SOURCE_CREDIBILITY: Record<DocumentKind, string> = { paper: '论文所述，未经实测验证', standard: '标准条文', handbook: '手册所述，未经实测验证' };
 /** 只写资料类型和文字怎么来的；有没有人工核对另有记录 */
-export const credibilityOf = (kind: DocumentKind, scanned: boolean) => `${SOURCE_CREDIBILITY[kind]}；由大模型提炼${scanned ? '，文字由扫描件识别' : ''}`;
-export const PATENT_CREDIBILITY = '专利披露，无实测数据；由大模型提炼';
+export const credibilityOf = (kind: DocumentKind, scanned: boolean) => `${SOURCE_CREDIBILITY[kind]}；${EXTRACTED_BY_MODEL}${scanned ? '，文字由扫描件识别' : ''}`;
+export const PATENT_CREDIBILITY = `专利披露，无实测数据；${EXTRACTED_BY_MODEL}`;
 const NO_CONDITIONS = 'UNKNOWN（原文没有写明适用条件）';
 
 /** 模型给出的一条，格式已整理，内容还没有核对 */
@@ -339,7 +339,7 @@ export const reclaim = ({ record, quotes, language }: Pick<Checked, 'record' | '
   slots: record.applies_to?.component_slots ?? [], symptoms: record.symptom_tags ?? [], measure: record.required_measure, quotes, language: language ?? undefined,
 });
 
-/** 写进记录的样子；严重度由研发负责人审定时填 */
+/** 写进记录的样子；严重度不由模型填，留空 */
 export function toRecord(recordId: string, record: Checked['record']): KnowledgeRecord | { problem: string } {
   const parsed = KnowledgeRecord.safeParse({ ...record, record_id: recordId, reviewed_by: null, ...(record.kind === 'failure_mode' ? { severity: null } : {}) });
   return parsed.success ? parsed.data : { problem: describeError(parsed.error).join('；') };
