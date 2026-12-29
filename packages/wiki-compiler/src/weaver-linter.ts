@@ -3,7 +3,7 @@
 // 内容只由记录决定：不写生成时间，不看当天日期，不用随 Node 版本变化的地区名称和排序
 
 import {
-  CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, currentWording, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
+  cautionOf, CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, currentWording, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
   withConfirmedKinds,
 } from '@mech-design/shared';
 import { expandRights } from './check.ts';
@@ -180,11 +180,6 @@ function coverage(page: Page, domain: string, slots: string[], countries: string
   }
 }
 
-function reviewText({ record, review, changed }: Knowledge): string {
-  const approval = requiresApproval(record.kind);
-  const reviewed = review.reviewedBy ? `${inline(review.reviewedBy)} ${approval ? '已审定' : '已核对'} ${review.reviewedOn}` : approval ? '未经人工核对，研发负责人未审定' : '未经人工核对';
-  return changed ? `来源已变；${reviewed}` : reviewed;
-}
 /** 一条设计知识，连同适用条件、可信程度和来源 */
 function knowledgeItem(page: Page, k: Knowledge): string {
   const { record: r } = k;
@@ -199,13 +194,14 @@ function knowledgeItem(page: Page, k: Knowledge): string {
   return [
     `- **${KNOWLEDGE_KIND[r.kind] ?? r.kind}** ${inline(r.statement)} [${k.id}]`,
     ...bullet(
-      reviewText(k),
+      k.changed && '来源已变',
       r.metric !== undefined && r.value !== undefined && `${inline(r.metric)}：${r.value}${r.unit === '1' ? '' : ` ${r.unit}`}`,
       r.literal_check && `字面：${inline(currentWording(r.literal_check))}`,
       r.kind === 'failure_mode' && `严重度：${r.severity ? inline(r.severity) : '未填写'}`,
       r.required_measure && `对应措施：${inline(r.required_measure)}`,
       `适用条件：${inline(r.conditions)}`,
       `可信程度：${inline(r.credibility)}`,
+      cautionOf(r.kind) ?? undefined,
       `来源：${sources.join('；')}`,
     ).split('\n').map((l) => `  ${l}`),
     ...quotesOf(r),
@@ -285,7 +281,7 @@ function slotPage(page: Page) {
     const having = (presence: string) => sortBy(Object.entries(r.structure_terms!).filter(([, p]) => p === presence), ([id]) => id).map(([id]) => page.term(id)).join('、');
     const related = sortBy(r.related_records, (x) => x).flatMap((id) => page.view.knowledge.find((x) => x.id === id) ?? []);
     page.add(`### ${inline(r.statement)} [${k.id}]`, bullet(
-      reviewText(k),
+      k.changed && '来源已变',
       having('yes') && `有：${having('yes')}`,
       having('no') && `没有：${having('no')}`,
       having('unclear') && `是否算有，须由代理人判断：${having('unclear')}`,
@@ -293,7 +289,7 @@ function slotPage(page: Page) {
       `适用条件：${inline(r.conditions)}`,
       `可信程度：${inline(r.credibility)}`,
       `来源：${r.sources.map((s) => `[${s}]`).join('、')}`,
-      ...related.map((x) => { page.cited.set(x.id, x.hash); return `${KNOWLEDGE_KIND[x.record.kind]}：${inline(x.record.statement)}（${reviewText(x)}）[${x.id}]`; }),
+      ...related.map((x) => { page.cited.set(x.id, x.hash); return `${KNOWLEDGE_KIND[x.record.kind]}：${inline(x.record.statement)}${x.changed ? '（来源已变）' : ''}[${x.id}]`; }),
       !related.some((x) => x.record.kind === 'failure_mode') && '容易出的问题：未录入',
     ));
     if (rows.length) {
@@ -351,7 +347,6 @@ function sourcePage(page: Page) {
         right.light === 'WHITE' && '仅排除本件专利权利，仍须核对同部位其他有效专利',
       ].filter(Boolean).join('；')),
       p.type === 'design' ? '外观设计，未筛查' : `${PARSE_STATE[p.parseState]}${p.problem ? `：${inline(currentWording(p.problem))}` : ''}`,
-      p.review.reviewedBy ? `${inline(p.review.reviewedBy)} 已核对 ${p.review.reviewedOn}` : '未经人工核对',
       p.sameModel && '同模型复核',
       p.scopeVsUs && `与美国版相比：${inline(p.scopeVsUs)}`,
       `说明书原文${!p.description ? '没有取到' : p.incomplete ? '不全' : '已取全'}`,

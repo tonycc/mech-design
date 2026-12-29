@@ -15,7 +15,7 @@ export function withConfirmedKinds(record: Pick<PatentRecord, 'confirmed_claim_k
   return { ...text, claims: text.claims.map((c) => ({ ...c, kind: confirmed.get(c.claim_no) ?? c.kind })) };
 }
 
-/** 专利页所见内容的校验值。处理时带回来核对，免得把没看过的内容标成已核对；标准用语的变更不算 */
+/** 专利页所见内容的校验值。处理时带回来核对，免得按没看过的内容处理；标准用语的变更不算 */
 export const patentVersion = (patent: { effectivePublication: string; parseState: string; splitProblem: string | null }, claims: { claimNo: number; kind: string; contentHash: string }[]) =>
   recordHash([patent.effectivePublication, patent.parseState, patent.splitProblem, claims.map((c) => [c.claimNo, c.kind, c.contentHash])]);
 
@@ -48,7 +48,7 @@ const Seen = z.strictObject({
 export type Seen = z.infer<typeof Seen>;
 /**
  * 没有通过检查的单条结论，由处理文档和提炼设计知识的步骤写入。字段与设计知识记录相同，缺什么就不写；
- * 修改表单里填不了的必填项（如失效模式的适用范围）必须带上，否则怎么改都存不了；严重度由研发负责人审定时填，不收。
+ * 修改表单里填不了的必填项（如失效模式的适用范围）必须带上，否则怎么改都存不了；严重度不收。
  * domain 是所属品类，quote 是所依据的原文，供处理时对照
  */
 export const ConclusionDraft = z.strictObject({

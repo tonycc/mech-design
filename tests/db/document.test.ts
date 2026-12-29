@@ -656,7 +656,7 @@ describe('与待发布的改动', () => {
     const [report] = await db.select().from(schema.errorReports);
     const row = async () => (await db.select().from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, id)))[0]!;
     const before = await row();
-    expect(await correctKnowledge({ db, root: copy.root }, report!.id, { statement: 'Wear 在使用中的限值为 0.2 mm', conditions: before.conditions, note: '已核实', contentHash: before.contentHash }, by)).toEqual({ voided: false });
+    expect(await correctKnowledge({ db, root: copy.root }, report!.id, { statement: 'Wear 在使用中的限值为 0.2 mm', conditions: before.conditions, note: '已核实', contentHash: before.contentHash }, by)).toEqual({});
     return { row, before };
   };
 

@@ -37,7 +37,7 @@ const webRoot = mkdtempSync(join(tmpdir(), 'mech-web-'));
 const refuse = () => Promise.reject(new Error('不应调用'));
 /** 打开全部可选功能，免得漏掉路由 */
 const fullApp = (on: Db) => buildApp({
-  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { markReviewed: refuse, splitAgain: refuse, confirmKinds: refuse, markKnowledgeReviewed: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { approve: refuse, publish: refuse, withdraw: refuse, registerCoverage: refuse, registerCheck: refuse}, modelSecret: undefined,
+  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { splitAgain: refuse, confirmKinds: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { publish: refuse, withdraw: refuse, registerCoverage: refuse, registerCheck: refuse}, modelSecret: undefined,
 });
 
 beforeAll(async () => {
@@ -100,7 +100,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'POST /api/patents/:id/customer-checks/:country': ['rd_lead'], 'PUT /api/customer-checks/:id/:country': ['rd_lead'], 'DELETE /api/customer-checks/:id/:country': ['rd_lead'],
   'GET /api/customer-checks/unsettled': ['rd_lead'], 'DELETE /api/customer-checks/unsettled/:id/:country': ['rd_lead'],
   'GET /api/reports': ALL, 'POST /api/reports': ALL, 'GET /api/reports/handling': LEAD, 'PUT /api/reports/:id': LEAD, 'PUT /api/reports/:id/correction': LEAD,
-  'PUT /api/knowledge/:id/state': ['rd_lead'], 'GET /api/approvals': ['rd_lead'], 'GET /api/approvals/:id': ['rd_lead'], 'PUT /api/knowledge/:id/approval': ['rd_lead'],
+  'PUT /api/knowledge/:id/state': ['rd_lead'],
   'GET /api/changes': LEAD, 'POST /api/changes/publish': LEAD, 'DELETE /api/changes/:id': LEAD,
   'GET /api/coverage': LEAD, 'POST /api/coverage': LEAD, 'GET /api/register': LEAD, 'POST /api/patents/:id/register-check': LEAD,
   'GET /api/accounts': LEAD, 'POST /api/accounts': LEAD, 'PUT /api/accounts/:id/state': LEAD, 'PUT /api/accounts/:id/password': LEAD,
@@ -113,7 +113,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'GET /api/schedules': LEAD, 'PUT /api/schedules/:id': LEAD, 'POST /api/schedules/:id/run': LEAD,
   'GET /api/terms': LEAD, 'PUT /api/terms/:id': LEAD,
   'GET /api/review': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/domains/:id/label': LEAD, 'POST /api/conclusions/:id/drop': LEAD,
-  'PUT /api/patents/:id/review': LEAD, 'POST /api/patents/:id/split': LEAD, 'PUT /api/patents/:id/claim-kinds': LEAD, 'PUT /api/knowledge/:id/review': LEAD, 'PUT /api/conclusions/:id': LEAD,
+  'POST /api/patents/:id/split': LEAD, 'PUT /api/patents/:id/claim-kinds': LEAD, 'PUT /api/conclusions/:id': LEAD,
   'GET /api/uploads': LEAD, 'GET /api/uploads/:id/original': LEAD, 'GET /api/uploads/:id/pages': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/:id/process': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
 };
 

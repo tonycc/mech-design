@@ -50,7 +50,7 @@ beforeEach(async () => {
   swap(US, US_TERMS, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释');
   await copy.save();
   const { root } = copy;
-  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} }), db);
+  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} }), db);
 });
 afterEach(async () => {
   await app.close();

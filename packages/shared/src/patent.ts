@@ -103,7 +103,7 @@ export const PatentRecord = z.strictObject({
   split_problem: nonEmpty.optional(),
   /** 已退回，或独立权利要求有变，等着重新拆解；其间 independent_claims 保留上一次的结果，只供对照，不参与比对 */
   elements_outdated: z.literal(true).optional(),
-  /** 经人与原文核对过。reviewed_hash 是所核对内容的校验值，三项齐全且与现在的内容相符才算；重拆、换文本或改类型时由程序去掉 */
+  /** 以前标的核对人，现在不再新增。reviewed_hash 是所核对内容的校验值，三项齐全且与现在的内容相符才算；重拆、换文本或改类型时由程序去掉 */
   reviewed_by: nonEmpty.optional(),
   reviewed_on: isoDate.optional(),
   reviewed_hash: z.string().regex(/^[0-9a-f]{12}$/).optional(),

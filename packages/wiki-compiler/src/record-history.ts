@@ -33,7 +33,7 @@ const textBasis = (text: object | null | undefined) => (text ? recordHash([(text
 /** 恢复时所看的现在内容；事实另有变化的不影响 */
 const basisOf = (now: StoredRecord | undefined) => recordHash([now ? (now.kind === 'patent' ? omit(now.content, FACTS) : now.content) : null]);
 
-/** 恢复后写成什么。以前的人工核对不再有效，须重新核对。不能恢复的抛出 UserError */
+/** 恢复后写成什么。以前标的核对人和日期不留。不能恢复的抛出 UserError */
 function restored(library: Library, { record: kind, content: text, text: basis }: Pick<Restore['payload'], 'record' | 'content' | 'text'>, id: string): object {
   const old = JSON.parse(text) as object;
   const now = library.records.get(recordKey(kind, id))?.content;

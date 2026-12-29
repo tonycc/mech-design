@@ -78,6 +78,8 @@ export const errorReports = pgTable(
     description: text('description').notNull(),
     reportedBy: text('reported_by').notNull(),
     reportedOn: date('reported_on').notNull(),
+    /** 在 Agent 里报的，记下所用令牌的名称；在门户上报的为空 */
+    reportedVia: text('reported_via'),
     status: text('status', { enum: REPORT_STATUSES }).notNull(),
     resolutionNote: text('resolution_note'),
     resolvedBy: text('resolved_by'),

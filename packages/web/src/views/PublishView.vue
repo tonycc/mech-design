@@ -37,7 +37,7 @@ function refresh() {
 async function withdraw(c: Change) {
   const approved = c.kind === 'correction' && data.value!.changes.some((x) => x.kind === 'approval' && x.target === c.target);
   const message = {
-    correction: `报错恢复为待处理${approved ? '，针对它的审定一并撤回' : ''}`, term: '恢复为候选用语', approval: '恢复为未审定', coverage: '这次登记的内容不保留', register: '这次登记的结果不保留', restore: '保留现在的内容',
+    correction: `报错恢复为待处理${approved ? '，以前针对它的审定一并撤回' : ''}`, term: '恢复为候选用语', approval: '恢复为未审定', coverage: '这次登记的内容不保留', register: '这次登记的结果不保留', restore: '保留现在的内容',
   }[c.kind];
   if (await act(() => saveApi('DELETE', `changes/${c.id}`, {}), { title: `撤回${CHANGE_KIND[c.kind]}`, message, button: '撤回' }) || failure.value) revision.value += 1;
 }

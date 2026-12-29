@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Api, buildApp, collectionSchema, connect, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema, connect, createReport, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
 import { correctKnowledge, knowledgeHash, publishChanges, readLibrary, withRecords, replaceLibrary } from '@mech-design/wiki-compiler';
 import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
@@ -41,7 +41,7 @@ beforeEach(async () => {
   await db.delete(schema.domainOverrides);
   await copy.save();
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { approve: () => Promise.reject(new Error('不应调用')), publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
 });
 afterEach(async () => {
   await app.close();
@@ -58,7 +58,7 @@ const get = async <K extends keyof Api>(_kind: K, path: string, role: Role = 'en
   return body;
 };
 const report = async (targetId: string, description = '示例：写得不对') => {
-  expect(await call('engineer', 'POST', 'reports', { targetId, description })).toEqual({ status: 200, body: {} });
+  expect(await call('engineer', 'POST', 'reports', { targetId, description })).toEqual({ status: 200, body: { id: expect.any(Number) } });
   return (await get('reports', 'reports'))[0]!;
 };
 /** 人确认第 5 条是从属 */
@@ -133,6 +133,25 @@ describe('处理', () => {
       { id: b.id, status: 'rejected', resolutionNote: '原文如此', resolvedBy: '测试账号', resolvedOn: TODAY }, { id: a.id, status: 'transferred' },
     ]);
   });
+  it('转去修改记录后，内容改了才算处理完；没改之前可以改成不是错误', async () => {
+    const [a, b] = [await report(US), await report(FAILURE)];
+    const waiting = async () => (await get('reports', 'reports')).filter((r) => r.unresolved).map((r) => r.id);
+    for (const { id } of [a, b]) await call('platform_lead', 'PUT', `reports/${id}`, { result: 'transferred', note: '去改' });
+    expect(await waiting()).toEqual([b.id, a.id]);
+    expect((await queue()).reports.map((r) => r.unchanged)).toEqual([true, true]);
+    await refused(() => call('platform_lead', 'PUT', `reports/${a.id}`, { result: 'rejected', note: '晚了一步' }), '已由', 409);
+    await refused(() => call('platform_lead', 'PUT', `reports/${a.id}`, { result: 'transferred', note: '示例', again: true }), '只能改成不是错误');
+    copy.edit(BASICS, (d) => { d.knowledge.find((k: any) => k.record_id === FAILURE).required_measure = '改过的措施'; });
+    await copy.save();
+    expect(await waiting()).toEqual([a.id]);
+    expect((await call('platform_lead', 'PUT', `reports/${a.id}`, { result: 'rejected', note: '原文如此', again: true })).status).toBe(200);
+    expect(await waiting()).toEqual([]);
+  });
+  it('谁用哪个令牌报的，只有平台负责人看得到', async () => {
+    await report(US);
+    expect((await get('reports', 'reports'))[0]).not.toHaveProperty('reportedVia');
+    expect((await queue()).reports[0]).toHaveProperty('reportedVia');
+  });
   it('没有回复、结果不对、没有这条时不保存；不能只改状态冒充更正', async () => {
     const { id } = await report(FAILURE);
     await refused(() => call('platform_lead', 'PUT', `reports/${id}`, { result: 'rejected', note: ' ' }), '请填写回复');
@@ -194,6 +213,11 @@ describe('专利由公开号改用申请号作编号后', () => {
     // 没有刷新的页面还在用旧编号报告
     await report(OLD, '第二条');
     expect((await db.select().from(schema.errorReports)).map((r) => r.targetId).sort()).toEqual([NEW, OLD]);
+  });
+  it('在 Agent 里用新编号重复提交同样的话，仍算一条', async () => {
+    const send = () => createReport(db, { targetId: NEW, description: '示例：写得不对' }, { by: '测试账号', on: TODAY }, '示例工具');
+    expect(await send()).toEqual({ id: (await get('reports', 'reports'))[0]!.id });
+    expect(await db.$count(schema.errorReports)).toBe(1);
   });
   it('旧编号同时在两件的公开号里时不猜', async () => {
     await db.update(schema.patentDocuments).set({ publications: sql`publications || ${JSON.stringify([OLD])}::jsonb` }).where(sql`doc_id = ${US}`);

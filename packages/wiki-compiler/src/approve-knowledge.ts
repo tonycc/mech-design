@@ -1,12 +1,10 @@
-// 研发负责人审定失效模式、设计基线和结构方案。先存为待发布的改动，发布时才写入核对人、日期和校验值
+// 审定已经取消，不再新增。以前提出、还没有发布的，仍可以在“发布更新”页发布或撤回
 
-import { type Db, type Handler, isKnowledgeDisabled, pendingKnowledge, saveApproval, UserError } from '@mech-design/server';
-import { type ChangeOf, type KnowledgeApproval, requiresApproval } from '@mech-design/shared';
-import { withRecords } from './commit-records.ts';
-import { knowledgeHash, validReview } from './content-hash.ts';
-import { corrected, setKnowledge, publishedEntry } from './correct-knowledge.ts';
+import { UserError } from '@mech-design/server';
+import type { ChangeOf } from '@mech-design/shared';
+import { knowledgeHash } from './content-hash.ts';
+import { setKnowledge } from './correct-knowledge.ts';
 import type { Library } from './library.ts';
-import { mustApply } from './publish-changes.ts';
 import type { Changes } from './records.ts';
 
 /** 校验值含严重度，所以按填好严重度之后的内容算 */
@@ -19,25 +17,3 @@ export function applyApproval(library: Library, { target, payload: { severity },
   if (knowledgeHash(library, record) !== baseHash) throw new UserError('审定以后内容已经变了');
   return setKnowledge(library, entry.packageId, { ...next, reviewed_by: by, reviewed_on: on, reviewed_hash: hash });
 }
-
-/** 审定的是待发布的更正之后的内容；没有这一条时返回 null */
-export const approveKnowledge = ({ db, root }: { db: Db; root: string }, recordId: string, { version, severity }: KnowledgeApproval, handler: Handler): Promise<object | null> =>
-  withRecords(db, async () => {
-    const found = await publishedEntry({ db, root }, recordId);
-    if (!found) return null;
-    const { library, record, hash } = found;
-    if (!requiresApproval(record.kind)) throw new UserError('这一类设计知识不用审定');
-    if (await isKnowledgeDisabled(db, recordId)) throw new UserError('这一条已停用，请先恢复再审定');
-    if (record.kind === 'failure_mode' && !severity) throw new UserError('请选择严重度');
-    if (record.kind !== 'failure_mode' && severity) throw new UserError('只有失效模式填写严重度');
-    const { correction, approval } = await pendingKnowledge(db, recordId);
-    if (approval) throw new UserError('这一条已经审定过，正等着发布，请刷新页面');
-    if (!correction && validReview(record, hash).reviewedBy) throw new UserError('这一条已经审定过，请刷新页面');
-    const baseHash = correction?.payload.hash ?? hash;
-    if (baseHash !== version) throw new UserError('内容已经变了，请刷新页面，看过现在的内容再审定');
-    const { statement } = correction ? corrected(record, correction.payload) : record;
-    const change = { kind: 'approval' as const, target: recordId, title: statement, payload: severity ? { severity } : {}, baseHash, ...handler };
-    mustApply(library, [...(correction ? [correction] : []), change]);
-    await saveApproval(db, change, correction?.id);
-    return {};
-  });

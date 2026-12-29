@@ -55,7 +55,7 @@ export const KnowledgeRecord = z
     }).optional(),
     conditions: nonEmpty,
     credibility: nonEmpty,
-    /** 与 reviewed_on 齐全，且 reviewed_hash（所核对内容的校验值）与现在的内容相符，才算经人核对；设计基线和失效模式的只由研发负责人审定时填写 */
+    /** 以前标的核对人，现在不再新增。与 reviewed_on 齐全，且 reviewed_hash（所核对内容的校验值）与现在的内容相符，才算数：重新提炼时不自动换掉 */
     reviewed_by: nonEmpty.nullable(),
     reviewed_on: isoDate.optional(),
     reviewed_hash: z.string().regex(/^[0-9a-f]{12}$/).optional(),

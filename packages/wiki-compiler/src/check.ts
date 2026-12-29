@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { claimsHash, currentWording, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, requiresApproval, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
-import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
+import { claimsHash, currentWording, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
+import { knowledgeHash, patentHash } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { hasGrant } from './patent-number.ts';
@@ -49,8 +49,6 @@ export function checkLibrary(library: Library): Issue[] {
       uniqueDoc(patent.record.doc_id, patent.where);
       for (const p of patent.record.publications) uniquePublication(p, patent.where);
       checkPatent(library, family, patent, error, warn);
-      const unreviewed = reviewProblem(patent.record, patentHash(patent));
-      if (unreviewed) warn(patent.where, unreviewed);
     }
   }
   checkKnowledge(library, error, warn);
@@ -330,8 +328,6 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
     if (first !== undefined) error(where, `记录编号 ${record.record_id} 重复，另一处在 ${first}`);
     if (docs.has(record.record_id)) error(where, `记录编号 ${record.record_id} 与专利编号相同，报告错误时分不清是哪一条`);
     seen.set(record.record_id, where);
-    const unreviewed = reviewProblem(record, knowledgeHash(library, record), requiresApproval(record.kind) ? '须由研发负责人审定' : undefined);
-    if (unreviewed) warn(where, `${record.record_id} ${unreviewed}`);
     const state = sourceState(library, record);
     if (state?.changed) warn(where, `${record.record_id} 的来源已变，等待重新提炼`);
     if (state?.same) {

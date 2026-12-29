@@ -5,7 +5,7 @@ import { can, type Permission, ROLES } from '@mech-design/shared';
 
 it('各角色的权限', () => {
   const table: Record<Permission, string[]> = {
-    view: ['platform_lead', 'rd_lead', 'engineer'], report: ['platform_lead', 'rd_lead', 'engineer'], check: ['rd_lead'], approve: ['rd_lead'], manage: ['platform_lead'],
+    view: ['platform_lead', 'rd_lead', 'engineer'], report: ['platform_lead', 'rd_lead', 'engineer'], check: ['rd_lead'], disable: ['rd_lead'], manage: ['platform_lead'],
   };
   for (const [permission, roles] of Object.entries(table)) expect(ROLES.filter((r) => can(r, permission as Permission)), permission).toEqual(roles);
 });
