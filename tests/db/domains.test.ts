@@ -78,7 +78,7 @@ it('空系统：能启动，新建第一个品类后就能导入专利；删掉�
   await ok('POST', 'domains', LATCH);
   await copy.pull();
   expect(parse(text('domains/demo-latch/domain_schema.yaml'))).toMatchObject({ name: LATCH.name, component_slots: [LATCH.slot], structure_terms: [] });
-  expect(await list()).toEqual([{ id: 'demo-latch', name: LATCH.name, terms: 0, removable: true, slots: [{ ...LATCH.slot, families: 0, knowledge: 0, removable: false }] }]);
+  expect(await list()).toEqual([{ id: 'demo-latch', name: LATCH.name, terms: 0, removable: true, slots: [{ ...LATCH.slot, families: 0, knowledge: 0, removable: false, kept: '每个品类至少要有一个部位' }] }]);
   await ok('DELETE', 'domains/demo-latch');
   expect(existsSync(copy.path('domains/demo-latch'))).toBe(false);
   expect(await list()).toEqual([]);
@@ -104,7 +104,10 @@ it('增加部位：立即生效；以前入库的家族列入待补标', async (
   expect(await ok('POST', 'domains/demo-hinge/slots', END_STOP)).toEqual({ unchecked: 1 });
   expect(await catalog()).toContainEqual(['demo-hinge', '合页（虚构示例）', ['销轴连接', '开度限位']]);
   expect((await ok('GET', 'review')).labels).toMatchObject([{ domain: 'demo-hinge', families: [{ familyId: 'FAM-DEMO', slots: ['开度限位'] }] }]);
-  expect((await list())[0]!.slots).toMatchObject([{ id: 'pin_joint', families: 1, removable: false }, { ...END_STOP, families: 0, knowledge: 0, removable: true }]);
+  const [hinge] = await list();
+  expect(hinge!.slots).toMatchObject([{ id: 'pin_joint', families: 1, removable: false, kept: expect.stringContaining('已有 1 个专利家族') }, { ...END_STOP, families: 0, knowledge: 0, removable: true }]);
+  expect(hinge).toMatchObject({ removable: false, kept: expect.stringMatching(/^已有 1 个专利家族、\d+ 条设计知识/) });
+  expect(hinge!.slots[1]).not.toHaveProperty('kept');
 });
 
 it('改名：编号不变，页面换成新名称；只改大小写也可以', async () => {
@@ -178,8 +181,15 @@ it('还有内容的不能删除', async () => {
   copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge[0].applies_to = { component_slots: ['pin_joint', 'end_stop'], architectures: [] }; });
   await publish();
   expect(await removeSlot()).toContain('已有设计知识');
-  expect((await list())[0]!.slots[1]).toMatchObject({ knowledge: 1, removable: false });
-  copy.write(`${DOMAIN}/records/knowledge/basics.yaml`, kept).edit(SCHEMA, (d) => { d.structure_options[0].component_slots.push('end_stop'); });
+  expect((await list())[0]!.slots[1]).toMatchObject({ knowledge: 1, removable: false, kept: '已有 1 条设计知识' });
+  const covered = text(`${DOMAIN}/records/coverage.yaml`);
+  copy.write(`${DOMAIN}/records/knowledge/basics.yaml`, kept).edit(`${DOMAIN}/records/coverage.yaml`, (d) => { d.coverage.push({ ...d.coverage[1], component_slot: 'end_stop' }); });
+  await publish();
+  expect(await removeSlot()).toContain('已有采集记录');
+  const [hinge] = await list();
+  expect(hinge!.kept).toMatch(/、3 条采集记录$/);
+  expect(hinge!.slots.map((s) => s.kept)).toEqual([expect.stringMatching(/、2 条采集记录$/), '已有 1 条采集记录']);
+  copy.write(`${DOMAIN}/records/coverage.yaml`, covered).edit(SCHEMA, (d) => { d.structure_options[0].component_slots.push('end_stop'); });
   await publish();
   expect(await removeSlot()).toContain('已有结构选项');
   copy.edit(SCHEMA, (d) => { d.structure_options[0].component_slots.pop(); });
