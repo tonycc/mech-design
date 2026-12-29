@@ -3,7 +3,7 @@
 // 内容只由记录决定：不写生成时间，不看当天日期，不用随 Node 版本变化的地区名称和排序
 
 import {
-  CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
+  CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, currentWording, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, requiresApproval, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
   withConfirmedKinds,
 } from '@mech-design/shared';
 import { expandRights } from './check.ts';
@@ -40,7 +40,7 @@ function byCountry(head: string[], { all: countries, scope }: Columns, rows: { c
   return table([...head, ...columns.map((c) => c.names.join('、'))], [{ cells: ['采集范围', ...head.slice(1).map(() => '')] }, ...rows].map((r, i) => [...r.cells, ...columns.map((c) => c.cells[i]!)]));
 }
 const bullet = (...items: (string | false | undefined)[]) => items.filter(Boolean).map((x) => `- ${x as string}`).join('\n');
-const FOOT = '查出 0 件只表示库里没有，不代表没有风险。灯号按知识库的记录得出，不含本公司自行查册，只比字面，缺少要件的仍要看等同侵权。未经专利代理人审核，外观设计未筛查。';
+const FOOT = '查出 0 件只表示库里没有，不代表没有风险。灯号按知识库的记录得出，不含本公司自行查册，只比字面，缺少技术特征的仍要看等同侵权。未经专利代理人审核，外观设计未筛查。';
 
 /** 一件专利里页面用得到的内容；校验值只算这些，改了注释、原件路径等不算变化 */
 function patentView(patent: PatentFile) {
@@ -201,7 +201,7 @@ function knowledgeItem(page: Page, k: Knowledge): string {
     ...bullet(
       reviewText(k),
       r.metric !== undefined && r.value !== undefined && `${inline(r.metric)}：${r.value}${r.unit === '1' ? '' : ` ${r.unit}`}`,
-      r.literal_check && `字面：${inline(r.literal_check)}`,
+      r.literal_check && `字面：${inline(currentWording(r.literal_check))}`,
       r.kind === 'failure_mode' && `严重度：${r.severity ? inline(r.severity) : '未填写'}`,
       r.required_measure && `对应措施：${inline(r.required_measure)}`,
       `适用条件：${inline(r.conditions)}`,
@@ -302,7 +302,7 @@ function slotPage(page: Page) {
         result ? VERDICT_NAME[result.verdict] : '已查册失效，没有比对',
         result ? [
           ...result.claims.map((c) => `${c.terms.map((t) => page.term(t)).join('、')} [${p.id}#${c.claimNo}]`.trim()),
-          ...(result.verdict === 'see_text' ? [p.parseState === 'elements_done' ? '没有可以比对的要件' : PARSE_STATE[p.parseState]] : []),
+          ...(result.verdict === 'see_text' ? [p.parseState === 'elements_done' ? '没有可以比对的技术特征' : PARSE_STATE[p.parseState]] : []),
           ...(isChoice(result) ? [CHOICE_NOTE] : []),
           ...(result.equivalenceRisk ? ['等同侵权风险'] : []),
           ...(result.notCompared.length ? [`权利要求 ${result.notCompared.join('、')} 没有参与比对`] : []),
@@ -350,13 +350,13 @@ function sourcePage(page: Page) {
         right.checkedBy && `官方查册：${[right.registerName, right.queryRef, right.checkedBy, right.checkedOn].filter(Boolean).map((x) => inline(x!)).join(' ')}`,
         right.light === 'WHITE' && '仅排除本件专利权利，仍须核对同部位其他有效专利',
       ].filter(Boolean).join('；')),
-      p.type === 'design' ? '外观设计，未筛查' : `${PARSE_STATE[p.parseState]}${p.problem ? `：${inline(p.problem)}` : ''}`,
+      p.type === 'design' ? '外观设计，未筛查' : `${PARSE_STATE[p.parseState]}${p.problem ? `：${inline(currentWording(p.problem))}` : ''}`,
       p.review.reviewedBy ? `${inline(p.review.reviewedBy)} 已核对 ${p.review.reviewedOn}` : '未经人工核对',
       p.sameModel && '同模型复核',
       p.scopeVsUs && `与美国版相比：${inline(p.scopeVsUs)}`,
       `说明书原文${!p.description ? '没有取到' : p.incomplete ? '不全' : '已取全'}`,
     ));
-    if (split.length && p.parseState !== 'elements_done') page.add('以下要件是上一次拆解的结果，不参与比对。');
+    if (split.length && p.parseState !== 'elements_done') page.add('以下技术特征是上一次拆解的结果，不参与比对。');
     for (const c of p.claims) {
       if (c.kind === 'dependent' || c.kind === 'deleted') continue;
       page.add(`### 权利要求 ${c.no}（${CLAIM_KIND[c.kind]}${c.confirmed ? '，人工确认' : ''}）[${p.id}#${c.no}]`, c.note && inline(c.note));

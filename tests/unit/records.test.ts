@@ -38,7 +38,7 @@ const confirmFive = (d: any, kind = 'independent', hash = claimsHash(readLibrary
   d.to_confirm_claim_numbers = [];
   if (kind === 'independent') d.independent_claim_numbers.push(5);
 };
-/** 退回重拆：上一次的要件留着 */
+/** 退回重拆：上一次的技术特征留着 */
 const returned = (d: any) => Object.assign(d, { parse_state: 'not_split', elements_outdated: true });
 
 const cases: [name: string, file: string, change: Edit, message: string, also?: [file: string, change: Edit]][] = [
@@ -56,7 +56,7 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['漏报引用其他主题', US, (d) => { d.cross_reference_claim_numbers = []; }, '引用其他主题的编号应为 [4]'],
   ['漏报待确认', US, (d) => { d.to_confirm_claim_numbers = []; }, '待人工确认的编号应为 [5]'],
   ['已删除的也计入总数', `${FAMILY}/KR1020900000002.yaml`, (d) => { d.total_claims_count = 3; }, '权利要求总数应为 2'],
-  ['未拆解却写了要件', US, (d) => { d.parse_state = 'not_split'; }, '已拆解的权利要求应为 []'],
+  ['未拆解却写了技术特征', US, (d) => { d.parse_state = 'not_split'; }, '已拆解的权利要求应为 []'],
   ['已拆解却标着上一次的结果', US, (d) => { d.elements_outdated = true; }, '只有未拆解、保留着上一次结果的才标'],
   ['没有上一次的结果却标着有', US, (d) => { returned(d).independent_claims = []; }, '只有未拆解、保留着上一次结果的才标'],
   ['保留的上一次拆解混入从属权利要求', US, (d) => { returned(d).independent_claims[1].claim_no = 2; }, '保留的上一次拆解只能是独立权利要求 [1, 3]，记录写的是 [1, 2]'],
@@ -74,7 +74,7 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['确认类型的权利要求不存在', US, (d) => { confirmFive(d, 'dependent'); d.confirmed_claim_kinds[0].claim_no = 9; }, '人工确认了类型的权利要求 9 不存在'],
   ['同一条确认了两次类型', US, (d) => { confirmFive(d, 'dependent'); d.confirmed_claim_kinds.push(d.confirmed_claim_kinds[0]); }, '权利要求 5 的类型确认重复'],
   ['把类型确认成待确认', US, (d) => { confirmFive(d, 'to_confirm'); }, 'confirmed_claim_kinds.0.kind'],
-  ['要件编号重复', US, (d) => { element(d, 0, 1).id = 'US-C1-F1'; }, '要件编号 US-C1-F1 重复'],
+  ['技术特征编号重复', US, (d) => { element(d, 0, 1).id = 'US-C1-F1'; }, '技术特征编号 US-C1-F1 重复'],
   ['疑问指向没用到的用语', US, (d) => { element(d).term_doubts = [{ term: 'pin_cap', problem: '名称不够准确' }]; }, '没有用到有疑问的用语 pin_cap'],
   ['标准用语不存在', US, (d) => { element(d).structure_terms = ['no_such_term']; }, '标准用语 no_such_term 不存在'],
   ['原文被改动', US_TEXT, (d) => { d.claims[1].text += ' more'; }, '原文与校验值不符'],
@@ -153,7 +153,7 @@ const cases: [name: string, file: string, change: Edit, message: string, also?: 
   ['失效模式以外写了故障现象', KNOWLEDGE, (d) => { d.knowledge[0].symptom_tags = ['leaf_sagging']; }, 'symptom_tags 只用于失效模式'],
   ['家族的故障现象没有登记', FAM, (d) => { d.symptom_tags = ['x_symptom']; }, '没有登记故障现象 x_symptom'],
   ['故障现象编号重复', SCHEMA, (d) => { d.symptom_tags.push(d.symptom_tags[0]); }, '故障现象 leaf_sagging 重复'],
-  ['结构手写各国结论', STRUCTURES, (d) => { d.knowledge[0].literal_check = '美国缺少要件'; }, '不写各国结论'],
+  ['结构手写各国结论', STRUCTURES, (d) => { d.knowledge[0].literal_check = '美国缺少技术特征'; }, '不写各国结论'],
   ['结构写了严重度', STRUCTURES, (d) => { d.knowledge[0].severity = null; }, '不写各国结论、严重度'],
   ['简称与别的用语重复', SCHEMA, (d) => { d.structure_terms[0].short_name = '压入'; }, '“压入”同时属于标准用语'],
   ['品类没有中文名称', SCHEMA, (d) => { delete d.name; }, 'name'],
@@ -379,7 +379,7 @@ describe('结论绑定的校验值', () => {
   it('只换标准用语不变', () => {
     expect(claimContentHash('a  pin', [{ ...e, structure_terms: ['other'] }])).toBe(base);
   });
-  it.each([{ feature: '轴' }, { genus_term: 'pin' }, { covered_mechanical_species: ['弹簧销'] }, { source_clause_quote: 'pin' }])('改要件 %o 就变', (change) => {
+  it.each([{ feature: '轴' }, { genus_term: 'pin' }, { covered_mechanical_species: ['弹簧销'] }, { source_clause_quote: 'pin' }])('改技术特征 %o 就变', (change) => {
     expect(claimContentHash('a pin', [{ ...e, ...change }])).not.toBe(base);
   });
 });

@@ -1,6 +1,6 @@
 // 开放给第三方工具的 4 个只读查询。每次调用在同一份快照里读完，灯号、比对结果与门户用同一套函数算出
 
-import { CHOICE_NOTE, explainLight, isChoice, isReviewed, Jurisdiction, KNOWLEDGE_KINDS, type McpToolName, MCP_TOOLS, STATUS_LIGHTS, VERDICT_NAME } from '@mech-design/shared';
+import { CHOICE_NOTE, currentWording, explainLight, isChoice, isReviewed, Jurisdiction, KNOWLEDGE_KINDS, type McpToolName, MCP_TOOLS, STATUS_LIGHTS, VERDICT_NAME } from '@mech-design/shared';
 import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Db, UserError } from '../db/client.ts';
@@ -65,7 +65,7 @@ const fetchFtoSet = define({
       matches_keywords: z.boolean().optional(),
       patents: z.array(z.strictObject({
         doc_id: z.string(), publication: z.string(), right_type: z.string(),
-        split: z.boolean().describe('是否已拆成要件；false 的须看原文'),
+        split: z.boolean().describe('是否已拆成技术特征；false 的须看原文'),
         human_checked: humanChecked, legal_status: legalStatus,
       })),
     })),
@@ -169,10 +169,10 @@ const queryEvidences = define({
 const DESCRIPTION_PART = 20_000;
 const Claim = z.strictObject({
   claim_no: z.number().int(), kind: z.string(), refers_to: z.array(z.number().int()), text: z.string().describe('该国原文，逐字引用，不要改写'),
-  elements: z.array(z.strictObject({ id: z.string(), quote: z.string(), feature: z.string(), terms: z.array(z.string()), species: z.array(z.string()) })).nullable().describe('拆解出的要件；null 表示没有拆解，或正在等待重新拆解，须直接看原文'),
+  elements: z.array(z.strictObject({ id: z.string(), quote: z.string(), feature: z.string(), terms: z.array(z.string()), species: z.array(z.string()) })).nullable().describe('拆解出的技术特征；null 表示没有拆解，或正在等待重新拆解，须直接看原文'),
 });
 const readDetail = define({
-  description: '按编号读取专利的权利要求原文与要件、说明书和法律状态，或一条设计知识的全文与来源。专利可以填 doc_id 或公开号。侵权判断须逐国看该国自己的原文。',
+  description: '按编号读取专利的权利要求原文与技术特征、说明书和法律状态，或一条设计知识的全文与来源。专利可以填 doc_id 或公开号。侵权判断须逐国看该国自己的原文。',
   input: z.strictObject({
     doc_ids: z.array(Id).max(10, '一次最多 10 件，请分批读取').default([]).describe('专利编号或公开号，一次最多 10 件'),
     record_ids: z.array(Id).max(50, '一次最多 50 条，请分批读取').default([]).describe('设计知识编号，一次最多 50 条'),
@@ -185,7 +185,7 @@ const readDetail = define({
     patents: z.array(z.strictObject({
       ...PatentFacts.shape,
       publications: z.array(z.string()), assignee: z.string(), language: z.string(), source_url: z.string(),
-      split: z.boolean().describe('是否已拆成要件'), split_problem: z.string().nullable(),
+      split: z.boolean().describe('是否已拆成技术特征'), split_problem: z.string().nullable(),
       claims: z.array(Claim), omitted_claims: z.array(z.number().int()).describe('没有列出的从属权利要求编号'),
       family_members: z.array(z.string()), design_knowledge: z.array(z.string()).describe('出自本家族的设计知识编号'),
       description: z.strictObject({ text: z.string(), total_length: z.number().int(), next_offset: z.number().int().nullable(), complete: z.boolean().describe('公开源的说明书是否完整') }).optional(),
@@ -207,7 +207,7 @@ const readDetail = define({
       const end = input.description_offset + DESCRIPTION_PART;
       patents.push({
         ...facts.get(id)!, publications: patent.publications, assignee: patent.assigneeOrAuthor, language: patent.textLanguage, source_url: patent.sourceUrl,
-        split: patent.parseState === 'elements_done', split_problem: patent.splitProblem,
+        split: patent.parseState === 'elements_done', split_problem: patent.splitProblem && currentWording(patent.splitProblem),
         claims: shown.map((c) => ({ claim_no: c.claimNo, kind: c.kind, refers_to: c.refersTo, text: c.text, elements: patent.parseState === 'elements_done' ? c.elements : null })),
         omitted_claims: claims.filter((c) => !shown.includes(c)).map((c) => c.claimNo),
         family_members: members.map((m) => m.docId), design_knowledge: knowledge.map((k) => k.recordId),
@@ -245,7 +245,7 @@ const Structure = z.strictObject({
   record_id: z.string(), name: z.string(), human_checked: humanChecked,
   results: z.array(z.strictObject({
     doc_id: z.string(), publication: z.string(), countries: z.array(z.string()), light: z.enum(STATUS_LIGHTS), status: z.string(),
-    result: z.string().describe('只比字面；“缺少要件”的仍要看等同侵权'),
+    result: z.string().describe('只比字面；“缺少技术特征”的仍要看等同侵权'),
     claims: z.array(z.strictObject({ claim_no: z.number().int(), terms: z.array(z.string()) })).describe('得出这个结果的权利要求和用语'),
     note: z.string().nullable().describe('结果的限定说明，引用结果时一并写出'),
     not_compared: z.array(z.number().int()).describe('没有参与比对的权利要求，须看原文'),

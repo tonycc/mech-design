@@ -112,7 +112,7 @@ describe('导入', () => {
       },
     );
   });
-  it('只换标准用语，校验值不变；改要件译述，校验值改变', async () => {
+  it('只换标准用语，校验值不变；改技术特征译述，校验值改变', async () => {
     const hash = async () => (await db.execute<{ h: string }>(sql`select content_hash as h from patent_claims where doc_id = 'US90000001' and claim_no = 1`)).rows[0]!.h;
     const before = await hash();
     const change = (edit: (e: any) => void) => withCopy((c) => c.edit(`${FAMILY}/US90000001.yaml`, (d) => edit(d.independent_claims[0].elements[1])), async (root) => { await replaceLibrary(db, readLibrary(root)); });
@@ -231,7 +231,7 @@ const withoutUs = (c: Copy) =>
 
 describe('结构和故障现象', () => {
   const ask = { domain: 'demo-hinge', slot: 'pin_joint', on: '2026-12-23' };
-  it('按部位列出每种结构对各国专利的结果，写明缺哪个要件并附原文；外观设计只给件数', async () => {
+  it('按部位列出每种结构对各国专利的结果，写明缺哪个技术特征并附原文；外观设计只给件数', async () => {
     const { structures, designs, uncovered } = await findStructures(db, { ...ask, countries: ['US', 'KR', 'DE', 'CN'] });
     const line = (r: (typeof structures)[number]['results'][number]) => `${r.country} ${r.docId} ${r.light} ${r.comparison?.verdict}`;
     expect(structures.map((s) => s.structure.recordId)).toEqual(['ST-DEMO-001', 'ST-DEMO-002', 'ST-DEMO-003']);
@@ -379,7 +379,7 @@ describe.skipIf(!search && !process.env.REQUIRE_PGROONGA)('搜索', () => {
       expect(await hitsOf('groove', 'CN209000000005')).toEqual([{ word: 'groove', in: 'title', direct: false }]);
     });
   });
-  it('原文没有这个叫法，按要件标注的标准用语找到', async () => {
+  it('原文没有这个叫法，按技术特征标注的标准用语找到', async () => {
     expect(await hitsOf('锥形销端', 'US90000001')).toEqual([{ word: '锥形销端', in: 'claim', claimNo: 1, direct: false }]);
   });
   it('多个词可以分别命中同族的不同文本，缺一个就不算', async () => {

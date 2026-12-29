@@ -86,7 +86,7 @@ export const ClaimElement = z.strictObject({
   covered_mechanical_species: z.array(nonEmpty).optional(),
   is_prior_art_baseline: z.boolean().optional(),
 }).superRefine((e, ctx) => {
-  for (const { term } of e.term_doubts ?? []) if (!e.structure_terms.includes(term)) ctx.addIssue({ code: 'custom', path: ['term_doubts'], message: `要件 ${e.id} 没有用到有疑问的用语 ${term}` });
+  for (const { term } of e.term_doubts ?? []) if (!e.structure_terms.includes(term)) ctx.addIssue({ code: 'custom', path: ['term_doubts'], message: `技术特征 ${e.id} 没有用到有疑问的用语 ${term}` });
 });
 export type ClaimElement = z.infer<typeof ClaimElement>;
 

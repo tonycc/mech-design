@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ArrowDown, Bell, ChatDotSquare, Collection, Connection, Cpu, Clock, Coin, DocumentChecked, Files, Finished, Grid, List, Location, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Promotion, Timer, Upload, User, Warning } from '@element-plus/icons-vue';
+import { ArrowDown, Bell, ChatDotSquare, Collection, Connection, Cpu, Clock, DocumentChecked, Files, Finished, Grid, List, Location, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Promotion, Download, Upload, User, Warning } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { can, user } from '../lib/session.ts';
-import { catalog, logOut, pageTitle } from '../lib/state.ts';
+import { saves } from '../lib/api.ts';
+import { jobIn } from '../lib/jobs.ts';
+import { badges, catalog, loadBadges, logOut, pageHome, pageTitle } from '../lib/state.ts';
 import PasswordDialog from './PasswordDialog.vue';
 
 const props = defineProps<{ denied: boolean }>();
@@ -16,18 +18,23 @@ const folded = reactive(new Set<string>());
 const toggle = (name: string) => (folded.has(name) ? folded.delete(name) : folded.add(name));
 const title = computed(() => (props.denied ? '没有权限' : route.meta.title ?? pageTitle.value));
 watch(title, (t) => { document.title = t ? `${t} · 机械设计管理平台` : '机械设计管理平台'; }, { immediate: true });
-watch(() => route.path, () => { open.value = false; pageTitle.value = ''; });
+watch(() => route.path, () => { open.value = false; pageTitle.value = ''; pageHome.value = null; });
+/** 采集、处理和维护的管理页面 */
+const collects = computed(() => Boolean(catalog.value?.collection) && can('manage'));
+/** 从任务打开的专利仍算在那个任务所在的页；看不到任务的账号不算 */
+const home = computed(() => (props.denied ? null : (collects.value ? jobIn(route.query) : null) ?? pageHome.value));
+const nav = computed(() => home.value?.nav ?? route.meta.nav);
 
-const parent = computed(() => (props.denied ? undefined : route.meta.back ?? (route.meta.nav === 'kb' && route.path !== '/kb' ? '/kb' : undefined)));
+const parent = computed(() => (props.denied ? undefined : home.value?.back ?? route.meta.back ?? (route.meta.nav === 'kb' && route.path !== '/kb' ? '/kb' : undefined)));
 /** 直接打开链接时没有上一页，回到上级 */
 const back = () => (window.history.state?.back ? router.back() : router.push(parent.value ?? '/kb'));
 
-/** 采集、处理和维护的管理页面 */
-const collects = computed(() => Boolean(catalog.value?.collection) && can('manage'));
+watch([collects, () => route.fullPath, saves], () => { if (collects.value) void loadBadges(); }, { immediate: true });
+const badge = (key: string) => (key in badges.value ? badges.value[key as keyof typeof badges.value] : 0);
 const groups = computed(() => [
   ...(collects.value ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),
   { name: '知识库', items: [{ key: 'kb', name: '目录', icon: Collection }, { key: 'knowledge', name: '设计知识', icon: Opportunity }] },
-  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'sources', name: '数据源', icon: Coin }, { key: 'upload', name: '上传与导入', icon: Upload }, { key: 'jobs', name: '任务', icon: Timer }] }, { name: '数据处理', items: [{ key: 'review', name: '待处理', icon: Bell }, { key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }, { key: 'domains', name: '品类与部位', icon: Grid }] }] : []),
+  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'fetch', name: '专利抓取', icon: Download }, { key: 'upload', name: '文件上传', icon: Upload }] }, { name: '数据处理', items: [{ key: 'review', name: '待处理', icon: Bell }, { key: 'method', name: '处理方法', icon: Operation }, { key: 'terms', name: '标准用语', icon: PriceTag }, { key: 'domains', name: '品类与部位', icon: Grid }] }] : []),
   ...(can('manage') ? [{ name: '维护与发布', items: [...(collects.value ? [{ key: 'coverage', name: '采集记录', icon: Location }, { key: 'register', name: '官方查册', icon: DocumentChecked }] : []), { key: 'reports', name: '处理报错', icon: Warning }, ...(collects.value ? [{ key: 'publish', name: '发布更新', icon: Promotion }, { key: 'history', name: '修改历史', icon: Clock }, { key: 'transfer', name: '记录文件', icon: Files }] : [])] }] : []),
   { name: '系统', items: [...(collects.value ? [{ key: 'models', name: '大模型', icon: ChatDotSquare }] : []), { key: 'mcp', name: 'MCP 接入', icon: Connection }, ...(can('manage') ? [{ key: 'accounts', name: '账号', icon: User }] : [])] },
   { name: '设计项目', items: [{ key: '', name: '智能体设计', icon: Cpu }, { key: '', name: '独立审查', icon: Finished }, { key: '', name: '样机实测', icon: Lock }] },
@@ -53,8 +60,8 @@ async function leave() {
         <button class="group" :aria-expanded="!folded.has(g.name)" @click="toggle(g.name)">{{ g.name }}</button>
         <template v-if="!folded.has(g.name)">
           <template v-for="i in g.items" :key="i.name">
-            <RouterLink v-if="i.key" :to="`/${i.key}`" class="item" :class="{ active: route.meta.nav === i.key }" :aria-current="route.meta.nav === i.key ? 'page' : undefined">
-              <ElIcon :size="18"><component :is="i.icon" /></ElIcon>{{ i.name }}
+            <RouterLink v-if="i.key" :to="`/${i.key}`" class="item" :class="{ active: nav === i.key }" :aria-current="nav === i.key ? 'page' : undefined">
+              <ElIcon :size="18"><component :is="i.icon" /></ElIcon>{{ i.name }}<b v-if="badge(i.key)" class="badge tabular">{{ badge(i.key) }}</b>
             </RouterLink>
             <div v-else class="item off"><ElIcon :size="18"><component :is="i.icon" /></ElIcon>{{ i.name }}<span>未开放</span></div>
           </template>
@@ -67,6 +74,7 @@ async function leave() {
       <button class="menu" aria-label="打开导航" @click="open = true"><ElIcon :size="20"><Menu /></ElIcon></button>
       <button v-if="parent" class="back text-link" @click="back">‹ 返回</button>
       <h1>{{ title }}</h1>
+      <div id="page-search" />
       <ElDropdown v-if="user" trigger="click">
         <button class="user">{{ user.displayName }}<ElIcon><ArrowDown /></ElIcon></button>
         <template #dropdown>
@@ -95,6 +103,9 @@ nav section { margin-bottom: 4px; }
 .item { display: flex; min-height: 38px; align-items: center; gap: 10px; margin: 1px 8px; padding: 8px 12px; border-radius: var(--radius-tag); color: var(--color-text-secondary); }
 a.item:hover { color: var(--color-text-primary); background: var(--color-bg-subtle); text-decoration: none; }
 a.item.active { color: var(--color-primary); background: var(--color-primary-light); font-weight: 500; }
+#page-search { flex: none; }
+#page-search:empty { display: none; }
+.badge { min-width: 20px; margin-left: auto; padding: 1px 6px; border-radius: var(--radius-card); color: var(--color-warning-strong); background: var(--color-warning-light); font-size: var(--font-size-badge); font-weight: 500; text-align: center; }
 .off { color: var(--color-text-muted); }
 .off span { margin-left: auto; font-size: var(--font-size-badge); }
 .shell { min-width: 0; margin-left: 240px; }
@@ -110,6 +121,7 @@ main { padding: 10px 14px 60px; }
   aside.open { visibility: visible; transform: none; }
   .shell { margin-left: 0; }
   .menu { display: block; }
-  header { padding: 0 14px; }
+  header { flex-wrap: wrap; padding: 0 14px; }
+  #page-search { width: 100%; padding-bottom: 10px; order: 1; }
 }
 </style>

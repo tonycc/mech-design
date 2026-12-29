@@ -110,7 +110,7 @@ export const patentClaims = pgTable(
     text: text('text').notNull(),
     elements: jsonb('elements').$type<ClaimElement[]>(),
     scopeDifferenceNote: text('scope_difference_note'),
-    /** 原文或要件变了才变，标准用语增减不影响 */
+    /** 原文或技术特征变了才变，标准用语增减不影响 */
     contentHash: text('content_hash').notNull(),
     searchText: searchColumn(),
   },

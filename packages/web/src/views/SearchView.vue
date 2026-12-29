@@ -37,7 +37,7 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
 
 <template>
   <div class="ops-page">
-    <SearchBar label="搜索知识库" :text="q" @search="search" />
+    <Teleport defer to="#page-search"><SearchBar label="搜索知识库" :text="q" @search="search" /></Teleport>
     <PageState v-if="error || (q && !data)" :loading="loading" :error="error" @retry="reload" />
     <template v-else-if="data">
       <p v-if="data.terms.length">同时查找：{{ data.terms.map((t) => t.name).join('、') }}</p>

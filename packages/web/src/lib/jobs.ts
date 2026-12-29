@@ -1,10 +1,20 @@
+import { type JobKind, JOB_KINDS, JOB_PAGE, JOB_PAGES, type JobPage } from '@mech-design/shared/job';
 import { ElMessageBox } from 'element-plus';
 import { onUnmounted, ref } from 'vue';
+import type { LocationQuery } from 'vue-router';
 import { saveApi } from './api.ts';
+import { loadBadges } from './state.ts';
 
-/** 有任务在排队或运行时，每 3 秒读一次；上次还没读完就等下一轮 */
+/** 任务列表所在的地址 */
+export const JOB_LIST: Record<JobPage, string> = { fetch: '/fetch', upload: '/upload', review: '/review/jobs' };
+export const kindsOn = (page: JobPage): JobKind[] => JOB_KINDS.filter((k) => JOB_PAGE[k] === page);
+/** 从任务打开的专利，地址里带着是哪个任务：菜单不变，可以返回，刷新后也一样 */
+export const fromJob = (job: { id: number; kind: JobKind }) => ({ job: String(job.id), via: JOB_PAGE[job.kind] });
+export const jobIn = ({ job, via }: LocationQuery) => (/^\d+$/.test(String(job)) && JOB_PAGES.some((p) => p === via) ? { nav: via as JobPage, back: `/jobs/${String(job)}` } : null);
+
+/** 有任务在排队或运行时，每 3 秒读一次；上次还没读完就等下一轮。菜单旁的数字一起更新 */
 export function usePolling(active: () => boolean, loading: () => boolean, reload: () => Promise<void>) {
-  const timer = setInterval(() => { if (active() && !loading()) void reload(); }, 3000);
+  const timer = setInterval(() => { if (active() && !loading()) void reload().then(loadBadges); }, 3000);
   onUnmounted(() => clearInterval(timer));
 }
 

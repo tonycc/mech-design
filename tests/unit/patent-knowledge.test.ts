@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { withoutSources } from '@mech-design/server';
-import { compareStructure, KnowledgeRecord, textHash } from '@mech-design/shared';
+import { compareStructure, KnowledgeRecord, recordHash, textHash } from '@mech-design/shared';
 import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, noSamples, SAMPLES } from '../library.ts';
 
@@ -21,7 +21,7 @@ describe('去掉一个要件后各国的结果', () => {
   it('逐国逐条得出；没有拆解的写不能判断，外观设计不参与', () => {
     expect(results('tapered_pin_end')).toEqual(['US1 has', 'US3 absent', 'US4 unknown', 'US5 unknown', 'KR1 absent', 'EP 未拆解', 'DE 未拆解']);
     const { text } = compared('tapered_pin_end');
-    expect(text).toContain('美国权利要求 1 要求“带锥度的销轴端部”，去掉后字面上缺少该要件，权利要求 3 没有要求');
+    expect(text).toContain('美国权利要求 1 要求“带锥度的销轴端部”，去掉后字面上缺少该技术特征，权利要求 3 没有要求');
     expect(text).toContain('韩国的独立权利要求都没有要求“带锥度的销轴端部”');
     expect(text).toContain('欧洲、德国未拆解，不能判断');
     expect(text).not.toMatch(/侵权|规避|中国/);
@@ -161,13 +161,22 @@ describe('提炼的设计知识在记录里', () => {
     const library = readLibrary(copy.root);
     expect(sourceState(library, library.knowledge.find((k) => k.record.record_id === 'DK-DEMO-003')!.record)).toMatchObject({ same: false, changed: true });
   });
-  it('各国结果须与要件记录相符', () => {
+  it('各国结果须与技术特征的记录相符', () => {
     const c = compared('tapered_pin_end');
     const around = { record_id: 'DK-DEMO-003', kind: 'design_around', statement: '销轴端部不做锥度', literal_check: c.text, sources: c.sources, conditions: 'x', credibility: 'x', reviewed_by: null, source_quotes: c.quotes, source_basis: { comparison: { family_id: 'FAM-DEMO', term: 'tapered_pin_end', hash: c.hash } } };
     add(around);
     expect(errors()).toEqual([]);
     copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).literal_check = '各国都缺少'; });
-    expect(errors()).toEqual([expect.stringContaining('写的各国结果与要件记录不符')]);
+    expect(errors()).toEqual([expect.stringContaining('写的各国结果与技术特征记录不符')]);
+  });
+  it('以前用旧叫法写的各国结果仍然相符，来源也不算变化', () => {
+    const c = compared('tapered_pin_end');
+    const old = c.text.replaceAll('技术特征', '要件');
+    expect(old).not.toBe(c.text);
+    // 校验值仍按以前的写法算，否则全部已有记录都会重新提炼
+    expect(c.hash).toBe(recordHash([old, c.sources, c.quotes]));
+    add({ record_id: 'DK-DEMO-003', kind: 'design_around', statement: '销轴端部不做锥度', literal_check: old, sources: c.sources, conditions: 'x', credibility: 'x', reviewed_by: null, source_quotes: c.quotes, source_basis: { comparison: { family_id: 'FAM-DEMO', term: 'tapered_pin_end', hash: c.hash } } });
+    expect([errors(), warnings().filter((m) => m.includes('来源已变'))]).toEqual([[], []]);
   });
   it('已有记录的核对不受新增栏目影响；换了校验值不作废核对，改了引文就作废', () => {
     const library = readLibrary(copy.root);

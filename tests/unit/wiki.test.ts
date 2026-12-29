@@ -49,7 +49,7 @@ it('每个品类一页各国法律状态，每个部位和家族各一页；同�
 describe('记录改了，哪些页面跟着变', () => {
   it.each<[string, () => void, string[]]>([
     ['专利的法律状态', () => copy.edit(US, (d) => { d.rights[0].note = '新的备注'; }), [STATUS, SLOT, SOURCE]],
-    ['权利要求要件', () => copy.edit(US, (d) => { d.independent_claims[0].elements[0].feature = '新的译述'; }), [STATUS, SLOT, SOURCE]],
+    ['权利要求技术特征', () => copy.edit(US, (d) => { d.independent_claims[0].elements[0].feature = '新的译述'; }), [STATUS, SLOT, SOURCE]],
     ['引用了它的设计知识', () => swap(BASICS, '销轴磨损后页板下垂', '页板下垂'), [SLOT, SOURCE]],
     ['结构方案', () => copy.edit(STRUCTURES, (d) => { d.knowledge[0].conditions = '新的条件'; }), [SLOT]],
     ['用语的名称', () => swap('common/structure_terms.yaml', '带锥度的销轴端部', '锥形的销轴端部'), [SLOT, SOURCE]],
@@ -110,7 +110,7 @@ describe('内容', () => {
     copy.edit(SCHEMA, (d) => { d.component_slots.push({ id: 'empty', name: '空部位' }); });
     expect(bodyOf('slot/demo-hinge/empty')).toMatch(/不代表没有风险[^]*没有列出的国家都未覆盖[^]*还没有录入结构方案[^]*库里没有查到专利，不代表没有风险/);
   });
-  it('要件引文逐字照录，写明所引的记录', () => {
+  it('技术特征引文逐字照录，写明所引的记录', () => {
     const { independent_claims } = readLibrary(copy.root).families[0]!.patents.find((p) => p.record.doc_id === 'US90000001')!.record;
     for (const e of independent_claims.flatMap((c) => c.elements)) expect(bodyOf(SOURCE)).toContain(`> ${e.source_clause_quote}`);
     expect(pages().get(SOURCE)!.citations.map((c) => c.record)).toEqual(expect.arrayContaining(['FAM-DEMO', 'US90000001', 'DK-DEMO-002']));

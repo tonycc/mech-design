@@ -1,9 +1,9 @@
-// 规避参考的依据：去掉某个标准用语以后，各国各条独立权利要求在字面上缺不缺要件。全部由程序对照要件记录得出，不经过模型
+// 规避参考的依据：去掉某个标准用语以后，各国各条独立权利要求在字面上缺不缺技术特征。全部由程序对照技术特征的记录得出，不经过模型
 
-import { choicesIn, countryName, narrowerTerms, type PatentRecord, recordHash, type SourceQuote, type StructureTerm } from '@mech-design/shared';
+import { choicesIn, countryName, currentWording, narrowerTerms, type PatentRecord, recordHash, type SourceQuote, type StructureTerm } from '@mech-design/shared';
 import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
 
-/** has 写了这个要件；absent 没有写；unknown 不能判断 */
+/** has 写了这个技术特征；absent 没有写；unknown 不能判断 */
 export interface ClaimResult { claimNo: number; result: 'has' | 'absent' | 'unknown'; /** 为什么不能判断 */ reason?: string; quotes: { text: string; feature: string }[] }
 export interface PatentResult { docId: string; country: string; publication: string; /** 整件都不能判断的原因 */ problem?: string; claims: ClaimResult[] }
 export interface Comparison {
@@ -13,7 +13,7 @@ export interface Comparison {
   text: string;
   sources: string[];
   quotes: SourceQuote[];
-  /** 结果和所引原文的校验值；要件重新编号、译述改了说法都不影响它 */
+  /** 结果和所引原文的校验值；技术特征重新编号、译述改了说法都不影响它 */
   hash: string;
 }
 
@@ -70,11 +70,12 @@ export function compareWithout(library: Library, family: Family, term: Structure
   const cited = patents.filter((p) => p.claims.length && !isTemporary(family.patents.find((x) => x.record.doc_id === p.docId)!.record));
   const sources = cited.flatMap((p) => p.claims.map((c) => `${p.docId}#${c.claimNo}`));
   const quotes = cited.flatMap((p) => p.claims.flatMap((c) => c.quotes.map((q) => ({ source: `${p.docId}#${c.claimNo}`, text: q.text }))));
-  const text = describe(term, patents);
-  return { term, patents, text, sources, quotes, hash: recordHash([text, sources, quotes]) };
+  // 校验值按以前的叫法算：叫法变了不等于来源变了，否则以前提炼的都要重来
+  const written = describe(term, patents);
+  return { term, patents, text: currentWording(written), sources, quotes, hash: recordHash([written, sources, quotes]) };
 }
 
-/** 逐国写明；结果相同的国家写在一起，各国名称都列出 */
+/** 逐国写明；结果相同的国家写在一起，各国名称都列出。这里的“要件”不能改，校验值由它算出 */
 function describe(term: StructureTerm, patents: PatentResult[]): string {
   const name = `“${term.name}”`;
   const several = (country: string) => patents.filter((p) => p.country === country).length > 1;

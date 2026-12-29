@@ -1,4 +1,4 @@
-// 给已入库的专利拆解要件，每件拆完就写入
+// 给已入库的专利拆解技术特征，每件拆完就写入
 
 import { callModel, type CallOptions, type Db, documentTermIds, ModelCallError, requireStepModel, UserError } from '@mech-design/server';
 import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } from '@mech-design/shared';
@@ -33,7 +33,7 @@ interface Unfinished { docId: string; problem: string }
 export interface SplitResult {
   done: string[];
   failed: Unfinished[];
-  /** 要件已保存，部位没有标完，下次补标 */
+  /** 技术特征已保存，部位没有标完，下次补标 */
   unlabelled: Unfinished[];
   /** 调用出错跳过的，下次再拆 */
   skipped: Unfinished[];

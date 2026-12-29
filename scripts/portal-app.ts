@@ -7,6 +7,7 @@ type Options = Pick<Parameters<typeof buildApp>[0], 'webRoot' | 'sessionCookie' 
 /** 没有指明原件所在的目录时，不能上传、抓取和改动记录 */
 export const portalApp = ({ db, root, runsJobs, ...rest }: Options & { db: Db; root: string | undefined; runsJobs: boolean }) => buildApp({
   db,
+  root,
   collection: true,
   runsJobs,
   modelSecret: process.env[SECRET_VARIABLE],

@@ -45,7 +45,7 @@ const US_TERMS = '[pin_joins_leaves, tapered_pin_end]';
 beforeEach(async () => {
   copy = new Copy(db);
   await db.delete(collectionSchema.recordChanges);
-  // 录入：新叫法登记为候选，要件引用它。直接改文字，好核对其余排版不变
+  // 录入：新叫法登记为候选，技术特征引用它。直接改文字，好核对其余排版不变
   swap(SCHEMA, 'symptom_tags:\n', `${CANDIDATE}symptom_tags:\n`);
   swap(US, US_TERMS, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释');
   await copy.save();
@@ -95,7 +95,7 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
   expect(domains.flatMap((d) => d.terms).map((t) => t.id)).not.toContain('conical_pin_tip');
   expect(await shown()).toContain('圆锥销尖（候选）');
   const slot = await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
-  // 原来写明没有“带锥度的销轴端部”的结构，在候选处理完之前不能说缺少要件
+  // 原来写明没有“带锥度的销轴端部”的结构，在候选处理完之前不能说缺少技术特征
   const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
   expect(pressed.comparison!.claims.flatMap((c) => c.terms)).toEqual(['conical_pin_tip']);
   expect(pressed.comparison!.verdict).toBe('depends');
@@ -103,7 +103,7 @@ it('候选用语直接发布：专利照常可查，列表里有它和来源，�
 
 const PIN_CAP = '  - {id: pin_cap, kind: "零件", name: "销帽", key: true, candidate: true}\n';
 const DOUBT = (term: string, problem: string) => `          - term: ${term}\n            problem: ${problem}\n`;
-/** 同一要件用了两条候选用语 */
+/** 同一技术特征用了两条候选用语 */
 async function doubted(...doubts: string[]) {
   swap(SCHEMA, CANDIDATE, CANDIDATE + PIN_CAP);
   swap(US, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释\n', `[pin_joins_leaves, conical_pin_tip, pin_cap]   # 对齐的注释\n        term_doubts:\n${doubts.join('')}`);
@@ -128,7 +128,7 @@ it('只有这一条疑问的，处理后整项删去', async () => {
   expect(data(US)).toEqual(parse(before.replace(`        term_doubts:\n${DOUBT('conical_pin_tip', '引文没有限定圆锥')}`, '')));
 });
 
-it('并入后门户显示正式用语，要件改用它，其余不变', async () => {
+it('并入后门户显示正式用语，技术特征改用它，其余不变', async () => {
   const before = text(US);
   expect(await decide('conical_pin_tip', 'tapered_pin_end')).toEqual({ status: 200, message: undefined });
   expect((await get('terms', 'terms')).candidates).toEqual([]);
@@ -146,7 +146,7 @@ it.runIf(search)('并入后，用候选的叫法能查到写着正式用语的�
   expect(found.terms.map((t) => t.name)).toEqual(['带锥度的销轴端部']);
 });
 
-it('要件里已有正式用语时不重复；没有同义叫法一栏的也能并入', async () => {
+it('技术特征里已有正式用语时不重复；没有同义叫法一栏的也能并入', async () => {
   expect((await decide('conical_pin_tip', 'pin_joins_leaves')).status).toBe(200);
   const library = copy.library();
   const us = library.families[0]!.patents.find((p) => p.record.doc_id === 'US90000001')!;

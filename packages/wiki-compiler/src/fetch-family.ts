@@ -29,7 +29,7 @@ export interface FetchOptions {
   onWrite?: () => void;
   /** 开始标注部位时调用 */
   onPlace?: () => void;
-  /** 新家族没有指明部位时，由模型标注；要件由调用方写入后再拆 */
+  /** 新家族没有指明部位时，由模型标注；技术特征由调用方写入后再拆 */
   split?: SplitTools;
 }
 /** needs_slots 没有指明品类，只列出成员；unplaced 是没有部位，已列入待处理。两种都没有写入 */

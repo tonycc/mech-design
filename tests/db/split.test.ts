@@ -127,7 +127,7 @@ it('整个家族都标不出部位的不写入，列入待处理；指明部位�
 });
 
 it('没有设置模型：指明部位的照常发布，拆解停下并说明；没指明的不写入', async () => {
-  await expect(fetchFamily('US10000001B2', options(), hinge)).rejects.toThrow(/“拆解要件”还没有设置大模型[\s\S]*排除问题后重试/);
+  await expect(fetchFamily('US10000001B2', options(), hinge)).rejects.toThrow(/“拆解技术特征”还没有设置大模型[\s\S]*排除问题后重试/);
   expect(existsSync(copy.path(DIR))).toBe(false);
   await fetchFamily('US10000001B2', options(), placed);
   const result = await waiting([FAM]);
@@ -202,7 +202,7 @@ it('回答中断、原因不明的算调用问题，不记为拆解失败', asyn
   expect(record('US16000001').split_problem).toBeUndefined();
 });
 
-it.each([['连不上', () => refuse(500)()], ['答非所问', () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '不确定' } }] })]])('标注部位时%s：先保存拆好的要件，以后只补标部位', async (_, broken) => {
+it.each([['连不上', () => refuse(500)()], ['答非所问', () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '不确定' } }] })]])('标注部位时%s：先保存拆好的技术特征，以后只补标部位', async (_, broken) => {
   await useModels();
   await fetchFamily('US10000001B2', options(), placed);
   model.special = (step) => (step === 'slots' ? broken() : undefined);

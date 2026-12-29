@@ -152,7 +152,7 @@ export const refetchPatent = (db: Db, docId: string, handler: Handler) =>
     if (!doc) return null;
     if (!doc.awaiting) throw new UserError('这一件没有要取的文本，请刷新页面');
     const sources = await tx.select({ pausedUntil: dataSources.pausedUntil }).from(dataSources).where(eq(dataSources.state, 'enabled'));
-    if (!sources.length) throw new UserError('没有启用的数据源，请先在“数据源”页启用');
+    if (!sources.length) throw new UserError('没有启用的数据源，请先在“专利抓取”的“数据源”里启用');
     if (sources.every((s) => s.pausedUntil && s.pausedUntil > new Date())) throw new UserError('数据源正在暂停，恢复后会自动重试');
     const [active] = await tx.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'retry'), eq(ingestJobs.request, doc.familyId), inArray(ingestJobs.state, ['queued', 'running'])));
     // 没到时间的，自动重试时会跳过
@@ -173,7 +173,7 @@ export const placeFamily = (db: Db, familyId: string, slots: string[], handler: 
     if (wrong.length) throw new UserError(`没有部位 ${wrong.join('、')}，请刷新页面后重选`);
     const chosen = v!.componentSlots.filter((s) => slots.includes(s));
     const mine = and(inArray(ingestJobs.kind, ['fetch', 'upload']), eq(ingestJobs.request, family.request));
-    if (await tx.$count(ingestJobs, and(mine, inArray(ingestJobs.state, ['queued', 'running', 'failed'])))) throw new UserError(`${family.request} 已有任务在处理，请在“任务”页查看`);
+    if (await tx.$count(ingestJobs, and(mine, inArray(ingestJobs.state, ['queued', 'running', 'failed'])))) throw new UserError(`${family.request} 已有任务在处理，请在“专利抓取”或“文件上传”页查看`);
     // 由上传的原件得来的，仍用那份原件，不去网站上取
     const [from] = await tx.select({ kind: ingestJobs.kind, place: ingestJobs.place }).from(ingestJobs).where(and(mine, eq(ingestJobs.state, 'needs_slots'))).orderBy(desc(ingestJobs.id)).limit(1);
     const kind = from?.kind === 'upload' ? 'upload' : 'fetch';

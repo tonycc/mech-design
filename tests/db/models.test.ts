@@ -194,7 +194,7 @@ it('别的网站能直接提交的格式不会写入，也不会触发调用', a
 it('各步骤分别选模型，换模型后按新的调用；没有设置的停下并说明；删除模型后变为未设置', async () => {
   const [a, b] = [await add(), await add({ name: '模型乙', api: 'anthropic', model: 'model-b' })];
   expect(Object.keys((await list()).steps)).toEqual(MODEL_STEPS);
-  await expect(requireStepModel(db, 'split', SECRET)).rejects.toThrow('“拆解要件”还没有设置大模型');
+  await expect(requireStepModel(db, 'split', SECRET)).rejects.toThrow('“拆解技术特征”还没有设置大模型');
   for (const [m, path] of [[a, '/chat/completions'], [b, '/v1/messages']] as const) {
     expect((await send('PUT', 'model-steps/split', { modelId: m.id })).status).toBe(200);
     expect(await callModel(await requireStepModel(db, 'split', SECRET), { prompt: 'x' })).toBe('正常');

@@ -26,10 +26,10 @@ type Patent = { parseState: (typeof PARSE_STATES)[number] };
 type Right = { publicSourceStatus: (typeof SOURCE_STATUSES)[number]; officialRegisterVerified: boolean; statusLight: StatusLight };
 
 /**
- * 显示用的灯号和原因。没有要件可比的一律黄灯，即使记录里是红灯；白灯只来自人工查册，不改动。
+ * 显示用的灯号和原因。没有技术特征可比的一律黄灯，即使记录里是红灯；白灯只来自人工查册，不改动。
  * customer 是客户自行查册的结论：与知识库的查册结论不一致时显示黄灯并标出 conflict；
  * 知识库查过册的黄灯表示有效，但库里没有授权文本，与客户的“有效”不算不一致。
- * 知识库没有查册时以客户为准，但客户查得有效也只在已授权、已拆解要件时才显示红灯。
+ * 知识库没有查册时以客户为准，但客户查得有效也只在已授权、已拆解技术特征时才显示红灯。
  */
 export function explainLight(patent: Patent, right: Right, customer?: { statusLight: StatusLight } | null): { light: StatusLight; reason: string; conflict?: true } {
   const product = productLight(patent, right);

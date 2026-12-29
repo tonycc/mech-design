@@ -1,6 +1,6 @@
 import type { BackgroundKind, ChangeKind, DataSourceSettings, JobKind, JobState, LogLevel, ReportStatus, ReportTarget, ReviewAction } from '@mech-design/shared';
 
-export { CLAIM_KIND, KNOWLEDGE_KIND, LIGHT_NAME, RECORD_NAME, RIGHT_TYPE, VERDICT_NAME } from '@mech-design/shared/labels';
+export { CLAIM_KIND, KNOWLEDGE_KIND, LIGHT_NAME, RECORD_NAME, RIGHT_TYPE, VERDICT_NAME, currentWording } from '@mech-design/shared/labels';
 
 export type Light = 'RED' | 'YELLOW' | 'WHITE';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -20,7 +20,7 @@ export const SOURCE_TONE: Record<DataSourceSettings['state'], Tone> = { enabled:
 
 export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', document: '处理文档', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员', split: '重新拆解', label: '补标部位', knowledge: '提炼设计知识' };
 /** 任务做的是哪一件；补标部位的是一个品类 */
-export const jobName = (j: { kind: JobKind; request: string; title: string | null }) => (j.kind === 'label' ? (j.title ?? j.request) : j.request);
+export const jobName = (j: { kind: JobKind; request: string; title: string | null; publication: string | null }) => (j.kind === 'label' ? (j.title ?? j.request) : (j.publication ?? j.request));
 export const BACKGROUND: Record<BackgroundKind, string> = { references: '登记上传的出处', retry: '自动重试', schedule: '定期任务', library: '核对知识库', knowledge: '重新提炼设计知识', backup: '每日备份', backup_disk: '备份位置' };
 export const JOB_STATE: Record<JobState, string> = { queued: '排队中', running: '运行中', done: '完成', needs_slots: '没有写入', failed: '失败', closed: '已关闭' };
 export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'info', done: 'success', needs_slots: 'warning', failed: 'danger', closed: 'neutral' };

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { claimsHash, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, requiresApproval, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
+import { claimsHash, currentWording, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, requiresApproval, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { knowledgeHash, patentHash, reviewProblem } from './content-hash.ts';
 import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
@@ -98,7 +98,7 @@ function checkSymptoms(library: Library, error: Report, warn: Report) {
   }
 }
 
-/** 简称也要查重，否则表格里分不清缺的是哪个要件 */
+/** 简称也要查重，否则表格里分不清缺的是哪个技术特征 */
 const callings = (t: StructureTerm) => new Set([t.name, ...t.synonyms, ...(t.short_name ? [t.short_name] : [])]);
 
 function checkTerms(library: Library, error: Report) {
@@ -187,7 +187,7 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
   const scopes = new Set([COMMON, family.packageId, ...family.patents.flatMap((p) => Object.keys(p.record.domain_slots))]);
   const terms = new Set([...scopes].flatMap((s) => library.vocabularies.get(s)?.terms ?? []).map((t) => t.id));
   for (const claim of record.independent_claims) {
-    for (const e of claim.elements) for (const t of e.structure_terms) if (!terms.has(t)) error(where, `要件 ${e.id} 的标准用语 ${t} 不存在`);
+    for (const e of claim.elements) for (const t of e.structure_terms) if (!terms.has(t)) error(where, `技术特征 ${e.id} 的标准用语 ${t} 不存在`);
   }
 
   const base = join(library.root, family.packageId === COMMON ? COMMON : join('domains', family.packageId));
@@ -265,7 +265,7 @@ function checkClaims(where: string, record: PatentRecord, text: PatentText, erro
   const ids = new Set<string>();
   for (const { claim_no, elements } of record.independent_claims) {
     for (const { id } of elements) {
-      if (ids.has(id)) error(where, `要件编号 ${id} 重复`);
+      if (ids.has(id)) error(where, `技术特征编号 ${id} 重复`);
       ids.add(id);
     }
     for (const problem of auditQuotes(claim_no, elements, text)) error(where, problem);
@@ -337,7 +337,7 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
     if (state?.same) {
       for (const text of state.lost) error(where, `${record.record_id} 的引文在所标的原文里找不到，须逐字摘抄：${text.slice(0, 60)}`);
       const { comparison } = record.source_basis!;
-      if (comparison && record.literal_check !== compareAgain(library, comparison)!.text) error(where, `${record.record_id} 写的各国结果与要件记录不符`);
+      if (comparison && currentWording(record.literal_check ?? '') !== compareAgain(library, comparison)!.text) error(where, `${record.record_id} 写的各国结果与技术特征记录不符`);
     }
     for (const { source } of record.source_quotes ?? []) {
       const id = source.split('#')[0]!;

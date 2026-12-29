@@ -14,7 +14,7 @@ const counts = computed(() => new Map(catalog.value!.knowledge.map((k) => [k.kin
 
 <template>
   <div class="ops-page">
-    <SearchBar label="搜索知识库" @search="search" />
+    <Teleport defer to="#page-search"><SearchBar label="搜索知识库" @search="search" /></Teleport>
     <UnsettledChecks v-if="can('check')" />
     <section class="content-panel content-panel--flush">
       <div class="panel-header"><h2 class="panel-title">按部位</h2></div>

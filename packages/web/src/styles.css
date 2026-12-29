@@ -126,6 +126,13 @@ p { margin: 0; }
 .status-tab:focus-visible { outline-offset: -2px; }
 .status-tab.active { border-bottom-color: var(--color-text-heading); color: var(--color-text-heading); }
 
+/* 页签右侧放筛选、按钮或这一项的基本信息 */
+.tab-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; border-bottom: 1px solid var(--color-border); }
+.tab-bar > .status-tabs { min-width: 0; margin-bottom: -1px; border-bottom-color: transparent; }
+.tab-end { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 8px; }
+.tab-end > .el-button { margin: 0; }
+.panel-end { margin-left: auto; }
+
 .filter-bar { display: flex; min-height: 36px; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .data-table { width: 100%; }

@@ -6,7 +6,7 @@ export const MODEL_API_NAME: Record<ModelApi, string> = { openai: 'OpenAI 兼容
 
 /** 由大模型完成的步骤，分别选择模型 */
 export const MODEL_STEP_NAME = {
-  split: '拆解要件',
+  split: '拆解技术特征',
   review: '复核译述',
   slots: '标注部位',
   knowledge: '提炼设计知识',

@@ -6,7 +6,7 @@ import { normalizeSearch } from './search.ts';
 export const TERM_PRESENCE = ['yes', 'no', 'unclear'] as const;
 export type TermPresence = (typeof TERM_PRESENCE)[number];
 
-/** 要件齐全、代理人判断、看具体结构、缺少要件、看原文。前四个的先后就是多条权利要求时的取舍顺序 */
+/** 技术特征齐全、代理人判断、看具体结构、缺少技术特征、看原文。前四个的先后就是多条权利要求时的取舍顺序 */
 export const VERDICTS = ['complete', 'counsel', 'depends', 'missing', 'see_text'] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
@@ -14,7 +14,7 @@ export interface Comparison {
   verdict: Verdict;
   /** 填了等同侵权风险时的原因 */
   equivalenceRisk?: string;
-  /** 得出该结论的权利要求；terms 只列起决定作用的标准用语，elements 是用到它们的要件，附原文引文；choice 为原文是择一写法（甲或乙） */
+  /** 得出该结论的权利要求；terms 只列起决定作用的标准用语，elements 是用到它们的技术特征，附原文引文；choice 为原文是择一写法（甲或乙） */
   claims: { claimNo: number; terms: string[]; elements: { id: string; feature: string; quote: string; choice: boolean }[] }[];
   /** 引用其他主题和待人工确认的权利要求没有参与判断 */
   notCompared: number[];
@@ -57,7 +57,7 @@ function withBroaderTerms(structureTerms: Record<string, TermPresence>, terms: S
   return result;
 }
 
-/** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少要件”仍须看等同侵权。terms 是该品类和通用的全部标准用语 */
+/** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少技术特征”仍须看等同侵权。terms 是该品类和通用的全部标准用语 */
 export function compareStructure(
   structure: { structureTerms: Record<string, TermPresence>; equivalenceRisk: string | null },
   patent: { parseState: (typeof PARSE_STATES)[number]; claims: Claim[] },
@@ -75,7 +75,7 @@ export function compareStructure(
     const all = elements!;
     const choices = choicesIn(all);
     const required = [...new Set(all.flatMap((e) => e.structure_terms))];
-    // 原文写“甲或乙”的，没有甲仍可能符合；别的要件另外要求甲的才算缺少
+    // 原文写“甲或乙”的，没有甲仍可能符合；别的技术特征另外要求甲的才算缺少
     const must = new Set(all.filter((e) => !choices.has(e)).flatMap((e) => e.structure_terms));
     const lacks = (t: string) => presences[t] === 'no';
     // 没有甲，也就没有甲的各种具体零件

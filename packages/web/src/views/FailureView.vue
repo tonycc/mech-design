@@ -20,8 +20,10 @@ const { data, error, loading, reload } = useApi<Api['failures']>(() => (q.value 
 
 <template>
   <div class="ops-page">
-    <SearchBar label="描述现象" :text="q" @search="search" />
-    <div class="chips"><button v-for="s in symptoms" :key="s.id" class="chip" :aria-pressed="q === s.name" @click="search(s.name)">{{ s.name }}</button></div>
+    <section class="content-panel find">
+      <SearchBar label="描述现象" :text="q" @search="search" />
+      <div v-if="symptoms.length" class="chips"><button v-for="s in symptoms" :key="s.id" class="chip" :aria-pressed="q === s.name" @click="search(s.name)">{{ s.name }}</button></div>
+    </section>
     <PageState v-if="error || (q && !data)" :loading="loading" :error="error" @retry="reload" />
     <template v-else-if="data">
       <ScopeBar v-if="choosing" />
@@ -44,5 +46,6 @@ const { data, error, loading, reload } = useApi<Api['failures']>(() => (q.value 
 </template>
 
 <style scoped>
+.find { display: grid; gap: 12px; }
 .structures { margin-top: 8px; }
 </style>

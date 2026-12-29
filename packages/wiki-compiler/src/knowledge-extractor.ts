@@ -145,7 +145,7 @@ async function extractOnce(options: ExtractOptions, source: Source, state: Extra
   const redo = rows.filter((r) => todo.redraft.has(r.id));
   const drafts = [...source.comparisons.values()].filter((c) => redo.some((r) => r.term === c.term.id) || (!rows.some((r) => r.term === c.term.id) && !state.compared[c.term.id]));
   const waiting = rows.some((r) => !r.settled && !r.reason && !isAside(r, todo));
-  if (!source.doc) log('warn', '没有可用的说明书，只比对各国要件');
+  if (!source.doc) log('warn', '没有可用的说明书，只比对各国技术特征');
   if (chunks.length || drafts.length || waiting) {
     // 要用的模型都设置好才开始，免得花了钱才停下
     const { ask, of } = await modelsFor(options, ['knowledge', 'knowledge_review']);
@@ -240,7 +240,7 @@ async function refresh({ db, log }: ExtractOptions, source: Source): Promise<Tod
     if (row.term === null && row.dropped) continue;
     const quotes = own.length ? own : row.quotes;
     if (basis === GONE) {
-      reopened.push({ id: row.id, basis, objection: null, reason: row.term === null ? '来源已变：没有可用的说明书，不能重新提炼' : '来源已变：现在没有一条独立权利要求明确要求这个要件，不再支持这条结论', record: draftOf(current), quotes });
+      reopened.push({ id: row.id, basis, objection: null, reason: row.term === null ? '来源已变：没有可用的说明书，不能重新提炼' : '来源已变：现在没有一条独立权利要求明确要求这个技术特征，不再支持这条结论', record: draftOf(current), quotes });
     } else if (lost || !row.settled || row.open || row.quotes.some((q) => !q.page)) {
       reopened.push({ id: row.id, basis, objection: '来源已更新，引文在现在的说明书里找不到；请按现在的原文修改，原文已经没有这个内容的不要编', reason: null, record: draftOf(current), quotes });
     }
@@ -346,7 +346,7 @@ async function compare({ db, log, progress }: ExtractOptions, { family }: Source
       await save(list, rows);
       const held = rows.filter((r) => r.reason).length;
       const skipped = list.length - rows.length;
-      log(held ? 'warn' : 'ok', `比对 ${list.length} 个要件：${rows.length} 条规避参考${skipped ? `，${skipped} 个是产品的基本组成，没有写` : ''}${held ? `；${held} 条没有通过检查，发布时进入待处理` : ''}`);
+      log(held ? 'warn' : 'ok', `比对 ${list.length} 个技术特征：${rows.length} 条规避参考${skipped ? `，${skipped} 个是产品的基本组成，没有写` : ''}${held ? `；${held} 条没有通过检查，发布时进入待处理` : ''}`);
     },
     halve: (list) => (list.length > 1 ? halves(list) : undefined),
     tries: (list) => Math.max(...list.map((c) => tries[key(c)] ?? 0)),
@@ -359,7 +359,7 @@ async function compare({ db, log, progress }: ExtractOptions, { family }: Source
     usable: () => true,
     warn: (list, message) => log('warn', `${list.map((c) => c.term.name).join('、')}：${message}`),
   });
-  if (left.length) throw new UserError(`${left.flat().length} 个要件没有写成规避参考：${failure}`);
+  if (left.length) throw new UserError(`${left.flat().length} 个技术特征没有写成规避参考：${failure}`);
 }
 
 /** 几条结论和引文附近的原文；规避参考不需要原文 */

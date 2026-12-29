@@ -30,7 +30,7 @@ const HAS_AND = any(word('and|und|et'), '以?及|和|与|與|と(?!、?$)|およ
 
 /** 几种可能写在前、择一写在最后：螺钉、铆钉中的至少一种 */
 const CLOSER = any(String.raw`^(.*?)(?:中的?(?:至少|任|其中|某)?[一意何1](?!部).*|(?:の|の?うちの?|から)、?(?:いずれか|何れか|少なくとも(?!一部)|選択|選ば).*|(?: ?중(?:에서)? ?(?:적어도|어느|하나|선택)).*)$`);
-/** 几种可能写在后面的要件里：at least one of:、选自 */
+/** 几种可能写在后面的技术特征里：at least one of:、选自 */
 const OPENER = any(
   word(String.raw`(?:any|either|one|at least one|one or more) (?:one )?of|(?:selected|chosen) from`) + String.raw`(?: (?:the|a|following|group|consisting of|comprising))*[\s:：]*$`,
   word('ausgewählt aus|(?:mindestens|wenigstens|zumindest) eine?[mnrs]? (?:von|aus|der|des)|choisie?s? parmi|au moins une? (?:de|des|du|parmi)') + String.raw`(?: \p{L}+){0,3}[\s:：]*$`,
@@ -39,7 +39,7 @@ const OPENER = any(
   '(?:いずれか|少なくとも(?:一|1|ひと)つ?)[^:：]{0,6}[:：]$', '(?:하나|한 ?개)[^:：]{0,6}[:：]$',
 );
 
-/** 带谓语或介词的不只是清单里的一项，前面的要件与它不并列 */
+/** 带谓语或介词的不只是清单里的一项，前面的技术特征与它不并列 */
 const LEAD = any(
   word(String.raw`having|has|have|by|with|wherein|whereby|which|that|is|are|being|compris\p{L}*|includ\p{L}*|\p{L}+ing (?:the|a|an|said|one|two)|mit|durch|wobei|ist|sind|aufweis\p{L}*|par|avec|ayant|est|sont`),
   '具有|设有|設有|包括|包含|通过|通過|用|由|为|為|所述|前述|其|选自|選自|是', '[でがはを]|前記', '[은는을를]|으?로|상기', '[:：]',
@@ -103,7 +103,7 @@ function mark(quotes: string[]): Set<number> {
 
 /** 同一条权利要求只算一次：一个部位要拿每种结构对照几百件专利 */
 const known = new WeakMap<readonly Quoted[], ReadonlySet<Quoted>>();
-/** 一条权利要求里属于择一写法的要件；几种可能被拆成相邻几个要件的都算 */
+/** 一条权利要求里属于择一写法的技术特征；几种可能被拆成相邻几个技术特征的都算 */
 export function choicesIn<T extends Quoted>(elements: readonly T[]): ReadonlySet<T> {
   const done = known.get(elements);
   if (done) return done as ReadonlySet<T>;

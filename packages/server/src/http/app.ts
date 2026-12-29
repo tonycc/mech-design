@@ -4,7 +4,7 @@ import fastifyStatic from '@fastify/static';
 import {
   AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeApproval, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_TOOL_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
-import fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
 import { getApproval, listApprovals, listChanges } from '../db/changes.ts';
@@ -13,9 +13,9 @@ import { listCoverage } from '../db/coverage.ts';
 import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { listDomains } from '../db/domains.ts';
-import { processUpload } from '../db/documents.ts';
+import { listPageTexts, processUpload } from '../db/documents.ts';
 import { countUnplaced } from '../db/fetching.ts';
-import { closeJob, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
+import { closeJob, countBadges, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
 import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
 import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
@@ -29,6 +29,7 @@ import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
 import { createMcpToken, listMcpCalls, listMcpTokens, revokeMcpToken } from '../db/mcp-tokens.ts';
+import { type Original, patentOriginal, readOriginal, uploadOriginal } from '../originals.ts';
 import { mcpEndpoint } from '../mcp/server.ts';
 import { runTool, toolSpec } from '../mcp/tools.ts';
 import { ACCOUNT_TRIES, guard, limitTries, loginKey } from './auth.ts';
@@ -91,11 +92,13 @@ export interface RecordKeeper {
 }
 
 /** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
+export function buildApp({ db, root, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
   runsJobs?: boolean;
+  /** 原件所在的目录；没有指明时不能查看原件 */
+  root?: string | undefined;
   /** 处理候选用语，存为待发布的改动 */
   resolveTerm?: (termId: string, decision: TermDecision, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
@@ -244,7 +247,13 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     return { ...(await listPatents(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
   });
   app.get('/api/patents/expired', view, () => listExpired(db));
-  app.get('/api/patents/:id', view, async (r) => found(await getPatent(db, id(r.params))));
+  const original = async (docId: string) => (root ? await patentOriginal(db, root, docId) : null);
+  app.get('/api/patents/:id', view, async (r) => ({ ...found(await getPatent(db, id(r.params))), original: (await original(id(r.params)))?.format ?? null }));
+  const sendOriginal = async (reply: FastifyReply, file: Parameters<typeof readOriginal>[0]) => {
+    const { data, headers } = await readOriginal(file);
+    return reply.headers(headers).send(data);
+  };
+  app.get('/api/patents/:id/original', view, async (r, reply) => sendOriginal(reply, await original(id(r.params))));
   const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
   /** 登记本公司查册：保存后立即生效，不写进知识库 */
   app.post('/api/patents/:id/customer-checks/:country', check, async (r) => {
@@ -291,8 +300,12 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
     app.post('/api/models/:id/test', manage, async (r) => found(await testModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision, modelSecret)));
     app.put('/api/model-steps/:id', manage, (r) => setStepModel(db, parse(ModelStep, id(r.params)), parse(StepModel, r.body).modelId));
     app.get('/api/todo', manage, () => getTodo(db, today()));
+    app.get('/api/badges', manage, () => countBadges(db));
     app.get('/api/jobs', manage, (r) => listJobs(db, parse(Kinds, r.query).kinds));
-    app.get('/api/jobs/:id', manage, async (r) => found(await getJob(db, parse(RowId, id(r.params)))));
+    app.get('/api/jobs/:id', manage, async (r) => {
+      const job = found(await getJob(db, parse(RowId, id(r.params))));
+      return { ...job, file: job.file && { ...job.file, original: (root && (await uploadOriginal(db, root, job.file.id))?.format) || null } };
+    });
     const mustRun = () => { if (!runsJobs) throw new UserError('这里不运行任务。开发环境请用 pnpm dev 启动门户，不加 --demo'); };
     app.post('/api/jobs/:id/retry', manage, async (r) => {
       mustRun();
@@ -370,6 +383,9 @@ export function buildApp({ db, webRoot, collection = false, runsJobs = false, re
       app.post('/api/library/import', large, (r) => recordKeeper.import(parse(ImportInput, r.body), handler(r)));
     }
     app.get('/api/uploads', manage, () => listUploads(db));
+    // 书和标准有版权，只给上传的人看
+    app.get('/api/uploads/:id/original', manage, async (r, reply) => sendOriginal(reply, root ? await uploadOriginal(db, root, parse(RowId, id(r.params))) : null));
+    app.get('/api/uploads/:id/pages', manage, (r) => listPageTexts(db, parse(RowId, id(r.params))));
     app.post('/api/uploads/:id/process', manage, async (r) => {
       mustRun();
       return found(await processUpload(db, parse(RowId, id(r.params)), parse(UploadProcess, r.body ?? {}).redo));
@@ -412,7 +428,8 @@ export interface Api {
   structure: NonNullable<Awaited<ReturnType<typeof getStructure>>> & { unplaced: number };
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
-  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>>;
+  /** original 是保存的原件的格式，没有保存的为空 */
+  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>> & { original: Original['format'] | null };
   checkSaved: NonNullable<Awaited<ReturnType<typeof createCustomerCheck>>>;
   unsettledChecks: Awaited<ReturnType<typeof listUnsettledChecks>>;
   family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;
@@ -426,8 +443,10 @@ export interface Api {
   models: Awaited<ReturnType<typeof listModels>>;
   modelIds: Awaited<ReturnType<typeof listModelIds>>;
   todo: Awaited<ReturnType<typeof getTodo>>;
+  badges: Awaited<ReturnType<typeof countBadges>>;
   jobs: Awaited<ReturnType<typeof listJobs>>;
-  job: NonNullable<Awaited<ReturnType<typeof getJob>>>;
+  job: Omit<NonNullable<Awaited<ReturnType<typeof getJob>>>, 'file'> & { file: (NonNullable<NonNullable<Awaited<ReturnType<typeof getJob>>>['file']> & { original: Original['format'] | null }) | null };
+  uploadPages: Awaited<ReturnType<typeof listPageTexts>>;
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
   review: Awaited<ReturnType<typeof listReview>>;

@@ -1,4 +1,4 @@
-// 把取到的家族合并进知识库。已有的要件、部位和查册结果不动，只补缺的
+// 把取到的家族合并进知识库。已有的技术特征、部位和查册结果不动，只补缺的
 
 import { isDeepStrictEqual } from 'node:util';
 import { UserError } from '@mech-design/server';
@@ -220,7 +220,7 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
     const next = got ? m.text : undefined;
     const lost = [...((had && cited.get(old.doc_id)) || [])].filter(([anchor]) => (anchor === 'description' ? !next?.description : !next?.claims.some((c) => String(c.claim_no) === anchor && c.kind !== 'deleted')));
     const blocked = got && (!same || fills) && lost.length ? `设计知识 ${[...new Set(lost.flatMap(([, ids]) => ids))].join('、')} 引用了 ${lost.map(([anchor]) => `${docId}#${anchor}`).join('、')}，${best} 里没有；请先改引用` : undefined;
-    // 更新的文本没取到或不能换时，先留着授权文本、拆好的要件和被引用的原文
+    // 更新的文本没取到或不能换时，先留着授权文本、拆好的技术特征和被引用的原文
     const holds = had && !same && (blocked || (!got && (grantStateOf(old.effective_publication) === 'granted' || old.independent_claims.length > 0 || lost.length > 0)));
     let record: PatentRecord;
     let text: PatentText | undefined;
@@ -230,7 +230,7 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
       text = oldText;
       if (blocked) notes.push(`${docId} 暂时保留原来的文本：${blocked}`);
       if (holds) {
-        if (!blocked) notes.push(`${docId} 有更新的 ${best}，这次没有取到，暂时保留 ${old.effective_publication}${old.independent_claims.length ? '和拆好的要件' : ''}`);
+        if (!blocked) notes.push(`${docId} 有更新的 ${best}，这次没有取到，暂时保留 ${old.effective_publication}${old.independent_claims.length ? '和拆好的技术特征' : ''}`);
         // 留下的是公开文本，不能再显示审查中
         if (grantStateOf(best) === 'granted' && old.grant_state !== 'granted') {
           record.rights = old.rights.map((r) => (r.note?.includes(best) || (r.official_register_verified && !firstGrant) ? r : { countries: r.countries, public_source_status: 'UNKNOWN', official_register_verified: false, status_light: 'YELLOW', ...(r.est_expiry ? { est_expiry: r.est_expiry } : {}), note: `已有授权文本 ${best}，${WAITING}（${on}）` }));
@@ -241,9 +241,9 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
       record = recordOf(member, relations, target, old, on, firstGrant);
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
-      // 只补说明书时，拆好的要件仍然有效
+      // 只补说明书时，拆好的技术特征仍然有效
       if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.slots_checked ? { slots_checked: old.slots_checked, slots_checked_claims: old.slots_checked_claims } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
-      else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的要件作废，须重新拆解`);
+      else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的技术特征作废，须重新拆解`);
     }
     const due = old ? dueCountries(old.rights, firstGrant) : [];
     record = { ...record, rights: markRecheck(record.rights, due) };

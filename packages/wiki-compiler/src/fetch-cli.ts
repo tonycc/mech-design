@@ -26,7 +26,7 @@ const options: JobOptions = {
 };
 const report = ({ job, state }: JobResult) => {
   if (state !== 'failed') return;
-  console.error(`${job.request} 没有完成。排除问题后，在“任务”页点“重试”，会从出错的那一步继续（须开着 pnpm dev）`);
+  console.error(`${job.request} 没有完成。排除问题后，在门户的“专利抓取”页点“重试”，会从出错的那一步继续（须开着 pnpm dev）`);
   process.exitCode = 1;
 };
 try {
@@ -47,7 +47,7 @@ try {
       if (!(e instanceof BusyError) || values.fail.length) throw e;
       const number = checkRequest(await loadLibrary({ db, root }), positionals[0]!, place);
       if (!(await enqueueFetch(db, number, place))) throw new UserError(`${number} 已经在处理，这次指明的品类和部位没有采用。请等它结束后再运行一次`);
-      console.log('正在抓取或改动记录，已排队，前面的结束后自动开始（须开着 pnpm dev），可在“任务”页查看');
+      console.log('正在抓取或改动记录，已排队，前面的结束后自动开始（须开着 pnpm dev），可在门户的“专利抓取”页查看');
     }
   }
   for (const u of await listUnplaced(db)) console.log(`待处理  ${u.request}  ${u.title}：${u.reason}，没有写入。请运行 pnpm patents:fetch ${u.request} --domain ${u.domainId} --slots <部位>`);

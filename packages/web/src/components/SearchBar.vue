@@ -14,5 +14,6 @@ watch(() => props.text, (t) => { input.value = t ?? ''; });
 </template>
 
 <style scoped>
-.input { flex: 0 1 420px; }
+.filter-bar { flex-wrap: nowrap; }
+.input { width: 420px; min-width: 0; }
 </style>

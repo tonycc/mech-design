@@ -111,7 +111,7 @@ describe('门户接口', () => {
       expect((await get('slot', 'slot', slot)).failureModes.map((k) => [k.recordId, k.domainId])).toEqual([['DK-DEMO-002', 'common']]);
     });
   });
-  it('专利：要件与原文逐条对应，用语显示名称；没有拆解的只有原文', async () => {
+  it('专利：技术特征与原文逐条对应，用语显示名称；没有拆解的只有原文', async () => {
     const us = await get('patent', 'patents/US90000001');
     const first = us.claims.find((c) => c.claimNo === 1)!;
     expect(first.elements!.length).toBeGreaterThan(0);
@@ -123,7 +123,7 @@ describe('门户接口', () => {
     expect(de.claims.every((c) => !c.elements?.length && c.text)).toBe(true);
     expect((await ask('patents/US1')).status).toBe(404);
   });
-  it('打开家族时，优先看已拆解要件的那件', async () => {
+  it('打开家族时，优先看已拆解技术特征的那件', async () => {
     const { docId } = await get('family', 'families/FAM-DEMO');
     expect((await get('patent', `patents/${docId}`)).claims.some((c) => c.elements?.length)).toBe(true);
     expect((await ask('families/FAM-NONE')).status).toBe(404);
