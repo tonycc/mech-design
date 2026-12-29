@@ -33,8 +33,8 @@ export async function readReview(tx: Tx) {
     // 没有确定的独立权利要求时，须先确认类型
     .where(and(eq(patentDocuments.parseState, 'not_split'), ne(patentDocuments.patentRightType, 'design'), has('independent')))
     .orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId));
-  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态和提炼设计知识的不拆解，不算）；任务关闭后要列出来，否则没有人知道
-  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && !['status', 'knowledge'].includes(j.kind) && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
+  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态、提炼设计知识和补抓 PDF 的不拆解，不算）；任务关闭后要列出来，否则没有人知道
+  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && !['status', 'knowledge', 'pdf'].includes(j.kind) && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
   const claims = await hashesOf(tx, [...split, ...doubtful].map((p) => p.docId));
   const versionOf = (p: { docId: string; publication: string; parseState: string; splitProblem: string | null }) =>
     patentVersion({ effectivePublication: p.publication, parseState: p.parseState, splitProblem: p.splitProblem }, claims.filter((c) => c.docId === p.docId));
@@ -66,7 +66,7 @@ export async function readReview(tx: Tx) {
     /** 品类增加部位以后还没有按它标注的，按品类归拢 */
     labels: vocabularies.flatMap((v) => {
       // 刚入库、接着就要拆解的先不列，拆解时会按全部部位标注。还在等着抓取的和失败的不算，否则一直列不出来
-      const families = unchecked.filter((f) => f.slots[v.domainId] && !jobs.some((j) => j.familyId === f.familyId && j.state !== 'failed' && ['publish', 'split', 'publish_split'].includes(j.step) && j.kind !== 'knowledge')).map(({ familyId, title, slots }) => ({
+      const families = unchecked.filter((f) => f.slots[v.domainId] && !jobs.some((j) => j.familyId === f.familyId && j.state !== 'failed' && ['publish', 'pdf', 'split', 'publish_split'].includes(j.step) && !['knowledge', 'pdf'].includes(j.kind))).map(({ familyId, title, slots }) => ({
         familyId, title, slots: slots[v.domainId]!.map((s) => v.slotNames[s] ?? s),
         reason: failures.find((x) => x.domainId === v.domainId && x.familyId === familyId && x.slots.some((s) => slots[v.domainId]!.includes(s)))?.reason ?? null,
       }));

@@ -35,7 +35,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy(db);
   site = new Site(sampleApps());

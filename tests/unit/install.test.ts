@@ -43,8 +43,8 @@ const disk = (gb: string) => {
   writeFileSync(join(root, 'bin/df'), `#!/bin/sh\necho head\necho "disk 1 1 $((${gb} * 1048576)) 1% /"\n`);
   chmodSync(join(root, 'bin/df'), 0o755);
 };
-const run = (args: string[] = [], script = readFileSync(SCRIPT, 'utf8'), env: Record<string, string> = {}) => {
-  const r = spawnSync('sh', ['-s', '--', '--yes', '--skip-net-check', '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), MECH_SETTLE: '0.2', ...env } });
+const run = (args: string[] = [], script = readFileSync(SCRIPT, 'utf8'), env: Record<string, string> = {}, net = ['--skip-net-check']) => {
+  const r = spawnSync('sh', ['-s', '--', '--yes', ...net, '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), MECH_SETTLE: '0.2', ...env } });
   return { status: r.status, text: r.stdout + r.stderr };
 };
 const settings = () => readFileSync(join(dir, '.env'), 'utf8');
@@ -347,4 +347,19 @@ it('没有下载全的脚本什么也不做', () => {
   for (const part of [0.3, 0.6, 0.95]) expect(run([], whole.slice(0, whole.length * part)).text).not.toContain('检查服务器');
   expect(existsSync(join(root, 'calls'))).toBe(false);
   expect(existsSync(dir)).toBe(false);
+});
+
+it('专利网站不通时不装；只有存放专利 PDF 的网站不通时照常安装，并说明要放行哪个地址', () => {
+  const curl = (blocked: string) => {
+    writeFileSync(join(root, 'bin/curl'), `#!/bin/sh\ncase "$*" in *${blocked}*) exit 7 ;; esac\nexit 0\n`);
+    chmodSync(join(root, 'bin/curl'), 0o755);
+  };
+  curl('patents.google.com');
+  const blocked = run([], undefined, {}, []);
+  expect(blocked.text).toContain('不能访问 patents.google.com');
+  expect(blocked.status).not.toBe(0);
+  curl('patentimages');
+  const partly = run([], undefined, {}, []);
+  expect(partly.text).toContain('不能访问 patentimages.storage.googleapis.com');
+  expect(partly.status).toBe(0);
 });

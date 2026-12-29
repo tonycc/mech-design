@@ -123,16 +123,21 @@ free_port() {
   done
   echo 8080
 }
-# 能连上就行，对方返回什么不管。只用这里给出的代理：终端里设的代理，装好的程序用不到
+PDF_HOST=patentimages.storage.googleapis.com
+# 能连上就行，对方返回什么不管。第二个参数是网址，不写的为专利网站。只用这里给出的代理：终端里设的代理，装好的程序用不到
 reachable() (
   unset http_proxy https_proxy all_proxy no_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY
-  if command -v curl >/dev/null; then curl -sS -o /dev/null --max-time 15 ${1:+--proxy "$1"} https://patents.google.com/ 2>/dev/null
-  else https_proxy=$1 wget -q -T 15 -O /dev/null https://patents.google.com/ 2>/dev/null; fi
+  if command -v curl >/dev/null; then curl -sS -o /dev/null --max-time 15 ${1:+--proxy "$1"} "${2:-https://patents.google.com/}" 2>/dev/null
+  else https_proxy=$1 wget -q -T 15 -O /dev/null "${2:-https://patents.google.com/}" 2>/dev/null; fi
 )
 check_net() {
   [ -n "$NET" ] || return 0
-  if reachable "$PROXY"; then ok '可以访问专利网站'; else
-    bad '不能访问 patents.google.com' '采集专利要访问外网。请让网络管理员放行，或在命令后加 --proxy 填写代理地址；以后再处理的加 --skip-net-check'
+  if reachable "$PROXY"; then
+    ok '可以访问专利网站'
+    # 取不到 PDF 时用保存的网页代替，不拦着安装
+    reachable "$PROXY" "https://$PDF_HOST/" || echo "　不能访问 ${PDF_HOST}，专利 PDF 取不到，只能看保存的网页。需要 PDF 的，请让网络管理员放行，放行后自动补上"
+  else
+    bad '不能访问 patents.google.com' '采集专利要访问外网。请让网络管理员放行它和存放专利 PDF 的 patentimages.storage.googleapis.com，或在命令后加 --proxy 填写代理地址；以后再处理的加 --skip-net-check'
     return 1
   fi
 }

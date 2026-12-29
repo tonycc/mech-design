@@ -162,6 +162,13 @@
       "when": 1798450630494,
       "tag": "0022_restore-and-export",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798559366166,
+      "tag": "0023_patent-pdfs",
+      "breakpoints": true
     }
   ]
 }

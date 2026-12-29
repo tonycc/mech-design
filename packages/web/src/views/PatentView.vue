@@ -23,6 +23,8 @@ const id = computed(() => String(route.params.id ?? ''));
 const { data, error, loading, reload } = useApi<Api['patent']>(() => (id.value ? { path: `patents/${encodeURIComponent(id.value)}` } : null));
 watch([data, () => route.path], () => { if (data.value) pageTitle.value = data.value.patent.title; }, { flush: 'post' });
 
+/** 看的是网页时，为什么不是 PDF */
+const NO_PDF = { absent: '数据源没有这件专利的 PDF，下面是保存的网页', failed: 'PDF 没有取到，下面是保存的网页', waiting: '还没有另存 PDF，下面是保存的网页' } as const;
 /** 没有取到原文的，没有可看的两页 */
 const got = computed(() => data.value?.patent.parseState !== 'not_fetched');
 const tab = computed(() => (route.params.claim ? 'claims' : 'original'));
@@ -149,6 +151,7 @@ async function revoke(g: Group, i: number) {
       <ElAlert v-if="!got" type="warning" :closable="false" title="这件专利没有取到原文，不能判断是否落入，请看来源。" />
       <template v-else-if="tab === 'original'">
         <ElAlert v-if="!data.patent.descriptionComplete" type="warning" :closable="false" :title="data.patent.description ? '说明书没有取全，请看来源' : '说明书没有取到原文，请看来源'" />
+        <ElAlert v-if="data.pdf" type="info" :closable="false" :title="NO_PDF[data.pdf]" />
         <OriginalFile v-if="data.original" :key="data.patent.docId" :path="`patents/${encodeURIComponent(data.patent.docId)}/original`" :format="data.original" :label="data.patent.effectivePublication" />
         <template v-else>
           <ElAlert type="warning" :closable="false"><template #title>没有保存这件专利的原件　<a :href="data.patent.sourceUrl" target="_blank" rel="noopener noreferrer">查看来源</a></template></ElAlert>

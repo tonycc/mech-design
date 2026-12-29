@@ -7,6 +7,7 @@ import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules, uploadedFiles } from './collection-schema.ts';
 import { getDocumentResult } from './documents.ts';
 import { getExtractionResult, lastExtraction } from './extractions.ts';
+import { pdfStateOf, readPdfs } from './patent-pdfs.ts';
 import { listFamilyPatents } from './portal.ts';
 import { readReview } from './review.ts';
 import { domainVocabularies, errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
@@ -15,7 +16,7 @@ import { snapshot, type Tx } from './snapshot.ts';
 type Row = typeof ingestJobs.$inferSelect;
 export type Job = Row & { /** 这个时间以后取到的原件直接用 */ since: Date };
 const OPEN = sql`state in ('queued', 'running', 'failed')`;
-const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : kind === 'label' ? 'place' : kind === 'document' ? 'extract' : kind === 'knowledge' ? 'knowledge' : 'fetch');
+const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kind === 'split' ? 'split' : kind === 'label' ? 'place' : kind === 'document' ? 'extract' : kind === 'knowledge' ? 'knowledge' : kind === 'pdf' ? 'pdf' : 'fetch');
 /** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
 const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
 
@@ -88,6 +89,8 @@ async function readJob(db: Db, id: number): Promise<Job> {
 
 /** 有没有要做的：排队的，或看起来在运行、可能已经中断的 */
 export const hasOpenJobs = async (db: Db) => (await db.$count(ingestJobs, inArray(ingestJobs.state, ['queued', 'running']))) > 0;
+/** 这种任务有几个没做完的 */
+export const countOpen = (db: Db, kind: JobKind) => db.$count(ingestJobs, and(eq(ingestJobs.kind, kind), inArray(ingestJobs.state, ['queued', 'running'])));
 /** 有没有现在可以请求的数据源 */
 export const sourcesReady = async (db: Db) => (await db.$count(dataSources, and(eq(dataSources.state, 'enabled'), sql`(${dataSources.pausedUntil} is null or ${dataSources.pausedUntil} <= now())`))) > 0;
 
@@ -96,8 +99,8 @@ export async function claimJob(db: Db): Promise<Job | undefined> {
   const ready = await sourcesReady(db);
   const [next] = await db.select({ id: ingestJobs.id }).from(ingestJobs)
     // 出处还没有登记的文档，等后台登记好
-    .where(and(eq(ingestJobs.state, 'queued'), sql`not (${ingestJobs.kind} = 'document' and exists (select 1 from uploaded_files u where u.ref_id = ${ingestJobs.request} and not u.registered))`, ready ? undefined : sql`(${ingestJobs.kind} in ('fetch', 'upload') or ${ingestJobs.step} not in ('fetch', 'check'))`))
-    .orderBy(sql`array_position(array['upload', 'fetch', 'document', 'split', 'label', 'retry', 'status', 'members', 'knowledge'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
+    .where(and(eq(ingestJobs.state, 'queued'), sql`not (${ingestJobs.kind} = 'document' and exists (select 1 from uploaded_files u where u.ref_id = ${ingestJobs.request} and not u.registered))`, ready ? undefined : sql`(${ingestJobs.kind} in ('fetch', 'upload') or (${ingestJobs.kind} <> 'pdf' and ${ingestJobs.step} not in ('fetch', 'check')))`))
+    .orderBy(sql`array_position(array['upload', 'fetch', 'document', 'split', 'label', 'retry', 'status', 'members', 'knowledge', 'pdf'], ${ingestJobs.kind})`, asc(ingestJobs.id)).limit(1);
   if (!next) return undefined;
   await db.update(ingestJobs).set({ state: 'running', runs: sql`${ingestJobs.runs} + 1`, problem: null, finishedAt: null }).where(eq(ingestJobs.id, next.id));
   return readJob(db, next.id);
@@ -145,6 +148,12 @@ export const listJobs = (db: Db, kinds: JobKind[] = []) =>
   db.select(listed).from(ingestJobs).where(kinds.length ? inArray(ingestJobs.kind, kinds) : undefined)
     .orderBy(sql`array_position(array['running', 'queued'], ${ingestJobs.state}) nulls last`, sql`coalesce(${ingestJobs.finishedAt}, ${ingestJobs.startedAt}) desc`, desc(ingestJobs.id)).limit(LIST_LIMIT);
 
+/** 各件的 PDF 存下了没有；还没有取过的为空 */
+async function withPdf<T extends { publication: string }>(db: Db, patents: T[]) {
+  const rows = await readPdfs(db, patents.map((p) => p.publication));
+  return patents.map((p) => ({ ...p, pdf: pdfStateOf(rows.get(p.publication)) }));
+}
+
 /** 没有这个任务时返回 null */
 export async function getJob(db: Db, id: number) {
   const [found] = await db.select({ ...summary, uploadId: sql<number | null>`(${ingestJobs.place} ->> 'uploadId')::int` }).from(ingestJobs).where(eq(ingestJobs.id, id));
@@ -158,7 +167,7 @@ export async function getJob(db: Db, id: number) {
   return {
     ...job, logs, file: file ?? null,
     /** 已经入库的整个家族；提炼设计知识和补标部位的不列 */
-    patents: job.familyId && !['knowledge', 'label'].includes(job.kind) ? await listFamilyPatents(db, job.familyId) : [],
+    patents: job.familyId && !['knowledge', 'label'].includes(job.kind) ? await withPdf(db, await listFamilyPatents(db, job.familyId)) : [],
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
     /** 从这个家族提炼的设计知识 */
     extraction: job.kind === 'knowledge' ? await getExtractionResult(db, job.request) : job.familyId && EXTRACTS.includes(job.kind) ? await getExtractionResult(db, job.familyId) : null,

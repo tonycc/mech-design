@@ -16,6 +16,11 @@ export class Site {
   readonly apps: App[];
   readonly broken = new Map<string, () => Response>();
   readonly asked: string[] = [];
+  /** 页面上有 PDF 链接的公开号，和请求它时返回什么 */
+  readonly pdfs = new Map<string, () => Response>();
+  readonly askedPdfs: string[] = [];
+  /** 链接指向哪里 */
+  pdfUrl = (publication: string) => `https://patents.example.test/files/${publication}.pdf`;
   /** 这些件的德文页没有说明书，英文页只有一部分保留原文 */
   readonly partial = new Set<string>();
   constructor(apps: App[]) {
@@ -32,7 +37,7 @@ export class Site {
     const shown = (text: string, translation: string) => (language === original ? text : `<span class="notranslate"><span class="google-src-text">${text}</span> ${translation}</span>`);
     const aside = language === original ? '' : '<aside><span itemprop="translatedLanguage">x</span></aside>';
     const partial = this.partial.has(publication);
-    const html = `<html><body><dd itemprop="publicationNumber">${publication}</dd><dd itemprop="applicationNumber">${app.application}</dd>
+    const html = `<html><body>${this.pdfs.has(publication) ? `<a href="${this.pdfUrl(publication)}" itemprop="pdfLink">Download PDF</a>` : ''}<dd itemprop="publicationNumber">${publication}</dd><dd itemprop="applicationNumber">${app.application}</dd>
       <span itemprop="title">${original === 'zh' ? '铰链' : 'Hinge'}</span><dd itemprop="assigneeOriginal">Example Co.</dd>
       ${app.status ? `<dd itemprop="legalStatusIfi"><span itemprop="status">${app.status}</span></dd>` : ''}
       <section itemprop="description"><h2>Description</h2>${aside}<div itemprop="content" html>${partial ? (language === original ? '' : `${shown(description, enDescription)}<p>This part was only translated.</p>`) : shown(description, enDescription)}</div></section>
@@ -47,6 +52,11 @@ export class Site {
     return /[AD]0$/.test(publication) ? html.replace(/<section[\s\S]*?<\/section>/g, '') : html;
   }
   readonly fetch = (async (input: string | URL | Request) => {
+    const pdf = /\/files\/([^/]+)\.pdf$/.exec(String(input))?.[1];
+    if (pdf) {
+      this.askedPdfs.push(pdf);
+      return this.pdfs.get(pdf)!();
+    }
     const [, publication, language] = /\/patent\/([^/]+)\/(\w+)$/.exec(String(input))!;
     this.asked.push(`${publication}/${language}`);
     const broken = this.broken.get(publication!);

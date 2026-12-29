@@ -70,6 +70,32 @@ afterAll(async () => {
 });
 
 describe.skipIf(!tools)('备份与恢复', () => {
+  it('另存的专利 PDF 随备份恢复；备份时就缺少或变了的列出来', async () => {
+    const names = ['kept', 'lost', 'changed'].map((n) => `${DOMAIN}/raw/patents/${n}.pdf`);
+    mkdirSync(copy.path(`${DOMAIN}/raw/patents`), { recursive: true });
+    for (const path of names) {
+      writeFileSync(copy.path(path), `%PDF- ${path}`);
+      await db.insert(c.patentPdfs).values({ publication: path, path, sha256: (await hashFile(copy.path(path))).sha256 });
+    }
+    rmSync(copy.path(names[1]!));
+    writeFileSync(copy.path(names[2]!), '变了');
+    const at = await take();
+    rmSync(copy.path(names[0]!));
+    const result = await restore(at);
+    expect(text(names[0]!)).toBe(`%PDF- ${names[0]}`);
+    expect(result.originals).toBe(2);
+    expect(result.notes.join()).toMatch(/缺少或变了：.*lost\.pdf.*changed\.pdf/);
+    expect(result.notes.join()).not.toContain('kept');
+    await db.delete(c.patentPdfs);
+  });
+
+  it('升级前的备份里没有登记 PDF 的表，也能恢复', async () => {
+    await db.execute(sql`alter table patent_pdfs rename to patent_pdfs_kept`);
+    const at = await take();
+    expect(await restore(at)).toMatchObject({ originals: 1, notes: [] });
+    await db.execute(sql`alter table patent_pdfs_kept rename to patent_pdfs`);
+  });
+
   it('恢复后知识、修改历史、其他数据、原件和证书都和备份时相同', async () => {
     const before = [files(), await stored()];
     const at = await take();

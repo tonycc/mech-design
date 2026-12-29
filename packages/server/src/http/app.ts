@@ -29,7 +29,7 @@ import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
 import { createMcpToken, listMcpCalls, listMcpTokens, revokeMcpToken } from '../db/mcp-tokens.ts';
-import { type Original, patentOriginal, readOriginal, uploadOriginal } from '../originals.ts';
+import { type Original, type PatentOriginal, patentOriginal, readOriginal, uploadOriginal } from '../originals.ts';
 import { mcpEndpoint } from '../mcp/server.ts';
 import { runTool, toolSpec } from '../mcp/tools.ts';
 import { ACCOUNT_TRIES, guard, limitTries, loginKey } from './auth.ts';
@@ -244,13 +244,17 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     return { ...(await listPatents(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
   });
   app.get('/api/patents/expired', view, () => listExpired(db));
-  const original = async (docId: string) => (root ? await patentOriginal(db, root, docId) : null);
-  app.get('/api/patents/:id', view, async (r) => ({ ...found(await getPatent(db, id(r.params))), original: (await original(id(r.params)))?.format ?? null }));
+  const original = async (docId: string) => (root ? await patentOriginal(db, root, docId, collection) : null);
+  app.get('/api/patents/:id', view, async (r) => {
+    const patent = found(await getPatent(db, id(r.params)));
+    const saved = await original(id(r.params));
+    return { ...patent, original: saved?.file?.format ?? null, pdf: saved?.pdf ?? null };
+  });
   const sendOriginal = async (reply: FastifyReply, file: Parameters<typeof readOriginal>[0]) => {
     const { data, headers } = await readOriginal(file);
     return reply.headers(headers).send(data);
   };
-  app.get('/api/patents/:id/original', view, async (r, reply) => sendOriginal(reply, await original(id(r.params))));
+  app.get('/api/patents/:id/original', view, async (r, reply) => sendOriginal(reply, (await original(id(r.params)))?.file));
   const checkKey = (params: unknown) => ({ docId: id(params), country: parse(z.string().min(1, '国家不正确').max(20, '国家不正确'), (params as { country: string }).country) });
   /** 登记本公司查册：保存后立即生效，不写进知识库 */
   app.post('/api/patents/:id/customer-checks/:country', check, async (r) => {
@@ -420,8 +424,8 @@ export interface Api {
   structure: NonNullable<Awaited<ReturnType<typeof getStructure>>> & { unplaced: number };
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
-  /** original 是保存的原件的格式，没有保存的为空 */
-  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>> & { original: Original['format'] | null };
+  /** original 是保存的原件的格式，没有保存的为空；看的是网页时，pdf 写明为什么不是 PDF */
+  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>> & { original: Original['format'] | null; pdf: PatentOriginal['pdf'] };
   checkSaved: NonNullable<Awaited<ReturnType<typeof createCustomerCheck>>>;
   unsettledChecks: Awaited<ReturnType<typeof listUnsettledChecks>>;
   family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;

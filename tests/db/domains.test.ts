@@ -31,7 +31,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate review_items, uploaded_files, data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, pending_fetches, unplaced_families, label_failures, records_commits, domain_vocabularies, patent_documents, patent_coverage, design_knowledge, wiki_pages restart identity cascade`);
+  await db.execute(sql`truncate review_items, uploaded_files, data_sources, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, unplaced_families, label_failures, records_commits, domain_vocabularies, patent_documents, patent_coverage, design_knowledge, wiki_pages restart identity cascade`);
   copy = new Copy(db);
 });
 afterEach(() => copy.dispose());

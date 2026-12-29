@@ -5,6 +5,7 @@ import { extname, join, sep } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { type Db, UserError } from './db/client.ts';
 import { libraryRecords, patentDocuments } from './db/schema.ts';
+import { type PdfState, pdfStateOf, readPdfs } from './db/patent-pdfs.ts';
 import { getUpload } from './db/uploads.ts';
 
 const RAW = /^(?:common|domains\/[^/]+)\/raw\/(?:[^/]+\/)*[^/]+$/;
@@ -33,14 +34,21 @@ export async function findOriginal(root: string, path: string | null | undefined
   }
 }
 
-/** 这件专利现用的文本是从哪个原件解析的；没有这件时为 undefined */
-export async function patentOriginal(db: Db, root: string, docId: string): Promise<Original | null | undefined> {
+/** 看到的原件；另存过 PDF 的看 PDF，否则看解析用的那个原件。pdf 写明现用的公开文本有没有 PDF，只在看的是网页时才有。没有这件时为 undefined */
+export interface PatentOriginal { file: Original | null; pdf: Exclude<PdfState, 'saved'> | 'waiting' | null }
+export async function patentOriginal(db: Db, root: string, docId: string, collection: boolean): Promise<PatentOriginal | undefined> {
   const [row] = await db.select({ domainId: libraryRecords.domainId, content: libraryRecords.content }).from(libraryRecords)
     .innerJoin(patentDocuments, eq(patentDocuments.docId, libraryRecords.id)).where(and(eq(libraryRecords.kind, 'patent'), eq(libraryRecords.id, docId)));
   if (!row) return undefined;
-  const file = (row.content as { raw_file?: string }).raw_file;
+  const { raw_file: raw, effective_publication: publication } = row.content as { raw_file?: string; effective_publication: string };
+  // 没有采集用的表时，也就没有另存过 PDF
+  const saved = collection ? (await readPdfs(db, [publication])).get(publication) : undefined;
+  const pdf = await findOriginal(root, saved?.path);
+  if (pdf) return { file: pdf, pdf: null };
   const base = row.domainId === 'common' ? 'common' : `domains/${row.domainId}`;
-  return findOriginal(root, file && (/^(?:common|domains)\//.test(file) ? file : `${base}/${file}`));
+  const file = await findOriginal(root, raw && (/^(?:common|domains)\//.test(raw) ? raw : `${base}/${raw}`));
+  const state = pdfStateOf(saved);
+  return { file, pdf: collection && file?.format === 'html' ? (state === null || state === 'saved' ? 'waiting' : state) : null };
 }
 
 export async function uploadOriginal(db: Db, root: string, id: number): Promise<Original | null> {
