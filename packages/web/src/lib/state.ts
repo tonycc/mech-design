@@ -103,6 +103,10 @@ watch(user, (now) => {
 /** 有部位的品类；通用部分没有部位 */
 export const domains = computed(() => catalog.value?.domains.filter((d) => d.slots.length) ?? []);
 export const domainName = (id: string) => catalog.value?.domains.find((d) => d.id === id)?.name ?? id;
+/** 全部品类，含通用 */
+export const allDomains = computed(() => catalog.value?.domains ?? []);
+export const concreteDomains = computed(() => allDomains.value.filter((d) => d.id !== 'common'));
+export const slotsOf = (domain: string) => allDomains.value.find((d) => d.id === domain)?.slots ?? [];
 export const slotName = (domain: string, slot: string) => catalog.value?.domains.find((d) => d.id === domain)?.slots.find((s) => s.id === slot)?.name ?? slot;
 const termOf = (id: string) => catalog.value?.domains.flatMap((d) => d.terms).find((t) => t.id === id);
 export const shortTerm = (id: string) => termOf(id)?.shortName ?? id;
@@ -110,3 +114,12 @@ export const isCandidate = (id: string) => termOf(id)?.candidate ?? false;
 
 /** 内容决定的顶栏标题；换页时清空 */
 export const pageTitle = ref('');
+/** 内容决定的菜单和返回：任务归哪一页，要读到任务才知道；换页时清空 */
+export const pageHome = ref<{ nav: string; back: string } | null>(null);
+
+/** 菜单旁的数字；只有平台负责人读 */
+export const badges = ref<Partial<Api['badges']>>({});
+export async function loadBadges() {
+  // 只是提示，读不到时不打断操作
+  badges.value = await fetchApi<Api['badges']>('badges').catch(() => ({}));
+}

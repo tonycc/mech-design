@@ -51,7 +51,7 @@ const patentChange = (library: Library, { record }: PatentFile, next: PatentReco
   return changes;
 };
 
-/** 去掉核对，等着重新拆解；上一次的要件留着对照 */
+/** 去掉核对，等着重新拆解；上一次的技术特征留着对照 */
 function outdate(record: PatentRecord): PatentRecord {
   const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, split_problem: _problem, elements_outdated: _old, same_model_review: same, ...rest } = record;
   return { ...rest, parse_state: 'not_split', ...(record.independent_claims.length ? { elements_outdated: true, ...(same ? { same_model_review: same } : {}) } : {}) };
@@ -66,14 +66,14 @@ async function requestSplit(tx: Tx, { doc_id, family_id, effective_publication }
   if (!(await requestJob(tx, 'split', doc_id, family_id, [doc_id, effective_publication]))) throw new UserError('正在重新拆解，请等它结束');
 }
 
-/** 与原文核对过。已退回而上一次的要件仍完整的，等于撤回退回 */
+/** 与原文核对过。已退回而上一次的技术特征仍完整的，等于撤回退回 */
 export const markReviewed = (options: ReviewOptions, docId: string, version: string, handler: Handler) =>
   change(options, handler, async (library) => {
     const patent = findPatent(library, docId);
     if (!patent) return null;
     const { record } = patent;
     if (patentHash(patent) !== version) return 'changed';
-    if (!record.independent_claims.length) throw new UserError('这一件还没有拆解要件，不能标为已核对');
+    if (!record.independent_claims.length) throw new UserError('这一件还没有拆解技术特征，不能标为已核对');
     if (record.to_confirm_claim_numbers.length) throw new UserError(`权利要求 ${record.to_confirm_claim_numbers.join('、')} 的类型还没有确认，请先在“待处理”中确认`);
     if (record.independent_claims.length !== record.independent_claim_numbers.length) throw new UserError('还有独立权利要求没有拆解，不能标为已核对');
     const { elements_outdated: _old, split_problem: _problem, ...rest } = record;

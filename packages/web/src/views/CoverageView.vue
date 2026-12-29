@@ -24,10 +24,9 @@ const closed = () => {
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
-      <div class="filter-bar"><ElButton type="primary" class="add" @click="editing = { from: null }">登记</ElButton></div>
-      <PageState v-if="!data.length" empty="没有采集记录，所有地区都显示“未覆盖”" />
-      <section v-for="g in groups" :key="g.id" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">{{ domainName(g.id) }}</h2></div>
+      <section v-if="!data.length" class="content-panel content-panel--flush"><div class="panel-header"><span class="muted">没有采集记录，所有地区都显示“未覆盖”</span><ElButton type="primary" class="panel-end" @click="editing = { from: null }">登记</ElButton></div></section>
+      <section v-for="(g, i) in groups" :key="g.id" class="content-panel content-panel--flush">
+        <div class="panel-header"><h2 class="panel-title">{{ domainName(g.id) }}</h2><ElButton v-if="!i" type="primary" class="panel-end" @click="editing = { from: null }">登记</ElButton></div>
         <ElTable :data="g.rows" :row-key="keyOf" class="data-table">
           <ElTableColumn label="状态" width="130"><template #default="{ row }: { row: Row }"><StatusTag :tone="COVERAGE_TONE[row.state]">{{ COVERAGE_STATE[row.state] }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="地区" width="80"><template #default="{ row }: { row: Row }">{{ countryName(row.country) }}</template></ElTableColumn>
@@ -46,6 +45,5 @@ const closed = () => {
 </template>
 
 <style scoped>
-.add { margin-left: auto; }
 .query { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

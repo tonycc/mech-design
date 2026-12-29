@@ -362,7 +362,7 @@ describe('按编号读原文', () => {
     const all = (await ask('get_source_evidence_detail', { doc_ids: [US], include_dependent_claims: true })).patents[0];
     expect([all.claims.length, all.omitted_claims]).toEqual([5, []]);
   });
-  it('等待重新拆解的，不给出原来的要件', async () => {
+  it('等待重新拆解的，不给出原来的技术特征', async () => {
     await db.update(schema.patentDocuments).set({ parseState: 'not_split' }).where(eq(schema.patentDocuments.docId, US));
     try {
       const [patent] = (await ask('get_source_evidence_detail', { doc_ids: [US] })).patents;
@@ -407,7 +407,7 @@ describe('读目录和页面', () => {
     const countries = ['US', 'KR', 'CN'];
     const { structures, page } = await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint', countries });
     const { risks }: Api['slot'] = (await request('engineer', 'GET', `slot?domain=demo-hinge&slot=pin_joint&countries=${countries.join(',')}`)).body;
-    const names = { complete: '要件齐全', counsel: '代理人判断', depends: '看具体结构', missing: '缺少要件', see_text: '看原文' };
+    const names = { complete: '技术特征齐全', counsel: '代理人判断', depends: '看具体结构', missing: '缺少技术特征', see_text: '看原文' };
     expect(structures.flatMap((s: any) => s.results.flatMap((r: any) => r.countries.map((c: string) => [s.record_id, r.doc_id, c, r.light, r.status, r.result, r.not_compared.join()]))).sort())
       .toEqual(risks!.structures.flatMap((s) => s.results.map((r) => [s.structure.recordId, r.docId, r.country, r.light, r.reason, r.comparison ? names[r.comparison.verdict] : '已查册失效，没有比对', r.comparison?.notCompared.join() ?? ''])).sort());
     // 引用其他主题和待确认的权利要求没有参与比对，须写明

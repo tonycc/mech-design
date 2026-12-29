@@ -168,7 +168,7 @@ describe('处理', () => {
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { Object.assign(d, { reviewed_by: '示例', reviewed_on: TODAY }); });
     await copy.save();
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
-    // 只改要件对应的标准用语，权利要求的校验值不变，也要认得出来
+    // 只改技术特征对应的标准用语，权利要求的校验值不变，也要认得出来
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { d.independent_claims[0].elements[1].structure_terms.pop(); });
     copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; })
       .edit(`${FAMILY}/family.yaml`, (d) => { d.symptom_tags = []; });

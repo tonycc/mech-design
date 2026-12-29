@@ -48,8 +48,8 @@ async function toggle(a: Account) {
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
-      <div class="filter-bar"><ElButton type="primary" class="add" @click="adding = true">新增</ElButton></div>
       <section class="content-panel content-panel--flush">
+        <div class="panel-header"><span class="muted">{{ data.length }} 个账号</span><ElButton type="primary" class="panel-end" @click="adding = true">新增</ElButton></div>
         <ElTable :data="data" row-key="id" class="data-table">
           <ElTableColumn label="姓名" min-width="150" prop="displayName" />
           <ElTableColumn label="账号" min-width="140"><template #default="{ row }: { row: Account }"><span class="mono">{{ row.username }}</span></template></ElTableColumn>
@@ -72,7 +72,6 @@ async function toggle(a: Account) {
 </template>
 
 <style scoped>
-.add { margin-left: auto; }
 .row-actions { display: flex; gap: 12px; }
 .danger { color: var(--color-danger-strong); }
 .text-link:disabled { cursor: default; opacity: .6; }

@@ -88,7 +88,7 @@ describe('修改历史', () => {
     const { rows } = await list();
     expect(rows.map((r) => [r.kind, r.recordId, r.by, r.jobId, r.jobExists, r.changed])).toEqual([
       ['patent', PATENT, null, 999, false, '与美国版相比'],
-      ['patent', PATENT, null, job!.id, true, '权利要求 1 要件 US-C1-F1'],
+      ['patent', PATENT, null, job!.id, true, '权利要求 1 技术特征 US-C1-F1'],
       ['knowledge', KNOWN, '甲', null, false, '适用条件'],
     ]);
     expect(Date.now() - Date.parse(rows[0]!.at)).toBeLessThan(60_000);
@@ -161,7 +161,7 @@ describe('恢复到以前的一版', () => {
     await change('patent', PATENT, (p) => { p.rights = rights; });
     await change('patent', PATENT, (p) => { p.independent_claims[0].elements[0].feature = '拆错了'; });
     const { versions } = await history('patent', PATENT);
-    expect(versions.map((v) => v.preview.map((d) => d.label))).toEqual([[], ['权利要求 1 要件 US-C1-F1'], ['权利要求 1 要件 US-C1-F1'], ['权利要求 1 要件 US-C1-F1']]);
+    expect(versions.map((v) => v.preview.map((d) => d.label))).toEqual([[], ['权利要求 1 技术特征 US-C1-F1'], ['权利要求 1 技术特征 US-C1-F1'], ['权利要求 1 技术特征 US-C1-F1']]);
     // 白灯那一版
     expect((await restore('patent', PATENT, 2)).status).toBe(200);
     expect((await publish()).status).toBe(200);

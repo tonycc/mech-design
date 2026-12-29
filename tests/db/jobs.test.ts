@@ -95,6 +95,16 @@ it('一个任务从抓取做到发布拆解结果，每一步都有结果', asyn
   expect([...new Set(job.logs.map((l) => l.step))]).toEqual(['fetch', 'place', 'publish', 'split', 'publish_split']);
   expect(job.logs.map((l) => l.message)).toEqual(expect.arrayContaining(['US10000001B2：已取到', 'US16000001：已处理']));
   expect(await published('US16000001')).toBe('elements_done');
+  // 列出取到的整个家族
+  expect(job.file).toBeNull();
+  expect(job.patents.map((p) => p.docId)).toContain('US16000001');
+  const us = job.patents.find((p) => p.docId === 'US16000001')!;
+  expect(us).toMatchObject({ country: 'US', parseState: 'elements_done', independent: expect.arrayContaining([1]) });
+  expect(us.features).toBeGreaterThan(0);
+  expect(us.claims).toBeGreaterThanOrEqual(us.independent.length);
+  expect(us.lights.length).toBeGreaterThan(0);
+  const [listed] = (await call<Api['jobs']>('GET', 'jobs?kinds=fetch')).body;
+  expect(listed).toMatchObject({ request: 'US10000001B2', domains: ['demo-hinge'] });
   // 发布以后另起一个任务提炼设计知识
   expect(job.knowledge).toMatchObject({ state: 'queued' });
   expect((await drain()).map((r) => [r.job.kind, r.state])).toEqual([['knowledge', 'done']]);

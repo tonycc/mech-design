@@ -123,7 +123,7 @@ it('法律状态只按公开源写，不写白灯；欧洲专利不把总状态�
   expect(right('EP20000001.1')).toEqual([['OTHERS', 'UNKNOWN', 'YELLOW']]);
 });
 
-it('说明书不全时权利要求照常发布并标明，补到后保留拆好的要件', async () => {
+it('说明书不全时权利要求照常发布并标明，补到后保留拆好的技术特征', async () => {
   site.partial.add('DE102020000001B4');
   await fetchFamily('US10000001B2', options(), place);
   let page = await portal('DE102020000001.2');
@@ -291,7 +291,7 @@ it('内容没变时原件不重复保存', async () => {
   expect(files()).toBe(count);
 });
 
-/** 把欧洲那件的要件拆好 */
+/** 把欧洲那件的技术特征拆好 */
 const split = (id: string, quote: string) => copy.edit(`${DIR}/${id}.yaml`, (d) => {
   d.parse_state = 'elements_done';
   d.independent_claims = [{ claim_no: 1, elements: [{ id: 'E-1', source_clause_quote: quote, feature: '两片页板和销轴', structure_terms: ['two_leaves'] }] }];
@@ -299,14 +299,14 @@ const split = (id: string, quote: string) => copy.edit(`${DIR}/${id}.yaml`, (d) 
 const pendingNow = async () => (await db.select().from(c.pendingFetches)).map((p) => p.publication);
 const makeDue = () => db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
 
-it('新的授权文本暂时取不到时，保留原来的授权文本和要件，取到后才替换', async () => {
+it('新的授权文本暂时取不到时，保留原来的授权文本和技术特征，取到后才替换', async () => {
   await fetchFamily('US10000001B2', options(), place);
   split('EP20000001.1', 'A hinge comprising two leaves and a pin.');
   site.apps.find((a) => a.application === 'EP20000001.1A')!.publications.push('EP3000001B2');
   site.broken.set('EP3000001B2', down);
   await db.delete(c.rawFiles);
   const { notes } = await fetchFamily('US10000001B2', options());
-  expect(notes.join()).toContain('暂时保留 EP3000001B1和拆好的要件');
+  expect(notes.join()).toContain('暂时保留 EP3000001B1和拆好的技术特征');
   expect(record('EP20000001.1')).toMatchObject({ effective_publication: 'EP3000001B1', parse_state: 'elements_done', independent_claims: [{ claim_no: 1 }] });
   expect(existsSync(copy.path(`${DIR}/EP20000001.1.text.json`))).toBe(true);
   // 没到时间的重试不会把它清掉
@@ -417,7 +417,7 @@ it.each([['带等待时间的 503 暂停整个数据源', { 'retry-after': '600'
   expect(site.asked.filter((a) => a.startsWith('JP7000001B2')).length).toBe(paused ? 1 : 6);
 });
 
-it.each([['别国的', 0, 'EP3000001A1', 'EP20000001.1'], ['同一国另一件的', 2, 'CN111000001A', 'CN202010000001.5']])('页面误列%s公开号时，那一件和它拆好的要件都不动', async (_, i, wrong, id) => {
+it.each([['别国的', 0, 'EP3000001A1', 'EP20000001.1'], ['同一国另一件的', 2, 'CN111000001A', 'CN202010000001.5']])('页面误列%s公开号时，那一件和它拆好的技术特征都不动', async (_, i, wrong, id) => {
   await fetchFamily('US10000001B2', options(), place);
   split(id, id.startsWith('EP') ? 'A hinge comprising two leaves and a pin.' : '一种铰链，包括两片页板和销轴。');
   const files = () => ['yaml', 'text.json'].map((x) => readFileSync(copy.path(`${DIR}/${id}.${x}`), 'utf8'));

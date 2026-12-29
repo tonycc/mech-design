@@ -1,6 +1,6 @@
 // 由记录整理出查询用的 7 张表，见 server 的 schema.ts
 
-import { claimContentHash, compactNumber, searchText, withConfirmedKinds } from '@mech-design/shared';
+import { claimContentHash, compactNumber, currentWording, searchText, withConfirmedKinds } from '@mech-design/shared';
 import { type Db, schema } from '@mech-design/server';
 import { getTableColumns, type InferInsertModel, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -146,7 +146,7 @@ export async function deriveTables(tx: Tx, library: Library) {
       domainId: packageId,
       kind: r.kind,
       statement: r.statement,
-      literalCheck: r.literal_check ?? null,
+      literalCheck: r.literal_check === undefined ? null : currentWording(r.literal_check),
       subArchitecture: r.sub_architecture ?? null,
       appliesTo: r.applies_to ?? null,
       metric: r.metric ?? null,
@@ -166,7 +166,7 @@ export async function deriveTables(tx: Tx, library: Library) {
       credibility: r.credibility,
       ...validReview(r, contentHash),
       contentHash,
-      searchText: searchText([r.statement, r.literal_check, r.required_measure, r.equivalence_risk, r.conditions, ...namesOf(r.symptom_tags)]),
+      searchText: searchText([r.statement, r.literal_check && currentWording(r.literal_check), r.required_measure, r.equivalence_risk, r.conditions, ...namesOf(r.symptom_tags)]),
     };
   });
 

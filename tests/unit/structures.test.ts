@@ -63,7 +63,7 @@ describe('对照规则', () => {
   it('多条独立权利要求取风险最高的一条，不因避开一条就算避开', () => {
     expect(compare({ a: 'no', b: 'yes' }, [claim(1, element('A', 'a')), claim(7, element('B', 'b'))])).toMatchObject({ verdict: 'complete', claims: [{ claimNo: 7 }] });
   });
-  it('没有要件可比的显示看原文，不会算成要件齐全；等同风险也不改变', () => {
+  it('没有技术特征可比的显示看原文，不会算成技术特征齐全；等同风险也不改变', () => {
     expect(compare({ a: 'yes' }, three, '原因', 'not_split').verdict).toBe('see_text');
     expect(compare({ a: 'yes' }, three, null, 'failed').verdict).toBe('see_text');
     expect(compare({ a: 'yes' }, []).verdict).toBe('see_text');
@@ -84,7 +84,7 @@ describe('对照规则', () => {
     expect(verdict({ part: 'no' })).toBe('depends');
     expect(compare({ a: 'yes' }, [claim(1, element('P', 'part'))], null, 'elements_done', [term('a', 'part'), term('part')]).verdict).toBe('depends');
   });
-  it('要件用了候选用语时看具体结构，不会算成缺少要件或要件齐全', () => {
+  it('技术特征用了候选用语时看具体结构，不会算成缺少技术特征或技术特征齐全', () => {
     const waiting: StructureTerm = { id: 'new', kind: '零件', name: 'new', synonyms: [], includes: [], key: true, candidate: true };
     expect(compare({ a: 'yes' }, [claim(1, element('A', 'a', 'new'))], null, 'elements_done', [waiting])).toMatchObject({ verdict: 'depends', claims: [{ terms: ['new'] }] });
   });
@@ -93,7 +93,7 @@ describe('对照规则', () => {
     const only = (...elements: ClaimElement[]) => [claim(1, ...elements)];
     const rivet: Record<string, TermPresence> = { screw: 'no', rivet: 'yes' };
 
-    it('用了乙、没有甲的看具体结构，写明是择一写法；写“甲和乙”的仍缺少要件', () => {
+    it('用了乙、没有甲的看具体结构，写明是择一写法；写“甲和乙”的仍缺少技术特征', () => {
       const or = compare(rivet, only(quoted('A', '用螺钉或铆钉固定', 'screw', 'rivet')));
       expect(or).toMatchObject({ verdict: 'depends', claims: [{ terms: ['screw'], elements: [{ id: 'A', choice: true }] }] });
       expect(isChoice(or)).toBe(true);
@@ -106,24 +106,24 @@ describe('对照规则', () => {
       // 两种都没有，也分不清是不是每种都有对应用语
       expect(compare({ screw: 'no', rivet: 'no' }, only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'))).verdict).toBe('depends');
     });
-    it('别的要件另外明确要求甲，或缺少的是别的要件，仍判缺少，只列起决定作用的要件', () => {
+    it('别的技术特征另外明确要求甲，或缺少的是别的技术特征，仍判缺少，只列起决定作用的技术特征', () => {
       const choice = quoted('A', 'a screw or a rivet', 'screw', 'rivet');
       expect(compare(rivet, only(choice, quoted('B', 'the screw is hollow', 'screw')))).toMatchObject({ verdict: 'missing', claims: [{ elements: [{ id: 'B' }] }] });
       expect(compare({ ...rivet, lid: 'no' }, only(choice, quoted('B', 'a lid', 'lid')))).toMatchObject({ verdict: 'missing', claims: [{ terms: ['lid'], elements: [{ id: 'B' }] }] });
     });
-    it('别的要件要求甲的一种具体零件，也算明确要求甲', () => {
+    it('别的技术特征要求甲的一种具体零件，也算明确要求甲', () => {
       const term = (id: string, ...includes: string[]): StructureTerm => ({ id, kind: '零件', name: id, synonyms: [], includes, key: true });
       const own = [term('screw', 'hollow'), term('hollow'), term('rivet')];
       const claims = only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'), quoted('B', 'the hollow screw is locked', 'hollow'));
       expect(compare(rivet, claims, null, 'elements_done', own)).toMatchObject({ verdict: 'missing', claims: [{ terms: ['screw'], elements: [{ id: 'B' }] }] });
     });
-    it('须判断的仍由代理人判断，两种都有的仍是要件齐全', () => {
+    it('须判断的仍由代理人判断，两种都有的仍是技术特征齐全', () => {
       const choice = only(quoted('A', 'a screw or a rivet', 'screw', 'rivet'));
       expect(compare({ screw: 'no', rivet: 'unclear' }, choice).verdict).toBe('counsel');
       expect(compare({ screw: 'yes', rivet: 'yes' }, choice).verdict).toBe('complete');
     });
     it.each<[string, string[], number[]]>([
-      ['三种拆成三个要件', ['a leaf;', 'a screw,', 'a rivet,', 'or a clip;', 'a lid'], [1, 2, 3]],
+      ['三种拆成三个技术特征', ['a leaf;', 'a screw,', 'a rivet,', 'or a clip;', 'a lid'], [1, 2, 3]],
       ['中文顿号', ['页板；', '螺钉、', '铆钉、', '或卡扣；', '盖'], [1, 2, 3]],
       ['或字留在前一个的末尾', ['a leaf;', 'a screw or', 'a rivet;', 'a lid'], [1, 2]],
       ['三种，或字在中间那个的末尾', ['a leaf;', 'a screw,', 'a rivet, or', 'a clip;', 'a lid'], [1, 2, 3]],
@@ -145,7 +145,7 @@ describe('对照规则', () => {
       ['几种写在同一个里就结束', ['the pin having at least one of:', 'a tapered end and a pressed end;', 'a lid;', 'a spring'], [0, 1]],
       ['选自后面没有冒号', ['所述紧固件选自', '螺钉、', '铆钉、', '和卡扣；', '盖'], [0, 1, 2, 3]],
       ['the group consisting of', ['selected from the group consisting of', 'a screw,', 'a rivet,', 'and a clip;', 'a lid'], [0, 1, 2, 3]],
-      ['总起里的或字不带上后面的要件', ['A method or device comprising:', 'a screw;', 'a rivet'], [0]],
+      ['总起里的或字不带上后面的技术特征', ['A method or device comprising:', 'a screw;', 'a rivet'], [0]],
       ['总起以下列部件结尾', ['一种铰链或合页，包括以下部件：', '页板；', '销轴；', '盖'], [0]],
       ['consisting of', ['A hinge or joint consisting of:', 'a leaf;', 'a pin'], [0]],
       ['前面有必需的部件', ['two leaves,', 'a pin joining the leaves,', 'the pin having a tapered end', 'or a pressed end'], [2, 3]],

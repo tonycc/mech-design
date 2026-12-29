@@ -69,7 +69,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
           <div v-if="!answered.includes(c)" class="panel-item muted">正在读取…</div>
           <div v-else-if="!results(c).length" class="panel-item muted">没有查到专利</div>
         </section>
-        <p class="muted">只比字面，缺少要件的仍要看等同侵权</p>
+        <p class="muted">只比字面，缺少技术特征的仍要看等同侵权</p>
       </template>
       <section v-if="data.related.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">设计知识</h2></div>

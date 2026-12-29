@@ -182,7 +182,7 @@ describe('模型写错的', () => {
     const asked = model.asked.filter((a) => a.step === 'review' && a.prompt.includes('不采用带锥度的销轴端部'));
     expect(asked).toHaveLength(1);
     expect(asked[0]!.prompt).toContain('所引的原文');
-    expect(asked[0]!.prompt.split('要复核的结论：')[1]).not.toMatch(/各国结果|缺少该要件|不能判断|韩国/);
+    expect(asked[0]!.prompt.split('要复核的结论：')[1]).not.toMatch(/各国结果|缺少该技术特征|不能判断|韩国/);
     expect(find('不采用带锥度的销轴端部').literal_check).toContain('韩国');
   });
 

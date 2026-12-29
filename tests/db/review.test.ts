@@ -144,7 +144,7 @@ describe('标为已核对和退回重拆', () => {
     expect((await patent()).patent).toMatchObject({ reviewedBy: null, reviewedOn: null });
   });
 
-  it('退回后保留原来的要件但标明，不算已核对；没有模型时停下说明，设置后重试拆成', async () => {
+  it('退回后保留原来的技术特征但标明，不算已核对；没有模型时停下说明，设置后重试拆成', async () => {
     await confirm('dependent');
     await act('review');
     const old = record().independent_claims;
@@ -174,7 +174,7 @@ describe('标为已核对和退回重拆', () => {
     expect(errors()).toEqual([]);
   });
 
-  it('一直拆不成的保留原来的要件，列入待处理，不自动再拆；可以恢复原来的，也可以再拆', async () => {
+  it('一直拆不成的保留原来的技术特征，列入待处理，不自动再拆；可以恢复原来的，也可以再拆', async () => {
     await useModels();
     await confirm('dependent');
     const old = record().independent_claims;
@@ -278,7 +278,7 @@ describe('确认权利要求类型', () => {
     await refused('PUT', 'patents/US90000001/claim-kinds', { version: (await patent()).version, kinds: [{ claimNo: 2, kind: 'independent' }] }, '权利要求 2 不用确认类型');
     await confirm('independent');
     expect(record()).toMatchObject({ parse_state: 'not_split', elements_outdated: true, independent_claim_numbers: [1, 3, 5], to_confirm_claim_numbers: [], confirmed_claim_kinds: [{ claim_no: 5, kind: 'independent', confirmed_by: BY, confirmed_on: TODAY }] });
-    // 原来的要件不全，不能直接恢复
+    // 原来的技术特征不全，不能直接恢复
     await refused('PUT', 'patents/US90000001/review', { version: (await patent()).version }, '还有独立权利要求没有拆解');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record().independent_claims.map((x: any) => x.claim_no)).toEqual([1, 3, 5]);
@@ -305,7 +305,7 @@ describe('确认权利要求类型', () => {
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record().independent_claims.map((x: any) => x.claim_no)).toEqual([1, 3, 5]);
 
-    // 撤销：独立项少了一条，留下其余的要件并重拆
+    // 撤销：独立项少了一条，留下其余的技术特征并重拆
     await confirm('to_confirm');
     expect(record()).toMatchObject({ parse_state: 'not_split', elements_outdated: true, independent_claim_numbers: [1, 3], to_confirm_claim_numbers: [5] });
     expect(record().confirmed_claim_kinds).toBeUndefined();
@@ -331,7 +331,7 @@ describe('确认权利要求类型', () => {
     expect(errors()).toEqual([]);
   });
 
-  it('唯一的独立权利要求撤销确认后，不留要件，也不排任务，回到待确认', async () => {
+  it('唯一的独立权利要求撤销确认后，不留技术特征，也不排任务，回到待确认', async () => {
     await useModels();
     copy.edit(US_TEXT, (d) => { d.claims = d.claims.filter((x: any) => x.claim_no === 5).map((x: any) => ({ ...x, claim_no: 1, kind: 'to_confirm', refers_to: [], text: 'The leaves are steel.', hash: textHash('The leaves are steel.') })); });
     copy.edit(US, (d) => { Object.assign(d, { total_claims_count: 1, independent_claim_numbers: [], cross_reference_claim_numbers: [], to_confirm_claim_numbers: [1], independent_claims: [], parse_state: 'not_split' }); });

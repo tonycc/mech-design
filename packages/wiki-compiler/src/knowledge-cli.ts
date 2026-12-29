@@ -10,7 +10,7 @@ try {
   const library = await loadLibrary({ db, root: process.cwd() });
   const unknown = names.filter((x) => !familiesOf(library, [x]).length);
   if (unknown.length) throw new UserError(`库里没有 ${unknown.join('、')}`);
-  for (const familyId of familiesOf(library, names)) console.log((await requestExtraction(db, familyId)) ? `${familyId} 已排队，请在门户的“任务”页查看` : `${familyId} 正在提炼`);
+  for (const familyId of familiesOf(library, names)) console.log((await requestExtraction(db, familyId)) ? `${familyId} 已排队，请在门户的“专利抓取”页查看` : `${familyId} 正在提炼`);
 } catch (e) {
   if (!(e instanceof UserError)) throw e;
   console.error(e.message);

@@ -53,6 +53,9 @@ export const processUpload = (db: Db, id: number, redo: UploadProcess['redo'] = 
   });
 
 export const listPages = (db: Db | Tx, uploadId: number) => db.select().from(documentPages).where(eq(documentPages.uploadId, uploadId)).orderBy(asc(documentPages.no));
+/** 逐页提取或识别出的文字 */
+export const listPageTexts = (db: Db, uploadId: number) =>
+  db.select({ no: documentPages.no, text: documentPages.text, scanned: documentPages.scanned }).from(documentPages).where(and(ofUpload(uploadId), sql`${documentPages.text} <> ''`)).orderBy(asc(documentPages.no));
 /** 一次写入全部页；已经写过的不改 */
 export const savePages = (db: Db, uploadId: number, pages: Omit<typeof documentPages.$inferInsert, 'uploadId'>[]) =>
   db.transaction(async (tx) => {

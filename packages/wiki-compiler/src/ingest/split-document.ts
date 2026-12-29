@@ -8,7 +8,7 @@ import { type AuditContext, auditConclusion, type Checked, CONCLUSION_KINDS, typ
 import { pageName, pageNames, type Passage } from './document-pages.ts';
 import { gradesIn, measures } from './measures.ts';
 
-/** 与拆解要件相同；拆、按核对的意见改、按复核的意见改，合计这么多次 */
+/** 与拆解技术特征相同；拆、按核对的意见改、按复核的意见改，合计这么多次 */
 export const ATTEMPTS = 3;
 /** 一次给模型的页数 */
 export const BATCH_PAGES = 4;

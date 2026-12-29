@@ -17,7 +17,7 @@ export const StructureTerm = z.strictObject({
   /** 该用语包含的具体零件，范围比用语本身小 */
   includes: z.array(nonEmpty).default([]),
   key: z.boolean(),
-  /** 候选用语：还没有确定是新用语，还是已有用语的另一种叫法。可以用于专利要件，不能用于结构方案 */
+  /** 候选用语：还没有确定是新用语，还是已有用语的另一种叫法。可以用于专利技术特征，不能用于结构方案 */
   candidate: z.literal(true).optional(),
 }).superRefine((t, ctx) => {
   if (t.candidate && t.includes.length) ctx.addIssue({ code: 'custom', path: ['includes'], message: '候选用语先不写所含零件，转为正式用语后再写' });

@@ -20,7 +20,7 @@ async function run(method: 'PUT' | 'POST', action: 'review' | 'split', confirm?:
   const done = await act(() => saveApi(method, `patents/${encodeURIComponent(patent.docId)}/${action}`, { version }), confirm);
   if (failure.value) ElMessage.error(failure.value);
   else if (!done) return;
-  else if (action === 'split') ElMessage.success('已排队，可在“任务”页查看');
+  else if (action === 'split') ElMessage.success('已排队，可在“待处理”的“处理任务”里查看');
   // 失败多半是内容已经变了，也重新读取
   revision.value += 1;
 }

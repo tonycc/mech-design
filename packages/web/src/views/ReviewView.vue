@@ -4,12 +4,14 @@ import { ElMessage } from 'element-plus';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ConclusionDialog from '../components/ConclusionDialog.vue';
+import JobTable from '../components/JobTable.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
-import { usePolling } from '../lib/jobs.ts';
-import { CLAIM_KIND, countryName, REVIEW_ACTION } from '../lib/labels.ts';
+import { kindsOn, usePolling } from '../lib/jobs.ts';
+import { CLAIM_KIND, countryName, currentWording, REVIEW_ACTION } from '../lib/labels.ts';
 import { useAction } from '../lib/review.ts';
+import { loadBadges } from '../lib/state.ts';
 
 type Review = Api['review'];
 type Version = NonNullable<Review['conclusions'][number]['draft']['versions']>['others'][number];
@@ -21,7 +23,7 @@ const KINDS: ConfirmedKind[] = ['independent', 'dependent', 'cross_reference', '
 
 const route = useRoute();
 const router = useRouter();
-const log = computed(() => route.path === '/review/handled');
+const tab = computed(() => String(route.params.tab ?? ''));
 const { data, error, loading, reload } = useApi<Review>(() => ({ path: 'review' }));
 usePolling(() => Boolean(data.value?.missing.some((m) => m.job) || data.value?.labels.some((l) => l.job)), () => loading.value, reload);
 const { busy, failure, act } = useAction();
@@ -63,8 +65,9 @@ const toggle = (familyId: string, slot: string) => {
 async function run(work: () => Promise<unknown>, said?: string, confirm?: Parameters<typeof act>[1]) {
   if (await act(work, confirm) && said) ElMessage.success(said);
   await reload();
+  void loadBadges();
 }
-const QUEUED = '已排队，可在“任务”页查看';
+const QUEUED = '已排队，可在“处理任务”里查看';
 const refetch = (m: Missing) => run(() => saveApi('POST', `${patentPath(m.docId)}/refetch`, {}));
 const split = (p: Split) => run(() => saveApi('POST', `${patentPath(p.docId)}/split`, { version: p.version }), QUEUED);
 const confirmKinds = (k: Review['kinds'][number]) => run(() => saveApi('PUT', `${patentPath(k.docId)}/claim-kinds`, { version: k.version, kinds: chosenKinds(k) }), '已保存');
@@ -92,12 +95,14 @@ const closed = () => {
 <template>
   <div class="ops-page">
     <div class="status-tabs">
-      <RouterLink class="status-tab" :class="{ active: !log }" to="/review">待处理{{ total ? ` ${total}` : '' }}</RouterLink>
-      <RouterLink class="status-tab" :class="{ active: log }" to="/review/handled">处理记录</RouterLink>
+      <RouterLink class="status-tab" :class="{ active: !tab }" to="/review">待处理{{ total ? ` ${total}` : '' }}</RouterLink>
+      <RouterLink class="status-tab" :class="{ active: tab === 'jobs' }" to="/review/jobs">处理任务</RouterLink>
+      <RouterLink class="status-tab" :class="{ active: tab === 'handled' }" to="/review/handled">处理记录</RouterLink>
     </div>
     <ElAlert v-if="failure" type="error" :title="failure" role="alert" class="failure" @close="failure = ''" />
-    <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
-    <section v-else-if="log" class="content-panel content-panel--flush">
+    <JobTable v-if="tab === 'jobs'" :kinds="kindsOn('review')" name="内容" empty="还没有重新拆解或补标过" />
+    <PageState v-else-if="error || !data" :loading="loading" :error="error" @retry="reload" />
+    <section v-else-if="tab === 'handled'" class="content-panel content-panel--flush">
       <ElTable :data="data.handled" row-key="id" class="data-table" empty-text="没有处理记录">
         <ElTableColumn label="内容" min-width="320" prop="title" />
         <ElTableColumn label="处理" min-width="220"><template #default="{ row }: { row: Handled }"><div class="stack-cell"><span>{{ REVIEW_ACTION[row.action] }}</span><span v-if="row.detail" class="muted">{{ row.detail }}</span></div></template></ElTableColumn>
@@ -122,15 +127,15 @@ const closed = () => {
         <div class="panel-item"><ElButton type="primary" :disabled="busy || !slots[u.familyId]?.length" @click="place(u.familyId)">保存</ElButton></div>
       </section>
       <section v-for="c in data.conclusions" :id="`conclusion-${c.id}`" :key="c.id" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">{{ c.title }}</h2><RouterLink v-if="c.draft.replaces" :to="{ path: '/knowledge', query: { at: c.draft.replaces } }" class="mono">{{ c.draft.replaces }}</RouterLink><StatusTag tone="warning" class="reason">{{ c.reason }}</StatusTag></div>
+        <div class="panel-header"><h2 class="panel-title">{{ c.title }}</h2><RouterLink v-if="c.draft.replaces" :to="{ path: '/knowledge', query: { at: c.draft.replaces } }" class="mono">{{ c.draft.replaces }}</RouterLink><StatusTag tone="warning" class="reason">{{ currentWording(c.reason) }}</StatusTag></div>
         <div class="pair" :class="{ single: !c.draft.quote }">
           <div v-if="c.draft.quote"><p class="muted">{{ c.draft.quote.where }}</p><div class="original" :lang="c.draft.quote.language">{{ c.draft.quote.text }}</div></div>
-          <div><b v-if="c.draft.record.value !== undefined" class="tabular">{{ c.draft.record.value }} {{ c.draft.record.unit }}</b><p v-if="c.draft.record.literal_check">{{ c.draft.record.literal_check }}</p><p class="muted">{{ c.draft.record.conditions }}</p><p class="mono">{{ c.draft.record.sources?.join('、') }}</p></div>
+          <div><b v-if="c.draft.record.value !== undefined" class="tabular">{{ c.draft.record.value }} {{ c.draft.record.unit }}</b><p v-if="c.draft.record.literal_check">{{ currentWording(c.draft.record.literal_check) }}</p><p class="muted">{{ c.draft.record.conditions }}</p><p class="mono">{{ c.draft.record.sources?.join('、') }}</p></div>
         </div>
         <ElTable v-if="c.draft.versions" :data="c.draft.versions.others" row-key="source" class="data-table">
           <ElTableColumn label="国家" width="90"><template #default="{ row }: { row: Version }">{{ countryName(row.country) }}</template></ElTableColumn>
           <ElTableColumn label="原文" min-width="320"><template #default="{ row }: { row: Version }"><span v-if="row.quotes" :lang="row.language" class="quotes">{{ row.quotes.join('\n……\n') }}</span><span v-else class="muted">没有写到</span></template></ElTableColumn>
-          <ElTableColumn label="不同之处" min-width="260"><template #default="{ row }: { row: Version }">{{ row.problem }}</template></ElTableColumn>
+          <ElTableColumn label="不同之处" min-width="260"><template #default="{ row }: { row: Version }">{{ currentWording(row.problem ?? '') }}</template></ElTableColumn>
         </ElTable>
         <div class="panel-item"><ElButton type="primary" :disabled="busy" @click="editing = c">修改</ElButton><ElButton :disabled="busy" @click="drop(c)">{{ keeps(c) }}</ElButton></div>
       </section>
@@ -138,7 +143,7 @@ const closed = () => {
         <div class="panel-header"><h2 class="panel-title">未拆解</h2></div>
         <ElTable :data="data.split" row-key="docId" class="data-table">
           <ElTableColumn label="专利" min-width="230"><template #default="{ row }: { row: Split }"><div :id="`split-${row.docId}`" class="stack-cell"><span>{{ countryName(row.country) }} <RouterLink class="mono" :to="link(row.docId)">{{ row.publication }}</RouterLink></span><span>{{ row.title }}</span></div></template></ElTableColumn>
-          <ElTableColumn label="原因" min-width="360"><template #default="{ row }: { row: Split }">{{ row.splitProblem ?? '还没有拆解' }}</template></ElTableColumn>
+          <ElTableColumn label="原因" min-width="360"><template #default="{ row }: { row: Split }">{{ currentWording(row.splitProblem ?? '还没有拆解') }}</template></ElTableColumn>
           <ElTableColumn label="操作" width="110" fixed="right"><template #default="{ row }: { row: Split }"><button class="text-link" :disabled="busy" :aria-label="`重新拆解 ${row.publication}`" @click="split(row)">重新拆解</button></template></ElTableColumn>
         </ElTable>
       </section>

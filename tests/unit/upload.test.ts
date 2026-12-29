@@ -5,7 +5,7 @@ import {
 import { extractText, parsePlainPatent, verifyFileBytes } from '@mech-design/wiki-compiler';
 import { buildTestPdf } from '../pdf.ts';
 
-describe('上传与导入契约校验', () => {
+describe('上传、清单和录入的契约校验', () => {
   it('识别支持的文件格式并拒绝不支持的扩展名', () => {
     expect(formatFromName('handbook.pdf')).toBe('pdf');
     expect(formatFromName('PAGE.HTML')).toBe('html');

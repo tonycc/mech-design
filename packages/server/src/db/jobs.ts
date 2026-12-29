@@ -1,12 +1,13 @@
 // 任务的排队、进度和结果；定期任务和待办
 
-import { type BackgroundKind, COVERAGE_NOTICE_DAYS, type JobKind, type JobStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
+import { type BackgroundKind, COVERAGE_NOTICE_DAYS, JOB_PAGE, type JobKind, type JobPage, type JobStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, like, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
-import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules } from './collection-schema.ts';
+import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules, uploadedFiles } from './collection-schema.ts';
 import { getDocumentResult } from './documents.ts';
 import { getExtractionResult, lastExtraction } from './extractions.ts';
+import { listFamilyPatents } from './portal.ts';
 import { readReview } from './review.ts';
 import { domainVocabularies, errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
@@ -126,27 +127,55 @@ export const requeueJob = (db: Db, id: number) => db.update(ingestJobs).set({ st
 const summary = {
   id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, state: ingestJobs.state, step: ingestJobs.step, familyId: ingestJobs.familyId, problem: ingestJobs.problem,
   startedAt: ingestJobs.startedAt, finishedAt: ingestJobs.finishedAt,
+  /** 任务记的是家族或专利编号的，另给出一个专利号 */
+  publication: sql<string | null>`case when ${ingestJobs.kind} not in ('fetch', 'upload', 'document', 'label') then (select p.effective_publication from patent_documents p where p.doc_id = ${ingestJobs.request} or p.family_id = ${ingestJobs.request} order by p.parse_state = 'elements_done' desc, p.country, p.doc_id limit 1) end`,
   /** 还没有入库的没有名称；补标部位的为品类名称 */
   title: sql<string | null>`case when ${ingestJobs.kind} = 'document' then (select u.title from uploaded_files u where u.ref_id = ${ingestJobs.request}) when ${ingestJobs.kind} = 'label' then (select v.name from domain_vocabularies v where v.domain_id = ${ingestJobs.request}) else (select d.title from patent_documents d where d.family_id = ingest_jobs.family_id limit 1) end`,
 };
+/** 所属的品类；上传的看文件，补标部位的看任务，其余的看家族入了哪几个品类，还没有入库的看指明的品类 */
+const domains = sql<string[]>`case when ${ingestJobs.kind} = 'label' then jsonb_build_array(${ingestJobs.request})
+  when ${ingestJobs.kind} = 'document' then (select jsonb_agg(u.domain_id) from uploaded_files u where u.ref_id = ${ingestJobs.request})
+  else coalesce((select jsonb_agg(distinct k) from patent_documents p, jsonb_object_keys(p.domain_slots) k where p.family_id = ${ingestJobs.familyId}), case when ${ingestJobs.place} ->> 'domain' is null then null else jsonb_build_array(${ingestJobs.place} ->> 'domain') end) end`;
+const listed = { ...summary, domains: sql<string[]>`coalesce(${domains}, '[]'::jsonb)` };
 const LIST_LIMIT = 200;
 /** 没做完的在前，其余按时间，最多 200 个 */
 export const listJobs = (db: Db, kinds: JobKind[] = []) =>
-  db.select(summary).from(ingestJobs).where(kinds.length ? inArray(ingestJobs.kind, kinds) : undefined)
+  db.select(listed).from(ingestJobs).where(kinds.length ? inArray(ingestJobs.kind, kinds) : undefined)
     .orderBy(sql`array_position(array['running', 'queued'], ${ingestJobs.state}) nulls last`, sql`coalesce(${ingestJobs.finishedAt}, ${ingestJobs.startedAt}) desc`, desc(ingestJobs.id)).limit(LIST_LIMIT);
 
 /** 没有这个任务时返回 null */
 export async function getJob(db: Db, id: number) {
-  const [job] = await db.select(summary).from(ingestJobs).where(eq(ingestJobs.id, id));
-  if (!job) return null;
+  const [found] = await db.select({ ...summary, uploadId: sql<number | null>`(${ingestJobs.place} ->> 'uploadId')::int` }).from(ingestJobs).where(eq(ingestJobs.id, id));
+  if (!found) return null;
+  const { uploadId, ...job } = found;
+  const [file] = JOB_PAGE[job.kind] !== 'upload' ? [] : await db.select({
+    id: uploadedFiles.id, fileName: uploadedFiles.fileName, kind: uploadedFiles.kind, title: uploadedFiles.title, authorOrPublisher: uploadedFiles.authorOrPublisher, edition: uploadedFiles.edition, url: uploadedFiles.url,
+    uploadedAt: uploadedFiles.uploadedAt,
+  }).from(uploadedFiles).where(uploadId === null ? eq(uploadedFiles.refId, job.request) : eq(uploadedFiles.id, uploadId));
   const logs = await db.select({ id: jobLogs.id, step: jobLogs.step, level: jobLogs.level, message: jobLogs.message, loggedAt: jobLogs.loggedAt }).from(jobLogs).where(eq(jobLogs.jobId, id)).orderBy(asc(jobLogs.id));
   return {
-    ...job, logs, document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
+    ...job, logs, file: file ?? null,
+    /** 已经入库的整个家族；提炼设计知识和补标部位的不列 */
+    patents: job.familyId && !['knowledge', 'label'].includes(job.kind) ? await listFamilyPatents(db, job.familyId) : [],
+    document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
     extraction: job.kind === 'knowledge' ? await getExtractionResult(db, job.request) : null,
     /** 专利发布以后接着提炼设计知识的任务 */
     knowledge: job.familyId && ['fetch', 'upload', 'retry', 'members', 'split'].includes(job.kind) ? await lastExtraction(db, job.familyId) : null,
   };
 }
+
+/** 各菜单旁的数字：失败的任务归到所属的页 */
+export const countBadges = (db: Db) =>
+  snapshot(db, async (tx) => {
+    const failed = await tx.select({ kind: ingestJobs.kind, n: sql<number>`count(*)::int` }).from(ingestJobs).where(eq(ingestJobs.state, 'failed')).groupBy(ingestJobs.kind);
+    const lost = (page: JobPage) => failed.filter((f) => JOB_PAGE[f.kind] === page).reduce((n, f) => n + f.n, 0);
+    const { missing, kinds, split, slots, labels, conclusions } = await readReview(tx);
+    return {
+      fetch: lost('fetch'), upload: lost('upload'),
+      review: lost('review') + missing.length + kinds.length + split.length + slots.length + conclusions.length + labels.reduce((n, l) => n + l.families.length, 0),
+      reports: await tx.$count(errorReports, eq(errorReports.status, 'open')), publish: (await pendingChanges(tx)).length,
+    };
+  });
 
 async function changeFailed(db: Db | Tx, id: number, set: Partial<Row>): Promise<Record<string, never> | null> {
   const { rowCount } = await db.update(ingestJobs).set(set).where(and(eq(ingestJobs.id, id), eq(ingestJobs.state, 'failed')));

@@ -68,8 +68,8 @@ async function choose(step: ModelStep, modelId: number | undefined) {
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <ElAlert v-if="result" :type="result.type" :title="result.title" :role="result.type === 'error' ? 'alert' : 'status'" @close="result = null" />
-      <div class="filter-bar"><ElButton type="primary" class="add" @click="adding = true">新增</ElButton></div>
       <section class="content-panel content-panel--flush">
+        <div class="panel-header"><span class="muted">{{ data.models.length }} 个大模型</span><ElButton type="primary" class="panel-end" @click="adding = true">新增</ElButton></div>
         <ElTable :data="data.models" row-key="id" class="data-table" empty-text="还没有大模型">
           <ElTableColumn label="名称" min-width="160">
             <template #default="{ row }: { row: Model }"><div class="stack-cell"><span>{{ row.name }}</span><span v-if="row.key === 'unreadable'"><StatusTag tone="danger">密钥无法读取，请重新填写</StatusTag></span></div></template>
@@ -113,7 +113,6 @@ async function choose(step: ModelStep, modelId: number | undefined) {
 </template>
 
 <style scoped>
-.add { margin-left: auto; }
 .row-actions { display: flex; gap: 12px; }
 .danger { color: var(--color-danger-strong); }
 .text-link:disabled { cursor: default; opacity: .6; }

@@ -11,7 +11,7 @@ export type FetchSource = Pick<typeof dataSources.$inferSelect, 'id' | 'name' | 
 /** 启用的数据源，按登记顺序 */
 export async function patentSources(db: Db): Promise<FetchSource[]> {
   const rows = await db.select().from(dataSources).where(eq(dataSources.state, 'enabled')).orderBy(asc(dataSources.id));
-  if (!rows.length) throw new UserError('没有启用的数据源，请先在“数据源”页启用');
+  if (!rows.length) throw new UserError('没有启用的数据源，请先在“专利抓取”的“数据源”里启用');
   return rows;
 }
 

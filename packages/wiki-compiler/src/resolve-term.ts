@@ -35,7 +35,7 @@ function dropCandidates(library: Library, changes: Changes, ids: string[], paten
   for (const { packageId, term } of dropped) editTerms(library, changes, packageId, (list) => list.filter((t) => t.id !== term.id));
   return dropped.map((d) => d.term.name);
 }
-/** 一件专利换掉或去掉要件后，只有旧要件用过、现在全库都没有用到的候选用语，一并从用语表删去。cited 是文档的结论用到的，只存在采集库里 */
+/** 一件专利换掉或去掉技术特征后，只有旧技术特征用过、现在全库都没有用到的候选用语，一并从用语表删去。cited 是文档的结论用到的，只存在采集库里 */
 export function dropUnusedTerms(library: Library, changes: Changes, before: PatentRecord, after: PatentRecord['independent_claims'], cited: string[]): void {
   const others = patentsOf(library).map((p) => p.record).filter((r) => r.doc_id !== before.doc_id);
   dropCandidates(library, changes, elementTerms(before.independent_claims), others, [...cited, ...elementTerms(after)]);
@@ -46,7 +46,7 @@ export function dropReplacedTerms(library: Library, changes: Changes, ids: strin
   return dropCandidates(library, changes, ids, patentsOf(library).map((p) => p.record), [...cited, ...included]);
 }
 
-/** 逐个要件改动一件专利，可以接着以前的改动 */
+/** 逐个技术特征改动一件专利，可以接着以前的改动 */
 function editElements(library: Library, changes: Changes, { packageId, record }: { packageId: string; record: PatentRecord }, edit: (element: ClaimElement) => ClaimElement): void {
   const now = contentAfter<PatentRecord>(changes, library, 'patent', record.doc_id)!;
   change(changes, library, { kind: 'patent', id: record.doc_id, domainId: packageId, content: { ...now, independent_claims: now.independent_claims.map((c) => ({ ...c, elements: c.elements.map(edit) })) } });
@@ -81,7 +81,7 @@ function planMerge(library: Library, candidate: { packageId: string; term: Struc
 }
 
 const patentsOf = (library: Library) => library.families.flatMap((f) => f.patents.map(({ record }) => ({ packageId: f.packageId, record })));
-/** 复核对这条用语的疑问，各写明是哪个要件 */
+/** 复核对这条用语的疑问，各写明是哪个技术特征 */
 const doubtsOn = (library: Library, id: string) =>
   patentsOf(library).flatMap(({ record }) => record.independent_claims.flatMap((c) => c.elements.flatMap((e) => (e.term_doubts ?? []).filter((d) => d.term === id).map((d) => `${record.doc_id} ${e.id} ${d.problem}`))));
 /** 处理时所依据的定义。目标的同义叫法会随其他并入增加，不算 */

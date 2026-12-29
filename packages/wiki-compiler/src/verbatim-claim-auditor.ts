@@ -1,4 +1,4 @@
-// 核对要件的引文：逐字出自该条权利要求，按顺序拼起来等于全文
+// 核对技术特征的引文：逐字出自该条权利要求，按顺序拼起来等于全文
 
 import { type PatentText, stripBlank } from '@mech-design/shared';
 
@@ -17,8 +17,8 @@ export function auditQuotes(claimNo: number, elements: readonly Quoted[], text: 
   const others = [...text.claims.filter((c) => c.claim_no !== claimNo).map((c) => c.text), text.description].map(stripBlank);
   const quotes = elements.map((e) => ({ id: e.id, quote: stripBlank(e.source_clause_quote) }));
   const foreign = quotes.filter(({ quote }) => !own.includes(quote)).map(({ id, quote }) => (others.some((t) => t.includes(quote))
-    ? `DEPENDENT_CLAIM_POLLUTION 要件 ${id} 的引文不在权利要求 ${claimNo} 内，而在其他权利要求或说明书里`
-    : `要件 ${id} 的引文在原文中找不到`));
+    ? `DEPENDENT_CLAIM_POLLUTION 技术特征 ${id} 的引文不在权利要求 ${claimNo} 内，而在其他权利要求或说明书里`
+    : `技术特征 ${id} 的引文在原文中找不到`));
   if (foreign.length) return foreign;
   const joined = quotes.map((q) => q.quote).join('');
   return joined === own ? [] : [`权利要求 ${claimNo} 的引文按顺序拼接后不等于全文，有遗漏、重复或顺序错误：${divergence(own, joined)}`];
@@ -32,7 +32,7 @@ export function foreignQuote(claimNo: number, quotes: readonly string[], text: P
   return found && `DEPENDENT_CLAIM_POLLUTION 引文“${found.length > 40 ? `${found.slice(0, 40)}…` : found}”不在权利要求 ${claimNo} 内，而在其他权利要求或说明书里`;
 }
 
-/** 引文与原文对不上的一段：从 from 到 to（不含）的要件，应当合起来等于 text（不计空白） */
+/** 引文与原文对不上的一段：从 from 到 to（不含）的技术特征，应当合起来等于 text（不计空白） */
 export interface Mismatch { from: number; to: number; text: string; problem: string }
 
 /**
@@ -48,8 +48,8 @@ export function locateMismatch(claimNo: number, quotes: readonly string[], text:
   let [to, end] = [given.length, own.length];
   while (to > from && end - given[to - 1]!.length >= start && own.endsWith(given[to - 1]!, end)) end -= given[--to]!.length;
   const wrong = given.slice(from, to);
-  // 漏了几个字的，分不清属于前一个还是后一个要件，两个一起改；只是多出几个要件的，连同相邻的一个改。
-  // 分界不在标点后面的，相邻的要件可能少抄了字，漏掉的字落在这一段里，也一起改
+  // 漏了几个字的，分不清属于前一个还是后一个技术特征，两个一起改；只是多出几个技术特征的，连同相邻的一个改。
+  // 分界不在标点后面的，相邻的技术特征可能少抄了字，漏掉的字落在这一段里，也一起改
   const midway = (at: number) => at > 0 && at < own.length && (!/[,;:.，；：。、]/.test(own[at - 1]!) || /\d/.test(own[at]!));
   const gap = from === to;
   const [before, after] = [gap || start === end || midway(start), gap || midway(end)];

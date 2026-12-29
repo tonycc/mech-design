@@ -1,4 +1,4 @@
-// 设计知识所引的专利原文和要件有没有变。依据的是所引内容的校验值，与核对用的校验值分开
+// 设计知识所引的专利原文和技术特征有没有变。依据的是所引内容的校验值，与核对用的校验值分开
 
 import { type KnowledgeRecord, stripBlank, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { compareAgain } from './claim-differences.ts';

@@ -46,9 +46,9 @@ async function restore() {
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
-      <section class="content-panel overview-strip"><span>{{ RECORD_NAME[data.kind] }}</span><RouterLink v-if="link" :to="link" class="mono">{{ data.recordId }}</RouterLink><span v-else class="mono">{{ data.recordId }}</span><span class="tabular">{{ data.versions.length > 1 ? `共 ${data.versions.length} 版` : '入库以后没有改过' }}</span></section>
-      <section v-for="v in data.versions" :key="v.id" class="content-panel content-panel--flush">
+      <section v-for="(v, i) in data.versions" :key="v.id" class="content-panel content-panel--flush">
         <div class="panel-header">
+          <template v-if="!i"><span>{{ RECORD_NAME[data.kind] }}</span><RouterLink v-if="link" :to="link" class="mono">{{ data.recordId }}</RouterLink><span v-else class="mono">{{ data.recordId }}</span></template>
           <h2 class="panel-title tabular">{{ timeText(v.at) }}</h2><StatusTag tone="info">{{ v.action }}</StatusTag><ChangeOrigin :entry="v" /><span v-if="v.version" class="muted tabular">版本 {{ v.version }}</span>
           <span class="state"><span v-if="v.state === 'now'" class="muted">现在的内容</span><RouterLink v-else-if="v.state === 'pending'" to="/publish">待发布</RouterLink><ElButton v-else-if="v.state === 'restorable'" :aria-label="`恢复到 ${timeText(v.at)} 的内容`" @click="choose(v)">恢复到这一版</ElButton><span v-else-if="v.reason" class="muted">{{ v.reason }}</span></span>
         </div>

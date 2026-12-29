@@ -11,7 +11,7 @@ const sha = (text: string): string => createHash('sha256').update(text, 'utf8').
 /** 权利要求原文的校验值 */
 export const textHash = (text: string): string => sha(stripBlank(text));
 
-/** 结论所绑定的校验值：原文或要件的任何字段一改就变；标准用语除外，它的变更另行处理 */
+/** 结论所绑定的校验值：原文或技术特征的任何字段一改就变；标准用语除外，它的变更另行处理 */
 export const claimContentHash = (text: string, elements: readonly ClaimElement[] | null): string =>
   sha(
     JSON.stringify([

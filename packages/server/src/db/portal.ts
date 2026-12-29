@@ -126,7 +126,7 @@ const lit = (patent: { parseState: typeof patentDocuments.$inferSelect['parseSta
 };
 const byLight = <T extends { light: keyof typeof LIGHT_ORDER }>(a: T, b: T) => LIGHT_ORDER[a.light] - LIGHT_ORDER[b.light];
 
-/** 一件专利：同族各件、各国法律状态（含本公司查册）、权利要求与要件、说明书 */
+/** 一件专利：同族各件、各国法律状态（含本公司查册）、权利要求与技术特征、说明书 */
 export async function getPatent(db: Db, docId: string) {
   return snapshot(db, async (tx) => {
     const [patent] = await tx.select({ ...patentFields, description: patentDocuments.description }).from(patentDocuments).where(eq(patentDocuments.docId, docId));
@@ -165,8 +165,34 @@ export async function getPatent(db: Db, docId: string) {
   });
 }
 
+/** 任务取到的整个家族，各件一行 */
+export const listFamilyPatents = (db: Db, familyId: string) =>
+  snapshot(db, async (tx) => {
+    const patents = await tx.select(patentFields).from(patentDocuments).where(eq(patentDocuments.familyId, familyId)).orderBy(patentDocuments.country, patentDocuments.docId);
+    if (!patents.length) return [];
+    const ids = patents.map((p) => p.docId);
+    const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, ids)).orderBy(patentRights.country);
+    const claims = await tx.select({ docId: patentClaims.docId, claimNo: patentClaims.claimNo, kind: patentClaims.kind, features: sql<number>`coalesce(jsonb_array_length(${patentClaims.elements}), 0)::int` }).from(patentClaims).where(inArray(patentClaims.docId, ids)).orderBy(patentClaims.claimNo);
+    const checks = await loadCustomerChecks(tx);
+    return patents.map((p) => {
+      const own = claims.filter((c) => c.docId === p.docId);
+      const lights = new Map<string, { light: keyof typeof LIGHT_ORDER; reason: string; countries: number }>();
+      for (const { light, reason } of rights.filter((r) => r.docId === p.docId).map((r) => lit(p, r, checks)).sort(byLight)) {
+        const same = lights.get(light + reason);
+        if (same) same.countries += 1;
+        else lights.set(light + reason, { light, reason, countries: 1 });
+      }
+      return {
+        docId: p.docId, country: p.country, publication: p.effectivePublication, parseState: p.parseState, type: p.patentRightType, title: p.title,
+        claims: own.filter((c) => c.kind !== 'deleted').length, independent: own.filter((c) => c.kind === 'independent').map((c) => c.claimNo),
+        /** 正在等待重新拆解的，是上一次的结果，不计 */
+        features: p.parseState === 'elements_done' ? own.reduce((n, c) => n + c.features, 0) : 0, lights: [...lights.values()],
+      };
+    });
+  });
+
 /** 家族里排在最前的一件，供目录按家族打开 */
-/** 打开家族时先看哪一件：优先已拆解要件的 */
+/** 打开家族时先看哪一件：优先已拆解技术特征的 */
 export async function getFamilyHead(db: Db, familyId: string) {
   const split = sql`exists (select 1 from ${patentClaims} where ${patentClaims.docId} = ${patentDocuments.docId} and jsonb_array_length(${patentClaims.elements}) > 0)`;
   const [first] = await db.select({ docId: patentDocuments.docId }).from(patentDocuments).where(eq(patentDocuments.familyId, familyId)).orderBy(desc(split), patentDocuments.country, patentDocuments.docId).limit(1);

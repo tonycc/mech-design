@@ -89,7 +89,7 @@ function flatten({ kind, content, domainId }: StoredRecord, names: Names): { ite
     else if (key === 'independent_claims') {
       for (const claim of value as PatentRecord['independent_claims']) {
         for (const e of claim.elements) {
-          put(`权利要求 ${claim.claim_no} 要件 ${e.id}`, [
+          put(`权利要求 ${claim.claim_no} 技术特征 ${e.id}`, [
             e.feature, `原文：${e.source_clause_quote}`, `用语：${e.structure_terms.map(names.term).join('、')}`, e.genus_term ? `上位概念：${e.genus_term}` : '', e.covered_mechanical_species?.length ? `包含：${e.covered_mechanical_species.join('、')}` : '',
             e.is_prior_art_baseline ? '属于现有技术' : '', ...(e.term_doubts ?? []).map((d) => `疑问：${names.term(d.term)}，${d.problem}`),
           ].filter(Boolean).join('\n'));

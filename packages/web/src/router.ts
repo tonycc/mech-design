@@ -6,8 +6,8 @@ import CoverageView from './views/CoverageView.vue';
 import DomainsView from './views/DomainsView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
+import FetchView from './views/FetchView.vue';
 import HistoryView from './views/HistoryView.vue';
-import JobsView from './views/JobsView.vue';
 import JobView from './views/JobView.vue';
 import KnowledgeView from './views/KnowledgeView.vue';
 import McpView from './views/McpView.vue';
@@ -20,10 +20,8 @@ import RecordHistoryView from './views/RecordHistoryView.vue';
 import RegisterView from './views/RegisterView.vue';
 import ReviewView from './views/ReviewView.vue';
 import ReportsView from './views/ReportsView.vue';
-import SchedulesView from './views/SchedulesView.vue';
 import SearchView from './views/SearchView.vue';
 import SlotView from './views/SlotView.vue';
-import SourcesView from './views/SourcesView.vue';
 import StatusView from './views/StatusView.vue';
 import StructureView from './views/StructureView.vue';
 import TermsView from './views/TermsView.vue';
@@ -61,17 +59,16 @@ export const router = createRouter({
     { path: '/search', component: SearchView, meta: { title: '搜索', nav: 'kb' } },
     { path: '/failures', component: FailureView, meta: { title: '查故障', nav: 'kb' } },
     { path: '/knowledge/:kind?', component: KnowledgeView, meta: { title: '设计知识', nav: 'knowledge' } },
-    { path: '/sources', component: SourcesView, meta: { title: '数据源', nav: 'sources', allow: 'manage' } },
-    { path: '/upload/:tab?', component: UploadView, meta: { title: '上传与导入', nav: 'upload', allow: 'manage' } },
+    { path: '/fetch/:tab(schedules|sources)?', component: FetchView, meta: { title: '专利抓取', nav: 'fetch', allow: 'manage' } },
+    { path: '/upload', component: UploadView, meta: { title: '文件上传', nav: 'upload', allow: 'manage' } },
     { path: '/todo', component: TodoView, meta: { title: '待办', nav: 'todo', allow: 'manage' } },
-    { path: '/jobs', component: JobsView, meta: { title: '任务', nav: 'jobs', allow: 'manage' } },
-    { path: '/jobs/schedules', component: SchedulesView, meta: { title: '任务', nav: 'jobs', allow: 'manage' } },
-    { path: '/jobs/:id(\\d+)', component: JobView, meta: { nav: 'jobs', back: '/jobs', allow: 'manage' } },
+    // 归哪一页，读到任务才知道，由页面写进 pageHome
+    { path: '/jobs/:id(\\d+)', component: JobView, meta: { nav: '', back: '/fetch', allow: 'manage' } },
     { path: '/method/:kind?', component: MethodView, meta: { title: '处理方法', nav: 'method', allow: 'manage' } },
     { path: '/models', component: ModelsView, meta: { title: '大模型', nav: 'models', allow: 'manage' } },
     { path: '/mcp/:tab(tools)?', component: McpView, meta: { title: 'MCP 接入', nav: 'mcp' } },
     { path: '/mcp/:tab(calls)', component: McpView, meta: { title: 'MCP 接入', nav: 'mcp', allow: 'manage' } },
-    { path: '/review/:tab(handled)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
+    { path: '/review/:tab(handled|jobs)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
     { path: '/domains', component: DomainsView, meta: { title: '品类与部位', nav: 'domains', allow: 'manage' } },
     { path: '/coverage', component: CoverageView, meta: { title: '采集记录', nav: 'coverage', allow: 'manage' } },
@@ -82,6 +79,13 @@ export const router = createRouter({
     { path: '/history/:kind/:id', component: RecordHistoryView, meta: { nav: 'history', back: '/history', allow: 'manage' } },
     { path: '/transfer', component: TransferView, meta: { title: '记录文件', nav: 'transfer', allow: 'manage' } },
     { path: '/accounts', component: AccountsView, meta: { title: '账号', nav: 'accounts', allow: 'manage' } },
+    // 以前的地址
+    { path: '/jobs', redirect: '/fetch' },
+    { path: '/jobs/schedules', redirect: '/fetch/schedules' },
+    { path: '/sources', redirect: '/fetch/sources' },
+    { path: '/upload/file', redirect: '/upload' },
+    { path: '/upload/list', redirect: '/fetch' },
+    { path: '/upload/manual', redirect: '/knowledge' },
     { path: '/:rest(.*)*', redirect: '/' },
   ],
 });

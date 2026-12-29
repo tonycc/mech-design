@@ -64,7 +64,7 @@ const failures = (row: Row) => row.related.filter((k) => k.kind === 'failure_mod
               </ElTableColumn>
             </ElTable>
           </section>
-          <p class="muted"><span class="dot dot--RED" />已授权有效　<span class="dot dot--YELLOW" />待查　<span class="dot dot--WHITE" />已失效　　只比字面，缺少要件的仍要看等同侵权</p>
+          <p class="muted"><span class="dot dot--RED" />已授权有效　<span class="dot dot--YELLOW" />待查　<span class="dot dot--WHITE" />已失效　　只比字面，缺少技术特征的仍要看等同侵权</p>
         </template>
         <PageState v-else empty="这个部位还没有录入结构方案" />
       </template>

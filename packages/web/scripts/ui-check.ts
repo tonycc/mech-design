@@ -16,7 +16,7 @@ const TOKENS: Record<string, string> = {
   '--color-warning': '#f59e0b', '--color-warning-light': '#fffbeb', '--color-warning-strong': '#b45309',
   '--color-danger': '#ef4444', '--color-danger-light': '#fef2f2', '--color-danger-strong': '#dc2626',
 };
-const CLASSES = ['ops-page', 'overview-strip', 'status-tabs', 'filter-bar', 'content-panel', 'content-panel--flush', 'data-table', 'stack-cell'];
+const CLASSES = ['ops-page', 'overview-strip', 'status-tabs', 'tab-bar', 'filter-bar', 'content-panel', 'content-panel--flush', 'data-table', 'stack-cell'];
 /** 唯一可以写 h1 的地方：顶栏 */
 const SHELL = 'src/components/AppShell.vue';
 /** 色值本身就能认出来，写在哪里都算 */
