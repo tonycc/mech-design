@@ -18,7 +18,7 @@ export { ISO_COUNTRIES as ALL_COUNTRIES } from '@mech-design/shared/country-code
 export const SOURCE_STATE: Record<DataSourceSettings['state'], string> = { enabled: '启用', disabled: '停用' };
 export const SOURCE_TONE: Record<DataSourceSettings['state'], Tone> = { enabled: 'success', disabled: 'neutral' };
 
-export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', document: '处理文档', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员', split: '重新拆解', label: '补标部位', knowledge: '提炼设计知识' };
+export const JOB_KIND: Record<JobKind, string> = { fetch: '手动抓取', upload: '上传原件', document: '处理文档', retry: '自动重试', status: '复查法律状态', members: '查找家族新成员', split: '重新拆解', label: '补标部位', knowledge: '提炼设计知识', pdf: '补抓 PDF' };
 /** 任务做的是哪一件；补标部位的是一个品类 */
 export const jobName = (j: { kind: JobKind; request: string; title: string | null; publication: string | null }) => (j.kind === 'label' ? (j.title ?? j.request) : (j.publication ?? j.request));
 export const BACKGROUND: Record<BackgroundKind, string> = { references: '登记上传的出处', retry: '自动重试', schedule: '定期任务', library: '核对知识库', knowledge: '重新提炼设计知识', backup: '每日备份', backup_disk: '备份位置' };

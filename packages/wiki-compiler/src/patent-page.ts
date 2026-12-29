@@ -159,6 +159,10 @@ const LANGUAGE_CODES: Record<string, string> = {
   Dutch: 'nl', Danish: 'da', Swedish: 'sv', Finnish: 'fi', Norwegian: 'no', Polish: 'pl', Czech: 'cs', Turkish: 'tr', Ukrainian: 'uk',
 };
 
+/** 页面上“下载 PDF”的地址；没有的为 undefined。不放进 PageFacts：那会改变已存网页的校验值，使没有变的页面再存一份 */
+export const pdfLinkOf = (html: string): string | undefined =>
+  findOne((e) => e.name === 'a' && e.attribs['itemprop'] === 'pdfLink', parseDocument(html).children as ChildNode[])?.attribs['href']?.trim() || undefined;
+
 export function readPageFacts(html: string): PageFacts {
   const nodes = parseDocument(html).children as ChildNode[];
   const prop = (e: Element) => e.attribs['itemprop'];

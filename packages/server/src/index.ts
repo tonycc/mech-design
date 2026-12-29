@@ -13,6 +13,7 @@ export * from './db/mcp-tokens.ts';
 export * from './db/migrations.ts';
 export * from './db/models.ts';
 export * from './db/overrides.ts';
+export * from './db/patent-pdfs.ts';
 export * from './db/patents.ts';
 export * from './db/reports.ts';
 export * as schema from './db/schema.ts';

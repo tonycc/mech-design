@@ -99,9 +99,10 @@ async function verify(db: Db, root: string): Promise<RestoreResult> {
   ];
   if (differ.length) notes.push(`${inDatabase ? '备份时查询用的内容与记录不一致，启动时会重新整理' : '备份时有改动还没有发布，启动时会补上'}：${some(differ)}`);
   if (inDatabase) await db.update(schema.libraryState).set({ rules: '' });
-  const { rawFiles, uploadedFiles } = collectionSchema;
+  const { patentPdfs, rawFiles, uploadedFiles } = collectionSchema;
   const originals = new Map([
     ...(await db.select({ path: rawFiles.path, sha256: rawFiles.sha256 }).from(rawFiles)),
+    ...(await db.select({ path: patentPdfs.path, sha256: sql<string>`${patentPdfs.sha256}` }).from(patentPdfs).where(isNotNull(patentPdfs.path))),
     ...(await db.select({ path: uploadedFiles.path, sha256: uploadedFiles.sha256 }).from(uploadedFiles).where(isNotNull(uploadedFiles.path))),
   ].map((r) => [r.path!, r.sha256]));
   const lost: string[] = [];

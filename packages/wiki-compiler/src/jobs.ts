@@ -16,6 +16,7 @@ import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
 import { familiesToLabel, labelNewSlots } from './label-slots.ts';
 import type { Library } from './library.ts';
 import { cleanNumber } from './patent-number.ts';
+import { awaitingPdf, type PdfResult, savePdfs } from './sources/pdf-saver.ts';
 import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
 
 export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' | 'pretendMissing'> {
@@ -38,6 +39,14 @@ class StepFailed extends Error {}
 
 const OUTCOME: Record<Member['outcome'], string> = { complete: '已取到', no_description: '说明书不全', failed: '解析失败', not_fetched: '未取到原文' };
 
+/** 另存 PDF 的结果。没有取到的不算任务失败，以后自动再试 */
+function* pdfNotes({ saved, absent, failed, stopped, left }: PdfResult): Generator<[LogLevel, string]> {
+  if (saved.length) yield ['ok', `已另存 ${saved.length} 件`];
+  if (absent.length) yield ['ok', `数据源没有 PDF，用保存的网页代替：${absent.join('、')}`];
+  for (const { publication, reason } of failed) yield ['warn', `${publication}：没有取到 PDF。${reason}`];
+  if (stopped && left) yield ['warn', `还有 ${left} 件没有取 PDF，以后自动补上。${stopped}`];
+}
+
 /** 须占着抓取锁。任务失败时返回原因，不抛错；只有锁断开时抛错，任务留给下一个拿到锁的继续 */
 async function runJob(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
   const { db, root } = options;
@@ -45,6 +54,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   const resumed = job.runs > 1;
   let step = job.step;
   let { targets } = job;
+  let familyId = job.familyId ?? job.request;
   /** 这次有拆好的 */
   let extracting = step === 'publish_split';
   let written = resumed || job.kind === 'fetch' || job.kind === 'upload';
@@ -120,7 +130,6 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       return { state: 'done', ...(left ? { problem: `${left} 个家族没有标成，还在待处理中` } : {}) };
     }
     if (step === 'fetch' || step === 'place') {
-      let familyId = job.request;
       if (step === 'place') enter('fetch');
       if (job.kind === 'upload') {
         const uploadId = job.place.uploadId;
@@ -164,7 +173,23 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
         if (job.kind === 'fetch' || job.kind === 'upload') await registerNewFamilies(db, job.id, familiesOf(await loadLibrary(options), targets));
         await publish();
       }
-      if (!targets.length || !waitingIn(await loadLibrary(options), targets, false).length) return { state: 'done' };
+      enter('pdf');
+    }
+    if (step === 'pdf') {
+      await flush();
+      const library = await loadLibrary(options);
+      const family = library.families.find((f) => f.record.family_id === familyId);
+      try {
+        // 手动抓取的，以前没有取到的也再试
+        if (family) for (const [level, note] of pdfNotes(await savePdfs({ ...options, jobId: job.id, alive }, family, job.kind === 'fetch' || job.kind === 'upload'))) log(level, note);
+      } catch (e) {
+        // 只供阅读，出什么错都接着拆解
+        alive();
+        console.error(e);
+        log('warn', `PDF 没有存完：${(e as Error).message}`);
+      }
+      alive();
+      if (!targets.length || !waitingIn(library, targets, false).length) return { state: 'done' };
       enter('split');
     }
     if (step === 'split') {
@@ -212,7 +237,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   return { job, ...result };
 }
 
-/** 处理一份文档，或从一个家族提炼设计知识。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
+/** 处理一份文档、从一个家族提炼设计知识，或补抓一个家族的 PDF。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
 async function runDocument(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
   const { db, root } = options;
   let step = job.step;
@@ -235,7 +260,8 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
       progress: () => updateJob(db, job.id, { interruptions: 0 }),
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     };
-    const note = job.kind === 'knowledge' ? await extractKnowledge(work, job.request) : await processDocument({ ...work, pdf: options.pdf }, job);
+    const note = job.kind === 'knowledge' ? await extractKnowledge(work, job.request)
+      : job.kind === 'pdf' ? await fillPdfs(options, job, alive, log) : await processDocument({ ...work, pdf: options.pdf }, job);
     await writes;
     result = { state: 'done', ...(note ? { problem: note } : {}) };
     options.onPublish?.();
@@ -254,6 +280,14 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
   alive();
   await endJob(db, job.id, result);
   return { job, ...result };
+}
+
+async function fillPdfs(options: JobOptions, job: Job, alive: () => void, log: (level: LogLevel, message: string) => void): Promise<string | undefined> {
+  const family = (await loadLibrary(options)).families.find((f) => f.record.family_id === job.request);
+  if (!family) return undefined;
+  const result = await savePdfs({ ...options, jobId: job.id, alive }, family);
+  for (const [level, note] of pdfNotes(result)) log(level, note);
+  return result.failed.length ? `${result.failed.length} 件没有取到` : undefined;
 }
 
 /** 这些家族编号、专利编号或公开号属于哪些家族 */
@@ -286,6 +320,14 @@ export async function retryNow(options: JobOptions): Promise<JobResult[]> {
   });
 }
 
+/** 已入库的专利还没有 PDF 的，把家族排上队，排在别的任务后面 */
+export async function enqueuePdfs(db: Db, root: string): Promise<void> {
+  if (!(await sourcesReady(db))) return;
+  const families: string[] = [];
+  for (const family of (await loadLibrary({ db, root })).families) if ((await awaitingPdf(db, root, family)).length) families.push(family.record.family_id);
+  await enqueueJobs(db, 'pdf', families);
+}
+
 /** 把到时间该重试的家族排上队。现有记录不合格时抛错，不排队，免得一再失败 */
 export async function enqueueRetries(db: Db, root: string): Promise<void> {
   const missing = missingIn(await loadLibrary({ db, root }));
@@ -302,7 +344,10 @@ export const enqueueScheduled = (db: Db, root: string) => fireSchedules(db, asyn
 
 const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknown>> = {
   references: async ({ db, root, onPublish }) => { await registerUploads({ db, root }, onPublish); },
-  retry: ({ db, root }) => enqueueRetries(db, root),
+  retry: async ({ db, root }) => {
+    await enqueueRetries(db, root);
+    await enqueuePdfs(db, root);
+  },
   schedule: ({ db, root }) => enqueueScheduled(db, root),
   library: ({ db, root }) => auditTables({ db, root }),
   knowledge: ({ db, root }) => enqueueChanged(db, root),
@@ -328,7 +373,7 @@ export async function runNext(options: JobOptions): Promise<JobResult | undefine
   if (!(await hasOpenJobs(options.db))) return undefined;
   const claimed = await withRecords(options.db, async (alive) => {
     const job = await claimJob(options.db);
-    if (job?.kind !== 'document' && job?.kind !== 'knowledge') return { result: job && await runJob(options, job, alive) };
+    if (job?.kind !== 'document' && job?.kind !== 'knowledge' && job?.kind !== 'pdf') return { result: job && await runJob(options, job, alive) };
     // 让出抓取锁以前先占住这个任务，免得被当作中断
     return { job, held: await holdJob(options.db, job.id) };
   });

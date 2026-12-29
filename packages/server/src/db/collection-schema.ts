@@ -150,6 +150,24 @@ export const rawFiles = pgTable(
   (t) => [index('raw_files_publication').on(t.publication, t.language)],
 );
 
+/** 每个公开文本的 PDF 存在哪里。原件仍是 raw_files 里的网页，解析和拆解不用 PDF。path、problem 和 url 都为空的，是网页上没有 PDF 的链接；只有 url 的，是后来才有链接、还没有去取 */
+export const patentPdfs = pgTable(
+  'patent_pdfs',
+  {
+    publication: text('publication').primaryKey(),
+    path: text('path'),
+    sha256: text('sha256'),
+    url: text('url'),
+    /** 为什么没有取到 */
+    problem: text('problem'),
+    failures: integer('failures').notNull().default(0),
+    /** 没有取到的，这个时间以后再试 */
+    nextTryAt: timestamp('next_try_at', { withTimezone: true }),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('patent_pdf_saved_or_not', sql`(${t.path} is null) = (${t.sha256} is null) and not (${t.path} is not null and ${t.problem} is not null)`)],
+);
+
 /** 等待重试的专利。以知识库为准，这里只记何时再试；没有记录的立即重试 */
 export const pendingFetches = pgTable('pending_fetches', {
   publication: text('publication').primaryKey(),

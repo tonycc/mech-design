@@ -4,14 +4,14 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { type Db, type FetchSource, findRaw, logFetch, pauseSource, requireFetchSource, reserveFetch, saveRaw } from '@mech-design/server';
+import { type Db, type FetchSource, findRaw, logFetch, pauseSource, pdfFound, requireFetchSource, reserveFetch, saveRaw } from '@mech-design/server';
 import type { FetchedPage, FetchFailure, GetPage } from '../crawler.ts';
-import { readPageFacts, readPatentPage } from '../patent-page.ts';
+import { pdfLinkOf, readPageFacts, readPatentPage } from '../patent-page.ts';
 
 export interface FetchTools { fetch?: typeof fetch; sleep?: (ms: number) => Promise<unknown> }
 
 /** 通用名称，不带项目和使用者的信息 */
-const USER_AGENT = 'Mozilla/5.0 (compatible; patent-page-reader/1.0)';
+export const USER_AGENT = 'Mozilla/5.0 (compatible; patent-page-reader/1.0)';
 const TIMEOUT = 30_000;
 const LARGEST = 30 * 1024 * 1024;
 /** 对方拒绝访问又没说多久时，停一小时 */
@@ -75,6 +75,9 @@ export function pageFetcher({ db, root, jobId, sources, rawDir, since, pretendMi
     const rawFile = same?.path ?? `${rawDir}/${publication}.${language}.${digest.slice(0, 8)}.html`;
     if (!same) writeWhole(join(root, rawFile), html);
     await saveRaw(db, { path: rawFile, publication, language, sourceId: source.id, url, sha256: digest, contentHash });
+    // 内容没变的网页不再存一份，后来才有的 PDF 地址要另外记下
+    const pdf = pdfLinkOf(html);
+    if (pdf) await pdfFound(db, publication, pdf);
     return { html, url, rawFile };
   };
 
