@@ -161,6 +161,8 @@ export const patentPdfs = pgTable(
     /** 为什么没有取到 */
     problem: text('problem'),
     failures: integer('failures').notNull().default(0),
+    /** 连不上存放 PDF 的网站。这时别的也取不到，都等到这个时间以后；不计入次数 */
+    unreachable: boolean('unreachable').notNull().default(false),
     /** 没有取到的，这个时间以后再试 */
     nextTryAt: timestamp('next_try_at', { withTimezone: true }),
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),

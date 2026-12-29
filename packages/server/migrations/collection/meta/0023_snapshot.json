@@ -1,5 +1,5 @@
 {
-  "id": "61cbd454-ca26-4dc5-8d95-5599203d3916",
+  "id": "61bc7769-e166-4454-81c2-33aa584a0007",
   "prevId": "5ebd086b-0705-4050-a01b-64675176786a",
   "version": "7",
   "dialect": "postgresql",
@@ -1306,6 +1306,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "unreachable": {
+          "name": "unreachable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "next_try_at": {
           "name": "next_try_at",

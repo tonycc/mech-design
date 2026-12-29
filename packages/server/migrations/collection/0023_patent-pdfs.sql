@@ -5,6 +5,7 @@ CREATE TABLE "patent_pdfs" (
 	"url" text,
 	"problem" text,
 	"failures" integer DEFAULT 0 NOT NULL,
+	"unreachable" boolean DEFAULT false NOT NULL,
 	"next_try_at" timestamp with time zone,
 	"checked_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "patent_pdf_saved_or_not" CHECK (("patent_pdfs"."path" is null) = ("patent_pdfs"."sha256" is null) and not ("patent_pdfs"."path" is not null and "patent_pdfs"."problem" is not null))

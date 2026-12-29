@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  type Db, type FetchSource, logFetch, patentSources, pauseSource, pdfAbsent, pdfDue, pdfFailed, pdfSaved, readPdfs, requireFetchSource, reserveFetch, UserError,
+  type Db, type FetchSource, logFetch, patentSources, pauseSource, pdfAbsent, pdfDue, pdfFailed, pdfPostponed, pdfSaved, readPdfs, requireFetchSource, reserveFetch, UserError,
 } from '@mech-design/server';
 import { COMMON, type Family } from '../library.ts';
 import { pdfLinkOf } from '../patent-page.ts';
@@ -17,8 +17,10 @@ const TIMEOUT = 120_000;
 const LARGEST = 100 * 1024 * 1024;
 /** 对方要求放慢又没说多久时，停一小时 */
 const PAUSE = 3600;
+/** 连不上时，过这么多秒再试 */
+const OFFLINE = 3600;
 
-interface Reply { bytes?: Buffer; reason?: string; transient?: boolean; status?: number; pause?: number; /** 连不上，再试别的也一样 */ offline?: boolean }
+interface Reply { bytes?: Buffer; reason?: string; transient?: boolean; status?: number; pause?: number; /** 连不上，再试别的也一样 */ offline?: boolean; /** 等了很久，这次不再试，也不接着取别的，免得一直占着任务 */ slow?: boolean }
 
 /** 边收边数，太大的不收完 */
 async function readBody(response: Response): Promise<Buffer | null> {
@@ -54,7 +56,7 @@ async function download(request: typeof fetch, url: string): Promise<Reply> {
     return bytes.subarray(0, 1024).includes('%PDF-') ? { status, bytes } : { status, reason: '返回的不是 PDF', transient: true };
   } catch (e) {
     const slow = (e as Error).name === 'TimeoutError';
-    return { ...(status ? { status } : {}), reason: slow ? '等待超过 2 分钟没有取完' : '网络连接失败', transient: true, offline: !status };
+    return { ...(status ? { status } : {}), reason: slow ? '等待超过 2 分钟没有取完' : '网络连接失败', transient: true, offline: !status, slow };
   }
 }
 
@@ -89,7 +91,7 @@ export interface PdfResult { saved: string[]; absent: string[]; failed: { public
 
 /** alive 在每次请求前确认还占着任务；失效时抛错，其余问题都写在结果里 */
 export async function savePdfs(
-  { db, root, jobId, tools: { fetch: request = fetch, sleep = delay } = {}, alive }: { db: Db; root: string; jobId: number; tools?: FetchTools | undefined; alive: () => void },
+  { db, root, jobId, tools: { fetch: request = fetch, sleep = delay } = {}, alive, onSaved }: { db: Db; root: string; jobId: number; tools?: FetchTools | undefined; alive: () => void; onSaved?: () => unknown },
   family: Family,
   force = false,
 ): Promise<PdfResult> {
@@ -97,7 +99,8 @@ export async function savePdfs(
   const waiting = await awaitingPdf(db, root, family, force);
   const rawDir = `${family.packageId === COMMON ? COMMON : `domains/${family.packageId}`}/raw/patents`;
   const one = async ({ publication, page, known }: (typeof waiting)[number]): Promise<string | undefined> => {
-    const link = pdfLinkOf(readFileSync(join(root, page), 'utf8')) ?? known;
+    // 内容没变的网页不会再存，后来抓取时见到的地址更新
+    const link = known ?? pdfLinkOf(readFileSync(join(root, page), 'utf8'));
     if (!link) {
       await pdfAbsent(db, publication);
       result.absent.push(publication);
@@ -105,6 +108,10 @@ export async function savePdfs(
     }
     const fail = async (reason: string, transient: boolean) => {
       await pdfFailed(db, publication, { url: link, reason, transient });
+      result.failed.push({ publication, reason });
+    };
+    const postpone = async (reason: string, seconds: number, unreachable: boolean) => {
+      await pdfPostponed(db, publication, { url: link, reason, seconds, unreachable });
       result.failed.push({ publication, reason });
     };
     const [source] = await patentSources(db);
@@ -119,7 +126,7 @@ export async function savePdfs(
       if ('pausedUntil' in turn) return `“${source!.name}”暂停抓取`;
       if (turn.waitMs) await sleep(turn.waitMs);
       alive();
-      const { bytes, reason = '', transient = false, status, pause, offline } = await download(request, url.href);
+      const { bytes, reason = '', transient = false, status, pause, offline, slow } = await download(request, url.href);
       await logFetch(db, { jobId, sourceId: source!.id, publication, url: url.href, ok: Boolean(bytes), httpStatus: status ?? null, message: bytes ? null : reason });
       if (bytes) {
         const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -132,16 +139,17 @@ export async function savePdfs(
         }
         await pdfSaved(db, publication, { path, sha256, url: url.href });
         result.saved.push(publication);
+        await onSaved?.();
         return undefined;
       }
       if (pause) {
         await pauseSource(db, source!.id, pause);
-        await fail(reason, true);
+        await postpone(reason, pause, false);
         return `“${source!.name}”${reason}`;
       }
-      if (!transient || attempt >= retries) {
-        await fail(reason, transient);
-        return offline ? reason : undefined;
+      if (!transient || slow || attempt >= retries) {
+        await (offline ? postpone(reason, OFFLINE, true) : fail(reason, transient));
+        return offline || slow ? reason : undefined;
       }
       await sleep(2 ** attempt * 2000);
     }

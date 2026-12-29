@@ -1,7 +1,7 @@
 // 运行一个任务：抓取、拆解，或处理一份上传的文档。写入的记录逐件立即生效。每一步开始前记下进度，出错或中断后从那一步继续
 
 import {
-  beginJob, BusyError, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, holdJob, type Job, logJob, duePublications, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
+  beginJob, BusyError, countOpen, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, holdJob, type Job, logJob, duePublications, pdfSiteDown, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
 import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
 import { auditTables } from './audit-tables.ts';
@@ -179,9 +179,12 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       await flush();
       const library = await loadLibrary(options);
       const family = library.families.find((f) => f.record.family_id === familyId);
+      const onSaved = () => updateJob(db, job.id, { interruptions: 0 });
       try {
+        // 一再在这一步中断的不再取，先把专利拆完
+        if (job.interruptions >= 2 && job.step === 'pdf') log('warn', '接连中断，先不取 PDF，以后自动补上');
         // 手动抓取的，以前没有取到的也再试
-        if (family) for (const [level, note] of pdfNotes(await savePdfs({ ...options, jobId: job.id, alive }, family, job.kind === 'fetch' || job.kind === 'upload'))) log(level, note);
+        else if (family) for (const [level, note] of pdfNotes(await savePdfs({ ...options, jobId: job.id, alive, onSaved }, family, job.kind === 'fetch' || job.kind === 'upload'))) log(level, note);
       } catch (e) {
         // 只供阅读，出什么错都接着拆解
         alive();
@@ -285,7 +288,7 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
 async function fillPdfs(options: JobOptions, job: Job, alive: () => void, log: (level: LogLevel, message: string) => void): Promise<string | undefined> {
   const family = (await loadLibrary(options)).families.find((f) => f.record.family_id === job.request);
   if (!family) return undefined;
-  const result = await savePdfs({ ...options, jobId: job.id, alive }, family);
+  const result = await savePdfs({ ...options, jobId: job.id, alive, onSaved: () => updateJob(options.db, job.id, { interruptions: 0 }) }, family);
   for (const [level, note] of pdfNotes(result)) log(level, note);
   return result.failed.length ? `${result.failed.length} 件没有取到` : undefined;
 }
@@ -320,11 +323,20 @@ export async function retryNow(options: JobOptions): Promise<JobResult[]> {
   });
 }
 
-/** 已入库的专利还没有 PDF 的，把家族排上队，排在别的任务后面 */
+/** 同时最多排几个家族补抓 PDF，免得占满任务列表 */
+const PDF_QUEUE = 5;
+/** 已入库的专利还没有 PDF 的，把家族排上队，排在别的任务后面。连不上网站时过一会儿再排 */
 export async function enqueuePdfs(db: Db, root: string): Promise<void> {
-  if (!(await sourcesReady(db))) return;
+  if (!(await sourcesReady(db)) || (await pdfSiteDown(db))) return;
+  let room = PDF_QUEUE - (await countOpen(db, 'pdf'));
+  if (room <= 0) return;
   const families: string[] = [];
-  for (const family of (await loadLibrary({ db, root })).families) if ((await awaitingPdf(db, root, family)).length) families.push(family.record.family_id);
+  for (const family of (await loadLibrary({ db, root })).families) {
+    if (!room) break;
+    if (!(await awaitingPdf(db, root, family)).length) continue;
+    families.push(family.record.family_id);
+    room--;
+  }
   await enqueueJobs(db, 'pdf', families);
 }
 

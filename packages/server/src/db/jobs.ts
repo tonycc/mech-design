@@ -89,6 +89,8 @@ async function readJob(db: Db, id: number): Promise<Job> {
 
 /** 有没有要做的：排队的，或看起来在运行、可能已经中断的 */
 export const hasOpenJobs = async (db: Db) => (await db.$count(ingestJobs, inArray(ingestJobs.state, ['queued', 'running']))) > 0;
+/** 这种任务有几个没做完的 */
+export const countOpen = (db: Db, kind: JobKind) => db.$count(ingestJobs, and(eq(ingestJobs.kind, kind), inArray(ingestJobs.state, ['queued', 'running'])));
 /** 有没有现在可以请求的数据源 */
 export const sourcesReady = async (db: Db) => (await db.$count(dataSources, and(eq(dataSources.state, 'enabled'), sql`(${dataSources.pausedUntil} is null or ${dataSources.pausedUntil} <= now())`))) > 0;
 

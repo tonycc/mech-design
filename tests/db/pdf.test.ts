@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, domainInUse, enqueueJobs, familiesInProgress, hasPgroonga, migrateAll } from '@mech-design/server';
 import { enqueueRetries, enqueuePdfs, fetchNow, type JobOptions, pdfLinkOf, readPageFacts, runNext } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN } from '../library.ts';
 import { signedIn } from '../login.ts';
@@ -145,6 +145,16 @@ it('连不上 PDF 所在的网站时不逐件等，任务照常拆解', async ()
   await fetchUs();
   expect(new Set(site.askedPdfs).size).toBe(1);
   expect((await notes()).at(-1)).toMatch(/^还有 \d+ 件没有取 PDF，以后自动补上。网络连接失败/);
+  // 网站不通时别的也不去取，不会每分钟新建任务；多久都不算到次数里，通了就补上
+  expect(await fill()).toEqual([]);
+  for (let i = 0; i < 7; i++) {
+    await later();
+    expect(await fill()).toEqual([['pdf', 'done']]);
+  }
+  for (const p of site.pdfs.keys()) site.pdfs.set(p, pdf);
+  await later();
+  expect(await fill()).toEqual([['pdf', 'done']]);
+  expect(await page('US16000001')).toMatchObject({ original: 'pdf' });
 });
 
 it('已入库的专利由后台补抓，不再请求专利页；没取到的到时间才再试，次数有限', async () => {
@@ -195,4 +205,64 @@ it('以前没有 PDF 的，再抓取时网页上有了就补上；链接不算�
   expect(await page('US16000001')).toMatchObject({ original: 'pdf' });
   expect(readdirSync(copy.path(`${DOMAIN}/raw/patents`)).filter((f) => f.endsWith('.html'))).toEqual(before.filter((f) => f.endsWith('.html')));
   expect(existsSync(copy.path((await row('US10000001B2'))!.path!))).toBe(true);
+});
+
+it('收到一半就停住的只等一次，也不接着取别的；这一件计入次数', async () => {
+  const stalled = () => new Response(new ReadableStream({ start: (ctl) => { ctl.error(Object.assign(new Error('timeout'), { name: 'TimeoutError' })); } }));
+  for (const a of site.apps) for (const p of a.publications) site.pdfs.set(p, stalled);
+  await fetchUs();
+  expect(site.askedPdfs).toHaveLength(1);
+  expect(await row(site.askedPdfs[0]!)).toMatchObject({ failures: 1, unreachable: false, problem: '等待超过 2 分钟没有取完' });
+});
+
+it('PDF 换了地址，再抓取时改用新的', async () => {
+  site.pdfs.set('US10000001B2', () => new Response('', { status: 403 }));
+  await fetchUs();
+  site.pdfUrl = (p) => `https://patents.example.test/moved/files/${p}.pdf`;
+  site.pdfs.set('US10000001B2', pdf);
+  await db.update(c.rawFiles).set({ checkedAt: sql`now() - interval '9 days'` });
+  await fetchUs();
+  expect((await row('US10000001B2'))).toMatchObject({ url: 'https://patents.example.test/moved/files/US10000001B2.pdf', problem: null });
+  expect(await page('US16000001')).toMatchObject({ original: 'pdf' });
+});
+
+it('在存 PDF 时一再中断的，跳过这一步接着拆解；每存下一件重新计中断次数', async () => {
+  site.pdfs.set('US10000001B2', pdf);
+  await fetchUs();
+  const [{ id } = { id: 0 }] = await db.select().from(c.ingestJobs);
+  const at = async (interruptions: number) => {
+    await db.delete(c.patentPdfs);
+    site.askedPdfs.length = 0;
+    await db.update(c.ingestJobs).set({ state: 'queued', step: 'pdf', interruptions }).where(eq(c.ingestJobs.id, id));
+    expect((await runNext(options()))!.problem).toContain('还没有设置大模型');
+    return (await db.select().from(c.ingestJobs).where(eq(c.ingestJobs.id, id)))[0]!;
+  };
+  expect((await at(1)).interruptions).toBe(0);
+  expect(site.askedPdfs).toHaveLength(1);
+  expect((await at(2)).step).toBe('split');
+  expect(site.askedPdfs).toEqual([]);
+  expect((await notes()).at(-1)).toContain('接连中断');
+});
+
+it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常提炼，也不妨碍删除品类', async () => {
+  await fetchUs();
+  await db.update(c.ingestJobs).set({ state: 'closed' });
+  const split = async () => (await ask('review')).json<Api['review']>().split.length;
+  const before = await split();
+  expect(before).toBeGreaterThan(0);
+  await enqueueJobs(db, 'pdf', ['FAM-US16000001']);
+  expect(await split()).toBe(before);
+  expect(await familiesInProgress(db)).toEqual([]);
+  expect(await db.transaction((tx) => domainInUse(tx, 'no-such', null))).toBeUndefined();
+  await db.update(c.ingestJobs).set({ state: 'running' }).where(eq(c.ingestJobs.kind, 'pdf'));
+  expect(await familiesInProgress(db)).toEqual([]);
+  expect(await db.transaction((tx) => domainInUse(tx, 'no-such', null))).toContain('还有任务没有做完');
+});
+
+it('要补的家族再多，一次也只排 5 个', async () => {
+  await enqueueJobs(db, 'pdf', ['A', 'B', 'C', 'D', 'E']);
+  await fetchUs();
+  await db.delete(c.patentPdfs);
+  await enqueuePdfs(db, copy.root);
+  expect(await db.$count(c.ingestJobs, eq(c.ingestJobs.kind, 'pdf'))).toBe(5);
 });
