@@ -71,5 +71,7 @@ async function save() {
 <style scoped>
 .failure { margin-bottom: var(--spacing-card); white-space: pre-line; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--spacing-card); }
+/* 两列时较窄，原因会折行；组件默认让它浮在下方，会压住后面的内容 */
+.pair :deep(.el-form-item__error) { position: static; }
 .actions { display: flex; justify-content: flex-end; }
 </style>
