@@ -252,6 +252,7 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   });
   expect(up.status).toBe(200);
   expect(up.body.jobId).toBeGreaterThan(0);
+  expect((await call<Api['job']>('GET', `jobs/${up.body.jobId}`)).body.file).toMatchObject({ id: up.body.upload.id, fileName: 'JP7000001B2.txt', kind: 'patent' });
 
   // 同一专利原件不能重复上传
   const dup = await call('POST', 'uploads', {

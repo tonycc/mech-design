@@ -35,7 +35,7 @@ const saved = (message: string) => {
     <section v-else class="content-panel content-panel--flush">
       <div class="panel-header"><span class="muted">{{ data.length }} 个文件</span><ElButton type="primary" class="panel-end" @click="adding = true">上传文件</ElButton></div>
       <ElTable :data="data" row-key="id" class="data-table" empty-text="还没有上传文件">
-        <ElTableColumn label="文件" min-width="160">
+        <ElTableColumn label="文件" min-width="150">
           <template #default="{ row }: { row: UploadRow }">
             <div class="stack-cell">
               <RouterLink v-if="row.jobId && row.jobState" :to="`/jobs/${row.jobId}`">{{ nameOf(row) }}</RouterLink>
@@ -45,12 +45,12 @@ const saved = (message: string) => {
             </div>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="编号" min-width="110"><template #default="{ row }: { row: UploadRow }"><span class="mono">{{ row.refId ?? row.publication ?? '' }}</span></template></ElTableColumn>
-        <ElTableColumn label="品类" min-width="95"><template #default="{ row }: { row: UploadRow }">{{ domainName(row.domainId) }}</template></ElTableColumn>
-        <ElTableColumn label="类型" width="80"><template #default="{ row }: { row: UploadRow }">{{ UPLOAD_KIND_NAME[row.kind] }}</template></ElTableColumn>
-        <ElTableColumn label="来源" min-width="140"><template #default="{ row }: { row: UploadRow }">{{ sourceOf(row) }}</template></ElTableColumn>
-        <ElTableColumn label="上传" width="115"><template #default="{ row }: { row: UploadRow }"><span class="tabular">{{ timeText(row.uploadedAt) }}</span></template></ElTableColumn>
-        <ElTableColumn label="进度" width="115"><template #default="{ row }: { row: UploadRow }">{{ row.jobStep && (working(row) || row.jobState === 'failed') ? JOB_STEP_NAME[row.jobStep] : '' }}</template></ElTableColumn>
+        <ElTableColumn label="编号" min-width="100"><template #default="{ row }: { row: UploadRow }"><span class="mono">{{ row.refId ?? row.publication ?? '' }}</span></template></ElTableColumn>
+        <ElTableColumn label="品类" min-width="90"><template #default="{ row }: { row: UploadRow }">{{ domainName(row.domainId) }}</template></ElTableColumn>
+        <ElTableColumn label="类型" width="70"><template #default="{ row }: { row: UploadRow }">{{ UPLOAD_KIND_NAME[row.kind] }}</template></ElTableColumn>
+        <ElTableColumn label="来源" min-width="130"><template #default="{ row }: { row: UploadRow }">{{ sourceOf(row) }}</template></ElTableColumn>
+        <ElTableColumn label="上传" width="112"><template #default="{ row }: { row: UploadRow }"><span class="tabular">{{ timeText(row.uploadedAt) }}</span></template></ElTableColumn>
+        <ElTableColumn label="进度" width="100"><template #default="{ row }: { row: UploadRow }">{{ row.jobStep && (working(row) || row.jobState === 'failed') ? JOB_STEP_NAME[row.jobStep] : '' }}</template></ElTableColumn>
         <ElTableColumn label="状态" min-width="140">
           <template #default="{ row }: { row: UploadRow }">
             <div class="stack-cell">
@@ -59,7 +59,7 @@ const saved = (message: string) => {
             </div>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="操作" width="95" fixed="right">
+        <ElTableColumn label="操作" width="80" fixed="right">
           <template #default="{ row }: { row: UploadRow }">
             <button v-if="waiting(row)" class="text-link" :disabled="busy" :aria-label="`开始处理 ${nameOf(row)}`" @click="act(`uploads/${row.id}/process`)">开始处理</button>
             <button v-else-if="row.jobState === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${nameOf(row)}`" @click="retry(row.jobId!)">重试</button>

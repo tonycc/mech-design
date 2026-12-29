@@ -96,7 +96,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'PUT /api/setup/finish': ['platform_lead'],
   'GET /api/session': ALL, 'POST /api/logout': ALL, 'PUT /api/session/password': ALL,
   'GET /api/catalog': ALL, 'GET /api/knowledge': ALL, 'GET /api/slot': ALL, 'GET /api/structures/:id': ALL, 'GET /api/patents': ALL, 'GET /api/patents/expired': ALL,
-  'GET /api/patents/:id': ALL, 'GET /api/families/:id': ALL, 'GET /api/status': ALL, 'GET /api/search': ALL, 'GET /api/failures': ALL,
+  'GET /api/patents/:id': ALL, 'GET /api/patents/:id/original': ALL, 'GET /api/families/:id': ALL, 'GET /api/status': ALL, 'GET /api/search': ALL, 'GET /api/failures': ALL,
   'POST /api/patents/:id/customer-checks/:country': ['rd_lead'], 'PUT /api/customer-checks/:id/:country': ['rd_lead'], 'DELETE /api/customer-checks/:id/:country': ['rd_lead'],
   'GET /api/customer-checks/unsettled': ['rd_lead'], 'DELETE /api/customer-checks/unsettled/:id/:country': ['rd_lead'],
   'GET /api/reports': ALL, 'POST /api/reports': ALL, 'GET /api/reports/handling': LEAD, 'PUT /api/reports/:id': LEAD, 'PUT /api/reports/:id/correction': LEAD,
@@ -109,12 +109,12 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'GET /api/data-sources': LEAD, 'PUT /api/data-sources/:id': LEAD,
   'GET /api/models': LEAD, 'POST /api/models': LEAD, 'PUT /api/models/:id': LEAD, 'DELETE /api/models/:id': LEAD, 'POST /api/models/:id/test': LEAD,
   'POST /api/model-ids': LEAD, 'POST /api/model-trials': LEAD, 'PUT /api/model-steps/:id': LEAD,
-  'GET /api/todo': LEAD, 'GET /api/jobs': LEAD, 'GET /api/jobs/:id': LEAD, 'POST /api/jobs/:id/retry': LEAD, 'POST /api/jobs/:id/close': LEAD,
+  'GET /api/todo': LEAD, 'GET /api/badges': LEAD, 'GET /api/jobs': LEAD, 'GET /api/jobs/:id': LEAD, 'POST /api/jobs/:id/retry': LEAD, 'POST /api/jobs/:id/close': LEAD,
   'GET /api/schedules': LEAD, 'PUT /api/schedules/:id': LEAD, 'POST /api/schedules/:id/run': LEAD,
   'GET /api/terms': LEAD, 'PUT /api/terms/:id': LEAD,
   'GET /api/review': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/domains/:id/label': LEAD, 'POST /api/conclusions/:id/drop': LEAD,
   'PUT /api/patents/:id/review': LEAD, 'POST /api/patents/:id/split': LEAD, 'PUT /api/patents/:id/claim-kinds': LEAD, 'PUT /api/knowledge/:id/review': LEAD, 'PUT /api/conclusions/:id': LEAD,
-  'GET /api/uploads': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/:id/process': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
+  'GET /api/uploads': LEAD, 'GET /api/uploads/:id/original': LEAD, 'GET /api/uploads/:id/pages': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/:id/process': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
 };
 
 describe('每条路由的权限', () => {

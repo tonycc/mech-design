@@ -149,11 +149,11 @@ async function revoke(g: Group, i: number) {
 
       <ElAlert v-if="!got" type="warning" :closable="false" title="这件专利没有取到原文，不能判断是否落入，请看来源。" />
       <template v-else-if="tab === 'original'">
+        <ElAlert v-if="!data.patent.descriptionComplete" type="warning" :closable="false" :title="data.patent.description ? '说明书没有取全，请看来源' : '说明书没有取到原文，请看来源'" />
         <OriginalFile v-if="data.original" :key="data.patent.docId" :path="`patents/${encodeURIComponent(data.patent.docId)}/original`" :format="data.original" :label="data.patent.effectivePublication" />
         <template v-else>
           <ElAlert type="warning" :closable="false"><template #title>没有保存这件专利的原件　<a :href="data.patent.sourceUrl" target="_blank" rel="noopener noreferrer">查看来源</a></template></ElAlert>
           <section v-if="data.patent.description" class="content-panel">
-            <p v-if="!data.patent.descriptionComplete" class="muted">说明书没有取全</p>
             <div class="original description" :lang="data.patent.textLanguage">{{ data.patent.description }}</div>
           </section>
         </template>

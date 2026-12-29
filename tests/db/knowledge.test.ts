@@ -98,6 +98,10 @@ it('从说明书和各国权利要求提炼，连同逐字引文自动发布，�
   const shown = await getJob(db, job.id);
   expect(shown).toMatchObject({ kind: 'knowledge', state: 'done', problem: null });
   expect(shown!.extraction!.conclusions).toHaveLength(records().length);
+  // 抓取这件专利的任务里也列出来；只补标部位的不列
+  const [fetchJob, labelJob] = await db.insert(c.ingestJobs).values((['fetch', 'label'] as const).map((kind) => ({ kind, request: FAM, familyId: FAM, state: 'done' as const, step: 'publish' as const }))).returning();
+  expect((await getJob(db, fetchJob!.id))!.extraction).toEqual(shown!.extraction);
+  expect((await getJob(db, labelJob!.id))!.extraction).toBeNull();
   expect([...new Set(shown!.logs.map((l) => l.step))]).toEqual(['knowledge', 'compare', 'review', 'publish']);
   const listed = await listKnowledge(db, {} as Parameters<typeof listKnowledge>[1]);
   expect(listed.find((k) => k.statement.startsWith('pin 的磨损'))).toMatchObject({ sourceChanged: false, quotes: [{ text: WEAR, language: 'en', link: { docId: 'US90000001', claimNo: null } }] });

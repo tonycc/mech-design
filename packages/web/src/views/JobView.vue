@@ -110,9 +110,9 @@ const label = (s: Step) => (s.state === 'on' ? JOB_STATE[data.value!.state] : { 
             <ElTableColumn label="法律状态" min-width="200"><template #default="{ row }: { row: Patent }"><div class="stack-cell"><span v-for="l in row.lights" :key="l.light + l.reason"><LightTag :light="l.light" :reason="l.reason" /><span v-if="l.countries > 1" class="muted tabular">　{{ l.countries }} 国</span></span></div></template></ElTableColumn>
           </ElTable>
         </section>
-        <section v-if="conclusions.length" class="content-panel content-panel--flush">
+        <section v-if="conclusions.length || data.knowledge?.state === 'done'" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">{{ data.document ? '拆出的结论' : '提炼的设计知识' }} {{ conclusions.length }}</h2></div>
-          <ElTable :data="conclusions" row-key="id" class="data-table">
+          <ElTable :data="conclusions" row-key="id" class="data-table" empty-text="没有提炼出设计知识">
             <ElTableColumn label="原文" min-width="300">
               <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span class="muted">{{ quoted(row) }}</span><span v-for="(q, i) in row.quotes" :key="i" class="original" :lang="row.language ?? undefined">{{ q.text }}</span></div></template>
             </ElTableColumn>
@@ -168,10 +168,10 @@ const label = (s: Step) => (s.state === 'on' ? JOB_STATE[data.value!.state] : { 
           <div class="panel-header"><h2 class="panel-title">识别不清的页 {{ data.document.unclear.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('unclear')">重新识别</ElButton></div>
           <ul class="logs"><li v-for="p in data.document.unclear" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ currentWording(p.problem ?? '') }}</span></li></ul>
         </section>
-        <section v-if="data.knowledge" class="content-panel content-panel--flush">
+        <section v-if="data.knowledge && data.knowledge.state !== 'done'" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title"><RouterLink :to="`/jobs/${data.knowledge.id}`">提炼设计知识</RouterLink></h2><StatusTag :tone="JOB_TONE[data.knowledge.state]">{{ JOB_STATE[data.knowledge.state] }}</StatusTag></div>
         </section>
-        <section v-if="data.extraction?.gaps.length" class="content-panel content-panel--flush">
+        <section v-if="data.kind === 'knowledge' && data.extraction?.gaps.length" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">说明书里没有提炼的段落 {{ data.extraction.gaps.length }}</h2></div>
           <ul class="gaps"><li v-for="(g, i) in data.extraction.gaps" :key="i"><span class="original">{{ g.text }}……</span><br />{{ g.problem }}</li></ul>
         </section>

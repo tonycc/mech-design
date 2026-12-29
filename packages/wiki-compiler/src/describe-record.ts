@@ -1,6 +1,6 @@
 // 把记录的改动写成人能看懂的“哪一项、改前、改后”
 
-import { CLAIM_KIND, countryName, type CoverageRecord, type Difference, type DomainVocabulary, type FamilyRecord, KNOWLEDGE_KIND, type KnowledgeRecord, OTHER_STATES, type PatentRecord, type PatentText, recordHash, type ReferenceRecord, RIGHT_TYPE, type RightRecord, sourceReason, type StructureTerm } from '@mech-design/shared';
+import { CLAIM_KIND, countryName, type CoverageRecord, currentWording, type Difference, type DomainVocabulary, type FamilyRecord, KNOWLEDGE_KIND, type KnowledgeRecord, OTHER_STATES, type PatentRecord, type PatentText, recordHash, type ReferenceRecord, RIGHT_TYPE, type RightRecord, sourceReason, type StructureTerm } from '@mech-design/shared';
 import type { Library } from './library.ts';
 import type { StoredRecord } from './records.ts';
 
@@ -106,6 +106,7 @@ function flatten({ kind, content, domainId }: StoredRecord, names: Names): { ite
     else if (key === 'structure_terms') for (const [term, presence] of Object.entries(value as Record<string, string>)) put(`用语 ${names.term(term)}`, PRESENCE[presence] ?? presence);
     else if (key === 'symptom_tags') put(LABEL[key]!, (value as (string | { name: string })[]).map((s) => (typeof s === 'string' ? names.symptom(s) : s.name)).join('、'));
     else if (key === 'component_slots' || key === 'sub_architectures') put(LABEL[key]!, (value as { id: string; name?: string }[]).map((s) => `${s.name ?? s.id}（${s.id}）`).join('、'));
+    else if (key === 'literal_check' || key === 'split_problem') put(LABEL[key]!, currentWording(value as string));
     else if (key === 'component_slot') put(LABEL[key]!, names.slot(domainId, value as string));
     else if (key === 'country') put(LABEL[key]!, countryName(value as string));
     else if (key === 'source_quotes') for (const q of value as NonNullable<KnowledgeRecord['source_quotes']>) { const at = `引文 ${q.source}`; put(at, [items.get(at), q.text].filter(Boolean).join('\n')); }

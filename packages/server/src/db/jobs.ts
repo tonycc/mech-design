@@ -138,6 +138,8 @@ const domains = sql<string[]>`case when ${ingestJobs.kind} = 'label' then jsonb_
   else coalesce((select jsonb_agg(distinct k) from patent_documents p, jsonb_object_keys(p.domain_slots) k where p.family_id = ${ingestJobs.familyId}), case when ${ingestJobs.place} ->> 'domain' is null then null else jsonb_build_array(${ingestJobs.place} ->> 'domain') end) end`;
 const listed = { ...summary, domains: sql<string[]>`coalesce(${domains}, '[]'::jsonb)` };
 const LIST_LIMIT = 200;
+/** 专利发布以后接着提炼设计知识的 */
+const EXTRACTS: JobKind[] = ['fetch', 'upload', 'retry', 'members', 'split'];
 /** 没做完的在前，其余按时间，最多 200 个 */
 export const listJobs = (db: Db, kinds: JobKind[] = []) =>
   db.select(listed).from(ingestJobs).where(kinds.length ? inArray(ingestJobs.kind, kinds) : undefined)
@@ -158,9 +160,10 @@ export async function getJob(db: Db, id: number) {
     /** 已经入库的整个家族；提炼设计知识和补标部位的不列 */
     patents: job.familyId && !['knowledge', 'label'].includes(job.kind) ? await listFamilyPatents(db, job.familyId) : [],
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
-    extraction: job.kind === 'knowledge' ? await getExtractionResult(db, job.request) : null,
+    /** 从这个家族提炼的设计知识 */
+    extraction: job.kind === 'knowledge' ? await getExtractionResult(db, job.request) : job.familyId && EXTRACTS.includes(job.kind) ? await getExtractionResult(db, job.familyId) : null,
     /** 专利发布以后接着提炼设计知识的任务 */
-    knowledge: job.familyId && ['fetch', 'upload', 'retry', 'members', 'split'].includes(job.kind) ? await lastExtraction(db, job.familyId) : null,
+    knowledge: job.familyId && EXTRACTS.includes(job.kind) ? await lastExtraction(db, job.familyId) : null,
   };
 }
 
