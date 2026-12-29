@@ -140,12 +140,30 @@ it('名称或编号重复、不合规的不保存，写明原因', async () => {
   expect(await domain({ id: 'demo-latch' })).toBe('品类编号 demo-latch 已被使用，请换一个');
   expect(await domain({ id: 'common' })).toContain('留给通用内容');
   expect(await domain({ id: '../../x' })).toContain('以小写字母开头');
-  expect(await domain({ slot: { id: '', name: '导向' } })).toBe('请填写部位编号');
+  expect(await domain({ slot: { id: 'end-stop', name: '导向' } })).toContain('只能用小写字母、数字和下划线');
   expect(await refused('PUT', 'domains/demo-latch', { name: '合页（虚构示例）' })).toContain('相同，请换一个');
   expect([text(SCHEMA), text('domains/demo-latch/domain_schema.yaml')]).toEqual(before);
   for (const [method, path, body] of [['PUT', 'domains/none', { name: '甲' }], ['PUT', 'domains/common', { name: '甲' }], ['PUT', 'domains/demo-hinge/slots/none', { name: '甲' }], ['POST', 'domains/none/slots', END_STOP], ['DELETE', 'domains/common', {}], ['DELETE', 'domains/demo-hinge/slots/none', {}]] as const) {
     expect((await call(method, path, body)).status, path).toBe(404);
   }
+});
+
+it('编号留空自动生成：部位编号在所有品类里不重复；删掉的、与名称相同的都不用', async () => {
+  await publish();
+  const slotIds = async (id: string) => (await list()).find((d) => d.id === id)!.slots.map((s) => s.id);
+  expect(await ok('POST', 'domains', { name: '甲', slot: { name: '一' } })).toEqual({ id: 'domain-0001' });
+  expect(await ok('POST', 'domains', { name: '乙', id: ' ', slot: { name: '一', id: '' } })).toEqual({ id: 'domain-0002' });
+  await ok('POST', 'domains/demo-hinge/slots', { name: '限位', id: '' });
+  expect([await slotIds('domain-0001'), await slotIds('domain-0002'), await slotIds('demo-hinge')]).toEqual([['slot_0001'], ['slot_0002'], ['pin_joint', 'slot_0003']]);
+
+  await ok('DELETE', 'domains/domain-0002');
+  await ok('DELETE', 'domains/demo-hinge/slots/slot_0003');
+  await ok('PUT', 'domains/domain-0001/slots/slot_0001', { name: 'slot_0004' });
+  await ok('PUT', 'domains/domain-0001', { name: 'domain-0003' });
+  expect(await ok('POST', 'domains', { name: '丙', slot: { name: '一' } })).toEqual({ id: 'domain-0004' });
+  expect(await slotIds('domain-0004')).toEqual(['slot_0005']);
+  // 自己填的照用
+  expect(await ok('POST', 'domains', LATCH)).toEqual({ id: 'demo-latch' });
 });
 
 it('还有内容的不能删除', async () => {

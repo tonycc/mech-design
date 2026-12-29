@@ -9,7 +9,7 @@ export type DomainEdit =
   | { kind: 'slot'; domain: string; domainName: string }
   | { kind: 'rename'; domain: string; slot?: string; name: string };
 const props = defineProps<{ edit: DomainEdit }>();
-const emit = defineEmits<{ close: []; added: [name: string, unchecked: number] }>();
+const emit = defineEmits<{ close: []; created: [id: string]; added: [name: string, unchecked: number] }>();
 
 const { edit } = props;
 const title = edit.kind === 'domain' ? '新增品类' : edit.kind === 'slot' ? `增加部位：${edit.domainName}` : edit.slot ? '部位改名' : '品类改名';
@@ -33,7 +33,7 @@ async function save() {
   }
   saving.value = true;
   try {
-    if (edit.kind === 'domain') await saveApi('POST', 'domains', checked.data);
+    if (edit.kind === 'domain') emit('created', (await saveApi<Api['domainAdded']>('POST', 'domains', checked.data)).id);
     else {
       const path = `domains/${encodeURIComponent(edit.domain)}`;
       if (edit.kind === 'rename') await saveApi('PUT', edit.slot ? `${path}/slots/${encodeURIComponent(edit.slot)}` : path, checked.data);
@@ -52,12 +52,14 @@ async function save() {
   <ElDialog v-model="visible" :title="title" width="min(480px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="$emit('close')">
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
-      <ElFormItem :label="nameLabel" :error="errors.name"><ElInput v-model="form.name" maxlength="40" autocomplete="off" /></ElFormItem>
-      <ElFormItem v-if="edit.kind !== 'rename'" :label="`${edit.kind === 'domain' ? '品类' : '部位'}编号（保存后不能改）`" :error="errors.id"><ElInput v-model="form.id" maxlength="40" autocomplete="off" autocapitalize="off" placeholder="小写字母开头" /></ElFormItem>
-      <template v-if="edit.kind === 'domain'">
-        <ElFormItem label="第一个部位的名称" :error="errors['slot.name']"><ElInput v-model="form.slot.name" maxlength="40" autocomplete="off" /></ElFormItem>
-        <ElFormItem label="第一个部位的编号（保存后不能改）" :error="errors['slot.id']"><ElInput v-model="form.slot.id" maxlength="40" autocomplete="off" autocapitalize="off" placeholder="小写字母开头" /></ElFormItem>
-      </template>
+      <div :class="{ pair: edit.kind !== 'rename' }">
+        <ElFormItem :label="nameLabel" :error="errors.name"><ElInput v-model="form.name" maxlength="40" autocomplete="off" /></ElFormItem>
+        <ElFormItem v-if="edit.kind !== 'rename'" label="编号（保存后不能改）" :error="errors.id"><ElInput v-model="form.id" maxlength="40" autocomplete="off" autocapitalize="off" placeholder="留空自动生成" /></ElFormItem>
+        <template v-if="edit.kind === 'domain'">
+          <ElFormItem label="第一个部位的名称" :error="errors['slot.name']"><ElInput v-model="form.slot.name" maxlength="40" autocomplete="off" /></ElFormItem>
+          <ElFormItem label="编号（保存后不能改）" :error="errors['slot.id']"><ElInput v-model="form.slot.id" maxlength="40" autocomplete="off" autocapitalize="off" placeholder="留空自动生成" /></ElFormItem>
+        </template>
+      </div>
       <div class="actions">
         <ElButton :disabled="saving" @click="visible = false">取消</ElButton>
         <ElButton type="primary" native-type="submit" :loading="saving">保存</ElButton>
@@ -68,5 +70,8 @@ async function save() {
 
 <style scoped>
 .failure { margin-bottom: var(--spacing-card); white-space: pre-line; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--spacing-card); }
+/* 两列时较窄，原因会折行；组件默认让它浮在下方，会压住后面的内容 */
+.pair :deep(.el-form-item__error) { position: static; }
 .actions { display: flex; justify-content: flex-end; }
 </style>

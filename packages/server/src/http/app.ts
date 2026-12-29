@@ -59,7 +59,7 @@ export interface Reviewer {
 
 /** 管理品类和部位，立即生效，由启动方传入。slot 为空时指品类本身；没有这个品类或部位时返回 null */
 export interface DomainManager {
-  create: (input: DomainCreate, handler: Handler) => Promise<object>;
+  create: (input: DomainCreate, handler: Handler) => Promise<{ id: string }>;
   /** unchecked 是以前入库、还没有按新部位标注的家族数 */
   addSlot: (domain: string, input: SlotCreate, handler: Handler) => Promise<{ unchecked: number } | null>;
   rename: (domain: string, slot: string | null, name: string, handler: Handler) => Promise<object | null>;
@@ -420,6 +420,7 @@ export interface Api {
   search: Awaited<ReturnType<typeof searchLibrary>>;
   failures: Awaited<ReturnType<typeof findFailures>>;
   domains: Awaited<ReturnType<typeof listDomains>>;
+  domainAdded: { id: string };
   slotAdded: { unchecked: number };
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
   models: Awaited<ReturnType<typeof listModels>>;
