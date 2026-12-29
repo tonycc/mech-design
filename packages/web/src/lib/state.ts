@@ -119,7 +119,10 @@ export const pageHome = ref<{ nav: string; back: string } | null>(null);
 
 /** 菜单旁的数字；只有平台负责人读 */
 export const badges = ref<Partial<Api['badges']>>({});
+let badgesAsked = 0;
 export async function loadBadges() {
+  const mine = ++badgesAsked;
   // 只是提示，读不到时不打断操作
-  badges.value = await fetchApi<Api['badges']>('badges').catch(() => ({}));
+  const read = await fetchApi<Api['badges']>('badges').catch(() => ({}));
+  if (mine === badgesAsked) badges.value = read;
 }

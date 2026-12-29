@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { can, user } from '../lib/session.ts';
+import { saves } from '../lib/api.ts';
 import { jobIn } from '../lib/jobs.ts';
 import { badges, catalog, loadBadges, logOut, pageHome, pageTitle } from '../lib/state.ts';
 import PasswordDialog from './PasswordDialog.vue';
@@ -18,17 +19,17 @@ const toggle = (name: string) => (folded.has(name) ? folded.delete(name) : folde
 const title = computed(() => (props.denied ? '没有权限' : route.meta.title ?? pageTitle.value));
 watch(title, (t) => { document.title = t ? `${t} · 机械设计管理平台` : '机械设计管理平台'; }, { immediate: true });
 watch(() => route.path, () => { open.value = false; pageTitle.value = ''; pageHome.value = null; });
-/** 从任务打开的专利仍算在那个任务所在的页 */
-const home = computed(() => (props.denied ? null : jobIn(route.query) ?? pageHome.value));
+/** 采集、处理和维护的管理页面 */
+const collects = computed(() => Boolean(catalog.value?.collection) && can('manage'));
+/** 从任务打开的专利仍算在那个任务所在的页；看不到任务的账号不算 */
+const home = computed(() => (props.denied ? null : (collects.value ? jobIn(route.query) : null) ?? pageHome.value));
 const nav = computed(() => home.value?.nav ?? route.meta.nav);
 
 const parent = computed(() => (props.denied ? undefined : home.value?.back ?? route.meta.back ?? (route.meta.nav === 'kb' && route.path !== '/kb' ? '/kb' : undefined)));
 /** 直接打开链接时没有上一页，回到上级 */
 const back = () => (window.history.state?.back ? router.back() : router.push(parent.value ?? '/kb'));
 
-/** 采集、处理和维护的管理页面 */
-const collects = computed(() => Boolean(catalog.value?.collection) && can('manage'));
-watch([collects, () => route.fullPath], () => { if (collects.value) void loadBadges(); }, { immediate: true });
+watch([collects, () => route.fullPath, saves], () => { if (collects.value) void loadBadges(); }, { immediate: true });
 const badge = (key: string) => (key in badges.value ? badges.value[key as keyof typeof badges.value] : 0);
 const groups = computed(() => [
   ...(collects.value ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),

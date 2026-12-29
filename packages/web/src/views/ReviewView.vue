@@ -11,7 +11,6 @@ import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { kindsOn, usePolling } from '../lib/jobs.ts';
 import { CLAIM_KIND, countryName, currentWording, REVIEW_ACTION } from '../lib/labels.ts';
 import { useAction } from '../lib/review.ts';
-import { loadBadges } from '../lib/state.ts';
 
 type Review = Api['review'];
 type Version = NonNullable<Review['conclusions'][number]['draft']['versions']>['others'][number];
@@ -65,7 +64,6 @@ const toggle = (familyId: string, slot: string) => {
 async function run(work: () => Promise<unknown>, said?: string, confirm?: Parameters<typeof act>[1]) {
   if (await act(work, confirm) && said) ElMessage.success(said);
   await reload();
-  void loadBadges();
 }
 const QUEUED = '已排队，可在“处理任务”里查看';
 const refetch = (m: Missing) => run(() => saveApi('POST', `${patentPath(m.docId)}/refetch`, {}));

@@ -12,8 +12,14 @@ export function fetchApi<T>(path: string, query: Query = {}, signal?: AbortSigna
   return send<T>(`${path}?${params}`, signal ? { signal } : {}, '读取失败');
 }
 
-export function saveApi<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown): Promise<T> {
-  return send<T>(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, '保存失败');
+/** 每保存成功一次加一；菜单旁的数字跟着重读 */
+export const saves = ref(0);
+
+export async function saveApi<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown): Promise<T> {
+  const result = await send<T>(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, '保存失败');
+  // 登录和退出不算
+  if (!OWN.test(path)) saves.value += 1;
+  return result;
 }
 
 /** 加一后，正在显示的内容都重新读取；改动会影响多处内容时用 */

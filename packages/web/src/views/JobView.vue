@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { JOB_PAGE, JOB_STEP_NAME, type JobStep, STEPS_OF } from '@mech-design/shared/job';
+import { JOB_PAGE, JOB_STEP_NAME } from '@mech-design/shared/job';
 import { pageRanges, UPLOAD_KIND_NAME, type UploadProcess } from '@mech-design/shared/upload';
 import { ElMessageBox } from 'element-plus';
 import { computed, ref, watch } from 'vue';
@@ -9,6 +9,7 @@ import OriginalFile from '../components/OriginalFile.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
+import { type Step, stepsOf, stillGoing } from '../lib/job-steps.ts';
 import { fromJob, JOB_LIST, useJobActions, usePolling } from '../lib/jobs.ts';
 import { countryName, currentWording, JOB_KIND, JOB_STATE, JOB_TONE, jobName, LOG_LEVEL, timeText } from '../lib/labels.ts';
 import { pageHome, pageTitle } from '../lib/state.ts';
@@ -16,7 +17,7 @@ import { pageHome, pageTitle } from '../lib/state.ts';
 const route = useRoute();
 const router = useRouter();
 const { data, error, loading, reload } = useApi<Api['job']>(() => (route.params.id ? { path: `jobs/${String(route.params.id)}` } : null));
-usePolling(() => data.value?.state === 'queued' || data.value?.state === 'running', () => loading.value, reload);
+usePolling(() => Boolean(data.value && stillGoing(data.value)), () => loading.value, reload);
 const { busy, failure, retry, close } = useJobActions(reload);
 watch([data, () => route.path], () => {
   if (!data.value) return;
@@ -34,16 +35,7 @@ const patentLink = (p: Patent, claims = false) => ({ path: `/patent/${encodeURIC
 const reading = ref(false);
 const { data: pages, error: pagesError, reload: readAgain } = useApi<Api['uploadPages']>(() => (reading.value && file.value ? { path: `uploads/${file.value.id}/pages` } : null));
 
-/** 没有用到的步骤不列；还没走到的照列 */
-const steps = computed<Step[]>(() => {
-  if (!data.value) return [];
-  const { kind, step, state, logs } = data.value;
-  const all = STEPS_OF[kind];
-  const at = state === 'done' ? all.length : all.indexOf(step);
-  return all
-    .map((name, i) => ({ name, state: i < at ? 'ok' as const : i > at ? 'later' as const : state === 'failed' ? 'bad' as const : 'on' as const, logs: logs.filter((l) => l.step === name) }))
-    .filter((s, i) => (s.name === 'place' || state === 'done' ? s.logs.length || (i === at) : true));
-});
+const steps = computed<Step[]>(() => (data.value ? stepsOf(data.value) : []));
 type Result = NonNullable<Api['job']['document']>;
 type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
 const conclusions = computed<Conclusion[]>(() => data.value?.document?.conclusions ?? data.value?.extraction?.conclusions ?? []);
@@ -80,7 +72,6 @@ async function redoAll() {
   await again('all');
 }
 const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === 'description' ? '说明书' : q.where.replace('#', ' 权利要求 '))))].join('、');
-type Step = { name: JobStep; state: keyof typeof TONE; logs: Api['job']['logs'] };
 const TONE = { ok: 'success', on: 'info', bad: 'danger', later: 'neutral' } as const;
 const label = (s: Step) => (s.state === 'on' ? JOB_STATE[data.value!.state] : { ok: '完成', bad: '失败', later: '未开始' }[s.state]);
 </script>

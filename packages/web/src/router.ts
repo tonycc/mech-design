@@ -44,7 +44,8 @@ declare module 'vue-router' {
 
 export const router = createRouter({
   history: createWebHashHistory(),
-  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
+  // 写明第几条权利要求的，由专利页滚到那一条
+  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path || Number(to.params.claim) ? false : { top: 0 }),
   routes: [
     // 首页因角色而不同，登录后由 App.vue 转过去
     { path: '/', component: { render: () => null }, meta: { nav: '' } },
