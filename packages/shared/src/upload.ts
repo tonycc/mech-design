@@ -41,7 +41,6 @@ export type UploadFormat = (typeof UPLOAD_FORMATS)[number];
 export const UPLOAD_MAX_BYTES = 30 * 1024 * 1024;
 
 export const MANUAL_KNOWLEDGE_KINDS = ['mechanism', 'baseline', 'material', 'tolerance', 'failure_mode', 'design_around', 'term'] as const;
-export type ManualKnowledgeKind = (typeof MANUAL_KNOWLEDGE_KINDS)[number];
 
 export const SEVERITIES = ['高', '中', '低'] as const;
 export type Severity = (typeof SEVERITIES)[number];
