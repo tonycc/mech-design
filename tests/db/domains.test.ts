@@ -182,7 +182,14 @@ it('还有内容的不能删除', async () => {
   await publish();
   expect(await removeSlot()).toContain('已有设计知识');
   expect((await list())[0]!.slots[1]).toMatchObject({ knowledge: 1, removable: false, kept: '已有 1 条设计知识' });
-  copy.write(`${DOMAIN}/records/knowledge/basics.yaml`, kept).edit(SCHEMA, (d) => { d.structure_options[0].component_slots.push('end_stop'); });
+  const covered = text(`${DOMAIN}/records/coverage.yaml`);
+  copy.write(`${DOMAIN}/records/knowledge/basics.yaml`, kept).edit(`${DOMAIN}/records/coverage.yaml`, (d) => { d.coverage.push({ ...d.coverage[1], component_slot: 'end_stop' }); });
+  await publish();
+  expect(await removeSlot()).toContain('已有采集记录');
+  const [hinge] = await list();
+  expect(hinge!.kept).toMatch(/、3 条采集记录$/);
+  expect(hinge!.slots.map((s) => s.kept)).toEqual([expect.stringMatching(/、2 条采集记录$/), '已有 1 条采集记录']);
+  copy.write(`${DOMAIN}/records/coverage.yaml`, covered).edit(SCHEMA, (d) => { d.structure_options[0].component_slots.push('end_stop'); });
   await publish();
   expect(await removeSlot()).toContain('已有结构选项');
   copy.edit(SCHEMA, (d) => { d.structure_options[0].component_slots.pop(); });
