@@ -2,8 +2,9 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { domainInUse, type DomainManager, forgetLabels, type Handler, lockDomains, UserError } from '@mech-design/server';
+import { type Db, domainInUse, type DomainManager, forgetLabels, type Handler, lockDomains, schema, UserError } from '@mech-design/server';
 import type { ComponentSlot, DomainVocabulary, PatentRecord } from '@mech-design/shared';
+import { eq } from 'drizzle-orm';
 import { applyChanges, mustPass } from './build-library.ts';
 import { foldName } from './check.ts';
 import { commitRecords, loadGood, type Place, type Tx, withRecords } from './commit-records.ts';
@@ -18,10 +19,26 @@ const domainDir = (domain: string) => `domains/${domain}`;
 const domainOf = (library: Library, domain: string) => (domain === COMMON ? undefined : library.vocabularies.get(domain));
 
 /** 名称只差大小写的也算相同，否则分不清是哪一个 */
-function mustBeNew(kind: '品类' | '部位', others: ComponentSlot[], { id, name }: { id?: string; name: string }): void {
+function mustBeNew(kind: '品类' | '部位', others: ComponentSlot[], { id, name }: { id?: string | undefined; name: string }): void {
   const same = others.find((o) => foldName(o.name) === foldName(name) || o.id === name);
   if (same) throw new UserError(`名称与已有的${kind}“${same.name}”相同，请换一个`);
   if (id !== undefined && others.some((o) => o.id === id || o.name === id)) throw new UserError(`${kind}编号 ${id} 已被使用，请换一个`);
+}
+
+/**
+ * 生成没有用过的编号，查修改历史，删掉的也不再用。
+ * 部位编号在所有品类里不重复：通用知识只写部位编号，两个品类的部位同号会对应到同样的通用知识
+ */
+async function unusedId(db: Db, library: Library, kind: 'domain' | 'slot'): Promise<string> {
+  const history = await db.select({ id: schema.libraryHistory.recordId, content: schema.libraryHistory.content }).from(schema.libraryHistory).where(eq(schema.libraryHistory.kind, 'domain'));
+  const defined = [...library.vocabularies].map(([id, v]) => ({ id, name: v.name, slots: v.componentSlots }));
+  const past = history.map((h) => ({ id: h.id, slots: (h.content as DomainVocabulary | null)?.component_slots ?? [] }));
+  // 名称也不能与编号相同
+  const used = new Set(kind === 'domain' ? [...past.map((d) => d.id), ...defined.flatMap((d) => [d.id, d.name])] : [...past, ...defined].flatMap((d) => d.slots.flatMap((s) => [s.id, s.name])));
+  for (let n = 1; ; n++) {
+    const id = `${kind === 'domain' ? 'domain-' : 'slot_'}${String(n).padStart(4, '0')}`;
+    if (!used.has(id)) return id;
+  }
 }
 
 /** 改动品类的定义 */
@@ -80,19 +97,23 @@ export function domainManager(place: Place): DomainManager {
   const domainsOf = (library: Library) => [...library.vocabularies].map(([id, v]) => ({ id, name: v.name }));
 
   return {
-    create: ({ id, name, slot }, handler) => run(handler, async (library, save) => {
-      mustBeNew('品类', domainsOf(library), { id, name });
+    create: (input, handler) => run(handler, async (library, save) => {
+      const { name } = input;
+      mustBeNew('品类', domainsOf(library), input);
+      const id = input.id ?? (await unusedId(place.db, library, 'domain'));
+      const slot = { name: input.slot.name, id: input.slot.id ?? (await unusedId(place.db, library, 'slot')) };
       const changes: Changes = new Map();
       change(changes, library, { kind: 'domain', id, domainId: id, content: { name, component_slots: [slot], structure_terms: [] } });
       forgetChecked(library, id, slot.id, changes);
       await save(changes);
-      return {};
+      return { id };
     }),
 
-    addSlot: (domain, slot, handler) => run(handler, async (library, save) => {
+    addSlot: (domain, input, handler) => run(handler, async (library, save) => {
       const vocabulary = domainOf(library, domain);
       if (!vocabulary) return null;
-      mustBeNew('部位', vocabulary.componentSlots, slot);
+      mustBeNew('部位', vocabulary.componentSlots, input);
+      const slot = { name: input.name, id: input.id ?? (await unusedId(place.db, library, 'slot')) };
       const changes = editDomain(library, domain, (d) => ({ ...d, component_slots: [...d.component_slots, slot] }));
       forgetChecked(library, domain, slot.id, changes);
       await save(changes);
