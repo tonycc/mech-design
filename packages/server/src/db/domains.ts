@@ -10,7 +10,13 @@ import { snapshot } from './snapshot.ts';
 const COMMON = 'common';
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** 各品类的部位和已有内容的数量，已停用的设计知识也算。removable 只看这些数量，删除时另查还没有做完的任务等 */
+/** 已有哪些内容；没有的返回 undefined */
+const contentText = (families: number, knowledge: number, coverage: number): string | undefined => {
+  const parts = [families && `${families} 个专利家族`, knowledge && `${knowledge} 条设计知识`, coverage && `${coverage} 条采集记录`].filter(Boolean);
+  return parts.length ? `已有 ${parts.join('、')}` : undefined;
+};
+
+/** 各品类的部位和已有内容的数量，已停用的设计知识也算。removable 只看这些数量，不能删的在 kept 写明原因；删除时另查还没有做完的任务等 */
 export const listDomains = (db: Db) =>
   snapshot(db, async (tx) => {
     const patents = await tx.select({ familyId: patentDocuments.familyId, slots: patentDocuments.domainSlots }).from(patentDocuments);
@@ -23,9 +29,11 @@ export const listDomains = (db: Db) =>
         const families = familiesOf(id);
         // 通用知识也可以写明部位
         const count = knowledge.filter((k) => (k.domainId === v.domainId || k.domainId === COMMON) && k.appliesTo?.component_slots.includes(id)).length;
-        return { id, name: v.slotNames[id] ?? id, families, knowledge: count, removable: !families && !count && v.componentSlots.length > 1 && !covered.some((c) => c.slot === id) };
+        const kept = contentText(families, count, covered.filter((c) => c.slot === id).length) ?? (v.componentSlots.length < 2 ? '每个品类至少要有一个部位' : undefined);
+        return { id, name: v.slotNames[id] ?? id, families, knowledge: count, removable: !kept, ...(kept ? { kept } : {}) };
       });
-      return { id: v.domainId, name: v.name, slots, terms: v.structureTerms.length, removable: !familiesOf() && !covered.length && !knowledge.some((k) => k.domainId === v.domainId) };
+      const kept = contentText(familiesOf(), knowledge.filter((k) => k.domainId === v.domainId).length, covered.length);
+      return { id: v.domainId, name: v.name, slots, terms: v.structureTerms.length, removable: !kept, ...(kept ? { kept } : {}) };
     });
   });
 

@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import DomainDialog, { type DomainEdit } from '../components/DomainDialog.vue';
 import MarkedText from '../components/MarkedText.vue';
 import PageState from '../components/PageState.vue';
+import RemoveButton from '../components/RemoveButton.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { type Asked, PAGE_SIZE, pickDomains } from '../lib/domains.ts';
 import { useAction } from '../lib/review.ts';
@@ -104,7 +105,7 @@ async function remove(d: Domain, s?: Slot) {
             <h2 class="panel-title"><MarkedText :text="current.name" :words="words" /></h2><span class="mono muted"><MarkedText :text="current.id" :words="words" /></span>
             <div class="row-actions tools">
               <button class="text-link" :aria-label="`改名 ${current.name}`" @click="editing = { kind: 'rename', domain: current.id, name: current.name }">改名</button>
-              <button v-if="current.removable" class="text-link danger" :disabled="busy" :aria-label="`删除 ${current.name}`" @click="remove(current)">删除</button>
+              <RemoveButton :name="current.name" :kept="current.kept" :busy="busy" @remove="remove(current)" />
               <ElButton :aria-label="`增加部位 ${current.name}`" @click="editing = { kind: 'slot', domain: current.id, domainName: current.name }">增加部位</ElButton>
             </div>
           </div>
@@ -117,7 +118,7 @@ async function remove(d: Domain, s?: Slot) {
               <template #default="{ row }: { row: Slot }">
                 <div class="row-actions">
                   <button class="text-link" :aria-label="`改名 ${row.name}`" @click="editing = { kind: 'rename', domain: current.id, slot: row.id, name: row.name }">改名</button>
-                  <button v-if="row.removable" class="text-link danger" :disabled="busy" :aria-label="`删除 ${row.name}`" @click="remove(current, row)">删除</button>
+                  <RemoveButton :name="row.name" :kept="row.kept" :busy="busy" @remove="remove(current, row)" />
                 </div>
               </template>
             </ElTableColumn>
@@ -143,8 +144,6 @@ async function remove(d: Domain, s?: Slot) {
 .pages { display: flex; justify-content: center; padding: 8px; border-top: 1px solid var(--color-border); }
 .row-actions { display: flex; align-items: center; gap: 12px; }
 .tools { margin-left: auto; }
-.danger { color: var(--color-danger-strong); }
-.text-link:disabled { cursor: default; opacity: .6; }
 @media (max-width: 820px) {
   .split { grid-template-columns: minmax(0, 1fr); }
   .detail { position: static; }
