@@ -24,6 +24,10 @@ export const jobName = (j: { kind: JobKind; request: string; title: string | nul
 export const BACKGROUND: Record<BackgroundKind, string> = { references: '登记上传的出处', retry: '自动重试', schedule: '定期任务', library: '核对知识库', knowledge: '重新提炼设计知识', backup: '每日备份', backup_disk: '备份位置' };
 export const JOB_STATE: Record<JobState, string> = { queued: '排队中', running: '运行中', done: '完成', needs_slots: '没有写入', failed: '失败', closed: '已关闭' };
 export const JOB_TONE: Record<JobState, Tone> = { queued: 'neutral', running: 'info', done: 'success', needs_slots: 'warning', failed: 'danger', closed: 'neutral' };
+/** 任务的状态；做完了却没有取到正文的另外写明 */
+export const jobTag = ({ state, textless }: { state: JobState; textless?: boolean }): { tone: Tone; label: string } =>
+  textless ? { tone: 'warning', label: NO_TEXT } : { tone: JOB_TONE[state], label: JOB_STATE[state] };
+export const NO_TEXT = '没有取到正文';
 export const REVIEW_ACTION: Record<ReviewAction, string> = {
   reviewed: '标为已核对', returned: '退回重拆', resplit: '重新拆解', refetch: '重新抓取', kinds: '确认类型', slots: '选定部位', edited: '修改', dropped: '不收录',
 };

@@ -2,7 +2,7 @@
 import { originText } from '@mech-design/shared/job';
 import { ref, watch } from 'vue';
 import type { Api } from '../lib/api.ts';
-import { JOB_KIND, JOB_STATE, JOB_TONE, timeText } from '../lib/labels.ts';
+import { JOB_KIND, jobTag, timeText } from '../lib/labels.ts';
 import { usePages } from '../lib/pages.ts';
 import JobRecord from './JobRecord.vue';
 import ListPages from './ListPages.vue';
@@ -27,7 +27,7 @@ const toggle = (t: Task) => { open.value = isOpen(t) ? open.value.filter((id) =>
       <ElTableColumn label="任务类型" width="150"><template #default="{ row }: { row: Task }">{{ JOB_KIND[row.kind] }}</template></ElTableColumn>
       <ElTableColumn label="发起原因" min-width="180"><template #default="{ row }: { row: Task }">{{ row.origin?.reason ?? '未记录' }}</template></ElTableColumn>
       <ElTableColumn label="发起方式" min-width="200"><template #default="{ row }: { row: Task }">{{ row.origin ? originText(row.origin) : '未记录' }}</template></ElTableColumn>
-      <ElTableColumn label="状态" width="110"><template #default="{ row }: { row: Task }"><StatusTag :tone="JOB_TONE[row.state]">{{ JOB_STATE[row.state] }}</StatusTag></template></ElTableColumn>
+      <ElTableColumn label="状态" width="130"><template #default="{ row }: { row: Task }"><StatusTag :tone="jobTag(row).tone">{{ jobTag(row).label }}</StatusTag></template></ElTableColumn>
       <ElTableColumn label="结束时间" width="170"><template #default="{ row }: { row: Task }"><span class="tabular">{{ timeText(row.finishedAt) }}</span></template></ElTableColumn>
       <ElTableColumn label="操作" width="110"><template #default="{ row }: { row: Task }"><button class="text-link" :aria-expanded="isOpen(row)" :aria-label="`${isOpen(row) ? '收起' : '查看详情'}，${JOB_KIND[row.kind]} ${timeText(row.finishedAt ?? row.startedAt)}`" @click="toggle(row)">{{ isOpen(row) ? '收起' : '查看详情' }}</button></template></ElTableColumn>
     </ElTable>

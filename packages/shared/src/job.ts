@@ -42,8 +42,11 @@ export const AUTO = '系统自动';
 export const COMMAND = '命令行';
 export const originText = ({ by, via }: JobOrigin) => (!by ? via ?? '' : via ? `${by}在“${via}”中发起` : `${by}发起`);
 
-/** 专利列表的筛选；busy 是排队中和运行中 */
-export const PATENT_JOB_STATES = ['busy', 'failed', 'needs_slots', 'done', 'closed'] as const;
+/** 抓取时每一件的结果，写在“抓取与解析”的记录里 */
+export const FETCH_RESULT = { complete: '已取到', no_description: '说明书不全', failed: '解析失败', not_fetched: '未取到原文' } as const;
+
+/** 专利列表的筛选；busy 是排队中和运行中，textless 是做完了却没有取到正文 */
+export const PATENT_JOB_STATES = ['busy', 'failed', 'needs_slots', 'textless', 'done', 'closed'] as const;
 export type PatentJobState = (typeof PATENT_JOB_STATES)[number];
 
 export const SCHEDULE_KINDS = ['status', 'members'] as const;
