@@ -85,6 +85,14 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   expect(schema.match(/candidate: true/g)).toHaveLength(1);
   expect(parse(schema).structure_terms).toContainEqual(expect.objectContaining({ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }));
 
+  // 先拆的定了叫法，后面几国看得到它在别国的原文；每条最多附两国，正式用语不附
+  const asked = model.asked.filter((a) => a.step === 'split').map((a) => a.prompt.split('\n').find((l) => l.startsWith('cup｜')));
+  expect(asked[0]).toBeUndefined();
+  expect(asked[1]).toMatch(/^cup｜零件｜油杯｜原文例：[A-Z]{2}“[^”]+”$/);
+  // 最先拆的两件同属一国，只附一次
+  expect(asked.slice(2).map((l) => l!.match(/[A-Z]{2}“/g)!.length)).toEqual([1, 2, 2, 2]);
+  expect(model.asked.filter((a) => a.step === 'split').map((a) => a.prompt).join('\n')).not.toMatch(/two_leaves｜.*原文例/);
+
   const page = await get<'patent'>('patents/US16000001');
   expect(page.claims[0]!.elements).toMatchObject([{ quote: 'A hinge comprising two leaves and a pin.', terms: ['两片页板', '油杯（候选）'] }]);
   expect(page.rights).toMatchObject([{ light: 'RED', reason: '已授权有效' }]);

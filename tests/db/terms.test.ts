@@ -84,16 +84,29 @@ const refused = async (id: string, into: string | null, message: string, sameSco
   expect([files(), await get('terms', 'terms'), await get('changes', 'changes')]).toEqual(before);
 };
 
+it('处理后、发布前写明有几个等着发布', async () => {
+  expect((await get('terms', 'terms')).pending).toBe(0);
+  await propose('conical_pin_tip', null);
+  expect(await get('terms', 'terms')).toMatchObject({ pending: 1, candidates: [] });
+  await publish();
+  expect((await get('terms', 'terms')).pending).toBe(0);
+});
+
 it('候选用语直接发布：专利照常可查，列表里有它和来源，名称标明候选', async () => {
   const { candidates, domains } = await get('terms', 'terms');
   expect(candidates).toEqual([{
-    id: 'conical_pin_tip', name: '圆锥销尖', domainId: 'demo-hinge', domain: '合页（虚构示例）',
-    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', doubts: [] }],
+    id: 'conical_pin_tip', name: '圆锥销尖', kind: '零件', domainId: 'demo-hinge', domain: '合页（虚构示例）',
+    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', familyId: 'FAM-DEMO', title: expect.any(String), doubts: [] }],
     documents: [],
     targets: ['two_leaves', 'pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end'].map((id) => ({ id, name: expect.any(String) })),
   }]);
   expect(domains.flatMap((d) => d.terms).map((t) => t.id)).not.toContain('conical_pin_tip');
   expect(await shown()).toContain('圆锥销尖（候选）');
+  const { families } = await get('patents', 'patents', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
+  const family = families.find((f) => f.familyId === 'FAM-DEMO')!;
+  expect(family.candidates).toEqual(['圆锥销尖']);
+  expect(family.terms).toContain('两片页板');
+  expect(family.terms.join()).not.toContain('圆锥销尖');
   const slot = await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
   // 原来写明没有“带锥度的销轴端部”的结构，在候选处理完之前不能说缺少技术特征
   const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;

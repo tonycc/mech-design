@@ -164,6 +164,7 @@ p { margin: 0; }
   background: var(--color-primary-light);
   font-size: var(--font-size-badge);
 }
+.term-tag--candidate { color: var(--color-text-secondary); background: var(--color-bg-subtle); }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }
 .dot--RED { background: var(--color-danger); }
 .dot--YELLOW { background: var(--color-warning); }

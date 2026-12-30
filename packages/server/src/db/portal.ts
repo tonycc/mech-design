@@ -205,7 +205,7 @@ type FamilyRow = Pick<Awaited<ReturnType<typeof patentsInSlots>>[number], 'right
 
 /** 按家族归拢；外观设计不列，只计件数 */
 async function groupByFamily(tx: Tx, rows: FamilyRow[]) {
-  const names = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
+  const vocabulary = new Map((await vocabulariesOf(tx)).flatMap((v) => v.structureTerms).map((t) => [t.id, t]));
   const familyIds = [...new Set(rows.map((r) => r.patent.familyId))];
   const claims = familyIds.length
     ? await tx
@@ -222,7 +222,8 @@ async function groupByFamily(tx: Tx, rows: FamilyRow[]) {
       familyId,
       title: own[0]!.patent.title,
       assigneeOrAuthor: own[0]!.patent.assigneeOrAuthor,
-      terms: [...terms].map((t) => names.get(t) ?? t),
+      terms: [...terms].filter((t) => !vocabulary.get(t)?.candidate).map((t) => vocabulary.get(t)?.name ?? t),
+      candidates: [...terms].flatMap((t) => (vocabulary.get(t)?.candidate ? [vocabulary.get(t)!.name] : [])),
       designs: new Set(own.filter((r) => r.patent.patentRightType === 'design').map((r) => r.patent.docId)).size,
       patents: own
         .filter((r) => r.patent.patentRightType !== 'design')

@@ -11,7 +11,7 @@ import { readPage } from './pages.ts';
 import { pdfStateOf, readPdfs } from './patent-pdfs.ts';
 import { listFamilyPatents } from './portal.ts';
 import { readReview } from './review.ts';
-import { domainVocabularies, errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
+import { errorReports, patentCoverage, patentDocuments, patentRights } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 type Row = typeof ingestJobs.$inferSelect;
@@ -420,13 +420,8 @@ export const getTodo = (db: Db, on: string) =>
       ...labels.flatMap((l) => l.families.map((f) => ({ key: `label-${l.domain}-${f.familyId}`, country: null, name: f.title, reason: `还没有标注：${f.slots.join('、')}` }))),
     ];
     const changes = (await pendingChanges(tx)).map(({ id, kind, target, title }) => ({ id, kind, target, title }));
-    const handled = changes.filter((c) => c.kind === 'term').map((c) => c.target);
-    const terms = (await tx.select().from(domainVocabularies).orderBy(asc(domainVocabularies.domainId))).flatMap((v) => {
-      const names = v.structureTerms.filter((t) => t.candidate && !handled.includes(t.id)).map((t) => t.name);
-      return names.length ? [{ domain: v.domainId, names }] : [];
-    });
     const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));
     const chosen = (await tx.select({ step: modelSteps.step }).from(modelSteps)).map((s) => s.step);
     const models = { none: !(await tx.$count(modelSettings)), steps: MODEL_STEPS.filter((s) => !chosen.includes(s)) };
-    return { background, jobs, review, terms, statuses: statuses.filter((s) => !rechecks.some((r) => r.docId === s.docId)), rechecks, coverage, reports, changes, models };
+    return { background, jobs, review, statuses: statuses.filter((s) => !rechecks.some((r) => r.docId === s.docId)), rechecks, coverage, reports, changes, models };
   });

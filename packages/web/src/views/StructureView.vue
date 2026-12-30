@@ -10,7 +10,9 @@ import ReportError from '../components/ReportError.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, KNOWLEDGE_KIND, VERDICT_NAME } from '../lib/labels.ts';
-import { pageTitle, places, slotName, startsEmpty } from '../lib/state.ts';
+import { isCandidate, pageTitle, places, slotName, startsEmpty } from '../lib/state.ts';
+import { canReview } from '../lib/review.ts';
+import { waitsForTerms } from '../lib/terms.ts';
 import { decisiveTerms } from '../lib/verdict.ts';
 
 const route = useRoute();
@@ -57,6 +59,7 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
               <span v-if="r.comparison"><b>{{ VERDICT_NAME[r.comparison.verdict] }}</b>{{ decisiveTerms(r.comparison) ? `：${decisiveTerms(r.comparison)}` : '' }}</span>
               <LightTag :light="r.light" :reason="r.reason" />
               <RouterLink :to="`/patent/${encodeURIComponent(r.docId)}`" class="mono">{{ r.effectivePublication }}</RouterLink>
+              <RouterLink v-if="r.comparison && waitsForTerms(r.comparison, isCandidate) && canReview" :to="{ path: '/terms', query: { q: r.effectivePublication } }" :aria-label="`处理候选用语 ${r.effectivePublication}`">处理候选用语</RouterLink>
             </p>
             <template v-for="q in r.comparison?.claims ?? []" :key="q.claimNo">
               <RouterLink v-for="e in q.elements" :key="e.id" class="original quote" :lang="r.textLanguage" :to="`/patent/${encodeURIComponent(r.docId)}/${q.claimNo}`">{{ q.claimNo }}. {{ e.quote }}</RouterLink>
