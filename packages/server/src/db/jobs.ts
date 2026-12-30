@@ -179,14 +179,14 @@ export interface Task {
 }
 /** 抓取重新开始以后才排上的提炼，才算在它名下 */
 const isPart = sql`exists (select 1 from ingest_jobs p where p.id = j.parent_id and j.started_at >= p.started_at)`;
-/** 各个任务，提炼并入所属的抓取或上传。自己做完了的，再看提炼做得怎样 */
+/** 各个任务，提炼并入所属的抓取或上传。自己做完或关闭了的，再看提炼做得怎样 */
 const tasks = sql`(select j.id, j.kind, j.request, j.family_id, j.place, j.origin, j.started_at, c.state as distil,
     case when t.late then c.state else j.state end as state, case when t.late then 'distil' else j.step end as step,
-    case when t.late then c.problem else coalesce(j.problem, c.problem) end as problem,
-    case when j.state = 'done' and c.id is not null then c.finished_at else j.finished_at end as finished_at, case when t.late then c.id else j.id end as act_id
+    case when t.late then c.problem else coalesce(j.problem, case when c.state <> 'closed' then c.problem end) end as problem,
+    case when t.late or (j.state = 'done' and c.id is not null) then c.finished_at else j.finished_at end as finished_at, case when t.late then c.id else j.id end as act_id
   from ingest_jobs j
   left join lateral (select * from ingest_jobs c where c.parent_id = j.id and c.started_at >= j.started_at order by c.id desc limit 1) c on true
-  cross join lateral (select j.state = 'done' and coalesce(c.state in ('queued', 'running', 'failed'), false) as late) t
+  cross join lateral (select j.state in ('done', 'closed') and coalesce(c.state in ('queued', 'running', 'failed'), false) as late) t
   where not ${isPart})`;
 /** 每个任务做的是哪一件：专利按家族，还没有认出家族的按公开号认；文档和补标部位的按文件和品类 */
 const keyed = sql`numbers as (
@@ -199,9 +199,9 @@ const keyed = sql`numbers as (
     ) f order by number, rank, family_id),
   keyed as (select t.*, case when t.kind in ('document', 'label') then t.kind || ':' || t.request else coalesce(t.family_id, n.family_id, t.request) end as key
     from ${tasks} t left join numbers n on t.family_id is null and t.kind in ('fetch', 'upload') and n.number = t.request)`;
-/** 失败以后，同一种任务又做成过的，不再算没有解决 */
+/** 失败以后，同一种任务又做成过的，不再算没有解决；重新拆解按单件排，要看同一件 */
 const unsolved = sql`(k.state = 'failed' and not exists (select 1 from keyed d where d.key = k.key and d.finished_at > k.finished_at
-  and case when k.step = 'distil' or k.kind = 'knowledge' then (d.kind = 'knowledge' and d.state = 'done') or d.distil = 'done' else d.kind = k.kind and d.state = 'done' end))`;
+  and case when k.step = 'distil' or k.kind = 'knowledge' then (d.kind = 'knowledge' and d.state = 'done') or d.distil = 'done' else d.kind = k.kind and d.state = 'done' and (k.kind <> 'split' or d.request = k.request) end))`;
 /** 一件专利的几个任务里先看哪一个：正在做的，其次是没有解决的失败，再次是最近一次 */
 const headFirst = sql`case when k.state = 'running' then 0 when k.state = 'queued' then 1 when ${unsolved} then 2 else 3 end, coalesce(k.finished_at, k.started_at) desc, k.id desc`;
 type TaskRow = { id: number; kind: JobKind; request: string; state: JobState; step: ShownStep; problem: string | null; started_at: string; finished_at: string | null; act_id: number };
@@ -317,11 +317,13 @@ export async function saveProblem(db: Db, kind: BackgroundKind, message: string)
 const scheduleView = { kind: schedules.kind, days: schedules.days, enabled: schedules.enabled, nextRunAt: schedules.nextRunAt, revision: schedules.revision };
 export const listSchedules = (db: Db) => db.select(scheduleView).from(schedules).orderBy(desc(schedules.kind));
 
-/** 改了间隔或重新启用后，从现在起算 */
+/** 改了间隔或重新启用后，从现在起算；以前点的“立即运行”不再算数 */
 export async function updateSchedule(db: Db, kind: ScheduleKind, { revision, settings: { days, enabled } }: ScheduleUpdate) {
+  const same = sql`${schedules.days} = ${days} and ${schedules.enabled}`;
   const [row] = await db.update(schedules).set({
     days, enabled, revision: sql`${schedules.revision} + 1`,
-    nextRunAt: sql`case when ${schedules.days} = ${days} and ${schedules.enabled} then ${schedules.nextRunAt} else now() + ${days} * interval '1 day' end`,
+    nextRunAt: sql`case when ${same} then ${schedules.nextRunAt} else now() + ${days} * interval '1 day' end`,
+    requestedBy: sql`case when ${same} then ${schedules.requestedBy} end`,
   }).where(and(eq(schedules.kind, kind), eq(schedules.revision, revision))).returning(scheduleView);
   if (!row) throw new UserError('已在别处改过，没有保存。请关闭后重新打开再改');
   return row;

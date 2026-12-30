@@ -618,9 +618,39 @@ it('提炼失败算在这次抓取上：专利照常查询，重试只重做这�
   await fail();
   expect((await call('POST', `jobs/${part!.id}/close`)).status).toBe(200);
   const closed = await jobOf(id);
-  expect(closed).toMatchObject({ state: 'done', actId: id });
+  // 关闭以后不再提示旧的原因
+  expect(closed).toMatchObject({ state: 'done', actId: id, problem: null });
   expect(closed.steps).not.toContain('distil');
   expect(await lostPatents()).toBe(0);
+});
+
+it('抓取没有拆完就关闭了，名下失败的提炼仍能重试和关闭', async () => {
+  const [fetched, part] = await seed({ kind: 'fetch', request: 'US1B2', state: 'failed', step: 'split', problem: '拆解示例' }, { kind: 'knowledge', state: 'failed', step: 'review', problem: '提炼示例' });
+  await db.update(c.ingestJobs).set({ parentId: fetched! }).where(eq(c.ingestJobs.id, part!));
+  expect(await jobOf(fetched!)).toMatchObject({ state: 'failed', step: 'split', problem: '拆解示例', actId: fetched });
+  await call('POST', `jobs/${fetched}/close`);
+  expect(await jobOf(part!)).toMatchObject({ id: fetched, state: 'failed', step: 'distil', problem: '提炼示例', actId: part });
+  expect(await lostPatents()).toBe(1);
+  await call('POST', `jobs/${part}/close`);
+  expect((await jobOf(part!)).state).toBe('closed');
+  expect(await lostPatents()).toBe(0);
+});
+
+it('同族另一件重新拆解成功，不算解决了这一件的失败', async () => {
+  await seed({ kind: 'fetch', request: 'US1B2' }, { kind: 'split', request: 'US1', state: 'failed', step: 'split', problem: '示例' }, { kind: 'split', request: 'JP1' });
+  expect((await patentJobs('?state=failed')).rows).toMatchObject([{ kind: 'split', request: 'US1' }]);
+  await seed({ kind: 'split', request: 'US1', state: 'done', startedAt: new Date(Date.UTC(2026, 0, 2)) });
+  expect((await patentJobs('?state=failed')).total).toBe(0);
+});
+
+it('点了立即运行、还没排上又改了间隔的，下次自动运行不算是谁发起的', async () => {
+  const by = async () => (await db.select().from(c.schedules).where(eq(c.schedules.kind, 'status')))[0]!.requestedBy;
+  const put = (days: number, revision: number) => call('PUT', 'schedules/status', { payload: { revision, settings: { days, enabled: true } } });
+  await call('POST', 'schedules/status/run');
+  await put(30, 1);
+  expect(await by()).not.toBeNull();
+  await put(7, 2);
+  expect(await by()).toBeNull();
 });
 
 it('抓取重新来过以后，以前的提炼不算在它名下；别的任务引起的提炼单独列', async () => {
