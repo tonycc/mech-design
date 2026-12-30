@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ModelAnswerError, ModelCallError } from '@mech-design/server';
 import { claimContentHash, METHODS, StructureTerm, textHash } from '@mech-design/shared';
+import { matchTerms } from '../../packages/wiki-compiler/src/ingest/split-document.ts';
 import { type Ask, auditQuotes, examplesFor, readLibrary, sliceOriginal, splitPatent, type SplitTask, wordsFor } from '@mech-design/wiki-compiler';
 import { DEMO } from '../library.ts';
 
@@ -615,5 +616,18 @@ it('材料可以单独作一条用语；拆解和复核都要求写明是哪个�
   const m = model({ split: [answer] });
   const out = await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); });
   expect(out.terms.map((t) => [t.kind, t.name])).toEqual([['材料', '销轴为金属制']]);
-  for (const system of systems.slice(0, 2)) expect(system).toMatch(/不能只写“金属”；零件用语的名称已经写明材料的/);
+  expect(systems[0]).toMatch(/不能只写“金属”；新增的零件用语名称里不写材料/);
+  expect(systems[1]).toMatch(/零件用语的名称也没有写明材料的，算缺少；名称已经写明材料的（如“金属制的甲”），不算缺少/);
+  expect(systems[1]).toMatch(/材料用语没有写清楚是哪个零件的（如只写“金属”）也算/);
+});
+
+it('上传文档的结论：材料用语写明是哪个零件，只讲材料本身的不写', async () => {
+  let system = '';
+  const found = await matchTerms(async (_, request) => {
+    system = request.system ?? '';
+    return JSON.stringify({ items: [{ id: 'K1', terms: ['metal_pin'] }, { id: 'K2', terms: [] }], new_terms: [{ id: 'metal_pin', kind: '材料', name: '销轴为金属制' }] });
+  }, ['销轴用金属制成', '某种合金的屈服强度为 500 MPa'], { terms: [], ids: new Set() });
+  expect(found.map((x) => x.map((t) => [t.kind, t.name]))).toEqual([[['材料', '销轴为金属制']], []]);
+  expect(system).toMatch(/不能只写“金属”/);
+  expect(system).toMatch(/没有写明是哪个零件的，不写材料用语/);
 });

@@ -7,7 +7,7 @@ const redlineId = z.string().regex(/^RL-[A-Z0-9]+-\d+$/, '红线编号格式应�
 
 export const TERM_KINDS = ['零件', '连接', '位置', '尺寸关系', '形状', '材料', '功能'] as const;
 /** 只写“金属”看不出说的是哪个零件，比对时会对到别的零件上 */
-export const MATERIAL_RULE = '写明用什么材料制成的，另用一条材料用语，name 写清楚是哪个零件，如“甲为金属制”，不能只写“金属”；零件用语的名称已经写明材料的（如“金属制的甲”），不用再写';
+export const MATERIAL_RULE = '写明用什么材料制成的，另用一条材料用语，name 写清楚是哪个零件，如“甲为金属制”，不能只写“金属”；新增的零件用语名称里不写材料；用了现有的零件用语、名称已经写明材料的（如“金属制的甲”），不用再写材料用语';
 export const StructureTerm = z.strictObject({
   id,
   kind: z.enum(TERM_KINDS),
