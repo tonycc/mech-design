@@ -1,6 +1,6 @@
 // 给已入库的专利拆解技术特征，每件拆完就写入
 
-import { callModel, type CallOptions, type Db, documentTermIds, ModelCallError, requireStepModel, UserError } from '@mech-design/server';
+import { callModel, type CallOptions, type Db, documentTermIds, ModelCallError, pendingChanges, requireStepModel, UserError } from '@mech-design/server';
 import { isSameModel, type PatentRecord, type PatentText, withConfirmedKinds } from '@mech-design/shared';
 import { listErrors, tryChanges } from './build-library.ts';
 import { loadGood, loadLibrary, withRecords, writeRecords } from './commit-records.ts';
@@ -70,9 +70,12 @@ export function wordsFor(library: Library, packageId: string, domains: string[])
 /** 每条用语附几国的原文、每段多长：够看出说的是哪个零件，又不使提示过长 */
 const EXAMPLES = 2;
 const EXAMPLE_LENGTH = 160;
-/** 同一家族已拆好的别国专利里，各条候选用语对应的原文。正式用语有自己的含义和范围，不靠原文例判断 */
-export function examplesFor(library: Library, family: Family, docId: string): NonNullable<Words['examples']> {
-  const candidates = new Set([...library.vocabularies.values()].flatMap((v) => v.terms).filter((t) => t.candidate).map((t) => t.id));
+/**
+ * 同一家族已拆好的其他专利里，各条候选用语对应的原文。正式用语有自己的含义和范围，不靠原文例判断。
+ * handled 是已提出处理、等着发布的：发布时用到它的专利一起改，不再引导新拆的沿用
+ */
+export function examplesFor(library: Library, family: Family, docId: string, handled: readonly string[] = []): NonNullable<Words['examples']> {
+  const candidates = new Set([...library.vocabularies.values()].flatMap((v) => v.terms).filter((t) => t.candidate && !handled.includes(t.id)).map((t) => t.id));
   const examples = new Map<string, { country: string; quote: string }[]>();
   for (const { record } of family.patents) {
     // 等着重拆的，原来的拆解不可靠
@@ -177,9 +180,10 @@ export async function splitHeld({ db, root, jobId, onWrite, onResult, ...tools }
         // 前面几件可能新增了候选用语
         const latest = await loadLibrary({ db, root });
         const relatives = latest.families.find((f) => f.record.family_id === family.record.family_id) ?? family;
+        const handled = (await pendingChanges(db)).filter((c) => c.kind === 'term').map((c) => c.target);
         const outcome = await splitPatent({
           title: family.record.title, record: patent.record, text: withConfirmedKinds(patent.record, patent.text), ask, spoil: tools.spoil,
-          words: { ...wordsFor(latest, family.packageId, domainsOf(family)), examples: examplesFor(latest, relatives, docId) },
+          words: { ...wordsFor(latest, family.packageId, domainsOf(family)), examples: examplesFor(latest, relatives, docId, handled) },
           needSplit: splitting,
           // 新入库的按全部部位判断，人已指明几处的也一样；以后新增的部位由人在待处理里补标，重拆时不顺带标
           needSlots: Boolean(pending) || !checkedSlots(patent)[family.packageId]?.length,

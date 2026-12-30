@@ -32,6 +32,8 @@ export async function listTerms(db: Db) {
       : [];
     const option = ({ id, name }: StructureTerm) => ({ id, name });
     return {
+      /** 已处理、等着发布的候选有几个 */
+      pending: domains.flatMap((d) => d.terms).filter((t) => t.candidate && handled.includes(t.id)).length,
       candidates: waiting.map(({ domain, term }) => ({
         ...option(term), kind: term.kind,
         domainId: domain.id, domain: domain.name,

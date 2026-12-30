@@ -84,6 +84,14 @@ const refused = async (id: string, into: string | null, message: string, sameSco
   expect([files(), await get('terms', 'terms'), await get('changes', 'changes')]).toEqual(before);
 };
 
+it('处理后、发布前写明有几个等着发布', async () => {
+  expect((await get('terms', 'terms')).pending).toBe(0);
+  await propose('conical_pin_tip', null);
+  expect(await get('terms', 'terms')).toMatchObject({ pending: 1, candidates: [] });
+  await publish();
+  expect((await get('terms', 'terms')).pending).toBe(0);
+});
+
 it('候选用语直接发布：专利照常可查，列表里有它和来源，名称标明候选', async () => {
   const { candidates, domains } = await get('terms', 'terms');
   expect(candidates).toEqual([{

@@ -590,6 +590,9 @@ describe('同一家族别国的原文例', () => {
     expect(examples(relative('US'), relative('JP', { parse_state: 'not_split' }), relative('KR', {}, { term_doubts: [{ term: 'odd_tip', problem: '不符' }] }))).toEqual({});
     expect(examples(relative('JP', {}, { source_clause_quote: '軸'.repeat(200) })).odd_tip![0]!.quote).toBe(`${'軸'.repeat(160)}…`);
   });
+  it('已提出处理、等着发布的不取', () => {
+    expect(examplesFor({ ...library, vocabularies }, { ...family, patents: [relative('JP')] }, 'US1', ['odd_tip']).size).toBe(0);
+  });
   it('写进拆解和修改的提问；没有原文例时提问照旧', async () => {
     const words = wordsFor({ ...library, vocabularies }, 'demo-hinge', []);
     const plain = model({});
@@ -599,6 +602,9 @@ describe('同一家族别国的原文例', () => {
     await run(m.ask, { words: { ...words, examples: new Map([['odd_tip', [{ country: 'JP', quote: '軸' }, { country: 'KR', quote: '축' }]]]) } });
     const prompts = m.asked.filter((a) => a.step === 'split').map((a) => a.prompt);
     expect(prompts).toHaveLength(2);
-    for (const p of prompts) expect(p).toContain('odd_tip｜零件｜异形销尖｜原文例：JP“軸”；KR“축”');
+    for (const p of prompts) {
+      expect(p).toContain('odd_tip｜零件｜异形销尖｜原文例：JP“軸”；KR“축”');
+      expect(p).toContain('多一项或少一项限定的仍要新增');
+    }
   });
 });

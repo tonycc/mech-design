@@ -27,7 +27,8 @@ const found = computed(() => groupCandidates(data.value?.candidates ?? [], asked
 const candidates = usePages(() => found.value.groups, { name: 'candidates' });
 /** 默认收起；写了要找什么的，找到的直接展开 */
 const toggled = reactive(new Map<string, boolean>());
-watch(asked, () => toggled.clear());
+// 地址里还有页码，翻页时条件没有变
+watch(() => JSON.stringify(asked.value), () => toggled.clear());
 const isOpen = (g: CandidateGroup) => toggled.get(g.key) ?? Boolean(asked.value.q);
 
 const paged = usePages(() => (data.value?.domains ?? []).flatMap((d) => d.terms.map((term) => ({ id: d.id, name: d.name, term }))));
@@ -66,7 +67,7 @@ const closed = () => {
             <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: CandidateRow }"><button class="text-link" :aria-label="`处理 ${row.term.name}`" @click="editing = row.term">处理</button></template></ElTableColumn>
           </ElTable>
         </div>
-        <p v-if="!found.total" class="empty">{{ data.candidates.length ? '没有符合条件的候选用语' : '没有候选用语' }}</p>
+        <p v-if="!found.total" class="empty">{{ data.candidates.length ? '没有符合条件的候选用语' : '没有候选用语' }}<template v-if="data.pending">，<RouterLink to="/publish">另有 {{ data.pending }} 个已处理，等待发布</RouterLink></template></p>
         <ListPages :pages="candidates" />
       </section>
       <section v-for="d in groups" :key="d.id" class="content-panel content-panel--flush">
