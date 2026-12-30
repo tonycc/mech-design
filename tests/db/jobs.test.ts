@@ -820,13 +820,15 @@ it('门户的后台任务进程写记录时，页面也一起更新', async () =
   let publications = 0;
   const runner = jobRunner({
     script: `${REPO}scripts/jobs.ts`, onPublish: () => { publications += 1; }, say: (_, message) => { said.push(message); },
-    env: { ...process.env, DATABASE_URL: url.href, LIBRARY_ROOT: copy.root, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` },
+    env: { ...process.env, DATABASE_URL: url.href, LIBRARY_ROOT: copy.root, PGAPPNAME: 'runner', NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}` },
   });
   runner.start();
   try {
     await vi.waitFor(async () => expect((await only()).state).toBe('done'), { timeout: 45_000, interval: 200 });
   } finally {
     runner.stop();
+    // 进程结束后，数据库过一会儿才断开它的连接、放开锁
+    await vi.waitUntil(async () => !(await db.execute(sql`select 1 from pg_stat_activity where application_name = 'runner' and datname = current_database()`)).rowCount, { timeout: 10_000, interval: 50 });
   }
   expect([said, publications > 0, await published('US16000001')]).toEqual([[], true, 'elements_done']);
   expect(await wikiBody(db, `source/${FAM}`)).toContain('已拆解');
