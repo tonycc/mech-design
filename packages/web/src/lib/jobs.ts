@@ -9,8 +9,8 @@ import { loadBadges } from './state.ts';
 export const JOB_LIST: Record<JobPage, string> = { fetch: '/fetch', upload: '/upload', review: '/review/jobs' };
 export const kindsOn = (page: JobPage): JobKind[] => JOB_KINDS.filter((k) => JOB_PAGE[k] === page);
 /** 从任务打开的专利，地址里带着是哪个任务：菜单不变，可以返回，刷新后也一样 */
-export const fromJob = (job: { id: number; kind: JobKind }) => ({ job: String(job.id), via: JOB_PAGE[job.kind] });
-export const jobIn = ({ job, via }: LocationQuery) => (/^\d+$/.test(String(job)) && JOB_PAGES.some((p) => p === via) ? { nav: via as JobPage, back: `/jobs/${String(job)}` } : null);
+export const fromJob = (id: number, page: JobPage) => ({ job: String(id), via: page });
+export const jobIn = ({ job, via }: LocationQuery) => (/^\d+$/.test(String(job)) && JOB_PAGES.some((p) => p === via) ? { nav: via as JobPage, back: `/jobs/${String(job)}?via=${String(via)}` } : null);
 
 /** 有任务在排队或运行时，每 3 秒读一次；上次还没读完就等下一轮。菜单旁的数字一起更新 */
 export function usePolling(active: () => boolean, loading: () => boolean, reload: () => Promise<void>) {

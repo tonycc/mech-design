@@ -60,7 +60,7 @@ async function call<T = any>(
     collection: true,
     runsJobs,
     uploadFile: (input, handler) => uploadFile({ db, root: copy.root, runsJobs }, input, handler),
-    importPatentList: (input) => importPatentList({ db, root: copy.root, runsJobs }, input),
+    importPatentList: (input, handler) => importPatentList({ db, root: copy.root, runsJobs }, input, handler),
     createManualKnowledge: (input, handler) => createManualKnowledge({ db, root: copy.root }, input, handler),
   }), db);
   try {
@@ -533,10 +533,10 @@ it('并发重复上传专利原件不误删已入库原件；同公开号排队�
   expect(good.body.jobId).not.toBe(bad.body.jobId);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
 
-  const oldJob = await call<Api['job']>('GET', `jobs/${bad.body.jobId}`);
-  const newJob = await call<Api['job']>('GET', `jobs/${good.body.jobId}`);
-  expect(oldJob.body.state).toBe('closed');
-  expect(newJob.body.state).toBe('done');
+  // 从失败的那次打开，看到的也是做完的这次，失败的在处理记录里
+  const newJob = await call<Api['job']>('GET', `jobs/${bad.body.jobId}`);
+  expect(newJob.body).toMatchObject({ id: good.body.jobId, step: 'distil', opened: { id: bad.body.jobId } });
+  expect(newJob.body.related.map((r) => [r.id, r.state])).toEqual([[good.body.jobId, 'queued'], [bad.body.jobId, 'closed']]);
   expect(newJob.body.logs.some((l) => l.level === 'bad')).toBe(false);
 });
 

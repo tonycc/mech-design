@@ -169,6 +169,13 @@
       "when": 1798559366166,
       "tag": "0023_patent-pdfs",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798608784180,
+      "tag": "0024_job_origin",
+      "breakpoints": true
     }
   ]
 }

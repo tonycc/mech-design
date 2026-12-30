@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { JOB_PAGE, JOB_STEP_NAME } from '@mech-design/shared/job';
 import { pageRanges, UPLOAD_KIND_NAME, type UploadProcess } from '@mech-design/shared/upload';
 import { ElMessageBox } from 'element-plus';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import JobProblem from '../components/JobProblem.vue';
+import JobRecords from '../components/JobRecords.vue';
+import JobResults from '../components/JobResults.vue';
+import JobSteps from '../components/JobSteps.vue';
 import ListPages from '../components/ListPages.vue';
 import LightTag from '../components/LightTag.vue';
 import OriginalFile from '../components/OriginalFile.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
-import { progressOf, type Step, STEP_TONE, stepLabel, stepsOf, stillGoing } from '../lib/job-steps.ts';
+import { pageOfJob, stillGoing } from '../lib/job-steps.ts';
 import { fromJob, JOB_LIST, useJobActions, usePolling } from '../lib/jobs.ts';
-import { countryName, currentWording, JOB_KIND, JOB_STATE, JOB_TONE, jobName, LOG_LEVEL, timeText } from '../lib/labels.ts';
+import { countryName, currentWording, JOB_KIND, JOB_STATE, JOB_TONE, jobName, timeText } from '../lib/labels.ts';
 import { usePages } from '../lib/pages.ts';
 import { pageHome, pageTitle } from '../lib/state.ts';
 
@@ -21,30 +24,34 @@ const router = useRouter();
 const { data, error, loading, reload } = useApi<Api['job']>(() => (route.params.id ? { path: `jobs/${String(route.params.id)}` } : null));
 usePolling(() => Boolean(data.value && stillGoing(data.value)), () => loading.value, reload);
 const { busy, failure, retry, close } = useJobActions(reload);
+const page = computed(() => pageOfJob(route.query.via, data.value?.opened.kind ?? 'fetch'));
 watch([data, () => route.path], () => {
   if (!data.value) return;
-  const page = JOB_PAGE[data.value.kind];
   pageTitle.value = data.value.file ? (data.value.file.fileName ?? data.value.file.title) : jobName(data.value);
-  pageHome.value = { nav: page, back: JOB_LIST[page] };
+  pageHome.value = { nav: page.value, back: JOB_LIST[page.value] };
 }, { flush: 'post' });
 
 const file = computed(() => data.value?.file ?? null);
 const showsFile = computed(() => route.query.show === 'original' && Boolean(file.value?.original));
 type Patent = Api['job']['patents'][number];
-const patentLink = (p: Patent, claims = false) => ({ path: `/patent/${encodeURIComponent(p.docId)}${claims ? '/claims' : ''}`, query: fromJob(data.value!) });
+const patentLink = (p: Patent, claims = false) => ({ path: `/patent/${encodeURIComponent(p.docId)}${claims ? '/claims' : ''}`, query: fromJob(data.value!.opened.id, page.value) });
 
 /** 逐页提取的文字，展开时才读 */
 const reading = ref(false);
 const { data: pages, error: pagesError, reload: readAgain } = useApi<Api['uploadPages']>(() => (reading.value && file.value ? { path: `uploads/${file.value.id}/pages` } : null));
 
-const steps = computed<Step[]>(() => (data.value ? stepsOf(data.value) : []));
+/** 重新处理的文件不再提取文字，提取过的仍算做完 */
+const main = computed(() => data.value && { ...data.value, steps: [...data.value.steps, ...(data.value.document ? ['extract' as const] : [])] });
+/** 上面显示的已经做完，别的任务失败了还没有解决 */
+const lost = computed(() => data.value?.related.find((r) => r.first && r.id !== data.value!.id && r.state === 'failed'));
+/** 提炼做完了，没有结论也要写明 */
+const distilled = computed(() => Boolean(data.value && (data.value.distil === 'done' || (data.value.kind === 'knowledge' && data.value.state === 'done'))));
 type Result = NonNullable<Api['job']['document']>;
 type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
 const conclusions = computed<Conclusion[]>(() => data.value?.document?.conclusions ?? data.value?.extraction?.conclusions ?? []);
-type Related = Api['job']['related'][number];
 const patents = usePages(() => data.value?.patents ?? [], { name: 'patents' });
 const found = usePages(() => conclusions.value, { name: 'conclusions' });
-const related = usePages(() => data.value?.related ?? [], { name: 'jobs' });
+const texts = computed(() => Boolean(data.value?.document && data.value.document.total > data.value.document.toExtract));
 /** 处理到第几页 */
 const progress = computed(() => {
   const d = data.value?.document;
@@ -94,6 +101,17 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
       </div>
       <OriginalFile v-if="showsFile" :path="`uploads/${file!.id}/original`" :format="file!.original!" :label="file!.fileName ?? file!.title" />
       <template v-else>
+        <JobProblem v-if="lost" :task="lost" :prefix="`${JOB_KIND[lost.kind]}失败：`" :busy="busy" @retry="retry(lost.actId)" @close="close(lost.actId, jobName(data))" />
+        <JobProblem :task="data" :busy="busy" @retry="retry(data.actId)" @close="close(data.actId, jobName(data))" />
+        <section class="content-panel content-panel--flush">
+          <div class="panel-header">
+            <h2 class="panel-title">处理过程</h2><StatusTag :tone="JOB_TONE[data.state]">{{ JOB_STATE[data.state] }}</StatusTag><span v-if="progress" class="tabular">{{ progress }}</span>
+            <RouterLink v-if="!data.patents.length && data.familyId && data.title" :to="`/family/${encodeURIComponent(data.familyId)}`">{{ data.title }}</RouterLink>
+            <span class="muted tabular panel-end">{{ JOB_KIND[data.kind] }}　{{ timeText(data.finishedAt) }}</span>
+            <ElButton v-if="data.document?.processed && data.state === 'done'" size="small" :loading="busy" @click="redoAll">重新处理</ElButton>
+          </div>
+          <JobSteps :task="main!" />
+        </section>
         <section v-if="data.patents.length" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">{{ data.patents[0]!.title }}　{{ data.patents.length }} 件专利</h2></div>
           <ElTable :data="patents.rows" row-key="docId" class="data-table">
@@ -106,7 +124,7 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
           </ElTable>
           <ListPages :pages="patents" />
         </section>
-        <section v-if="conclusions.length || data.knowledge?.state === 'done'" class="content-panel content-panel--flush">
+        <section v-if="conclusions.length || distilled" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">{{ data.document ? '拆出的结论' : '提炼的设计知识' }} {{ conclusions.length }}</h2></div>
           <ElTable :data="found.rows" row-key="id" class="data-table" empty-text="没有提炼出设计知识">
             <ElTableColumn label="原文" min-width="300">
@@ -127,45 +145,6 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
           </ElTable>
           <ListPages :pages="found" />
         </section>
-        <section class="content-panel content-panel--flush">
-          <div class="panel-header">
-            <h2 class="panel-title">处理过程</h2><StatusTag :tone="JOB_TONE[data.state]">{{ JOB_STATE[data.state] }}</StatusTag><span v-if="progress" class="tabular">{{ progress }}</span>
-            <RouterLink v-if="!data.patents.length && data.familyId && data.title" :to="`/family/${encodeURIComponent(data.familyId)}`">{{ data.title }}</RouterLink>
-            <span class="muted tabular panel-end">{{ JOB_KIND[data.kind] }}　{{ timeText(data.finishedAt ?? data.startedAt) }}</span>
-            <ElButton v-if="data.document?.processed && data.state === 'done'" size="small" :loading="busy" @click="redoAll">重新处理</ElButton>
-          </div>
-          <div v-if="data.problem || data.state === 'failed'" class="panel-item why" :class="{ bad: data.state === 'failed' }">
-            <span class="message">{{ currentWording(data.problem ?? '') }}</span>
-            <div v-if="data.state === 'failed'" class="actions"><ElButton :disabled="busy" @click="close(data.id, jobName(data))">关闭</ElButton><ElButton type="primary" :loading="busy" @click="retry(data.id)">重试</ElButton></div>
-          </div>
-          <ElTable :data="steps" row-key="name" class="data-table steps">
-            <ElTableColumn label="步骤" width="150"><template #default="{ row }: { row: Step }">{{ JOB_STEP_NAME[row.name] }}</template></ElTableColumn>
-            <ElTableColumn label="状态" width="110"><template #default="{ row }: { row: Step }"><StatusTag :tone="STEP_TONE[row.state]">{{ stepLabel(row.state, data.state) }}</StatusTag></template></ElTableColumn>
-            <ElTableColumn label="结果" min-width="320">
-              <template #default="{ row }: { row: Step }">
-                <div v-for="l in row.logs" :key="l.id" class="message" :class="l.level" :title="timeText(l.loggedAt)"><b v-if="l.level !== 'ok'">{{ LOG_LEVEL[l.level] }}</b>{{ currentWording(l.message) }}</div>
-                <details v-if="row.name === 'extract' && data.document && data.document.total > data.document.toExtract" class="texts" @toggle="reading = ($event.target as HTMLDetailsElement).open">
-                  <summary>提取的文字</summary>
-                  <button v-if="pagesError" class="text-link" @click="readAgain">{{ pagesError }}，重试</button>
-                  <span v-else-if="!pages" class="muted">正在读取…</span>
-                  <template v-else><p v-for="p in pages" :key="p.no"><span class="muted tabular">第 {{ p.no }} {{ data.document.unit }}</span><br><span class="original text">{{ p.text }}</span></p></template>
-                </details>
-              </template>
-            </ElTableColumn>
-          </ElTable>
-        </section>
-        <section v-if="data.related.length > 1" class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">全部任务 {{ data.related.length }}</h2></div>
-          <ElTable :data="related.rows" row-key="id" class="data-table">
-            <ElTableColumn label="任务类型" width="150"><template #default="{ row }: { row: Related }"><b v-if="row.id === data.id" aria-current="page">{{ JOB_KIND[row.kind] }}</b><RouterLink v-else :to="`/jobs/${row.id}`">{{ JOB_KIND[row.kind] }}</RouterLink></template></ElTableColumn>
-            <ElTableColumn label="步骤" min-width="360">
-              <template #default="{ row }: { row: Related }"><div class="progress"><StatusTag v-for="s in progressOf(row, row.steps)" :key="s.name" :tone="STEP_TONE[s.state]">{{ JOB_STEP_NAME[s.name] }}{{ s.state === 'ok' ? '' : `：${stepLabel(s.state, row.state)}` }}</StatusTag></div></template>
-            </ElTableColumn>
-            <ElTableColumn label="状态" width="110"><template #default="{ row }: { row: Related }"><StatusTag :tone="JOB_TONE[row.state]">{{ JOB_STATE[row.state] }}</StatusTag></template></ElTableColumn>
-            <ElTableColumn label="日期" width="125"><template #default="{ row }: { row: Related }"><span class="tabular">{{ timeText(row.finishedAt ?? row.startedAt) }}</span></template></ElTableColumn>
-          </ElTable>
-          <ListPages :pages="related" />
-        </section>
         <section v-if="data.document?.failed.length" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">没有处理的{{ data.document.unit }} {{ data.document.failed.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('failed')">重试</ElButton></div>
           <ul class="logs"><li v-for="p in data.document.failed" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ currentWording(p.problem ?? '') }}</span></li></ul>
@@ -177,32 +156,35 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
           <div class="panel-header"><h2 class="panel-title">识别不清的页 {{ data.document.unclear.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('unclear')">重新识别</ElButton></div>
           <ul class="logs"><li v-for="p in data.document.unclear" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ currentWording(p.problem ?? '') }}</span></li></ul>
         </section>
-        <section v-if="data.kind === 'knowledge' && data.extraction?.gaps.length" class="content-panel content-panel--flush">
+        <section v-if="data.extraction?.gaps.length" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">说明书里没有提炼的段落 {{ data.extraction.gaps.length }}</h2></div>
           <ul class="gaps"><li v-for="(g, i) in data.extraction.gaps" :key="i"><span class="original">{{ g.text }}……</span><br />{{ g.problem }}</li></ul>
         </section>
+        <section v-if="data.logs.length || texts" class="content-panel content-panel--flush">
+          <div class="panel-header"><h2 class="panel-title">各步结果</h2></div>
+          <JobResults v-if="data.logs.length" :kind="data.kind" :logs="data.logs" />
+          <details v-if="texts" class="panel-item texts" @toggle="reading = ($event.target as HTMLDetailsElement).open">
+            <summary>提取的文字</summary>
+            <button v-if="pagesError" class="text-link" @click="readAgain">{{ pagesError }}，重试</button>
+            <span v-else-if="!pages" class="muted">正在读取…</span>
+            <template v-else><p v-for="p in pages" :key="p.no"><span class="muted tabular">第 {{ p.no }} {{ data.document!.unit }}</span><br><span class="original text">{{ p.text }}</span></p></template>
+          </details>
+        </section>
+        <JobRecords v-if="data.related.length > 1 || !['document', 'label'].includes(data.kind)" :tasks="data.related" :opened="data.opened.id === data.id ? null : data.opened.id" :busy="busy" @retry="(t) => retry(t.actId)" @close="(t) => close(t.actId, jobName(data!))" />
       </template>
     </template>
   </div>
 </template>
 
 <style scoped>
-.why { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
-.why.bad { color: var(--color-danger-strong); background: var(--color-danger-light); }
-.why + * { border-top: 1px solid var(--color-border); }
-.actions { display: flex; margin-left: auto; }
-.progress { display: flex; flex-wrap: wrap; gap: 6px; }
 .same { display: flex; width: fit-content; margin-top: 4px; }
 .message { white-space: pre-line; overflow-wrap: anywhere; }
 .gaps { margin: 0; padding: 8px 16px; list-style: none; }
 .gaps li { padding: 5px 0; }
 .logs { margin: 0; padding: 8px 16px; list-style: none; }
 .logs li { display: grid; padding: 5px 0; grid-template-columns: 130px 1fr; gap: 12px; }
-.message b { margin-right: 8px; font-weight: 500; }
-.texts summary { margin-top: 6px; color: var(--color-primary); cursor: pointer; }
+.texts summary { color: var(--color-primary); cursor: pointer; }
 .texts p { margin-top: 10px; }
 .text { white-space: pre-wrap; }
-.warn b { color: var(--color-warning-strong); }
-.bad b { color: var(--color-danger-strong); }
 @media (max-width: 820px) { .logs li { grid-template-columns: 1fr; gap: 0; } }
 </style>

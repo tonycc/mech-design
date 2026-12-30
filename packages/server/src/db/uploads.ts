@@ -2,7 +2,8 @@
 
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { type Db } from './client.ts';
-import { ingestJobs, uploadedFiles } from './collection-schema.ts';
+import { uploadedFiles } from './collection-schema.ts';
+import { readTasks } from './jobs.ts';
 import { readPage } from './pages.ts';
 import { designKnowledge, patentDocuments } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
@@ -12,8 +13,8 @@ export type NewUploadedFile = typeof uploadedFiles.$inferInsert;
 
 /** 上传记录列表，带上关联任务的状态 */
 export const listUploads = (db: Db, page?: string) =>
-  readPage(db, page, (tx) => tx.$count(uploadedFiles), (tx, limit, offset) => tx
-    .select({
+  readPage(db, page, (tx) => tx.$count(uploadedFiles), async (tx, limit, offset) => {
+    const rows = await tx.select({
       id: uploadedFiles.id,
       refId: uploadedFiles.refId,
       domainId: uploadedFiles.domainId,
@@ -27,16 +28,18 @@ export const listUploads = (db: Db, page?: string) =>
       edition: uploadedFiles.edition,
       url: uploadedFiles.url,
       jobId: uploadedFiles.jobId,
-      jobState: ingestJobs.state,
-      jobStep: ingestJobs.step,
-      jobProblem: ingestJobs.problem,
       processedAt: uploadedFiles.processedAt,
       uploadedAt: uploadedFiles.uploadedAt,
     })
     .from(uploadedFiles)
-    .leftJoin(ingestJobs, eq(ingestJobs.id, uploadedFiles.jobId))
     .orderBy(desc(uploadedFiles.uploadedAt), desc(uploadedFiles.id))
-    .limit(limit).offset(offset));
+    .limit(limit).offset(offset);
+    const jobs = await readTasks(tx, rows.flatMap((r) => r.jobId ?? []));
+    return rows.map((r) => {
+      const job = r.jobId === null ? undefined : jobs.get(r.jobId);
+      return { ...r, jobState: job?.state ?? null, jobStep: job?.step ?? null, jobProblem: job?.problem ?? null, /** 重试时用的编号 */ actId: job?.actId ?? null };
+    });
+  });
 
 export const getUpload = async (db: Db | Tx, id: number) => (await db.select().from(uploadedFiles).where(eq(uploadedFiles.id, id)))[0] ?? null;
 

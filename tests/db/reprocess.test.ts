@@ -73,7 +73,7 @@ function reword(more: (said: Said) => Said = (x) => x) {
 }
 async function again(id: number, redo: UploadProcess['redo'] = 'all') {
   const before = model.asked.length;
-  await processUpload(db, id, redo);
+  await processUpload(db, id, redo, '示例负责人');
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   return model.asked.slice(before);
 }
@@ -92,7 +92,7 @@ describe('重新识别', () => {
     expect(asked[1]!.prompt.split('要提炼的内容：')[1]!.split('后一页的开头')[0]).not.toMatch(/Wear|Load/);
     expect(published(refId).slice(0, 2)).toEqual(first);
     expect(published(refId)[2]).toMatchObject({ value: 0.9, sources: [`${refId}#第 3 页`] });
-    await expect(processUpload(db, id, 'unclear')).rejects.toThrow('已经处理过');
+    await expect(processUpload(db, id, 'unclear', '示例负责人')).rejects.toThrow('已经处理过');
   }, 60_000);
 
   it('仍识别不清的照旧列出，结论不变', async () => {
@@ -379,7 +379,7 @@ describe('认定是不是同一件事', () => {
     // 说支持却又写了意见，两次都没有说清楚
     model.special = (step, prompt) => (step === 'knowledge_review' ? reply({ reviews: [{ id: 'K1', supported: true, problem: '措辞略有出入', same_as: /^(D\d+)｜A 使磨损加快/m.exec(prompt)![1] }] }) : undefined);
     model.spoil = (x) => elsewhere(x, 'A 大概会加快磨损');
-    const { jobId } = (await processUpload(db, id, 'all'))!;
+    const { jobId } = (await processUpload(db, id, 'all', '示例负责人'))!;
     expect(await runNext(options())).toMatchObject({ state: 'failed' });
     // 整组没有结果，停下以前也已经存好；重试时没有再指出
     expect((await rows()).filter((x) => !x.settled)).toMatchObject([{ sameAs: expect.any(Number) }]);
@@ -764,7 +764,7 @@ it('出处已经不在记录里：不花钱就停下说明', async () => {
   const refs = copy.library().references.find((r) => r.record.ref_id === refId)!;
   const content = parse(readFileSync(copy.path(refs.where), 'utf8'));
   writeFileSync(copy.path(refs.where), stringify({ ...content, references: content.references.filter((r: { ref_id: string }) => r.ref_id !== refId) }));
-  await processUpload(db, id, 'all');
+  await processUpload(db, id, 'all', '示例负责人');
   const asked = model.asked.length;
   expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('出处已不在记录里') });
   expect(model.asked.length).toBe(asked);
@@ -777,14 +777,14 @@ describe('中断与重复点击', () => {
     const before = [readFileSync(file(refId), 'utf8'), (await inPortal()).sort()];
     reword();
     model.special = (step, prompt) => (step === 'conclusions' && !prompt.includes('page 写 1】') ? failWith(401) : undefined);
-    const { jobId } = (await processUpload(db, id, 'all'))!;
+    const { jobId } = (await processUpload(db, id, 'all', '示例负责人'))!;
     expect(await runNext(options())).toMatchObject({ state: 'failed' });
     expect([readFileSync(file(refId), 'utf8'), (await inPortal()).sort()]).toEqual(before);
     const shown = (await getJob(db, jobId))!.document!;
     expect([shown.processed, shown.split, shown.conclusions.length]).toEqual([false, 4, 6]);
     expect(await rows()).toHaveLength(10);
     // 没有做完时再点，接着做，不从头来
-    expect(await processUpload(db, id, 'all')).toEqual({ jobId });
+    expect(await processUpload(db, id, 'all', '示例负责人')).toEqual({ jobId });
     expect((await getJob(db, jobId))!.document!.split).toBe(4);
     model.special = undefined;
     const asked = model.asked.length;
@@ -797,7 +797,7 @@ describe('中断与重复点击', () => {
     const { id, refId } = await processed(page('Wear limit is 0.2 mm'));
     const before = readFileSync(file(refId), 'utf8');
     reword();
-    const { jobId } = (await processUpload(db, id, 'all'))!;
+    const { jobId } = (await processUpload(db, id, 'all', '示例负责人'))!;
     let free!: () => void;
     let holding: Promise<void> | undefined;
     model.special = async (step) => {
@@ -841,14 +841,14 @@ describe('中断与重复点击', () => {
 
   it('重复点击只有一个任务；任务正在结束时拒绝，不留下没有人做的文件', async () => {
     const { id, jobId } = await processed(page('Wear limit is 0.2 mm'));
-    const clicks = await Promise.all([processUpload(db, id, 'all'), processUpload(db, id, 'all')]);
-    clicks.push(await processUpload(db, id, 'unclear'));
+    const clicks = await Promise.all([processUpload(db, id, 'all', '示例负责人'), processUpload(db, id, 'all', '示例负责人')]);
+    clicks.push(await processUpload(db, id, 'unclear', '示例负责人'));
     expect(new Set(clicks.map((x) => x!.jobId)).size).toBe(1);
     expect(await db.$count(c.ingestJobs, eq(c.ingestJobs.state, 'queued'))).toBe(1);
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(await runNext(options())).toBeUndefined();
     await db.update(c.ingestJobs).set({ state: 'running' }).where(eq(c.ingestJobs.id, jobId));
-    await expect(processUpload(db, id, 'all')).rejects.toThrow('正在结束');
+    await expect(processUpload(db, id, 'all', '示例负责人')).rejects.toThrow('正在结束');
     expect((await db.select().from(c.uploadedFiles))[0]!.processedAt).not.toBeNull();
   });
 });

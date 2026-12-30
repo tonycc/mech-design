@@ -448,7 +448,7 @@ describe('发布写入时进程被强行结束', () => {
     const child = spawn(process.execPath, ['--input-type=module', '-e', CHILD, copy.root, checksum], { cwd: REPO, env: { ...process.env, DATABASE_URL: url, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
     const ended = new Promise((resolve) => { child.once('exit', (_code, signal) => resolve(signal)); });
     try {
-      await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and query like 'insert into "domain_vocabularies"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
+      await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and datname = current_database() and query like 'insert into "domain_vocabularies"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
     } finally {
       child.kill('SIGKILL');
     }

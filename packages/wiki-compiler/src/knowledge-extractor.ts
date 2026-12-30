@@ -5,7 +5,7 @@ import {
   countExtractedTries, type Db, type Extracted, type Extraction, extractionBasis, familiesInProgress, finishExtraction, getExtraction, type NewExtracted, pendingChanges, recordsInReview, reopenExtracted, listExtracted, listExtractions, enqueueExtraction, replaceExtracted,
   reservedRecordIds, reviveExtracted, saveExtracted, saveExtractedReviews, type Settled, updateExtraction, UserError,
 } from '@mech-design/server';
-import { type ConclusionDraft, countryName, isSameModel, type JobStep, KnowledgeRecord, type SourceQuote, stripBlank, textHash } from '@mech-design/shared';
+import { AUTO, type ConclusionDraft, countryName, isSameModel, type JobStep, KnowledgeRecord, type SourceQuote, stripBlank, textHash } from '@mech-design/shared';
 import { listErrors, tryChanges } from './build-library.ts';
 import { type Comparison, differencesOf, isTemporary } from './claim-differences.ts';
 import { commitRecords, loadGood, loadLibrary, withRecords } from './commit-records.ts';
@@ -111,7 +111,7 @@ export async function enqueueChanged(db: Db, root: string): Promise<void> {
     const source = readSource(library, r.familyId, r.docId);
     return source && source.basis !== r.tried && !busy.has(r.familyId);
   });
-  await enqueueExtraction(db, changed.map((r) => r.familyId));
+  await enqueueExtraction(db, changed.map((r) => r.familyId), { reason: '依据的内容有变化', via: AUTO });
 }
 
 /** 返回需要在任务上注明的事，没有时为 undefined */
@@ -153,7 +153,9 @@ async function extractOnce(options: ExtractOptions, source: Source, state: Extra
     enter('compare');
     if (drafts.length) await compare(options, source, state, drafts, redo, ask);
     enter('review');
+    const checking = (await listExtracted(db, familyId)).filter((r) => !r.settled && !isAside(r, todo)).length;
     await review(options, source, todo, ask, isSameModel(of('knowledge'), of('knowledge_review')));
+    if (checking) log('ok', `已复核 ${checking} 条`);
     await compareWithOthers(options, source, todo, ask);
   } else log('ok', '来源没有新的内容');
   enter('publish');

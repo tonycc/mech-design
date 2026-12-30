@@ -17,7 +17,7 @@ export const portalApp = ({ db, root, runsJobs, ...rest }: Options & { db: Db; r
         reviewer: reviewer({ db, root, runsJobs }),
         resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
         uploadFile: (input, handler) => uploadFile({ db, root, runsJobs }, input, handler),
-        importPatentList: (input) => importPatentList({ db, root, runsJobs }, input),
+        importPatentList: (input, handler) => importPatentList({ db, root, runsJobs }, input, handler),
         correctKnowledge: (reportId, input, handler) => correctKnowledge({ db, root }, reportId, input, handler),
         domainManager: domainManager({ db, root }),
         publisher: {

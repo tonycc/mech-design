@@ -1,6 +1,6 @@
 // 导入专利号清单：逐个校验并排入抓取任务队列
 
-import { type Db, enqueueManualJob, lockDomains, patentSources, UserError } from '@mech-design/server';
+import { type Db, type Handler, enqueueManualJob, lockDomains, patentSources, UserError } from '@mech-design/server';
 import { parsePatentList, type PatentListImport } from '@mech-design/shared';
 import { loadLibrary } from '../commit-records.ts';
 import { checkRequest } from '../fetch-family.ts';
@@ -17,6 +17,7 @@ export interface ImportedPatentJob {
 export async function importPatentList(
   { db, root, runsJobs }: { db: Db; root: string; runsJobs: boolean },
   input: PatentListImport,
+  handler: Handler,
 ): Promise<{ jobs: ImportedPatentJob[]; query: string }> {
   if (!runsJobs) throw new UserError('这里不运行任务。开发环境请用 pnpm dev 启动门户，不加 --demo');
   const { numbers, invalid } = parsePatentList(input.numbers);
@@ -46,7 +47,7 @@ export async function importPatentList(
         domain: input.domain,
         ...(input.slots.length ? { slots: input.slots } : {}),
         query: input.query,
-      });
+      }, { by: handler.by, via: '专利抓取' });
       queued.push({ id, request: number });
     }
     return queued;

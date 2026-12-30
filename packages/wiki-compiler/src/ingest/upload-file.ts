@@ -143,7 +143,7 @@ export async function uploadFile(
           domain: packageId,
           ...(input.slots.length ? { slots: input.slots } : {}),
           uploadId: upload.id,
-        });
+        }, { by, via: '文件上传' });
         // 以自增 upload.id 命名，避免并发上传互相覆盖或误删已入库原件
         const rawRel = `${rawDirOf(packageId)}/${publication}.upload.${upload.id}.${sha256!.slice(0, 8)}.${format}`;
         const rawAbs = join(root, rawRel);
@@ -170,7 +170,7 @@ export async function uploadFile(
     try {
       return await registerNow({ db, root, runsJobs, waitMs }, file, by).catch((e: unknown) => {
         // 抓取和拆解要占用几分钟。不运行任务的门户没有后台来登记，只能请人稍后再试
-        if (e instanceof BusyError && runsJobs) return holdUpload({ db, root }, file);
+        if (e instanceof BusyError && runsJobs) return holdUpload({ db, root }, file, by);
         throw e;
       });
     } catch (e) {
@@ -200,7 +200,7 @@ const referenceOf = (refId: string, x: Pick<UploadedFile, 'kind' | 'title' | 'au
 });
 
 /** 存下上传记录和原件，论文、标准和手册排上处理的任务。先占住编号再写原件，不会盖掉同时上传的另一份；事务没有成功的由 discard 删掉原件 */
-function storeUpload(root: string, { input, format, bytes, sha256 }: NewFile, refId: string, more: { registered: boolean; runsJobs: boolean }) {
+function storeUpload(root: string, { input, format, bytes, sha256 }: NewFile, refId: string, more: { registered: boolean; runsJobs: boolean; by: string }) {
   const path = bytes && format ? `${packageDir(input.domain)}/raw/documents/${refId}.${format}` : null;
   let wrote = false;
   const discard = () => { if (wrote) rmSync(join(root, path!), { force: true }); };
@@ -218,7 +218,7 @@ function storeUpload(root: string, { input, format, bytes, sha256 }: NewFile, re
       wrote = true;
       writeWhole(join(root, path), bytes);
     }
-    return more.runsJobs && path && isDocumentKind(input.kind) ? { ...created, jobId: await enqueueDocument(tx, { id: created.id, refId }) } : created;
+    return more.runsJobs && path && isDocumentKind(input.kind) ? { ...created, jobId: await enqueueDocument(tx, { id: created.id, refId }, { reason: '上传了文件', by: more.by, via: '文件上传' }) } : created;
   };
   return { save, discard };
 }
@@ -233,7 +233,7 @@ const registerNow = ({ db, root, runsJobs, waitMs }: { db: Db; root: string; run
     const changes = withReference(library, input.domain, referenceOf(refId, { kind: input.kind, title: input.title!, authorOrPublisher: input.authorOrPublisher!, edition: input.edition!, url: input.url ?? null }));
     const errors = tryChanges(library, changes);
     if (errors.length) throw new UserError(`出处校验不通过，没有保存：\n${listErrors(errors)}`);
-    const { save, discard } = storeUpload(root, file, refId, { registered: true, runsJobs });
+    const { save, discard } = storeUpload(root, file, refId, { registered: true, runsJobs, by });
     let failure: unknown;
     try {
       const upload = (await commitRecords({ db, root, alive }, library, changes, {
@@ -252,9 +252,9 @@ const registerNow = ({ db, root, runsJobs, waitMs }: { db: Db; root: string; run
   }, waitMs);
 
 /** 记录正被抓取或拆解占用：先存下原件并排上任务，出处由后台登记 */
-async function holdUpload({ db, root }: { db: Db; root: string }, file: NewFile): Promise<UploadResult> {
+async function holdUpload({ db, root }: { db: Db; root: string }, file: NewFile, by: string): Promise<UploadResult> {
   await refuseDuplicate(db, file);
-  const { save, discard } = storeUpload(root, file, await newRefId(db, await loadLibrary({ db, root })), { registered: false, runsJobs: true });
+  const { save, discard } = storeUpload(root, file, await newRefId(db, await loadLibrary({ db, root })), { registered: false, runsJobs: true, by });
   try {
     const upload = await db.transaction(async (tx) => {
       await lockDomains(tx, 'using');
