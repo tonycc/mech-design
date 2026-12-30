@@ -608,3 +608,12 @@ describe('同一家族别国的原文例', () => {
     }
   });
 });
+
+it('材料可以单独作一条用语；拆解和复核都要求写明是哪个零件，零件名已写明材料的不算缺少', async () => {
+  const answer = changed((a) => { a.new_terms = [{ id: 'metal_pin', kind: '材料', name: '销轴为金属制' }]; a.claims[0]!.elements[0]!.terms.push('metal_pin'); });
+  const systems: string[] = [];
+  const m = model({ split: [answer] });
+  const out = await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); });
+  expect(out.terms.map((t) => [t.kind, t.name])).toEqual([['材料', '销轴为金属制']]);
+  for (const system of systems.slice(0, 2)) expect(system).toMatch(/不能只写“金属”；零件用语的名称已经写明材料的/);
+});
