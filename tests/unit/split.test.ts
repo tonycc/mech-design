@@ -45,8 +45,6 @@ const BAD: [string, (a: Answer) => void, string][] = [
   ['漏拆一条权利要求', (a) => { a.claims.pop(); }, '漏拆了独立权利要求 3'],
   ['拆了从属权利要求', (a) => { a.claims.push({ ...a.claims[0]!, claim_no: 2 }); }, '权利要求 2 不是独立权利要求'],
   ['同一条拆了两遍', (a) => { a.claims.push(a.claims[0]!); }, '权利要求 1 重复'],
-  ['用语不在清单里', (a) => { a.claims[0]!.elements[0]!.terms = ['nope']; }, '用语 nope 不在清单里'],
-  ['译述不是中文', (a) => { a.claims[0]!.elements[0]!.feature = 'two leaves'; }, 'feature 不是中文'],
 ];
 it.each(BAD)('%s：带着原因重拆', async (_, change, reason) => {
   const m = model({ split: [changed(change), good()] });
@@ -72,6 +70,23 @@ const MISQUOTED: [string, (a: Answer) => void, string][] = [
   ['混入从属特征', (a) => { a.claims[0]!.elements.push({ ...a.claims[0]!.elements[0]!, quote: claim(2) }); }, 'DEPENDENT_CLAIM_POLLUTION'],
   ['改写了引文', (a) => { a.claims[0]!.elements[0]!.quote = 'A hinge with a first leaf'; }, '原文对不上'],
 ];
+const FAULTY: [string, object, string][] = [
+  ['用语不在清单里', { terms: ['nope'] }, '用语 nope 不在清单里'],
+  ['译述不是中文', { feature: 'two leaves' }, 'feature 不是中文'],
+];
+it.each(FAULTY)('%s：只退回这一个，其余当次就复核；一直改不对的不通过', async (_, change, reason) => {
+  const spoil = changed((a) => { Object.assign(a.claims[0]!.elements[0]!, change); });
+  const m = model({ split: [spoil, (p: string) => ({ fixes: repair(p).fixes.map((f) => ({ ...f, elements: f.elements.map((e) => ({ ...e, terms: ['two_leaves'] })) })) })] });
+  const out = await run(m.ask);
+  expect(out.claims!.flatMap((c) => c.elements).filter((e) => e.feature === '重写的译述').map((e) => e.id)).toEqual(['US-C1-F1']);
+  expect(idsIn(m.asked[1]!.prompt)).not.toContain('US-C1-F1');
+  expect(m.asked[2]!.prompt).toContain(reason);
+  expect(idsIn(m.asked[3]!.prompt)).toEqual(['US-C1-F1']);
+  const never = model({ split: [spoil, (p: string) => ({ fixes: repair(p).fixes.map((f) => ({ ...f, elements: [{ ...f.elements[0]!, terms: ['two_leaves'], ...change }] })) })] });
+  const bad = await run(never.ask);
+  expect([bad.claims, bad.problem]).toEqual([undefined, expect.stringContaining(reason)]);
+  expect(never.count('split')).toBe(3);
+});
 it.each(MISQUOTED)('%s：只退回对不上的那一段，其余保留', async (_, change, reason) => {
   const m = model({ split: [changed(change), repair] });
   const out = await run(m.ask);
@@ -182,6 +197,68 @@ it('始终是半句的不通过，最后一个要件没有可并的也一样', a
   const last = (p: string) => ({ elements: pass(p).elements.map((e) => ({ ...e, joins_next: true })) });
   const never = model({ split: [twins(HALVES), repair], review: [halfOf('US-C2-F5'), last] });
   expect((await run(never.ask, { record: twinRecord, text: twinText, needSlots: false })).problem).toContain('引文只是半句');
+});
+
+const WHOLE = 'said sleeve grips the pin firmly;';
+const mixedOn = (quote: string, more: object = {}) => (p: string) => {
+  const id = (JSON.parse(p.slice(p.indexOf('待复核的要件：\n') + 8)) as { id: string; quote: string }[]).find((e) => e.quote === quote)?.id;
+  return { elements: pass(p).elements.map((e) => (e.id === id ? { ...e, mixed: true, mixed_problem: '可在 grips 处切开', ...more } : e)) };
+};
+const uncut = () => twins(['A hinge comprising:', 'a pin;', WHOLE, 'and a cap.']);
+/** 把整句切成两半 */
+const cutFix = (p: string) => ({ fixes: repair(p).fixes.map((f) => ({ ...f, elements: f.elements.flatMap((e) => (e.quote === WHOLE ? ['said sleeve grips', 'the pin firmly;'].map((quote) => ({ ...e, quote })) : [e])) })) });
+const onTwins = (ask: Ask, change: Partial<SplitTask> = {}) => run(ask, { record: twinRecord, text: twinText, needSlots: false, ...change });
+
+it('先要求切开、切开又说是半句的：并回后不再要求切开，照样通过', async () => {
+  const half = (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, joins_next: true })) });
+  const m = model({ split: [uncut(), cutFix, cutFix], review: [mixedOn(WHOLE), half, mixedOn(WHOLE)] });
+  const out = await onTwins(m.ask);
+  // 第三次又切开的，由程序并回
+  expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toEqual(['A hinge comprising:', 'a pin;', WHOLE, 'and a cap.']);
+  expect([m.count('split'), m.count('review')]).toEqual([3, 3]);
+  const fixing = m.asked.filter((a) => a.step === 'split').at(-1)!.prompt;
+  expect(fixing).toContain('"whole": true');
+  // 复核看得到以前的意见
+  expect(m.asked.at(-1)!.prompt).toContain('可在 grips 处切开');
+});
+
+it('并回的要件译述有错的，仍然不通过', async () => {
+  const half = (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, joins_next: true })) });
+  const m = model({ split: [uncut(), cutFix, repair], review: [mixedOn(WHOLE), half, mixedOn(WHOLE, { ok: false, problem: '漏了牢固地' })] });
+  const out = await onTwins(m.ask);
+  expect([out.claims, out.problem]).toEqual([undefined, expect.stringContaining('漏了牢固地')]);
+  expect(out.problem).not.toContain('可在 grips 处切开');
+});
+
+it('混了几项的先退回；最后一次只差切得粗细的通过，另有问题的不通过', async () => {
+  const steps: string[] = [];
+  const m = model({ split: [uncut(), repair], review: [mixedOn(WHOLE)] });
+  const out = await onTwins(m.ask, { onStep: (x) => steps.push(x) });
+  expect(m.count('split')).toBe(3);
+  expect(m.asked[2]!.prompt).toContain('可在 grips 处切开');
+  expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toContain(WHOLE);
+  expect(steps.at(-1)).toContain('只差切得粗细');
+  for (const [more, reason] of [[{ ok: false, problem: '漏了限定' }, '漏了限定'], [{ missing_term: true, missing_problem: '缺少套筒' }, '缺少套筒'], [{ wrong_terms: [{ id: 'two_leaves', problem: '不是叶片' }] }, '不是叶片']] as const) {
+    const bad = await onTwins(model({ split: [uncut(), repair], review: [mixedOn(WHOLE, more)] }).ask);
+    expect([bad.claims, bad.problem]).toEqual([undefined, expect.stringContaining(reason)]);
+  }
+});
+
+it('最后一次才发现是半句的，由程序合并后通过，用语的疑问留着', async () => {
+  const late = (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, joins_next: true, wrong_terms: [{ id: 'grip', problem: '不够准确' }] })) });
+  const lateCut = (p: string) => { const a = cutFix(p); a.fixes[0]!.elements[0]!.terms = ['grip']; return { ...a, new_terms: [{ id: 'grip', kind: '连接', name: '套筒夹紧销' }] }; };
+  const again = mixedOn(WHOLE);
+  const m = model({ split: [uncut(), repair, lateCut], review: [again, again, late] });
+  const out = await onTwins(m.ask);
+  const joined = out.claims![1]!.elements[2]!;
+  expect(joined).toMatchObject({ id: 'US-C2-F3', source_clause_quote: WHOLE, structure_terms: ['grip', 'two_leaves'], term_doubts: [{ term: 'grip', problem: '不够准确' }] });
+  expect(out.terms.map((t) => t.id)).toEqual(['grip']);
+});
+
+it('复核说混写却写成不混的，再问一次', async () => {
+  const m = model({ review: [judge({ mixed_problem: '可以切开' }), pass] });
+  expect((await run(m.ask)).claims).toEqual(done.independent_claims);
+  expect(m.asked[2]).toMatchObject({ step: 'review', prompt: expect.stringContaining('mixed 是 false') });
 });
 
 it('要接前文的半句并入前一个要件', async () => {
