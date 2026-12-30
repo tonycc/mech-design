@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ModelAnswerError, ModelCallError } from '@mech-design/server';
 import { claimContentHash, METHODS, StructureTerm, textHash } from '@mech-design/shared';
-import { type Ask, auditQuotes, readLibrary, sliceOriginal, splitPatent, type SplitTask, wordsFor } from '@mech-design/wiki-compiler';
+import { type Ask, auditQuotes, examplesFor, readLibrary, sliceOriginal, splitPatent, type SplitTask, wordsFor } from '@mech-design/wiki-compiler';
 import { DEMO } from '../library.ts';
 
 const library = readLibrary(DEMO);
@@ -575,4 +575,30 @@ it('写入的引文是原文的一段，空白以原文为准', () => {
 it('处理方法页的专利流程与实际运行的先后一致', () => {
   const steps = METHODS.patent.steps.map((s) => s.name);
   expect(steps).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解技术特征', '核对引文', '复核译述', '标注部位', '发布', '提炼设计知识', '核对出处', '复核设计知识', '发布设计知识']);
+});
+
+describe('同一家族别国的原文例', () => {
+  const family = library.families.find((f) => f.patents.some((p) => p.record.doc_id === record.doc_id))!;
+  /** 别国的一件用了候选用语 */
+  const relative = (country: string, change: object = {}, element: object = {}) => ({ ...family.patents[0]!, record: { ...done, doc_id: `${country}1`, country, parse_state: 'elements_done' as const, independent_claims: [{ claim_no: 1, elements: [{ id: `${country}-C1-F1`, source_clause_quote: `${country}  の軸\n`, feature: '销轴', structure_terms: ['odd_tip', 'two_leaves'], ...element }] }], ...change } });
+  const odd = StructureTerm.parse({ id: 'odd_tip', kind: '零件', name: '异形销尖', key: true, candidate: true });
+  const vocabularies = new Map([...library.vocabularies].map(([id, v]) => [id, id === 'demo-hinge' ? { ...v, terms: [...v.terms, odd] } : v]));
+  const examples = (...patents: ReturnType<typeof relative>[]) => Object.fromEntries(examplesFor({ ...library, vocabularies }, { ...family, patents }, 'US1'));
+
+  it('只取别国拆好的，每条候选最多两国；自己、等着重拆的、复核有疑问的和正式用语都不取', () => {
+    expect(examples(relative('US'), relative('JP'), relative('KR'), relative('DE'))).toEqual({ odd_tip: [{ country: 'JP', quote: 'JP の軸' }, { country: 'KR', quote: 'KR の軸' }] });
+    expect(examples(relative('US'), relative('JP', { parse_state: 'not_split' }), relative('KR', {}, { term_doubts: [{ term: 'odd_tip', problem: '不符' }] }))).toEqual({});
+    expect(examples(relative('JP', {}, { source_clause_quote: '軸'.repeat(200) })).odd_tip![0]!.quote).toBe(`${'軸'.repeat(160)}…`);
+  });
+  it('写进拆解和修改的提问；没有原文例时提问照旧', async () => {
+    const words = wordsFor({ ...library, vocabularies }, 'demo-hinge', []);
+    const plain = model({});
+    await run(plain.ask, { words });
+    expect(plain.asked[0]!.prompt).not.toContain('原文例');
+    const m = model({ split: [good(), fix([first])], review: [judge({ ok: false, problem: '漏了限定' }), pass] });
+    await run(m.ask, { words: { ...words, examples: new Map([['odd_tip', [{ country: 'JP', quote: '軸' }, { country: 'KR', quote: '축' }]]]) } });
+    const prompts = m.asked.filter((a) => a.step === 'split').map((a) => a.prompt);
+    expect(prompts).toHaveLength(2);
+    for (const p of prompts) expect(p).toContain('odd_tip｜零件｜异形销尖｜原文例：JP“軸”；KR“축”');
+  });
 });

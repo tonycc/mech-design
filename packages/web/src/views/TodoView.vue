@@ -15,7 +15,7 @@ const now = new Date();
 const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 const groups = computed(() => {
   if (!data.value) return [];
-  const { background, jobs, review, terms, statuses, rechecks, coverage, reports, changes, models } = data.value;
+  const { background, jobs, review, statuses, rechecks, coverage, reports, changes, models } = data.value;
   const missing: Item[] = [
     ...(models.none ? [{ key: 'models', kind: '待配置', what: '大模型', why: '', to: '/models', action: '配置' }] : []),
     ...(models.steps.length && !models.none ? [{ key: 'model-steps', kind: '待配置', what: '各步骤的模型', why: models.steps.map((s) => MODEL_STEP_NAME[s]).join('、'), to: '/models', action: '配置' }] : []),
@@ -27,7 +27,6 @@ const groups = computed(() => {
     { name: '后台出错', tone: 'danger' as const, items: background.filter((b) => b.kind !== 'backup_disk').map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${jobName(j)}`, why: currentWording(j.problem ?? ''), to: `/jobs/${j.id}` })) },
     { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: currentWording(r.reason), to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },
-    { name: '候选用语', tone: 'warning' as const, items: terms.map((t): Item => ({ key: `terms-${t.domain}`, kind: '候选用语', what: `${domainName(t.domain)} ${t.names.length} 个`, why: t.names.join('、'), to: `/terms?at=${encodeURIComponent(`terms-${t.domain}`)}`, action: '处理' })) },
     { name: '待查册', tone: 'warning' as const, items: [
       ...rechecks.map((s): Item => ({ key: `recheck-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `已经授权，授权以前在${s.countries.map(countryName).join('、')}的查册不再有效`, to: `/register?at=${encodeURIComponent(s.docId)}`, action: '查册' })),
       ...statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/register?at=${encodeURIComponent(s.docId)}`, action: '查册' })),

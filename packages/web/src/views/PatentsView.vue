@@ -42,7 +42,10 @@ const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, rese
     <template v-else-if="families">
       <section v-for="f in paged.rows" :key="f.familyId" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">{{ f.assigneeOrAuthor }}</h2><span>{{ f.title }}</span></div>
-        <div v-if="f.terms.length && !expired" class="terms"><span v-for="t in f.terms" :key="t" class="term-tag">{{ t }}</span></div>
+        <div v-if="f.terms.length + f.candidates.length && !expired" class="terms">
+          <span v-for="t in f.terms" :key="t" class="term-tag">{{ t }}</span>
+          <details v-if="f.candidates.length"><summary class="muted">候选用语 {{ f.candidates.length }} 个</summary><span v-for="t in f.candidates" :key="t" class="term-tag term-tag--candidate">{{ t }}</span></details>
+        </div>
         <ElTable v-if="f.patents.length" :data="f.patents" class="data-table">
           <ElTableColumn label="国家" min-width="90"><template #default="{ row }: { row: Row }">{{ countryName(row.country) }}</template></ElTableColumn>
           <ElTableColumn label="专利" min-width="170"><template #default="{ row }: { row: Row }"><RouterLink class="mono" :to="`/patent/${encodeURIComponent(row.docId)}`">{{ row.effectivePublication }}</RouterLink></template></ElTableColumn>
@@ -61,4 +64,5 @@ const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, rese
 
 <style scoped>
 .terms { padding: 6px 16px 12px; border-bottom: 1px solid var(--color-border); }
+.terms summary { width: fit-content; margin-top: 6px; cursor: pointer; }
 </style>

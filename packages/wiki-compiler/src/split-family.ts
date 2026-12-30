@@ -67,6 +67,27 @@ export function wordsFor(library: Library, packageId: string, domains: string[])
     ids: new Set([...library.vocabularies.values()].flatMap((v) => v.terms).map((t) => t.id)),
   };
 }
+/** 每条用语附几国的原文、每段多长：够看出说的是哪个零件，又不使提示过长 */
+const EXAMPLES = 2;
+const EXAMPLE_LENGTH = 160;
+/** 同一家族已拆好的别国专利里，各条候选用语对应的原文。正式用语有自己的含义和范围，不靠原文例判断 */
+export function examplesFor(library: Library, family: Family, docId: string): NonNullable<Words['examples']> {
+  const candidates = new Set([...library.vocabularies.values()].flatMap((v) => v.terms).filter((t) => t.candidate).map((t) => t.id));
+  const examples = new Map<string, { country: string; quote: string }[]>();
+  for (const { record } of family.patents) {
+    // 等着重拆的，原来的拆解不可靠
+    if (record.doc_id === docId || record.parse_state !== 'elements_done') continue;
+    for (const e of record.independent_claims.flatMap((c) => c.elements)) {
+      const quote = e.source_clause_quote.replace(/\s+/g, ' ').trim();
+      for (const id of e.structure_terms) {
+        const list = examples.get(id) ?? [];
+        if (!candidates.has(id) || e.term_doubts?.some((d) => d.term === id) || list.length === EXAMPLES || list.some((x) => x.country === record.country)) continue;
+        examples.set(id, [...list, { country: record.country, quote: quote.length > EXAMPLE_LENGTH ? `${quote.slice(0, EXAMPLE_LENGTH)}…` : quote }]);
+      }
+    }
+  }
+  return examples;
+}
 const domainsOf = (family: Family) => family.patents.flatMap((p) => Object.keys(p.record.domain_slots));
 
 /** 写入一件的结果。写进去通不过检查的，改为没有通过；返回没有通过的原因 */
@@ -153,10 +174,12 @@ export async function splitHeld({ db, root, jobId, onWrite, onResult, ...tools }
       const splitting = needsSplit(patent, again);
       let callError: ModelCallError | undefined;
       try {
+        // 前面几件可能新增了候选用语
+        const latest = await loadLibrary({ db, root });
+        const relatives = latest.families.find((f) => f.record.family_id === family.record.family_id) ?? family;
         const outcome = await splitPatent({
           title: family.record.title, record: patent.record, text: withConfirmedKinds(patent.record, patent.text), ask, spoil: tools.spoil,
-          // 前面几件可能新增了候选用语
-          words: wordsFor(await loadLibrary({ db, root }), family.packageId, domainsOf(family)),
+          words: { ...wordsFor(latest, family.packageId, domainsOf(family)), examples: examplesFor(latest, relatives, docId) },
           needSplit: splitting,
           // 新入库的按全部部位判断，人已指明几处的也一样；以后新增的部位由人在待处理里补标，重拆时不顺带标
           needSlots: Boolean(pending) || !checkedSlots(patent)[family.packageId]?.length,

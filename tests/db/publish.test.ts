@@ -159,7 +159,7 @@ it('三种改动一起发布，同时生效，版本加一；账号、报错、�
   expect(await known(FAILURE)).toMatchObject({ statement: OLD, severity: null, reviewedBy: null });
   expect((await get('terms', 'terms')).candidates).toEqual([]);
   const todo = await get('todo', 'todo');
-  expect([todo.terms, todo.reports, todo.changes.length]).toEqual([[], [], 5]);
+  expect([todo.reports, todo.changes.length]).toEqual([[], 5]);
   expect((await get('reports', 'reports', 'engineer'))[0]!.status).toBe('corrected_pending');
   expect(await list()).toMatchObject({ version: 0, changes: [
     { kind: 'correction', target: FAILURE, title: OLD, payload: { statement: NEW }, by: '测试账号', on: TODAY },

@@ -623,8 +623,8 @@ describe('单条结论', () => {
   });
 });
 
-it('待办列出候选用语，按品类归拢', async () => {
+it('候选用语用到时才处理，不列入待办', async () => {
   copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => { d.structure_terms.push({ id: 'pin_cap', kind: '零件', name: '销帽', key: true, candidate: true }); });
   await copy.save();
-  expect((await call<Api['todo']>('GET', 'todo')).body.terms).toEqual([{ domain: 'demo-hinge', names: ['销帽'] }]);
+  expect(JSON.stringify((await call<Api['todo']>('GET', 'todo')).body)).not.toContain('销帽');
 });
