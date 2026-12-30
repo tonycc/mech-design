@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { stepsOf, stillGoing } from '../../packages/web/src/lib/job-steps.ts';
+import { progressOf, stepsOf, stillGoing } from '../../packages/web/src/lib/job-steps.ts';
 
 type Job = Parameters<typeof stepsOf>[0];
 const log = (step: Job['step']) => ({ id: 1, step, level: 'ok', message: '示例', loggedAt: '2026-01-01' }) as unknown as Job['logs'][number];
@@ -18,11 +18,17 @@ it('没有做完的照列还没走到的步骤，失败的标在出错的那一�
   expect(brief({})[2]).toEqual(['conclusions', 'on']);
 });
 
-it('抓取完成后，接着提炼设计知识的任务没做完时继续读取', () => {
-  const knowledge = (state: Job['state']) => ({ id: 2, state, problem: null }) as Parameters<typeof stillGoing>[0]['knowledge'];
-  expect(stillGoing({ state: 'running', knowledge: null })).toBe(true);
-  expect(stillGoing({ state: 'done', knowledge: knowledge('queued') })).toBe(true);
-  expect(stillGoing({ state: 'done', knowledge: knowledge('running') })).toBe(true);
-  expect(stillGoing({ state: 'done', knowledge: knowledge('done') })).toBe(false);
-  expect(stillGoing({ state: 'failed', knowledge: null })).toBe(false);
+it('没有记录的“标注部位”不列，正停在这一步的照列', () => {
+  const names = (step: Job['step'], state: Job['state'], done: Job['step'][] = []) => progressOf({ kind: 'fetch', step, state }, done).map((s) => s.name);
+  expect(names('split', 'running', ['fetch', 'publish'])).toEqual(['fetch', 'publish', 'pdf', 'split', 'publish_split']);
+  expect(names('place', 'needs_slots')).toContain('place');
+});
+
+it('自己做完了，同一件专利的其他任务没做完时继续读取', () => {
+  const related = (...states: Job['state'][]) => states.map((state) => ({ state }));
+  expect(stillGoing({ state: 'running', related: [] })).toBe(true);
+  expect(stillGoing({ state: 'done', related: related('done', 'queued') })).toBe(true);
+  expect(stillGoing({ state: 'done', related: related('running') })).toBe(true);
+  expect(stillGoing({ state: 'done', related: related('done', 'failed') })).toBe(false);
+  expect(stillGoing({ state: 'failed', related: [] })).toBe(false);
 });

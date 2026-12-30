@@ -3,12 +3,15 @@ import { ref } from 'vue';
 import HandleReportDialog from '../components/HandleReportDialog.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { REPORT_STATUS, REPORT_TARGET, REPORT_TONE } from '../lib/labels.ts';
 import { domainName } from '../lib/state.ts';
+import { usePages } from '../lib/pages.ts';
 
 type Report = Api['reportsToHandle']['reports'][number];
 const { data, error, loading, reload } = useApi<Api['reportsToHandle']>(() => ({ path: 'reports/handling' }));
+const paged = usePages(() => data.value?.reports ?? []);
 const handling = ref<Report | null>(null);
 /** 没保存也重新读取：可能已由别人处理 */
 const closed = () => {
@@ -22,7 +25,7 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <section v-else class="content-panel content-panel--flush">
-      <ElTable :data="data.reports" row-key="id" class="data-table" empty-text="没有报错">
+      <ElTable :data="paged.rows" row-key="id" class="data-table" empty-text="没有报错">
         <ElTableColumn label="报错" min-width="260">
           <template #default="{ row }: { row: Report }"><div class="stack-cell"><span class="text">{{ row.description }}</span><span class="muted">{{ row.reportedBy }}{{ row.reportedVia ? `，令牌“${row.reportedVia}”` : '' }} <span class="tabular day">{{ row.reportedOn }}</span></span></div></template>
         </ElTableColumn>
@@ -46,6 +49,7 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
         </ElTableColumn>
         <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Report }"><button v-if="row.status === 'open' || row.unchanged" class="text-link" :aria-label="`处理：${row.description}`" @click="handling = row">处理</button></template></ElTableColumn>
       </ElTable>
+      <ListPages :pages="paged" />
     </section>
     <HandleReportDialog v-if="handling && data" :report="handling" :can-correct="data.canCorrect" @close="closed" />
   </div>

@@ -2,6 +2,7 @@
 
 import type { Api } from '@mech-design/server';
 import { markWords } from '@mech-design/shared/highlight';
+import { pickPage } from './pages.ts';
 
 type Domain = Api['domains'][number];
 export const PAGE_SIZE = 15;
@@ -14,9 +15,6 @@ const matches = (q: string, { id, name }: { id: string; name: string }) => [id, 
 
 export function pickDomains(all: Domain[], { q, has, page: wanted, id }: Asked) {
   const found = all.filter((d) => (!q || [d, ...d.slots].some((x) => matches(q, x))) && (!has || (has === 'yes') === hasContent(d)));
-  const last = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
-  const own = Math.floor(found.findIndex((d) => d.id === id) / PAGE_SIZE) + 1;
-  const page = Math.min(last, Math.max(1, wanted === undefined ? own : Math.trunc(Number(wanted)) || 1));
-  const rows = found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  return { total: found.length, page, rows, current: rows.find((d) => d.id === id) ?? rows[0] };
+  const { total, page, rows } = pickPage(found, wanted, found.findIndex((d) => d.id === id), PAGE_SIZE);
+  return { total, page, rows, current: rows.find((d) => d.id === id) ?? rows[0] };
 }

@@ -2,7 +2,7 @@
 import type { JobKind } from '@mech-design/shared/job';
 import { ElMessage } from 'element-plus';
 import { computed, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import FetchDialog from '../components/FetchDialog.vue';
 import JobTable from '../components/JobTable.vue';
 import ScheduleTable from '../components/ScheduleTable.vue';
@@ -12,18 +12,21 @@ import { kindsOn } from '../lib/jobs.ts';
 import { JOB_KIND } from '../lib/labels.ts';
 
 const route = useRoute();
+const router = useRouter();
 const tab = computed(() => String(route.params.tab ?? ''));
 const TABS = [['', '抓取任务'], ['schedules', '定期任务'], ['sources', '数据源']] as const;
 const KINDS = kindsOn('fetch');
-const kind = ref<JobKind>();
+/** 条件写在地址里，看完一个任务返回时还在 */
+const kind = computed(() => KINDS.find((k) => k === route.query.kind));
+const choose = (next?: JobKind) => router.push({ path: '/fetch', query: next ? { kind: next } : {} });
 // 在“数据源”里启用后换回来，要重新读
 const { data: sources, error: unread, reload: readSources } = useApi<Api['dataSources']>(() => (tab.value === 'sources' ? null : { path: 'data-sources' }));
 const off = computed(() => Boolean(sources.value && !sources.value.some((s) => s.state === 'enabled')));
 const adding = ref(false);
 const table = ref<InstanceType<typeof JobTable>>();
-const saved = (message: string) => {
+const saved = async (message: string) => {
   ElMessage.success(message);
-  kind.value = undefined;
+  await choose();
   void table.value?.reload();
 };
 </script>
@@ -33,7 +36,7 @@ const saved = (message: string) => {
     <div class="tab-bar">
       <div class="status-tabs"><RouterLink v-for="[key, name] in TABS" :key="key" class="status-tab" :class="{ active: tab === key }" replace :to="`/fetch${key ? `/${key}` : ''}`">{{ name }}</RouterLink></div>
       <div v-if="!tab" class="tab-end">
-        <ElSelect v-model="kind" clearable placeholder="全部任务" aria-label="任务" class="kind" @clear="kind = undefined"><ElOption v-for="k in KINDS" :key="k" :value="k" :label="JOB_KIND[k]" /></ElSelect>
+        <ElSelect :model-value="kind" clearable placeholder="全部任务" aria-label="任务" class="kind" @change="(k?: JobKind) => choose(k || undefined)"><ElOption v-for="k in KINDS" :key="k" :value="k" :label="JOB_KIND[k]" /></ElSelect>
         <ElButton type="primary" :disabled="off" @click="adding = true">抓取专利</ElButton>
       </div>
     </div>

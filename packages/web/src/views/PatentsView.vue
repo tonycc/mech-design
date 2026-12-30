@@ -5,9 +5,11 @@ import GapAlert from '../components/GapAlert.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
 import ScopeBar from '../components/ScopeBar.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, RIGHT_TYPE } from '../lib/labels.ts';
 import { domains, places, scope } from '../lib/state.ts';
+import { GROUPS_PER_PAGE, usePages } from '../lib/pages.ts';
 
 type Row = Api['expired'][number]['patents'][number];
 const route = useRoute();
@@ -20,6 +22,7 @@ const bare = useApi<Api['slot']>(() => (!expired.value && chosen.value && !place
 const dead = useApi<Api['expired']>(() => (expired.value ? { path: 'patents/expired' } : null));
 const state = computed(() => (expired.value ? dead : active));
 const families = computed(() => (expired.value ? dead.data.value : active.data.value?.families));
+const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, reset: () => [scope.domain, scope.slot, places.value] });
 </script>
 
 <template>
@@ -37,7 +40,7 @@ const families = computed(() => (expired.value ? dead.data.value : active.data.v
     </template>
     <PageState v-if="state.error.value || state.loading.value" :loading="state.loading.value" :error="state.error.value" @retry="state.reload" />
     <template v-else-if="families">
-      <section v-for="f in families" :key="f.familyId" class="content-panel content-panel--flush">
+      <section v-for="f in paged.rows" :key="f.familyId" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">{{ f.assigneeOrAuthor }}</h2><span>{{ f.title }}</span></div>
         <div v-if="f.terms.length && !expired" class="terms"><span v-for="t in f.terms" :key="t" class="term-tag">{{ t }}</span></div>
         <ElTable v-if="f.patents.length" :data="f.patents" class="data-table">
@@ -49,6 +52,7 @@ const families = computed(() => (expired.value ? dead.data.value : active.data.v
         </ElTable>
         <div v-if="f.designs" class="panel-item muted">外观设计 {{ f.designs }} 件，未筛查</div>
       </section>
+      <ListPages :pages="paged" />
       <PageState v-if="!families.length" :empty="expired ? '没有经过查册确认失效的专利' : '所选部位和地区没有查到专利'" />
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>

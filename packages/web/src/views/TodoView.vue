@@ -3,9 +3,11 @@ import { MODEL_STEP_NAME } from '@mech-design/shared/model';
 import { computed } from 'vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { BACKGROUND, CHANGE_KIND, countryName, currentWording, JOB_KIND, jobName } from '../lib/labels.ts';
 import { catalog, domainName, domains, slotName } from '../lib/state.ts';
+import { usePages } from '../lib/pages.ts';
 
 interface Item { key: string; kind: string; what: string; why: string; to?: string; action?: string }
 const { data, error, loading, reload } = useApi<Api['todo']>(() => ({ path: 'todo' }));
@@ -36,6 +38,7 @@ const groups = computed(() => {
   ];
 });
 const items = computed(() => groups.value.flatMap((g) => g.items.map((i) => ({ ...i, tone: g.tone }))));
+const paged = usePages(() => items.value);
 </script>
 
 <template>
@@ -43,11 +46,12 @@ const items = computed(() => groups.value.flatMap((g) => g.items.map((i) => ({ .
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <section class="content-panel content-panel--flush">
-        <ElTable :data="items" row-key="key" class="data-table" empty-text="没有待办">
+        <ElTable :data="paged.rows" row-key="key" class="data-table" empty-text="没有待办">
           <ElTableColumn label="类型" width="130"><template #default="{ row }: { row: (typeof items)[number] }"><StatusTag :tone="row.tone">{{ row.kind }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="内容" min-width="320"><template #default="{ row }: { row: (typeof items)[number] }"><div class="stack-cell"><span>{{ row.what }}</span><span v-if="row.why" class="muted why">{{ row.why }}</span></div></template></ElTableColumn>
           <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof items)[number] }"><RouterLink v-if="row.to" :to="row.to" :aria-label="`${row.action ?? '查看'} ${row.what}`">{{ row.action ?? '查看' }}</RouterLink></template></ElTableColumn>
         </ElTable>
+        <ListPages :pages="paged" />
       </section>
     </template>
   </div>

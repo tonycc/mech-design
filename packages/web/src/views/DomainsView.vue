@@ -3,6 +3,7 @@ import { ElMessageBox } from 'element-plus';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import DomainDialog, { type DomainEdit } from '../components/DomainDialog.vue';
+import ListPages from '../components/ListPages.vue';
 import MarkedText from '../components/MarkedText.vue';
 import PageState from '../components/PageState.vue';
 import RemoveButton from '../components/RemoveButton.vue';
@@ -98,7 +99,7 @@ async function remove(d: Domain, s?: Slot) {
             <button v-for="d in shown.rows" :key="d.id" class="pick" :aria-current="d.id === current?.id" @click="pick(d.id)"><MarkedText :text="d.name" :words="words" /></button>
           </div>
           <p v-else class="empty">{{ data.length ? '没有符合条件的品类' : '还没有品类' }}</p>
-          <div v-if="shown.total > PAGE_SIZE" class="pages"><ElPagination layout="prev, pager, next" :pager-count="5" :page-size="PAGE_SIZE" :total="shown.total" :current-page="shown.page" @current-change="(page: number) => show({ page: String(page) })" /></div>
+          <ListPages :pages="{ total: shown.total, page: shown.page, size: PAGE_SIZE, show: (page) => show({ page: String(page) }) }" />
         </section>
         <section v-if="current" ref="detail" class="content-panel content-panel--flush detail" :aria-label="current.name">
           <div class="panel-header">
@@ -141,7 +142,6 @@ async function remove(d: Domain, s?: Slot) {
 .pick[aria-current="true"] { color: var(--color-primary); background: var(--color-primary-light); font-weight: 500; }
 .pick:focus-visible { outline-offset: -2px; }
 .empty { padding: 32px 16px; color: var(--color-text-secondary); text-align: center; }
-.pages { display: flex; justify-content: center; padding: 8px; border-top: 1px solid var(--color-border); }
 .row-actions { display: flex; align-items: center; gap: 12px; }
 .tools { margin-left: auto; }
 @media (max-width: 820px) {

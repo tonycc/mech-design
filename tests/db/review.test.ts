@@ -74,6 +74,7 @@ const text = (file: string) => readFileSync(copy.path(file), 'utf8');
 const record = (file = US) => parse(text(file));
 const patent = async (id = 'US90000001') => (await call<Api['patent']>('GET', `patents/${id}`)).body;
 const review = async () => (await call<Api['review']>('GET', 'review')).body;
+const handledRows = async (page = '') => (await call<Api['handled']>('GET', `review/handled${page && `?page=${page}`}`)).body;
 const jobs = () => db.select().from(c.ingestJobs).orderBy(asc(c.ingestJobs.id));
 const errors = () => checkLibrary(copy.library()).filter((i) => i.level === 'error').map((i) => i.message);
 const ok = async (method: 'POST' | 'PUT', path: string, payload: object = {}) => {
@@ -102,10 +103,17 @@ const refused = async (method: 'POST' | 'PUT', path: string, payload: object, me
 const act = async (action: string, id = 'US90000001') => ok(action === 'split' ? 'POST' : 'PUT', `patents/${id}/${action}`, { version: (await patent(id)).version });
 const kinds = async (kind: string, claimNo = 5) => ({ version: (await patent()).version, kinds: [{ claimNo, kind }] });
 const confirm = async (kind: string) => ok('PUT', 'patents/US90000001/claim-kinds', await kinds(kind));
-const handled = async () => (await review()).handled.map((h) => [h.action, h.target, h.handledBy, h.handledOn]);
+const handled = async () => (await handledRows()).rows.map((h) => [h.action, h.target, h.handledBy, h.handledOn]);
 const BY = '测试账号';
 /** 样例里本来就有两件从没拆过、也没有任务 */
 const splits = async () => (await review()).split.filter((p) => !['DE209000000004', 'EP90000003.1'].includes(p.docId));
+
+it('处理记录分页，新的在前', async () => {
+  await db.insert(c.reviewItems).values(Array.from({ length: 21 }, (_, i) => ({ action: 'refetch' as const, title: `示例 ${i}`, target: 'US90000001', handledBy: BY, handledOn: TODAY })));
+  const [first, second] = [await handledRows(), await handledRows('2')];
+  expect([first.total, first.rows.length, first.rows[0]!.title]).toEqual([21, 20, '示例 20']);
+  expect([second.page, second.rows.map((r) => r.title)]).toEqual([2, ['示例 0']]);
+});
 
 /** 以前标的核对人，现在不再新增 */
 const signPatent = async () => {
@@ -288,7 +296,7 @@ describe('确认权利要求类型', () => {
     const page = await patent();
     expect(page.claims.find((x) => x.claimNo === 5)).toMatchObject({ kind: 'independent', refersTo: [3], elements: [expect.anything()] });
     expect([text(US_TEXT), (await review()).kinds, errors()]).toEqual([original, [], []]);
-    expect((await review()).handled[0]).toMatchObject({ action: 'kinds', detail: '权利要求 5 独立' });
+    expect((await handledRows()).rows[0]).toMatchObject({ action: 'kinds', detail: '权利要求 5 独立' });
   });
 
   it('误选为从属后能改回独立并重拆；能撤销，撤销后回到待确认；程序自己判断出的不能改', async () => {
@@ -317,7 +325,7 @@ describe('确认权利要求类型', () => {
     expect((await review()).kinds).toMatchObject([{ docId: 'US90000001', claims: [{ claimNo: 5 }] }]);
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record()).toMatchObject({ parse_state: 'elements_done' });
-    expect((await review()).handled.map((h) => h.detail)).toEqual(['权利要求 5 撤销确认', '权利要求 5 独立', '权利要求 5 从属']);
+    expect((await handledRows()).rows.map((h) => h.detail)).toEqual(['权利要求 5 撤销确认', '权利要求 5 独立', '权利要求 5 从属']);
     expect(errors()).toEqual([]);
   });
 
@@ -450,7 +458,7 @@ describe('选定部位', () => {
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(record(`${DIR}/US16000001.yaml`)).toMatchObject({ parse_state: 'elements_done', domain_slots: { 'demo-hinge': ['pin_joint'] } });
     expect((await patent('US16000001')).patent.reviewedBy).toBeNull();
-    expect((await review()).handled).toMatchObject([{ action: 'slots', target: FAM, detail: '销轴连接' }]);
+    expect((await handledRows()).rows).toMatchObject([{ action: 'slots', target: FAM, detail: '销轴连接' }]);
     await refused('PUT', `unplaced/${FAM}/slots`, place(['pin_joint']), '已经处理过');
   });
 

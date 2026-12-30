@@ -83,7 +83,7 @@ const refused = async (tool: string, args: object = {}) => {
     return (e as Error).message;
   }
 };
-const lastCall = async () => (await request('platform_lead', 'GET', 'mcp/calls')).body.calls[0] as Api['mcpCalls']['calls'][number];
+const lastCall = async () => (await request('platform_lead', 'GET', 'mcp/calls')).body.rows[0] as Api['mcpCalls']['rows'][number];
 const SLOT = { domain: 'demo-hinge', component_slots: ['pin_joint'] };
 const US = 'US90000001';
 const SECRET = { registerName: '内部登记簿名', queryRef: 'Q-SECRET-1', checkedBy: '内部查册人', checkedOn: '2026-12-19', note: '内部备注' };
@@ -500,6 +500,16 @@ it('页面上试查得到同样的内容，参数不对的说明原因，不计�
   expect((await request('engineer', 'POST', 'mcp/tools/fetch_jurisdiction_fto_set', { ...input, countries: [] })).status).toBe(400);
   expect((await request('engineer', 'POST', 'mcp/tools/save_candidate_scheme', {})).body.message).toBe('没有这个工具');
   expect((await request('platform_lead', 'GET', 'mcp/calls')).body.total).toBe(before + 1);
+});
+it('调用记录分页，新的在前，以前只能看到最近 200 条', async () => {
+  const [last] = await db.select({ tokenId: schema.mcpCalls.tokenId }).from(schema.mcpCalls).limit(1);
+  await db.insert(schema.mcpCalls).values(Array.from({ length: 205 }, (_, i) => ({ tokenId: last!.tokenId, tool: `示例 ${i}`, arguments: {}, outcome: 'ok' as const })));
+  const read = async (page: number) => (await request('platform_lead', 'GET', `mcp/calls?page=${page}`)).body as Api['mcpCalls'];
+  const first = await read(1);
+  expect([first.rows.length, first.rows[0]!.tool]).toEqual([20, '示例 204']);
+  const end = await read(999);
+  expect(end.page).toBe(Math.ceil(first.total / 20));
+  expect(end.rows.at(-1)!.id).toBe(Math.min(...(await db.select({ id: schema.mcpCalls.id }).from(schema.mcpCalls)).map((r) => r.id)));
 });
 it('没有采集用的表时也能用', async () => {
   const plain = buildApp({ db, today: () => '2026-12-23' });

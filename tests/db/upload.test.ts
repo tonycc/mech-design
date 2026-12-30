@@ -205,7 +205,8 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 列表应正好有 4 条有效记录
   const listed = await call<Api['uploads']>('GET', 'uploads');
   expect(listed.status).toBe(200);
-  expect(listed.body).toHaveLength(4);
+  expect(listed.body).toMatchObject({ total: 4, page: 1 });
+  expect(listed.body.rows).toHaveLength(4);
 });
 
 it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能补上没取到的原文并拆解发布', async () => {

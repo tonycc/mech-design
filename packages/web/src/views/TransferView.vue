@@ -3,10 +3,12 @@ import { type ImportChoice, TRANSFER_MAX_MB } from '@mech-design/shared/record-h
 import { ElMessage } from 'element-plus';
 import { computed, ref } from 'vue';
 import ComparedRecords from '../components/ComparedRecords.vue';
+import ListPages from '../components/ListPages.vue';
 import PageState from '../components/PageState.vue';
 import { type Api, download, revision, saveApi, useApi } from '../lib/api.ts';
 import { fileToBase64 } from '../lib/base64.ts';
 import { timeText } from '../lib/labels.ts';
+import { usePages } from '../lib/pages.ts';
 import { useAction } from '../lib/review.ts';
 import { loadCatalog } from '../lib/state.ts';
 
@@ -25,6 +27,7 @@ const compared = ref<Api['compared'] | null>(null);
 const choices = ref<Record<string, ImportChoice>>({});
 const input = ref<HTMLInputElement | null>(null);
 const found = computed(() => (compared.value?.errors === null ? compared.value : null));
+const errors = usePages(() => compared.value?.errors ?? [], { local: true });
 const open = computed(() => found.value?.conflicts.filter((c) => !choices.value[c.key]).length ?? 0);
 const replaced = computed(() => found.value?.conflicts.filter((c) => choices.value[c.key] === 'file').length ?? 0);
 const changed = computed(() => (found.value?.updated.length ?? 0) + replaced.value);
@@ -84,10 +87,11 @@ async function importAll() {
     <template v-if="compared?.errors">
       <ElAlert type="error" :closable="false" role="alert" :title="`有 ${compared.errors.length} 处不合格，不能导入，知识库没有改动。改好后重新选择文件`" />
       <section class="content-panel content-panel--flush">
-        <ElTable :data="compared.errors" class="data-table">
+        <ElTable :data="errors.rows" class="data-table">
           <ElTableColumn label="文件" min-width="300"><template #default="{ row }: { row: { where: string } }"><span class="mono">{{ row.where }}</span></template></ElTableColumn>
           <ElTableColumn label="哪里不对" prop="message" min-width="300" />
         </ElTable>
+        <ListPages :pages="errors" />
       </section>
     </template>
     <template v-if="found">

@@ -5,21 +5,21 @@ import { useRoute, useRouter } from 'vue-router';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import ManualDialog from '../components/ManualDialog.vue';
 import PageState from '../components/PageState.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { KNOWLEDGE_KIND } from '../lib/labels.ts';
 import { can } from '../lib/session.ts';
-import { catalog, loadCatalog } from '../lib/state.ts';
+import { catalog, domainName, loadCatalog } from '../lib/state.ts';
+import { groupRows, usePages } from '../lib/pages.ts';
 
 const route = useRoute();
 const router = useRouter();
 const kind = computed(() => String(route.params.kind ?? ''));
 const { data, error, loading, reload } = useApi<Api['knowledge']>(() => ({ path: 'knowledge' }));
 const kinds = computed(() => Object.keys(KNOWLEDGE_KIND).filter((k) => data.value?.some((r) => r.kind === k)));
-const groups = computed(() =>
-  catalog.value!.domains
-    .map((d) => ({ ...d, items: (data.value ?? []).filter((r) => r.domainId === d.id && (!kind.value || r.kind === kind.value)) }))
-    .filter((d) => d.items.length),
-);
+const items = computed(() => catalog.value!.domains.flatMap((d) => (data.value ?? []).filter((r) => r.domainId === d.id && (!kind.value || r.kind === kind.value))));
+const paged = usePages(() => items.value, { at: (r) => r.recordId === route.query.at });
+const groups = computed(() => groupRows(paged.rows, (r) => r.domainId).map(({ key, rows }) => ({ id: key, name: domainName(key), items: rows })));
 
 const adding = ref(false);
 async function saved(to: string) {
@@ -52,6 +52,7 @@ watch(data, async () => {
         <div class="panel-header"><h2 class="panel-title">{{ g.name }}</h2></div>
         <KnowledgeItem v-for="k in g.items" :id="k.recordId" :key="k.recordId" :item="k" />
       </section>
+      <ListPages :pages="paged" />
       <PageState v-if="!groups.length" empty="未录入" />
     </template>
     <ManualDialog v-if="adding" :kind="kind" @saved="saved" @close="adding = false" />

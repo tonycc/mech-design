@@ -103,7 +103,7 @@ it('一个任务从抓取做到发布拆解结果，每一步都有结果', asyn
   expect(us.features).toBeGreaterThan(0);
   expect(us.claims).toBeGreaterThanOrEqual(us.independent.length);
   expect(us.lights.length).toBeGreaterThan(0);
-  const [listed] = (await call<Api['jobs']>('GET', 'jobs?kinds=fetch')).body;
+  const [listed] = (await call<Api['jobs']>('GET', 'jobs?kinds=fetch')).body.rows;
   expect(listed).toMatchObject({ request: 'US10000001B2', domains: ['demo-hinge'] });
   // 发布以后另起一个任务提炼设计知识
   expect(job.knowledge).toMatchObject({ state: 'queued' });
@@ -518,6 +518,40 @@ it('采集记录到期前 14 天列入待办，过期的也列', async () => {
   expect((await todo(day(-15))).coverage).toEqual([]);
   expect((await todo(day(-14))).coverage).toMatchObject([{ country: 'DE', validUntil: row!.d }, { country: 'US' }]);
   expect((await todo(day(1))).coverage[0]).toMatchObject({ validUntil: row!.d });
+});
+
+it('任务列表分页：没做完的在前，页与页不重不漏，页码不对时退回有内容的页', async () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n));
+  await db.insert(c.ingestJobs).values([
+    ...Array.from({ length: 45 }, (_, i) => ({ kind: 'fetch' as const, request: `US${i}B2`, state: 'done' as const, step: 'publish_split' as const, startedAt: at(i % 9), finishedAt: at(i % 9) })),
+    { kind: 'fetch', request: 'US99B2', state: 'queued', step: 'fetch', startedAt: at(0) },
+    { kind: 'label', request: 'demo-hinge', state: 'done', step: 'publish' },
+  ]);
+  const read = async (page: string) => (await call<Api['jobs']>('GET', `jobs?kinds=fetch${page}`)).body;
+  const pages = await Promise.all(['', '&page=2', '&page=3'].map(read));
+  expect(pages.map((p) => [p.total, p.page, p.rows.length])).toEqual([[46, 1, 20], [46, 2, 20], [46, 3, 6]]);
+  expect(pages[0]!.rows[0]!.request).toBe('US99B2');
+  expect(new Set(pages.flatMap((p) => p.rows.map((r) => r.id))).size).toBe(46);
+  for (const [asked, page] of [['99', 3], ['0', 1], ['-1', 1], ['x', 1], ['', 1]] as const) expect((await read(`&page=${asked}`)).page, asked).toBe(page);
+  expect((await call<Api['jobs']>('GET', 'jobs?kinds=split&page=2')).body).toEqual({ total: 0, page: 1, rows: [] });
+});
+
+it('任务详情列出同一家族的全部任务和各自走过的步骤，连同没有认出家族就停下的；别的家族不列', async () => {
+  const rows = await db.insert(c.ingestJobs).values([
+    { kind: 'fetch', request: 'US1B2', state: 'needs_slots', step: 'place' },
+    { kind: 'fetch', request: 'US1B2', state: 'done', step: 'publish_split', familyId: FAM },
+    { kind: 'pdf', request: FAM, state: 'running', step: 'pdf', familyId: FAM },
+    { kind: 'fetch', request: 'US2B2', state: 'needs_slots', step: 'place' },
+    { kind: 'pdf', request: 'FAM-OTHER', state: 'done', step: 'pdf', familyId: 'FAM-OTHER' },
+    { kind: 'label', request: 'demo-hinge', state: 'done', step: 'publish' },
+  ]).returning({ id: c.ingestJobs.id });
+  const ids = rows.map((r) => r.id);
+  await db.insert(c.jobLogs).values((['fetch', 'publish', 'publish'] as const).map((step) => ({ jobId: ids[1]!, step, level: 'ok' as const, message: '示例' })));
+  const related = async (i: number) => (await call<Api['job']>('GET', `jobs/${ids[i]}`)).body.related;
+  const family = [ids[2], ids[1], ids[0]];
+  for (const i of [0, 1, 2]) expect((await related(i)).map((r) => r.id), String(i)).toEqual(family);
+  expect((await related(1)).map((r) => [r.kind, r.state, [...r.steps].sort()])).toEqual([['pdf', 'running', []], ['fetch', 'done', ['fetch', 'publish']], ['fetch', 'needs_slots', []]]);
+  for (const i of [3, 4, 5]) expect((await related(i)).map((r) => r.id), String(i)).toEqual([ids[i]]);
 });
 
 it('关闭后不再列入待办；不运行任务的门户不能重试；没有采集功能时没有这些页面', async () => {

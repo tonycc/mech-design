@@ -3,18 +3,21 @@ import { JOB_STEP_NAME } from '@mech-design/shared/job';
 import { isDocumentKind, UPLOAD_KIND_NAME } from '@mech-design/shared/upload';
 import { ElMessage } from 'element-plus';
 import { ref } from 'vue';
+import ListPages from '../components/ListPages.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import UploadDialog from '../components/UploadDialog.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
 import { currentWording, JOB_STATE, JOB_TONE, timeText } from '../lib/labels.ts';
+import { useWantedPage } from '../lib/pages.ts';
 import { domainName } from '../lib/state.ts';
 
-type UploadRow = Api['uploads'][number];
-const { data, error, loading, reload } = useApi<Api['uploads']>(() => ({ path: 'uploads' }));
+type UploadRow = Api['uploads']['rows'][number];
+const { wanted, show } = useWantedPage();
+const { data, error, loading, reload } = useApi<Api['uploads']>(() => ({ path: 'uploads', query: { page: wanted.value } }));
 const working = (row: UploadRow) => row.jobState === 'queued' || row.jobState === 'running';
-usePolling(() => Boolean(data.value?.some(working)), () => loading.value, reload);
+usePolling(() => Boolean(data.value?.rows.some(working)), () => loading.value, reload);
 const { busy, failure, act, retry } = useJobActions(reload);
 /** 还没有处理，也没有任务在做的；任务关闭后可以重新开始 */
 const waiting = (row: UploadRow) => isDocumentKind(row.kind) && !row.processedAt && (!row.jobState || row.jobState === 'closed');
@@ -22,8 +25,10 @@ const nameOf = (row: UploadRow) => row.fileName ?? row.title;
 const sourceOf = (row: UploadRow) => [row.kind === 'patent' ? '' : row.title, row.authorOrPublisher, row.edition].filter(Boolean).join('，');
 
 const adding = ref(false);
-const saved = (message: string) => {
+const saved = async (message: string) => {
   ElMessage.success(message);
+  // 刚上传的在第一页
+  if (wanted.value) await show(1);
   void reload();
 };
 </script>
@@ -33,8 +38,8 @@ const saved = (message: string) => {
     <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <section v-else class="content-panel content-panel--flush">
-      <div class="panel-header"><span class="muted">{{ data.length }} 个文件</span><ElButton type="primary" class="panel-end" @click="adding = true">上传文件</ElButton></div>
-      <ElTable :data="data" row-key="id" class="data-table" empty-text="还没有上传文件">
+      <div class="panel-header"><span class="muted">{{ data.total }} 个文件</span><ElButton type="primary" class="panel-end" @click="adding = true">上传文件</ElButton></div>
+      <ElTable :data="data.rows" row-key="id" class="data-table" empty-text="还没有上传文件">
         <ElTableColumn label="文件" min-width="150">
           <template #default="{ row }: { row: UploadRow }">
             <div class="stack-cell">
@@ -50,7 +55,7 @@ const saved = (message: string) => {
         <ElTableColumn label="类型" width="70"><template #default="{ row }: { row: UploadRow }">{{ UPLOAD_KIND_NAME[row.kind] }}</template></ElTableColumn>
         <ElTableColumn label="来源" min-width="130"><template #default="{ row }: { row: UploadRow }">{{ sourceOf(row) }}</template></ElTableColumn>
         <ElTableColumn label="上传" width="112"><template #default="{ row }: { row: UploadRow }"><span class="tabular">{{ timeText(row.uploadedAt) }}</span></template></ElTableColumn>
-        <ElTableColumn label="进度" width="100"><template #default="{ row }: { row: UploadRow }">{{ row.jobStep && (working(row) || row.jobState === 'failed') ? JOB_STEP_NAME[row.jobStep] : '' }}</template></ElTableColumn>
+        <ElTableColumn label="当前步骤" width="100"><template #default="{ row }: { row: UploadRow }">{{ row.jobStep && (working(row) || row.jobState === 'failed') ? JOB_STEP_NAME[row.jobStep] : '' }}</template></ElTableColumn>
         <ElTableColumn label="状态" min-width="140">
           <template #default="{ row }: { row: UploadRow }">
             <div class="stack-cell">
@@ -66,6 +71,7 @@ const saved = (message: string) => {
           </template>
         </ElTableColumn>
       </ElTable>
+      <ListPages :pages="{ ...data, show }" />
     </section>
     <UploadDialog v-if="adding" @saved="saved" @close="adding = false" />
   </div>

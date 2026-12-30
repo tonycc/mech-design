@@ -5,14 +5,13 @@ import type { McpOutcome, McpTokenCreate } from '@mech-design/shared';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { requireSession, type Session, type SessionUser } from './accounts.ts';
 import { type Db, UserError } from './client.ts';
+import { readPage } from './pages.ts';
 import { mcpCalls, mcpTokens, users } from './schema.ts';
 
 /** 带固定开头，误传到别处时认得出来 */
 const PREFIX = 'mech_mcp_';
 /** 每个账号同时可用的令牌数 */
 const MAX_TOKENS = 20;
-/** 页面上最多列出这么多条，更早的仍在库里 */
-export const SHOWN_CALLS = 200;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** 令牌只在新建时返回一次 */
@@ -63,9 +62,7 @@ export const storable = (value: unknown): unknown => {
 export const logMcpCall = (db: Db, { tokenId, tool, arguments: args, outcome }: { tokenId: number; tool: string; arguments: unknown; outcome: McpOutcome }) =>
   db.insert(mcpCalls).values({ tokenId, tool: storable(tool) as string, arguments: storable(args), outcome });
 
-export const listMcpCalls = async (db: Db) => ({
-  total: await db.$count(mcpCalls),
-  calls: await db.select({ id: mcpCalls.id, calledAt: mcpCalls.calledAt, owner: users.displayName, token: mcpTokens.name, tool: mcpCalls.tool, arguments: mcpCalls.arguments, outcome: mcpCalls.outcome })
+export const listMcpCalls = (db: Db, page?: string) =>
+  readPage(db, page, (tx) => tx.$count(mcpCalls), (tx, limit, offset) => tx.select({ id: mcpCalls.id, calledAt: mcpCalls.calledAt, owner: users.displayName, token: mcpTokens.name, tool: mcpCalls.tool, arguments: mcpCalls.arguments, outcome: mcpCalls.outcome })
     .from(mcpCalls).innerJoin(mcpTokens, eq(mcpTokens.id, mcpCalls.tokenId)).innerJoin(users, eq(users.id, mcpTokens.userId))
-    .orderBy(desc(mcpCalls.id)).limit(SHOWN_CALLS),
-});
+    .orderBy(desc(mcpCalls.id)).limit(limit).offset(offset));

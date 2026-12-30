@@ -3,11 +3,14 @@ import { ElMessageBox } from 'element-plus';
 import { ref } from 'vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { CHECK_RESULT, countryName } from '../lib/labels.ts';
+import { usePages } from '../lib/pages.ts';
 import PageState from './PageState.vue';
+import ListPages from './ListPages.vue';
 
 type Check = Api['unsettledChecks'][number];
 const PROBLEM: Record<Check['problem'], string> = { several: '对应到多件专利', disagree: '查册结论不一致', outdated: '登记后有新的公开文本，须重新核对', no_right: '专利在该国没有法律状态', removed: '专利已不在库里' };
 const { data, error, reload } = useApi<Api['unsettledChecks']>(() => ({ path: 'customer-checks/unsettled' }));
+const paged = usePages(() => data.value ?? [], { name: 'checks' });
 const busy = ref(false);
 const failure = ref('');
 
@@ -36,7 +39,7 @@ async function revoke(c: Check) {
   <PageState v-if="error" :error="error" @retry="reload" />
   <section v-else-if="data?.length" class="content-panel content-panel--flush">
     <div class="panel-header"><h2 class="panel-title">本公司查册待处理</h2></div>
-    <ElTable :data="data" :row-key="(c: Check) => `${c.docId} ${c.country}`" class="data-table">
+    <ElTable :data="paged.rows" :row-key="(c: Check) => `${c.docId} ${c.country}`" class="data-table">
       <ElTableColumn label="登记的编号" min-width="170"><template #default="{ row }: { row: Check }"><span class="mono">{{ row.docId }}</span></template></ElTableColumn>
       <ElTableColumn label="国家" min-width="90"><template #default="{ row }: { row: Check }">{{ countryName(row.country) }}</template></ElTableColumn>
       <ElTableColumn label="查册结论" min-width="240">
@@ -58,6 +61,7 @@ async function revoke(c: Check) {
       </ElTableColumn>
       <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Check }"><button class="text-link" :disabled="busy" :aria-label="`撤销 ${row.docId} 在${countryName(row.country)}的本公司查册`" @click="revoke(row)">撤销</button></template></ElTableColumn>
     </ElTable>
+    <ListPages :pages="paged" />
   </section>
 </template>
 

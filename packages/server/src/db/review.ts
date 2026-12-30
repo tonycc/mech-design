@@ -6,10 +6,9 @@ import { type Db, UserError } from './client.ts';
 import { dataSources, documentConclusions, extractedConclusions, ingestJobs, labelFailures, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { enqueueManualJob, requestJob } from './jobs.ts';
 import type { Handler } from './overrides.ts';
+import { readPage } from './pages.ts';
 import { domainVocabularies, patentClaims, patentDocuments, libraryHistory } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
-
-const HANDLED_LIMIT = 200;
 
 const patent = {
   docId: patentDocuments.docId, familyId: patentDocuments.familyId, country: patentDocuments.country, publication: patentDocuments.effectivePublication, title: patentDocuments.title,
@@ -82,12 +81,12 @@ async function hashesOf(tx: Pick<Tx, 'select'>, docIds: string[]) {
   return tx.select({ docId: patentClaims.docId, claimNo: patentClaims.claimNo, kind: patentClaims.kind, contentHash: patentClaims.contentHash }).from(patentClaims).where(inArray(patentClaims.docId, [...new Set(docIds)])).orderBy(asc(patentClaims.docId), asc(patentClaims.claimNo));
 }
 
-export const listReview = (db: Db) =>
-  snapshot(db, async (tx) => ({
-    ...(await readReview(tx)),
-    handled: await tx.select({ id: reviewItems.id, target: reviewItems.target, title: reviewItems.title, action: sql<ReviewAction>`${reviewItems.action}`, detail: reviewItems.detail, handledBy: sql<string>`${reviewItems.handledBy}`, handledOn: sql<string>`${reviewItems.handledOn}` })
-      .from(reviewItems).where(isNotNull(reviewItems.action)).orderBy(desc(reviewItems.handledOn), desc(reviewItems.id)).limit(HANDLED_LIMIT),
-  }));
+export const listReview = (db: Db) => snapshot(db, readReview);
+/** 处理记录，新的在前 */
+export const listHandled = (db: Db, page?: string) =>
+  readPage(db, page, (tx) => tx.$count(reviewItems, isNotNull(reviewItems.action)), (tx, limit, offset) =>
+    tx.select({ id: reviewItems.id, target: reviewItems.target, title: reviewItems.title, action: sql<ReviewAction>`${reviewItems.action}`, detail: reviewItems.detail, handledBy: sql<string>`${reviewItems.handledBy}`, handledOn: sql<string>`${reviewItems.handledOn}` })
+      .from(reviewItems).where(isNotNull(reviewItems.action)).orderBy(desc(reviewItems.handledOn), desc(reviewItems.id)).limit(limit).offset(offset));
 
 /** 记下谁在哪天怎么处理的 */
 export async function logHandled(tx: Pick<Tx, 'insert'>, action: ReviewAction, { target, title, detail }: { target: string; title: string; detail?: string | undefined }, { by, on }: Handler): Promise<number> {

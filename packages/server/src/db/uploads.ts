@@ -3,17 +3,16 @@
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { type Db } from './client.ts';
 import { ingestJobs, uploadedFiles } from './collection-schema.ts';
+import { readPage } from './pages.ts';
 import { designKnowledge, patentDocuments } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 export type UploadedFile = typeof uploadedFiles.$inferSelect;
 export type NewUploadedFile = typeof uploadedFiles.$inferInsert;
 
-const LIST_LIMIT = 200;
-
 /** 上传记录列表，带上关联任务的状态 */
-export const listUploads = (db: Db) =>
-  db
+export const listUploads = (db: Db, page?: string) =>
+  readPage(db, page, (tx) => tx.$count(uploadedFiles), (tx, limit, offset) => tx
     .select({
       id: uploadedFiles.id,
       refId: uploadedFiles.refId,
@@ -37,7 +36,7 @@ export const listUploads = (db: Db) =>
     .from(uploadedFiles)
     .leftJoin(ingestJobs, eq(ingestJobs.id, uploadedFiles.jobId))
     .orderBy(desc(uploadedFiles.uploadedAt), desc(uploadedFiles.id))
-    .limit(LIST_LIMIT);
+    .limit(limit).offset(offset));
 
 export const getUpload = async (db: Db | Tx, id: number) => (await db.select().from(uploadedFiles).where(eq(uploadedFiles.id, id)))[0] ?? null;
 
