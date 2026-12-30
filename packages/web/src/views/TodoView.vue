@@ -27,13 +27,13 @@ const groups = computed(() => {
     { name: '后台出错', tone: 'danger' as const, items: background.filter((b) => b.kind !== 'backup_disk').map((b): Item => ({ key: `background-${b.kind}`, kind: '后台出错', what: BACKGROUND[b.kind], why: b.message })) },
     { name: '失败的任务', tone: 'danger' as const, items: jobs.map((j): Item => ({ key: `job-${j.id}`, kind: '失败的任务', what: `${JOB_KIND[j.kind]} ${jobName(j)}`, why: currentWording(j.problem ?? ''), to: `/jobs/${j.id}` })) },
     { name: '待处理', tone: 'warning' as const, items: review.map((r): Item => ({ key: r.key, kind: '待处理', what: `${r.country ? `${countryName(r.country)} ` : ''}${r.name}`, why: currentWording(r.reason), to: `/review?at=${encodeURIComponent(r.key)}`, action: '处理' })) },
-    { name: '候选用语', tone: 'warning' as const, items: terms.map((t): Item => ({ key: `terms-${t.domain}`, kind: '候选用语', what: `${domainName(t.domain)} ${t.names.length} 个`, why: t.names.join('、'), to: '/terms', action: '处理' })) },
+    { name: '候选用语', tone: 'warning' as const, items: terms.map((t): Item => ({ key: `terms-${t.domain}`, kind: '候选用语', what: `${domainName(t.domain)} ${t.names.length} 个`, why: t.names.join('、'), to: `/terms?at=${encodeURIComponent(`terms-${t.domain}`)}`, action: '处理' })) },
     { name: '待查册', tone: 'warning' as const, items: [
       ...rechecks.map((s): Item => ({ key: `recheck-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `已经授权，授权以前在${s.countries.map(countryName).join('、')}的查册不再有效`, to: `/register?at=${encodeURIComponent(s.docId)}`, action: '查册' })),
       ...statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/register?at=${encodeURIComponent(s.docId)}`, action: '查册' })),
     ] },
-    { name: '报错', tone: 'warning' as const, items: reports.map((r): Item => ({ key: `report-${r.id}`, kind: '报错', what: r.description, why: `${r.targetId}　${r.reportedBy} ${r.reportedOn}`, to: '/reports' })) },
-    { name: '需重新检索', tone: 'warning' as const, items: coverage.map((c): Item => ({ key: `coverage-${c.domain}-${c.country}-${c.slot}`, kind: '需重新检索', what: `${domainName(c.domain)} ${slotName(c.domain, c.slot)} ${countryName(c.country)}`, why: c.validUntil < today ? `采集记录已于 ${c.validUntil} 过期` : `采集记录有效期至 ${c.validUntil}`, to: '/coverage' })) },
+    { name: '报错', tone: 'warning' as const, items: reports.map((r): Item => ({ key: `report-${r.id}`, kind: '报错', what: r.description, why: `${r.targetId}　${r.reportedBy} ${r.reportedOn}`, to: `/reports?at=report-${r.id}` })) },
+    { name: '需重新检索', tone: 'warning' as const, items: coverage.map((c): Item => ({ key: `coverage-${c.domain}-${c.country}-${c.slot}`, kind: '需重新检索', what: `${domainName(c.domain)} ${slotName(c.domain, c.slot)} ${countryName(c.country)}`, why: c.validUntil < today ? `采集记录已于 ${c.validUntil} 过期` : `采集记录有效期至 ${c.validUntil}`, to: `/coverage?at=${encodeURIComponent(`coverage-${c.domain}-${c.country}-${c.slot}`)}` })) },
     { name: '待发布', tone: 'info' as const, items: changes.length ? [{ key: 'changes', kind: '待发布', what: `待发布的改动 ${changes.length} 项`, why: changes.map((c) => `${CHANGE_KIND[c.kind]}：${c.title}`).join('\n'), to: '/publish' } as Item] : [] },
   ];
 });

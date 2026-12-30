@@ -554,6 +554,24 @@ it('任务详情列出同一家族的全部任务和各自走过的步骤，连�
   for (const i of [3, 4, 5]) expect((await related(i)).map((r) => r.id), String(i)).toEqual([ids[i]]);
 });
 
+it('同族里用另一个专利号抓取、没认出家族就停下的，也列在一起；停在选部位的家族同样', async () => {
+  await useModels();
+  await fetchNow(options(), 'US10000001B2', hinge);
+  const [doc] = (await db.execute<{ family: string; other: string }>(sql`select family_id as family, effective_publication as other from patent_documents where family_id = ${FAM} and effective_publication <> 'US10000001B2' order by doc_id limit 1`)).rows;
+  await db.insert(c.unplacedFamilies).values({ familyId: 'FAM-HELD', domainId: 'demo-hinge', title: '示例', request: 'US7B2', reason: '示例', publications: ['US7B2', 'EP7B1'] });
+  const [stopped, held, twin] = await db.insert(c.ingestJobs).values([
+    { kind: 'fetch', request: doc!.other, state: 'failed', step: 'fetch' },
+    { kind: 'fetch', request: 'US7B2', state: 'needs_slots', step: 'place' },
+    { kind: 'fetch', request: 'EP7B1', state: 'needs_slots', step: 'place' },
+  ]).returning({ id: c.ingestJobs.id });
+  const related = async (id: number) => (await call<Api['job']>('GET', `jobs/${id}`)).body.related.map((r) => r.id);
+  const main = (await db.select().from(c.ingestJobs).where(eq(c.ingestJobs.request, 'US10000001B2')))[0]!.id;
+  expect(await related(main)).toEqual(await related(stopped!.id));
+  expect(await related(main)).toEqual(expect.arrayContaining([main, stopped!.id]));
+  expect(await related(held!.id)).toEqual([twin!.id, held!.id]);
+  expect(await related(twin!.id)).toEqual([twin!.id, held!.id]);
+});
+
 it('关闭后不再列入待办；不运行任务的门户不能重试；没有采集功能时没有这些页面', async () => {
   await fetchNow(options(), 'US10000001B2', placed);
   const { id } = await only();

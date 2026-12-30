@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import ManualDialog from '../components/ManualDialog.vue';
@@ -11,6 +11,7 @@ import { KNOWLEDGE_KIND } from '../lib/labels.ts';
 import { can } from '../lib/session.ts';
 import { catalog, domainName, loadCatalog } from '../lib/state.ts';
 import { groupRows, usePages } from '../lib/pages.ts';
+import { useSought } from '../lib/sought.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -22,19 +23,14 @@ const paged = usePages(() => items.value, { at: (r) => r.recordId === route.quer
 const groups = computed(() => groupRows(paged.rows, (r) => r.domainId).map(({ key, rows }) => ({ id: key, name: domainName(key), items: rows })));
 
 const adding = ref(false);
-async function saved(to: string) {
+async function saved(to: string, id: string) {
   ElMessage.success('已保存');
-  await Promise.all([reload(), loadCatalog(), router.push(`/knowledge/${to}`)]);
+  await Promise.all([reload(), loadCatalog()]);
+  await router.push({ path: `/knowledge/${to}`, query: { at: id } });
 }
 
-// 从任务页点进来的，滚动到那一条
-let sought = false;
-watch(data, async () => {
-  if (sought || !data.value || !route.query.at) return;
-  sought = true;
-  await nextTick();
-  document.getElementById(String(route.query.at))?.scrollIntoView({ block: 'center' });
-});
+// 从任务页点进来的，或刚录入的，滚动到那一条
+useSought(data);
 </script>
 
 <template>

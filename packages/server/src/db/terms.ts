@@ -34,7 +34,7 @@ export async function listTerms(db: Db) {
     return {
       candidates: waiting.map(({ domain, term }) => ({
         ...option(term),
-        domain: domain.name,
+        domainId: domain.id, domain: domain.name,
         sources: claims.filter((c) => c.elements!.some((e) => e.structure_terms.includes(term.id))).map(({ elements, ...c }) => ({
           ...c, doubts: elements!.flatMap((e) => (e.term_doubts ?? []).filter((d) => d.term === term.id).map((d) => d.problem)),
         })),

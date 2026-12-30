@@ -157,18 +157,27 @@ async function withPdf<T extends { publication: string }>(db: Db, patents: T[]) 
 }
 
 const MANUAL: JobKind[] = ['fetch', 'upload'];
-/** 同一件事的全部任务，新的在前：专利按家族，连同还没有认出家族就停下的；文档和补标部位的按文件和品类。steps 是有过记录的步骤 */
+/** 同一件事的全部任务，新的在前：专利按家族，连同还没有认出家族就停下的，那些按公开号认；文档和补标部位的按文件和品类。steps 是有过记录的步骤 */
 async function relatedJobs(db: Db, { kind, request, familyId }: Pick<Row, 'kind' | 'request' | 'familyId'>) {
   const manual = MANUAL.includes(kind);
-  const [known] = familyId || !manual ? [] : await db.select({ familyId: ingestJobs.familyId }).from(ingestJobs)
-    .where(and(inArray(ingestJobs.kind, MANUAL), eq(ingestJobs.request, request), isNotNull(ingestJobs.familyId))).orderBy(desc(ingestJobs.id)).limit(1);
-  const family = familyId ?? known?.familyId;
-  const asked = db.select({ request: ingestJobs.request }).from(ingestJobs).where(and(inArray(ingestJobs.kind, MANUAL), eq(ingestJobs.familyId, family ?? '')));
+  const [known] = familyId || !manual ? [] : (await db.execute<{ family: string }>(sql`
+    select family_id as family from (
+      select 1 as rank, family_id from patent_documents where publications ? ${request} or effective_publication = ${request}
+      union all select 2, family_id from unplaced_families where publications ? ${request} or request = ${request}
+      union all select 3, family_id from ingest_jobs where kind in ('fetch', 'upload') and request = ${request} and family_id is not null
+    ) f order by rank, family_id limit 1`)).rows;
+  const family = familyId ?? known?.family;
+  /** 这个家族的各个公开号，和指明过它的抓取 */
+  const asked = sql`(select jsonb_array_elements_text(publications) from patent_documents where family_id = ${family ?? ''}
+    union select effective_publication from patent_documents where family_id = ${family ?? ''}
+    union select jsonb_array_elements_text(publications) from unplaced_families where family_id = ${family ?? ''}
+    union select request from unplaced_families where family_id = ${family ?? ''}
+    union select request from ingest_jobs where kind in ('fetch', 'upload') and family_id = ${family ?? ''})`;
   return db.select({
     id: ingestJobs.id, kind: ingestJobs.kind, state: ingestJobs.state, step: ingestJobs.step, startedAt: ingestJobs.startedAt, finishedAt: ingestJobs.finishedAt,
     steps: sql<JobStep[]>`(select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = ingest_jobs.id)`,
   }).from(ingestJobs)
-    .where(family ? or(eq(ingestJobs.familyId, family), and(isNull(ingestJobs.familyId), inArray(ingestJobs.kind, MANUAL), inArray(ingestJobs.request, asked))) : and(manual ? inArray(ingestJobs.kind, MANUAL) : eq(ingestJobs.kind, kind), eq(ingestJobs.request, request)))
+    .where(family ? or(eq(ingestJobs.familyId, family), and(isNull(ingestJobs.familyId), inArray(ingestJobs.kind, MANUAL), sql`${ingestJobs.request} in ${asked}`)) : and(manual ? inArray(ingestJobs.kind, MANUAL) : eq(ingestJobs.kind, kind), eq(ingestJobs.request, request)))
     .orderBy(desc(ingestJobs.id));
 }
 

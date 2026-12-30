@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useRoute } from 'vue-router';
 import HandleReportDialog from '../components/HandleReportDialog.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
@@ -8,17 +9,20 @@ import { type Api, useApi } from '../lib/api.ts';
 import { REPORT_STATUS, REPORT_TARGET, REPORT_TONE } from '../lib/labels.ts';
 import { domainName } from '../lib/state.ts';
 import { usePages } from '../lib/pages.ts';
+import { useSought } from '../lib/sought.ts';
 
 type Report = Api['reportsToHandle']['reports'][number];
+const route = useRoute();
 const { data, error, loading, reload } = useApi<Api['reportsToHandle']>(() => ({ path: 'reports/handling' }));
-const paged = usePages(() => data.value?.reports ?? []);
+const paged = usePages(() => data.value?.reports ?? [], { at: (r) => `report-${r.id}` === route.query.at });
+useSought(data);
 const handling = ref<Report | null>(null);
 /** 没保存也重新读取：可能已由别人处理 */
 const closed = () => {
   handling.value = null;
   void reload();
 };
-const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.target?.knowledge?.kind ?? ''}` : `/${r.targetType}/${encodeURIComponent(r.targetId)}`);
+const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.target?.knowledge?.kind ?? ''}?at=${encodeURIComponent(r.targetId)}` : `/${r.targetType}/${encodeURIComponent(r.targetId)}`);
 </script>
 
 <template>
@@ -27,7 +31,7 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
     <section v-else class="content-panel content-panel--flush">
       <ElTable :data="paged.rows" row-key="id" class="data-table" empty-text="没有报错">
         <ElTableColumn label="报错" min-width="260">
-          <template #default="{ row }: { row: Report }"><div class="stack-cell"><span class="text">{{ row.description }}</span><span class="muted">{{ row.reportedBy }}{{ row.reportedVia ? `，令牌“${row.reportedVia}”` : '' }} <span class="tabular day">{{ row.reportedOn }}</span></span></div></template>
+          <template #default="{ row }: { row: Report }"><div :id="`report-${row.id}`" class="stack-cell"><span class="text">{{ row.description }}</span><span class="muted">{{ row.reportedBy }}{{ row.reportedVia ? `，令牌“${row.reportedVia}”` : '' }} <span class="tabular day">{{ row.reportedOn }}</span></span></div></template>
         </ElTableColumn>
         <ElTableColumn label="内容" min-width="260">
           <template #default="{ row }: { row: Report }">

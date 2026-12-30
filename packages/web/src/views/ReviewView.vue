@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ConfirmedKind } from '@mech-design/shared';
 import { ElMessage } from 'element-plus';
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ConclusionDialog from '../components/ConclusionDialog.vue';
 import JobTable from '../components/JobTable.vue';
@@ -12,6 +12,8 @@ import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { kindsOn, usePolling } from '../lib/jobs.ts';
 import { CLAIM_KIND, countryName, currentWording, REVIEW_ACTION } from '../lib/labels.ts';
 import { usePages, useWantedPage } from '../lib/pages.ts';
+import { useSought } from '../lib/sought.ts';
+import { pendingOf } from '../lib/pending.ts';
 import { useAction } from '../lib/review.ts';
 
 type Review = Api['review'];
@@ -32,17 +34,10 @@ const { data: handled, error: unread, loading: reading, reload: readHandled } = 
 const { busy, failure, act } = useAction();
 const total = computed(() => (data.value ? data.value.missing.length + data.value.kinds.length + data.value.split.length + data.value.slots.length + data.value.conclusions.length + data.value.labels.reduce((n, l) => n + l.families.length, 0) : 0));
 
-/** 各类连着排，合起来分页；at 是待办里用的编号。没有打开“待处理”时不分页，免得改动别的页签的页码 */
-const pending = computed(() => (tab.value || !data.value ? [] : [
-  ...data.value.kinds.map((k) => ({ type: 'kinds' as const, at: `kinds-${k.docId}`, item: k })),
-  ...data.value.slots.map((u) => ({ type: 'slots' as const, at: `slots-${u.familyId}`, item: u })),
-  ...data.value.conclusions.map((c) => ({ type: 'conclusions' as const, at: `conclusion-${c.id}`, item: c })),
-  ...data.value.split.map((p) => ({ type: 'split' as const, at: `split-${p.docId}`, item: p })),
-  ...data.value.missing.map((m) => ({ type: 'missing' as const, at: `missing-${m.docId}`, item: m })),
-  ...data.value.labels.flatMap((l) => l.families.map((family) => ({ type: 'labels' as const, at: `label-${l.domain}-${family.familyId}`, item: { label: l, family } }))),
-]));
+/** 没有打开“待处理”时不分页，免得改动别的页签的页码 */
+const pending = computed(() => (tab.value || !data.value ? [] : pendingOf(data.value)));
 type Pending = (typeof pending.value)[number];
-const paged = usePages(() => pending.value, { at: (p) => p.at === route.query.at });
+const paged = usePages(() => pending.value, { at: (p) => p.at.includes(String(route.query.at)) });
 const shown = computed(() => {
   const of = <T extends Pending['type']>(type: T) => paged.rows.filter((p): p is Extract<Pending, { type: T }> => p.type === type).map((p) => p.item as Extract<Pending, { type: T }>['item']);
   const families = of('labels');
@@ -52,25 +47,8 @@ const shown = computed(() => {
   };
 });
 
-/** 表格要过几帧才画出各行，等页面高度连着几帧不变；最多等 30 帧 */
-async function settled() {
-  let height = -1;
-  for (let frames = 0, same = 0; frames < 30 && same < 3; frames++) {
-    await new Promise(requestAnimationFrame);
-    const now = document.documentElement.scrollHeight;
-    same = now === height ? same + 1 : 0;
-    height = now;
-  }
-}
 // 从待办点进来的，滚动到那一条
-let sought = false;
-watch(data, async () => {
-  if (sought || !data.value || !route.query.at) return;
-  sought = true;
-  await nextTick();
-  await settled();
-  document.getElementById(String(route.query.at))?.scrollIntoView({ block: 'center' });
-});
+useSought(data);
 
 const patentPath = (docId: string) => `patents/${encodeURIComponent(docId)}`;
 const link = (docId: string) => `/patent/${encodeURIComponent(docId)}`;
