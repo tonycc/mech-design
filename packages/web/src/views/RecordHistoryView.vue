@@ -6,14 +6,17 @@ import ChangeOrigin from '../components/ChangeOrigin.vue';
 import DifferenceTable from '../components/DifferenceTable.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { RECORD_NAME, timeText } from '../lib/labels.ts';
 import { pageTitle } from '../lib/state.ts';
+import { GROUPS_PER_PAGE, usePages } from '../lib/pages.ts';
 
 type Version = Api['recordHistory']['versions'][number];
 const route = useRoute();
 const { data, error, loading, reload } = useApi<Api['recordHistory']>(() => (route.params.id ? { path: `history/${encodeURIComponent(String(route.params.kind))}/${encodeURIComponent(String(route.params.id))}` } : null));
 watch([data, () => route.path], () => { if (data.value) pageTitle.value = data.value.title; }, { flush: 'post' });
+const paged = usePages(() => data.value?.versions ?? [], { size: GROUPS_PER_PAGE });
 const link = computed(() => (data.value?.versions[0]?.state === 'now' && data.value.kind === 'patent' ? `/patent/${encodeURIComponent(data.value.recordId)}` : undefined));
 
 const chosen = ref<Version | null>(null);
@@ -46,7 +49,7 @@ async function restore() {
   <div class="ops-page">
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
-      <section v-for="(v, i) in data.versions" :key="v.id" class="content-panel content-panel--flush">
+      <section v-for="(v, i) in paged.rows" :key="v.id" class="content-panel content-panel--flush">
         <div class="panel-header">
           <template v-if="!i"><span>{{ RECORD_NAME[data.kind] }}</span><RouterLink v-if="link" :to="link" class="mono">{{ data.recordId }}</RouterLink><span v-else class="mono">{{ data.recordId }}</span></template>
           <h2 class="panel-title tabular">{{ timeText(v.at) }}</h2><StatusTag tone="info">{{ v.action }}</StatusTag><ChangeOrigin :entry="v" /><span v-if="v.version" class="muted tabular">版本 {{ v.version }}</span>
@@ -54,6 +57,7 @@ async function restore() {
         </div>
         <DifferenceTable :rows="v.differences" />
       </section>
+      <ListPages :pages="paged" />
     </template>
     <ElDialog v-model="visible" title="恢复到这一版" width="min(720px, calc(100vw - 28px))" :close-on-click-modal="false">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />

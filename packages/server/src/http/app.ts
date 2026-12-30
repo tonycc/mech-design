@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -23,7 +23,7 @@ import {
 } from '../db/portal.ts';
 import { listRegister } from '../db/register.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
-import { labelDomain, listReview, placeFamily, refetchPatent } from '../db/review.ts';
+import { labelDomain, listHandled, listReview, placeFamily, refetchPatent } from '../db/review.ts';
 import { checkSetupCode, createFirstLead, finishSetup, type SetupStep, setupStep } from '../db/setup.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
@@ -194,7 +194,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   app.get('/api/mcp/tokens', view, (r) => listMcpTokens(db, r.session!.user, allTokens(r)));
   app.post('/api/mcp/tokens', view, (r) => createMcpToken(db, r.session!, parse(McpTokenCreate, r.body)));
   app.delete('/api/mcp/tokens/:id', view, async (r) => found(await revokeMcpToken(db, r.session!.user, allTokens(r), parse(RowId, id(r.params)))));
-  app.get('/api/mcp/calls', manage, () => listMcpCalls(db));
+  app.get('/api/mcp/calls', manage, (r) => listMcpCalls(db, parse(PageQuery, r.query).page));
   /** 在页面上试查，返回的与第三方工具得到的相同；不计入调用记录 */
   app.post('/api/mcp/tools/:id', view, async (r) => {
     const name = parse(z.enum(MCP_QUERY_NAMES, '没有这个工具'), id(r.params));
@@ -302,7 +302,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     app.put('/api/model-steps/:id', manage, (r) => setStepModel(db, parse(ModelStep, id(r.params)), parse(StepModel, r.body).modelId));
     app.get('/api/todo', manage, () => getTodo(db, today()));
     app.get('/api/badges', manage, () => countBadges(db));
-    app.get('/api/jobs', manage, (r) => listJobs(db, parse(Kinds, r.query).kinds));
+    app.get('/api/jobs', manage, (r) => listJobs(db, parse(Kinds, r.query).kinds, parse(PageQuery, r.query).page));
     app.get('/api/jobs/:id', manage, async (r) => {
       const job = found(await getJob(db, parse(RowId, id(r.params))));
       return { ...job, file: job.file && { ...job.file, original: (root && (await uploadOriginal(db, root, job.file.id))?.format) || null } };
@@ -327,6 +327,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
       });
     }
     app.get('/api/review', manage, () => listReview(db));
+    app.get('/api/review/handled', manage, (r) => listHandled(db, parse(PageQuery, r.query).page));
     app.post('/api/patents/:id/refetch', manage, async (r) => {
       mustRun();
       return found(await refetchPatent(db, id(r.params), handler(r)));
@@ -378,7 +379,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
       app.post('/api/library/compare', large, (r) => recordKeeper.compare(parse(CompareInput, r.body).data));
       app.post('/api/library/import', large, (r) => recordKeeper.import(parse(ImportInput, r.body), handler(r)));
     }
-    app.get('/api/uploads', manage, () => listUploads(db));
+    app.get('/api/uploads', manage, (r) => listUploads(db, parse(PageQuery, r.query).page));
     // 书和标准有版权，只给上传的人看
     app.get('/api/uploads/:id/original', manage, async (r, reply) => sendOriginal(reply, root ? await uploadOriginal(db, root, parse(RowId, id(r.params))) : null));
     app.get('/api/uploads/:id/pages', manage, (r) => listPageTexts(db, parse(RowId, id(r.params))));
@@ -446,6 +447,7 @@ export interface Api {
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
   review: Awaited<ReturnType<typeof listReview>>;
+  handled: Awaited<ReturnType<typeof listHandled>>;
   changes: Awaited<ReturnType<typeof listChanges>>;
   coverage: Awaited<ReturnType<typeof listCoverage>>;
   register: Awaited<ReturnType<typeof listRegister>>;

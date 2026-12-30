@@ -5,10 +5,12 @@ import GapAlert from '../components/GapAlert.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import PageState from '../components/PageState.vue';
 import ScopeBar from '../components/ScopeBar.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, LIGHT_NAME, VERDICT_NAME } from '../lib/labels.ts';
 import { decisiveSummary } from '../lib/verdict.ts';
 import { pageTitle, places, scope, slotName } from '../lib/state.ts';
+import { usePages } from '../lib/pages.ts';
 
 const route = useRoute();
 const domain = computed(() => String(route.params.domain));
@@ -19,6 +21,9 @@ watchEffect(() => {
   pageTitle.value = slotName(domain.value, slot.value);
 });
 const { data, answered, error, loading, reload } = useApi<Api['slot']>(() => (route.params.slot ? { path: 'slot', query: { domain: domain.value, slot: slot.value, countries: places.value } } : null));
+
+const modes = usePages(() => data.value?.failureModes ?? [], { name: 'modes' });
+const families = usePages(() => data.value?.families ?? [], { name: 'families', reset: () => places.value });
 
 type Row = NonNullable<Api['slot']['risks']>['structures'][number];
 /** 风险小的排前面：每件专利按结果计分，白灯不计 */
@@ -70,11 +75,13 @@ const failures = (row: Row) => row.related.filter((k) => k.kind === 'failure_mod
       </template>
       <section v-if="data.failureModes.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">失效模式</h2></div>
-        <KnowledgeItem v-for="k in data.failureModes" :key="k.recordId" :item="k" />
+        <KnowledgeItem v-for="k in modes.rows" :key="k.recordId" :item="k" />
+        <ListPages :pages="modes" />
       </section>
       <section class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">相关专利</h2><RouterLink v-if="data.families.length" to="/patents">按国家列出</RouterLink></div>
-        <div v-for="f in data.families" :key="f.familyId" class="panel-item"><RouterLink :to="`/family/${encodeURIComponent(f.familyId)}`">{{ f.title }}</RouterLink>　<span class="muted">{{ f.assigneeOrAuthor }}</span></div>
+        <div v-for="f in families.rows" :key="f.familyId" class="panel-item"><RouterLink :to="`/family/${encodeURIComponent(f.familyId)}`">{{ f.title }}</RouterLink>　<span class="muted">{{ f.assigneeOrAuthor }}</span></div>
+        <ListPages :pages="families" />
         <div v-if="!data.families.length" class="panel-item muted">没有查到专利</div>
       </section>
     </template>

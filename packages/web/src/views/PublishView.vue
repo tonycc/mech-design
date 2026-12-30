@@ -2,13 +2,16 @@
 import { ElMessage } from 'element-plus';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, revision, saveApi, useApi } from '../lib/api.ts';
 import { CHANGE_KIND, timeText } from '../lib/labels.ts';
 import { useAction } from '../lib/review.ts';
 import { loadCatalog } from '../lib/state.ts';
+import { usePages } from '../lib/pages.ts';
 
 type Change = Api['changes']['changes'][number];
 const { data, error, loading, reload } = useApi<Api['changes']>(() => ({ path: 'changes' }));
+const paged = usePages(() => data.value?.changes ?? []);
 const { busy, failure, act } = useAction();
 
 /** 改成什么 */
@@ -50,7 +53,7 @@ async function withdraw(c: Change) {
     <template v-else>
       <section class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">改动</h2><span class="muted tabular">当前版本 {{ data.version }}</span><ElButton type="primary" class="publish" :disabled="!data.changes.length || busy" @click="publish">发布</ElButton></div>
-        <ElTable :data="data.changes" row-key="id" class="data-table" empty-text="没有待发布的改动">
+        <ElTable :data="paged.rows" row-key="id" class="data-table" empty-text="没有待发布的改动">
           <ElTableColumn label="类型" width="110"><template #default="{ row }: { row: Change }"><StatusTag tone="info">{{ CHANGE_KIND[row.kind] }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="内容" min-width="360">
             <template #default="{ row }: { row: Change }"><div class="stack-cell"><span>{{ row.title }}</span><span v-for="x in result(row)" :key="x">{{ x }}</span><span class="muted mono">{{ row.target }}</span></div></template>
@@ -58,6 +61,7 @@ async function withdraw(c: Change) {
           <ElTableColumn label="提出" min-width="140"><template #default="{ row }: { row: Change }"><div class="stack-cell"><span>{{ row.by }}</span><span class="muted tabular">{{ row.on }}</span></div></template></ElTableColumn>
           <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Change }"><button class="text-link" :disabled="busy" :aria-label="`撤回：${row.title}`" @click="withdraw(row)">撤回</button></template></ElTableColumn>
         </ElTable>
+        <ListPages :pages="paged" />
       </section>
     </template>
   </div>

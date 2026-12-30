@@ -8,7 +8,7 @@ import { KNOWLEDGE_KIND } from '../lib/labels.ts';
 import { allDomains, concreteDomains, slotsOf } from '../lib/state.ts';
 
 const props = defineProps<{ kind?: string }>();
-const emit = defineEmits<{ close: []; saved: [kind: string] }>();
+const emit = defineEmits<{ close: []; saved: [kind: string, recordId: string] }>();
 const { data: manualSources } = useApi<Api['manualSources']>(() => ({ path: 'manual-sources' }));
 const manualForm = reactive({
   domain: '',
@@ -88,7 +88,7 @@ async function submitManual() {
   saving.value = true;
   try {
     const res = await saveApi<Api['manualKnowledgeCreated']>('POST', 'knowledge/manual', payload);
-    emit('saved', res.kind);
+    emit('saved', res.kind, res.recordId);
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;

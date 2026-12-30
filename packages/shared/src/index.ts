@@ -15,6 +15,7 @@ export * from './knowledge.ts';
 export * from './mcp.ts';
 export * from './method.ts';
 export * from './model.ts';
+export * from './page.ts';
 export * from './patent.ts';
 export * from './record-history.ts';
 export * from './review.ts';

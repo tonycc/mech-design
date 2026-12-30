@@ -1,12 +1,13 @@
 // 任务的排队、进度和结果；定期任务和待办
 
 import { type BackgroundKind, COVERAGE_NOTICE_DAYS, JOB_PAGE, type JobKind, type JobPage, type JobStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
-import { and, asc, desc, eq, inArray, isNotNull, like, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules, uploadedFiles } from './collection-schema.ts';
 import { getDocumentResult } from './documents.ts';
 import { getExtractionResult, lastExtraction } from './extractions.ts';
+import { readPage } from './pages.ts';
 import { pdfStateOf, readPdfs } from './patent-pdfs.ts';
 import { listFamilyPatents } from './portal.ts';
 import { readReview } from './review.ts';
@@ -140,18 +141,44 @@ const domains = sql<string[]>`case when ${ingestJobs.kind} = 'label' then jsonb_
   when ${ingestJobs.kind} = 'document' then (select jsonb_agg(u.domain_id) from uploaded_files u where u.ref_id = ${ingestJobs.request})
   else coalesce((select jsonb_agg(distinct k) from patent_documents p, jsonb_object_keys(p.domain_slots) k where p.family_id = ${ingestJobs.familyId}), case when ${ingestJobs.place} ->> 'domain' is null then null else jsonb_build_array(${ingestJobs.place} ->> 'domain') end) end`;
 const listed = { ...summary, domains: sql<string[]>`coalesce(${domains}, '[]'::jsonb)` };
-const LIST_LIMIT = 200;
 /** 专利发布以后接着提炼设计知识的 */
 const EXTRACTS: JobKind[] = ['fetch', 'upload', 'retry', 'members', 'split'];
-/** 没做完的在前，其余按时间，最多 200 个 */
-export const listJobs = (db: Db, kinds: JobKind[] = []) =>
-  db.select(listed).from(ingestJobs).where(kinds.length ? inArray(ingestJobs.kind, kinds) : undefined)
-    .orderBy(sql`array_position(array['running', 'queued'], ${ingestJobs.state}) nulls last`, sql`coalesce(${ingestJobs.finishedAt}, ${ingestJobs.startedAt}) desc`, desc(ingestJobs.id)).limit(LIST_LIMIT);
+/** 没做完的在前，其余按时间 */
+export const listJobs = (db: Db, kinds: JobKind[] = [], page?: string) => {
+  const asked = kinds.length ? inArray(ingestJobs.kind, kinds) : undefined;
+  return readPage(db, page, (tx) => tx.$count(ingestJobs, asked), (tx, limit, offset) => tx.select(listed).from(ingestJobs).where(asked)
+    .orderBy(sql`array_position(array['running', 'queued'], ${ingestJobs.state}) nulls last`, sql`coalesce(${ingestJobs.finishedAt}, ${ingestJobs.startedAt}) desc`, desc(ingestJobs.id)).limit(limit).offset(offset));
+};
 
 /** 各件的 PDF 存下了没有；还没有取过的为空 */
 async function withPdf<T extends { publication: string }>(db: Db, patents: T[]) {
   const rows = await readPdfs(db, patents.map((p) => p.publication));
   return patents.map((p) => ({ ...p, pdf: pdfStateOf(rows.get(p.publication)) }));
+}
+
+const MANUAL: JobKind[] = ['fetch', 'upload'];
+/** 同一件事的全部任务，新的在前：专利按家族，连同还没有认出家族就停下的，那些按公开号认；文档和补标部位的按文件和品类。steps 是有过记录的步骤 */
+async function relatedJobs(db: Db, { kind, request, familyId }: Pick<Row, 'kind' | 'request' | 'familyId'>) {
+  const manual = MANUAL.includes(kind);
+  const [known] = familyId || !manual ? [] : (await db.execute<{ family: string }>(sql`
+    select family_id as family from (
+      select 1 as rank, family_id from patent_documents where publications ? ${request} or effective_publication = ${request}
+      union all select 2, family_id from unplaced_families where publications ? ${request} or request = ${request}
+      union all select 3, family_id from ingest_jobs where kind in ('fetch', 'upload') and request = ${request} and family_id is not null
+    ) f order by rank, family_id limit 1`)).rows;
+  const family = familyId ?? known?.family;
+  /** 这个家族的各个公开号，和指明过它的抓取 */
+  const asked = sql`(select jsonb_array_elements_text(publications) from patent_documents where family_id = ${family ?? ''}
+    union select effective_publication from patent_documents where family_id = ${family ?? ''}
+    union select jsonb_array_elements_text(publications) from unplaced_families where family_id = ${family ?? ''}
+    union select request from unplaced_families where family_id = ${family ?? ''}
+    union select request from ingest_jobs where kind in ('fetch', 'upload') and family_id = ${family ?? ''})`;
+  return db.select({
+    id: ingestJobs.id, kind: ingestJobs.kind, state: ingestJobs.state, step: ingestJobs.step, startedAt: ingestJobs.startedAt, finishedAt: ingestJobs.finishedAt,
+    steps: sql<JobStep[]>`(select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = ingest_jobs.id)`,
+  }).from(ingestJobs)
+    .where(family ? or(eq(ingestJobs.familyId, family), and(isNull(ingestJobs.familyId), inArray(ingestJobs.kind, MANUAL), sql`${ingestJobs.request} in ${asked}`)) : and(manual ? inArray(ingestJobs.kind, MANUAL) : eq(ingestJobs.kind, kind), eq(ingestJobs.request, request)))
+    .orderBy(desc(ingestJobs.id));
 }
 
 /** 没有这个任务时返回 null */
@@ -165,7 +192,7 @@ export async function getJob(db: Db, id: number) {
   }).from(uploadedFiles).where(uploadId === null ? eq(uploadedFiles.refId, job.request) : eq(uploadedFiles.id, uploadId));
   const logs = await db.select({ id: jobLogs.id, step: jobLogs.step, level: jobLogs.level, message: jobLogs.message, loggedAt: jobLogs.loggedAt }).from(jobLogs).where(eq(jobLogs.jobId, id)).orderBy(asc(jobLogs.id));
   return {
-    ...job, logs, file: file ?? null,
+    ...job, logs, file: file ?? null, related: await relatedJobs(db, job),
     /** 已经入库的整个家族；提炼设计知识和补标部位的不列 */
     patents: job.familyId && !['knowledge', 'label'].includes(job.kind) ? await withPdf(db, await listFamilyPatents(db, job.familyId)) : [],
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,

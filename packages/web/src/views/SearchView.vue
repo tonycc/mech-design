@@ -8,9 +8,11 @@ import MarkedText from '../components/MarkedText.vue';
 import PageState from '../components/PageState.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import SearchBar from '../components/SearchBar.vue';
+import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName } from '../lib/labels.ts';
 import { places, startsEmpty } from '../lib/state.ts';
+import { GROUPS_PER_PAGE, usePages } from '../lib/pages.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -18,6 +20,9 @@ const choosing = startsEmpty();
 const q = computed(() => String(route.query.q ?? '').trim());
 const search = (text: string) => { void router.push(text ? { path: '/search', query: { q: text } } : '/kb'); };
 const { data, error, loading, reload } = useApi<Api['search']>(() => (q.value ? { path: 'search', query: { q: q.value, countries: places.value } } : null));
+
+const paged = usePages(() => data.value?.families ?? [], { size: GROUPS_PER_PAGE, reset: () => places.value });
+const knowledge = usePages(() => data.value?.knowledge ?? [], { name: 'knowledge', size: GROUPS_PER_PAGE });
 
 type Patent = Api['search']['families'][number]['patents'][number];
 /** 同一件在各国的灯号和原因相同的合在一起 */
@@ -50,9 +55,10 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
       </section>
       <section v-if="data.knowledge.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">设计知识</h2></div>
-        <KnowledgeItem v-for="k in data.knowledge" :key="k.recordId" :item="k" :words="data.highlight" />
+        <KnowledgeItem v-for="k in knowledge.rows" :key="k.recordId" :item="k" :words="data.highlight" />
+        <ListPages :pages="knowledge" />
       </section>
-      <section v-for="f in data.families" :key="f.familyId" class="content-panel content-panel--flush">
+      <section v-for="f in paged.rows" :key="f.familyId" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title"><MarkedText :text="f.title" :words="data.highlight" /></h2><span class="muted"><MarkedText :text="f.assigneeOrAuthor" :words="data.highlight" /></span></div>
         <ElTable :data="f.patents" class="data-table">
           <ElTableColumn label="专利" min-width="190"><template #default="{ row }: { row: Patent }"><div class="stack-cell"><span>{{ countryName(row.patent.country) }}</span><RouterLink class="mono" :to="`/patent/${encodeURIComponent(row.patent.docId)}${row.excerpt?.claimNo ? `/${row.excerpt.claimNo}` : ''}`">{{ row.patent.effectivePublication }}</RouterLink></div></template></ElTableColumn>
@@ -67,6 +73,7 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
           </ElTableColumn>
         </ElTable>
       </section>
+      <ListPages :pages="paged" />
       <PageState v-if="nothing" empty="没有找到。可以换一个叫法，或用专利号搜索。" />
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>

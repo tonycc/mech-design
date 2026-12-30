@@ -87,7 +87,7 @@ const refused = async (id: string, into: string | null, message: string, sameSco
 it('候选用语直接发布：专利照常可查，列表里有它和来源，名称标明候选', async () => {
   const { candidates, domains } = await get('terms', 'terms');
   expect(candidates).toEqual([{
-    id: 'conical_pin_tip', name: '圆锥销尖', domain: '合页（虚构示例）',
+    id: 'conical_pin_tip', name: '圆锥销尖', domainId: 'demo-hinge', domain: '合页（虚构示例）',
     sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', doubts: [] }],
     documents: [],
     targets: ['two_leaves', 'pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end'].map((id) => ({ id, name: expect.any(String) })),

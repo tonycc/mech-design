@@ -4,25 +4,30 @@ import { ElMessageBox } from 'element-plus';
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import CopyBlock from '../components/CopyBlock.vue';
+import ListPages from '../components/ListPages.vue';
 import PageState from '../components/PageState.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import StatusTag from '../components/StatusTag.vue';
 import TokenDialog from '../components/TokenDialog.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { timeText, type Tone } from '../lib/labels.ts';
+import { usePages, useWantedPage } from '../lib/pages.ts';
 import { can } from '../lib/session.ts';
 import { domains, places, scope } from '../lib/state.ts';
 
 type Token = Api['mcpTokens'][number];
-type Call = Api['mcpCalls']['calls'][number];
+type Call = Api['mcpCalls']['rows'][number];
 const route = useRoute();
 const tab = computed(() => String(route.params.tab || 'conn'));
 const url = `${location.origin}/mcp`;
 const config = JSON.stringify({ mcpServers: { 'mech-design': { type: 'http', url, headers: { Authorization: 'Bearer <你的令牌>' } } } }, null, 2);
 
 const tokens = useApi<Api['mcpTokens']>(() => (tab.value === 'conn' ? { path: 'mcp/tokens' } : null));
-const calls = useApi<Api['mcpCalls']>(() => (tab.value === 'calls' ? { path: 'mcp/calls' } : null));
+const { wanted, show } = useWantedPage();
+const calls = useApi<Api['mcpCalls']>(() => (tab.value === 'calls' ? { path: 'mcp/calls', query: { page: wanted.value } } : null));
 const TONE: Record<McpOutcome, Tone> = { ok: 'success', failed: 'danger', refused: 'warning' };
+
+const owned = usePages(() => tokens.data.value ?? []);
 
 const adding = ref(false);
 const closed = () => {
@@ -106,13 +111,14 @@ const TOOL_ROWS = MCP_TOOL_NAMES.map((name) => ({ name, title: MCP_TOOLS[name] }
       <PageState v-if="tokens.error.value || !tokens.data.value" :loading="tokens.loading.value" :error="tokens.error.value" @retry="tokens.reload" />
       <section v-else class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">令牌</h2><ElButton type="primary" class="add" @click="adding = true">新建</ElButton></div>
-        <ElTable :data="tokens.data.value" row-key="id" class="data-table" empty-text="还没有令牌">
+        <ElTable :data="owned.rows" row-key="id" class="data-table" empty-text="还没有令牌">
           <ElTableColumn label="名称" min-width="180" prop="name" />
           <ElTableColumn v-if="can('manage')" label="账号" min-width="130" prop="owner" />
           <ElTableColumn label="创建时间" min-width="150"><template #default="{ row }: { row: Token }"><span class="tabular">{{ timeText(row.createdAt) }}</span></template></ElTableColumn>
           <ElTableColumn label="状态" width="100"><template #default="{ row }: { row: Token }"><StatusTag :tone="row.active ? 'success' : 'neutral'">{{ row.active ? '可用' : '已停用' }}</StatusTag></template></ElTableColumn>
           <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Token }"><button v-if="row.active" class="text-link danger" :disabled="busy" :aria-label="`停用 ${row.name}`" @click="revoke(row)">停用</button></template></ElTableColumn>
         </ElTable>
+        <ListPages :pages="owned" />
       </section>
       <TokenDialog v-if="adding" @close="closed" />
     </template>
@@ -138,9 +144,8 @@ const TOOL_ROWS = MCP_TOOL_NAMES.map((name) => ({ name, title: MCP_TOOLS[name] }
     <template v-else>
       <PageState v-if="calls.error.value || !calls.data.value" :loading="calls.loading.value" :error="calls.error.value" @retry="calls.reload" />
       <template v-else>
-        <p v-if="calls.data.value.total > calls.data.value.calls.length" class="page-note">共 {{ calls.data.value.total }} 条，只列最近 {{ calls.data.value.calls.length }} 条</p>
         <section class="content-panel content-panel--flush">
-          <ElTable :data="calls.data.value.calls" row-key="id" class="data-table" empty-text="没有调用">
+          <ElTable :data="calls.data.value.rows" row-key="id" class="data-table" empty-text="没有调用">
             <ElTableColumn label="时间" min-width="140"><template #default="{ row }: { row: Call }"><span class="tabular">{{ timeText(row.calledAt) }}</span></template></ElTableColumn>
             <ElTableColumn label="账号" min-width="110" prop="owner" />
             <ElTableColumn label="令牌" min-width="130" prop="token" />
@@ -148,6 +153,7 @@ const TOOL_ROWS = MCP_TOOL_NAMES.map((name) => ({ name, title: MCP_TOOLS[name] }
             <ElTableColumn label="参数" min-width="280"><template #default="{ row }: { row: Call }"><span class="mono">{{ row.arguments === null ? '' : JSON.stringify(row.arguments) }}</span></template></ElTableColumn>
             <ElTableColumn label="结果" width="100"><template #default="{ row }: { row: Call }"><StatusTag :tone="TONE[row.outcome]">{{ MCP_OUTCOME_NAME[row.outcome] }}</StatusTag></template></ElTableColumn>
           </ElTable>
+          <ListPages :pages="{ ...calls.data.value, show }" />
         </section>
       </template>
     </template>
