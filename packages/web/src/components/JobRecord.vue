@@ -19,7 +19,7 @@ watch(() => props.task, (now, before) => { if (isBusy(now.state) || now.state !=
     <JobProblem :task="task" :busy="busy" @retry="$emit('retry')" @close="$emit('close')" />
     <JobSteps :task="task" />
     <button v-if="error" class="text-link" @click="reload">{{ error }}，重试</button>
-    <JobResults v-else-if="data?.length" :kind="task.kind" :logs="data" class="results" />
+    <JobResults v-else-if="data" :task="task" :logs="data" class="results" />
   </div>
 </template>
 

@@ -718,6 +718,21 @@ it('一件专利一行：各国的专利号合在一起，正在做的优先，�
   expect((await call('GET', 'jobs/patents?state=nope')).body.message).toBe('没有这种状态');
 });
 
+it('一件正文也没有取到的不算完成；取到一件的、后来又取到的照常', async () => {
+  const [bare, partly] = await seed({ kind: 'fetch', request: 'US1B2', familyId: 'FAM-BARE', step: 'publish', place: placed }, { kind: 'fetch', request: 'US2B2', familyId: 'FAM-PARTLY', step: 'publish' });
+  const note = (jobId: number, message: string) => ({ jobId, step: 'fetch' as const, level: 'warn' as const, message });
+  await db.insert(c.jobLogs).values([note(bare!, 'US1B2：未取到原文。原件里没有权利要求'), note(bare!, 'JP1B2：解析失败'), note(partly!, 'US2B2：未取到原文'), note(partly!, 'JP2B2：说明书不全')]);
+  expect((await patentJobs('?state=textless')).rows.map((r) => [r.id, r.textless])).toEqual([[bare, true]]);
+  expect((await patentJobs('?state=done')).rows.map((r) => r.id)).toEqual([partly]);
+  expect((await patentJobs()).total).toBe(2);
+  const job = await jobOf(bare!);
+  expect(job).toMatchObject({ state: 'done', textless: true, slotted: true, extracted: false, patents: [], extraction: null });
+  expect(job.related[0]).toMatchObject({ textless: true });
+  // 库里已经有正文的不再这样写
+  await db.update(c.ingestJobs).set({ familyId: (await db.execute<{ f: string }>(sql`select family_id as f from patent_documents where parse_state = 'elements_done' limit 1`)).rows[0]!.f }).where(eq(c.ingestJobs.id, bare!));
+  expect((await jobOf(bare!)).textless).toBe(false);
+});
+
 it('详情固定显示走得最完整的那次抓取，一样完整的取最早；没有抓取过的显示打开的这一个', async () => {
   const [short, whole, twin, split] = await seed({ kind: 'fetch', request: 'US1B2' }, { kind: 'fetch', request: 'US1B2' }, { kind: 'upload', request: 'US1B2' }, { kind: 'split', request: 'US1' });
   await db.insert(c.jobLogs).values([[short!, 'fetch'], ...[whole!, twin!].flatMap((id) => [[id, 'fetch'], [id, 'publish']])].map(([jobId, step]) => ({ jobId: jobId as number, step: step as 'fetch', level: 'ok' as const, message: '示例' })));

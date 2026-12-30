@@ -3,7 +3,7 @@
 import {
   beginJob, BusyError, countOpen, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, holdJob, type Job, logJob, duePublications, pdfSiteDown, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
-import { AUTO, type BackgroundKind, type JobStep, type LogLevel } from '@mech-design/shared';
+import { AUTO, FETCH_RESULT, type BackgroundKind, type JobStep, type LogLevel } from '@mech-design/shared';
 import { auditTables } from './audit-tables.ts';
 import { backupIfDue, type BackupPlace, checkBackupDisk } from './backup.ts';
 import { loadGood, loadLibrary, withRecords } from './commit-records.ts';
@@ -38,7 +38,7 @@ export interface JobResult { job: Job; state: 'done' | 'needs_slots' | 'failed';
 class StepFailed extends Error {}
 
 const AFTER_SPLIT = '专利拆解完成';
-const OUTCOME: Record<Member['outcome'], string> = { complete: '已取到', no_description: '说明书不全', failed: '解析失败', not_fetched: '未取到原文' };
+const OUTCOME: Record<Member['outcome'], string> = FETCH_RESULT;
 
 /** 另存 PDF 的结果。没有取到的不算任务失败，以后自动再试 */
 function* pdfNotes({ saved, absent, failed, stopped, left }: PdfResult): Generator<[LogLevel, string]> {

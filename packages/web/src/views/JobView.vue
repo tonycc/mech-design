@@ -13,9 +13,9 @@ import OriginalFile from '../components/OriginalFile.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
-import { pageOfJob, stillGoing } from '../lib/job-steps.ts';
+import { isBusy, pageOfJob, stillGoing } from '../lib/job-steps.ts';
 import { fromJob, JOB_LIST, useJobActions, usePolling } from '../lib/jobs.ts';
-import { countryName, currentWording, JOB_KIND, JOB_STATE, JOB_TONE, jobName, timeText } from '../lib/labels.ts';
+import { countryName, currentWording, JOB_KIND, jobName, jobTag, timeText } from '../lib/labels.ts';
 import { usePages } from '../lib/pages.ts';
 import { pageHome, pageTitle } from '../lib/state.ts';
 
@@ -32,7 +32,7 @@ watch([data, () => route.path], () => {
 }, { flush: 'post' });
 
 const file = computed(() => data.value?.file ?? null);
-const showsFile = computed(() => route.query.show === 'original' && Boolean(file.value?.original));
+const showsFile = computed(() => route.query.show === 'original' && Boolean(file.value));
 type Patent = Api['job']['patents'][number];
 const patentLink = (p: Patent, claims = false) => ({ path: `/patent/${encodeURIComponent(p.docId)}${claims ? '/claims' : ''}`, query: fromJob(data.value!.opened.id, page.value) });
 
@@ -44,7 +44,16 @@ const { data: pages, error: pagesError, reload: readAgain } = useApi<Api['upload
 const main = computed(() => data.value && { ...data.value, steps: [...data.value.steps, ...(data.value.document ? ['extract' as const] : [])] });
 /** 上面显示的已经做完，别的任务失败了还没有解决 */
 const lost = computed(() => data.value?.related.find((r) => r.first && r.id !== data.value!.id && r.state === 'failed'));
-/** 提炼做完了，没有结论也要写明 */
+const ofPatent = computed(() => Boolean(data.value && !['document', 'label'].includes(data.value.kind)));
+/** 没有内容的模块照样显示，写明为什么没有 */
+const nothing = computed(() => {
+  const { kind, state, familyId } = data.value!;
+  return {
+    patents: isBusy(state) && !familyId ? '还没有取到专利' : state === 'needs_slots' ? '没有写入，等待选定部位' : familyId ? '这件专利不在库里' : '没有取到专利',
+    conclusions: kind === 'document' ? (state === 'done' ? '没有拆出结论' : '还没有拆出结论') : distilled.value ? '没有提炼出设计知识' : isBusy(state) || state === 'failed' ? '还没有提炼完' : '没有提炼过设计知识',
+  };
+});
+/** 提炼做完了 */
 const distilled = computed(() => Boolean(data.value && (data.value.distil === 'done' || (data.value.kind === 'knowledge' && data.value.state === 'done'))));
 type Result = NonNullable<Api['job']['document']>;
 type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
@@ -95,26 +104,26 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
       <div v-if="file" class="tab-bar">
         <div class="status-tabs">
           <RouterLink class="status-tab" :class="{ active: !showsFile }" replace :to="{ path: route.path }">处理结果</RouterLink>
-          <RouterLink v-if="file.original" class="status-tab" :class="{ active: showsFile }" replace :to="{ path: route.path, query: { show: 'original' } }">原件</RouterLink>
+          <RouterLink class="status-tab" :class="{ active: showsFile }" replace :to="{ path: route.path, query: { show: 'original' } }">原件</RouterLink>
         </div>
         <div class="tab-end"><span>{{ UPLOAD_KIND_NAME[file.kind] }}</span><template v-if="file.kind !== 'patent'"><span v-if="file.fileName">{{ file.title }}</span><span v-if="file.authorOrPublisher">{{ file.authorOrPublisher }}</span><span v-if="file.edition">{{ file.edition }}</span></template><a v-if="file.url" :href="file.url" target="_blank" rel="noopener noreferrer">查看来源</a></div>
       </div>
-      <OriginalFile v-if="showsFile" :path="`uploads/${file!.id}/original`" :format="file!.original!" :label="file!.fileName ?? file!.title" />
+      <PageState v-if="showsFile && !file!.original" empty="原件已经不在了" />
+      <OriginalFile v-else-if="showsFile" :path="`uploads/${file!.id}/original`" :format="file!.original!" :label="file!.fileName ?? file!.title" />
       <template v-else>
         <JobProblem v-if="lost" :task="lost" :prefix="`${JOB_KIND[lost.kind]}失败：`" :busy="busy" @retry="retry(lost.actId)" @close="close(lost.actId, jobName(data))" />
         <JobProblem :task="data" :busy="busy" @retry="retry(data.actId)" @close="close(data.actId, jobName(data))" />
         <section class="content-panel content-panel--flush">
           <div class="panel-header">
-            <h2 class="panel-title">处理过程</h2><StatusTag :tone="JOB_TONE[data.state]">{{ JOB_STATE[data.state] }}</StatusTag><span v-if="progress" class="tabular">{{ progress }}</span>
-            <RouterLink v-if="!data.patents.length && data.familyId && data.title" :to="`/family/${encodeURIComponent(data.familyId)}`">{{ data.title }}</RouterLink>
+            <h2 class="panel-title">处理过程</h2><StatusTag :tone="jobTag(data).tone">{{ jobTag(data).label }}</StatusTag><span v-if="progress" class="tabular">{{ progress }}</span>
             <span class="muted tabular panel-end">{{ JOB_KIND[data.kind] }}　{{ timeText(data.finishedAt) }}</span>
             <ElButton v-if="data.document?.processed && data.state === 'done'" size="small" :loading="busy" @click="redoAll">重新处理</ElButton>
           </div>
           <JobSteps :task="main!" />
         </section>
-        <section v-if="data.patents.length" class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">{{ data.patents[0]!.title }}　{{ data.patents.length }} 件专利</h2></div>
-          <ElTable :data="patents.rows" row-key="docId" class="data-table">
+        <section v-if="ofPatent" class="content-panel content-panel--flush">
+          <div class="panel-header"><h2 class="panel-title">各国专利 {{ data.patents.length }}</h2><span v-if="data.patents.length">{{ data.patents[0]!.title }}</span></div>
+          <ElTable :data="patents.rows" row-key="docId" class="data-table" :empty-text="nothing.patents">
             <ElTableColumn label="国家" width="90"><template #default="{ row }: { row: Patent }">{{ countryName(row.country) }}</template></ElTableColumn>
             <ElTableColumn label="公开号" min-width="150"><template #default="{ row }: { row: Patent }"><span class="mono">{{ row.publication }}</span></template></ElTableColumn>
             <ElTableColumn label="原文" width="110"><template #default="{ row }: { row: Patent }"><StatusTag v-if="row.parseState === 'not_fetched'" tone="warning">没有取到</StatusTag><RouterLink v-else :to="patentLink(row)" :aria-label="`查看原文 ${row.publication}`">查看原文</RouterLink><div v-if="row.pdf === 'absent' || row.pdf === 'failed'" class="muted">{{ row.pdf === 'absent' ? '没有 PDF' : 'PDF 没有取到' }}</div></template></ElTableColumn>
@@ -124,9 +133,9 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
           </ElTable>
           <ListPages :pages="patents" />
         </section>
-        <section v-if="conclusions.length || distilled" class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">{{ data.document ? '拆出的结论' : '提炼的设计知识' }} {{ conclusions.length }}</h2></div>
-          <ElTable :data="found.rows" row-key="id" class="data-table" empty-text="没有提炼出设计知识">
+        <section v-if="data.kind !== 'label'" class="content-panel content-panel--flush">
+          <div class="panel-header"><h2 class="panel-title">{{ data.kind === 'document' ? '拆出的结论' : '提炼的设计知识' }} {{ conclusions.length }}</h2></div>
+          <ElTable :data="found.rows" row-key="id" class="data-table" :empty-text="nothing.conclusions">
             <ElTableColumn label="原文" min-width="300">
               <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span class="muted">{{ quoted(row) }}</span><span v-for="(q, i) in row.quotes" :key="i" class="original" :lang="row.language ?? undefined">{{ q.text }}</span></div></template>
             </ElTableColumn>
@@ -160,9 +169,9 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
           <div class="panel-header"><h2 class="panel-title">说明书里没有提炼的段落 {{ data.extraction.gaps.length }}</h2></div>
           <ul class="gaps"><li v-for="(g, i) in data.extraction.gaps" :key="i"><span class="original">{{ g.text }}……</span><br />{{ g.problem }}</li></ul>
         </section>
-        <section v-if="data.logs.length || texts" class="content-panel content-panel--flush">
+        <section class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">各步结果</h2></div>
-          <JobResults v-if="data.logs.length" :kind="data.kind" :logs="data.logs" />
+          <JobResults :task="main!" :logs="data.logs" />
           <details v-if="texts" class="panel-item texts" @toggle="reading = ($event.target as HTMLDetailsElement).open">
             <summary>提取的文字</summary>
             <button v-if="pagesError" class="text-link" @click="readAgain">{{ pagesError }}，重试</button>
@@ -170,7 +179,7 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
             <template v-else><p v-for="p in pages" :key="p.no"><span class="muted tabular">第 {{ p.no }} {{ data.document!.unit }}</span><br><span class="original text">{{ p.text }}</span></p></template>
           </details>
         </section>
-        <JobRecords v-if="data.related.length > 1 || !['document', 'label'].includes(data.kind)" :tasks="data.related" :opened="data.opened.id === data.id ? null : data.opened.id" :busy="busy" @retry="(t) => retry(t.actId)" @close="(t) => close(t.actId, jobName(data!))" />
+        <JobRecords :tasks="data.related" :opened="data.opened.id === data.id ? null : data.opened.id" :busy="busy" @retry="(t) => retry(t.actId)" @close="(t) => close(t.actId, jobName(data!))" />
       </template>
     </template>
   </div>

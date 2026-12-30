@@ -1,6 +1,6 @@
 // 任务的排队、进度和结果；定期任务和待办
 
-import { type BackgroundKind, COMMAND, COVERAGE_NOTICE_DAYS, JOB_PAGE, type JobKind, type JobOrigin, type JobPage, type JobState, type JobStep, type PatentJobState, type ShownStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
+import { type BackgroundKind, COMMAND, COVERAGE_NOTICE_DAYS, FETCH_RESULT, JOB_PAGE, type JobKind, type JobOrigin, type JobPage, type JobState, type JobStep, type PatentJobState, type ShownStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
@@ -176,11 +176,22 @@ export interface Task {
   distil: JobState | null;
   /** 有过记录的步骤 */
   steps: ShownStep[];
+  /** 做完了，却一件正文也没有取到，库里现在也没有 */
+  textless: boolean;
+  /** 发起时已经指定部位 */
+  slotted: boolean;
+  /** 这个家族提炼过，或已经登记要提炼 */
+  extracted: boolean;
 }
+/** 抓取的记录里有没有这样的结果 */
+const fetchedAs = (...results: string[]) => sql`exists (select 1 from job_logs l where l.job_id = j.id and l.step = 'fetch' and (${sql.join(results.map((r) => sql`l.message like ${`%：${r}%`}`), sql` or `)}))`;
+const textless = sql`(j.state = 'done' and j.kind in ('fetch', 'upload', 'retry', 'members')
+  and ${fetchedAs(FETCH_RESULT.not_fetched, FETCH_RESULT.failed)} and not ${fetchedAs(FETCH_RESULT.complete, FETCH_RESULT.no_description)}
+  and not exists (select 1 from patent_documents p where p.family_id = j.family_id and p.parse_state not in ('not_fetched', 'failed')))`;
 /** 抓取重新开始以后才排上的提炼，才算在它名下 */
 const isPart = sql`exists (select 1 from ingest_jobs p where p.id = j.parent_id and j.started_at >= p.started_at)`;
 /** 各个任务，提炼并入所属的抓取或上传。自己做完或关闭了的，再看提炼做得怎样 */
-const tasks = sql`(select j.id, j.kind, j.request, j.family_id, j.place, j.origin, j.started_at, c.state as distil,
+const tasks = sql`(select j.id, j.kind, j.request, j.family_id, j.place, j.origin, j.started_at, c.state as distil, ${textless} as textless,
     case when t.late then c.state else j.state end as state, case when t.late then 'distil' else j.step end as step,
     case when t.late then c.problem else coalesce(j.problem, case when c.state <> 'closed' then c.problem end) end as problem,
     case when t.late or (j.state = 'done' and c.id is not null) then c.finished_at else j.finished_at end as finished_at, case when t.late then c.id else j.id end as act_id
@@ -204,23 +215,24 @@ const unsolved = sql`(k.state = 'failed' and not exists (select 1 from keyed d w
   and case when k.step = 'distil' or k.kind = 'knowledge' then (d.kind = 'knowledge' and d.state = 'done') or d.distil = 'done' else d.kind = k.kind and d.state = 'done' and (k.kind <> 'split' or d.request = k.request) end))`;
 /** 一件专利的几个任务里先看哪一个：正在做的，其次是没有解决的失败，再次是最近一次 */
 const headFirst = sql`case when k.state = 'running' then 0 when k.state = 'queued' then 1 when ${unsolved} then 2 else 3 end, coalesce(k.finished_at, k.started_at) desc, k.id desc`;
-type TaskRow = { id: number; kind: JobKind; request: string; state: JobState; step: ShownStep; problem: string | null; started_at: string; finished_at: string | null; act_id: number };
-const taskOf = (r: TaskRow) => ({ id: r.id, kind: r.kind, request: r.request, state: r.state, step: r.step, problem: r.problem, startedAt: new Date(r.started_at), finishedAt: r.finished_at ? new Date(r.finished_at) : null, actId: r.act_id });
+type TaskRow = { id: number; kind: JobKind; request: string; state: JobState; step: ShownStep; problem: string | null; started_at: string; finished_at: string | null; act_id: number; textless: boolean };
+const taskOf = (r: TaskRow) => ({ id: r.id, kind: r.kind, request: r.request, state: r.state, step: r.step, problem: r.problem, startedAt: new Date(r.started_at), finishedAt: r.finished_at ? new Date(r.finished_at) : null, actId: r.act_id, textless: r.textless });
 
 /** 同一件事的全部任务，新的在前。first 是列表上显示的那一个 */
 async function relatedTasks(db: Db, id: number): Promise<(Task & { first: boolean })[]> {
-  const { rows } = await db.execute<TaskRow & Pick<Task, 'origin' | 'distil' | 'steps'> & { first: boolean }>(sql`with ${keyed}, mine as (select * from keyed where key = (select key from keyed where id = ${id}))
+  const { rows } = await db.execute<TaskRow & Pick<Task, 'origin' | 'distil' | 'steps' | 'slotted' | 'extracted'> & { first: boolean }>(sql`with ${keyed}, mine as (select * from keyed where key = (select key from keyed where id = ${id}))
     select k.*, k.id = (select k.id from mine k where k.kind <> 'upload' or k.id = ${id} order by ${headFirst} limit 1) as first,
-      (select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = k.id) || case when k.distil = 'done' then '["distil"]'::jsonb else '[]'::jsonb end as steps
+      (select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = k.id) || case when k.distil = 'done' then '["distil"]'::jsonb else '[]'::jsonb end as steps,
+      coalesce(jsonb_array_length(k.place -> 'slots'), 0) > 0 as slotted, exists (select 1 from knowledge_extractions e where e.family_id = k.family_id) as extracted
     from mine k order by k.id desc`);
-  return rows.map((r) => ({ ...taskOf(r), origin: r.origin, distil: r.distil, steps: r.steps, first: r.first }));
+  return rows.map((r) => ({ ...taskOf(r), origin: r.origin, distil: r.distil, steps: r.steps, slotted: r.slotted, extracted: r.extracted, first: r.first }));
 }
 
 /** 专利抓取的列表：一件专利一行，各国的专利号合在一起。只上传过原件、没有抓取过的不列 */
 const byPatent = (state?: PatentJobState) => sql`with ${keyed}, groups as (
     select key, max(coalesce(finished_at, started_at)) as at from keyed where kind not in ('upload', 'document', 'label') group by key having bool_or(kind <> 'split')),
   heads as (select distinct on (k.key) k.*, g.at from keyed k join groups g on g.key = k.key where k.kind <> 'upload' order by k.key, ${headFirst}),
-  chosen as (select * from heads ${state === undefined ? sql`` : state === 'busy' ? sql`where state in ('queued', 'running')` : sql`where state = ${state}`})`;
+  chosen as (select * from heads ${state === undefined ? sql`` : state === 'busy' ? sql`where state in ('queued', 'running')` : state === 'textless' ? sql`where textless` : sql`where state = ${state} and not textless`})`;
 export const listPatentJobs = (db: Db, state?: PatentJobState, page?: string) =>
   readPage(db, page, async (tx) => (await tx.execute<{ n: number }>(sql`${byPatent(state)} select count(*)::int as n from chosen`)).rows[0]!.n, async (tx, limit, offset) => {
     const { rows } = await tx.execute<TaskRow & { name: string; title: string | null; domains: string[] }>(sql`${byPatent(state)} select h.*,
@@ -274,8 +286,8 @@ export async function getJob(db: Db, asked: number) {
     /** 打开的是哪一个；与显示的不同时，在处理记录里展开它 */
     opened: { id: opened.id, kind: opened.kind },
     related: all,
-    /** 已经入库的整个家族；只提炼设计知识和补标部位的不列 */
-    patents: ofPatent && job.kind !== 'knowledge' ? await withPdf(db, await listFamilyPatents(db, job.familyId!)) : [],
+    /** 库里现有的整个家族 */
+    patents: ofPatent ? await withPdf(db, await listFamilyPatents(db, job.familyId!)) : [],
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
     /** 从这个家族提炼的设计知识 */
     extraction: ofPatent ? await getExtractionResult(db, job.familyId!) : null,

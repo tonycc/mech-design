@@ -37,7 +37,7 @@ export const listUploads = (db: Db, page?: string) =>
     const jobs = await readTasks(tx, rows.flatMap((r) => r.jobId ?? []));
     return rows.map((r) => {
       const job = r.jobId === null ? undefined : jobs.get(r.jobId);
-      return { ...r, jobState: job?.state ?? null, jobStep: job?.step ?? null, jobProblem: job?.problem ?? null, /** 重试时用的编号 */ actId: job?.actId ?? null };
+      return { ...r, jobState: job?.state ?? null, jobStep: job?.step ?? null, jobProblem: job?.problem ?? null, textless: job?.textless ?? false, /** 重试时用的编号 */ actId: job?.actId ?? null };
     });
   });
 

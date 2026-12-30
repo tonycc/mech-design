@@ -9,7 +9,7 @@ import StatusTag from '../components/StatusTag.vue';
 import UploadDialog from '../components/UploadDialog.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
-import { currentWording, JOB_STATE, JOB_TONE, timeText } from '../lib/labels.ts';
+import { currentWording, jobTag, timeText } from '../lib/labels.ts';
 import { useWantedPage } from '../lib/pages.ts';
 import { domainName } from '../lib/state.ts';
 
@@ -59,7 +59,7 @@ const saved = async (message: string) => {
         <ElTableColumn label="状态" min-width="140">
           <template #default="{ row }: { row: UploadRow }">
             <div class="stack-cell">
-              <span><StatusTag v-if="row.jobState" :tone="JOB_TONE[row.jobState]">{{ JOB_STATE[row.jobState] }}</StatusTag><StatusTag v-else-if="waiting(row)" tone="neutral">未处理</StatusTag><StatusTag v-else tone="success">已保存</StatusTag></span>
+              <span><StatusTag v-if="row.jobState" :tone="jobTag({ state: row.jobState, textless: row.textless }).tone">{{ jobTag({ state: row.jobState, textless: row.textless }).label }}</StatusTag><StatusTag v-else-if="waiting(row)" tone="neutral">未处理</StatusTag><StatusTag v-else tone="success">已保存</StatusTag></span>
               <span v-if="row.jobProblem" class="muted problem">{{ currentWording(row.jobProblem) }}</span>
             </div>
           </template>

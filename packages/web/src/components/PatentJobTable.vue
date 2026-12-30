@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { type Api, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
-import { currentWording, JOB_KIND, JOB_STATE, JOB_TONE, timeText } from '../lib/labels.ts';
+import { currentWording, JOB_KIND, JOB_STATE, jobTag, NO_TEXT, timeText } from '../lib/labels.ts';
 import { useWantedPage } from '../lib/pages.ts';
 import { domainName } from '../lib/state.ts';
 import ListPages from './ListPages.vue';
@@ -32,7 +32,7 @@ defineExpose({ reload, clear: () => choose() });
   <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
   <section v-else class="content-panel content-panel--flush">
     <div class="panel-header">
-      <ElSelect :model-value="state" clearable placeholder="全部状态" aria-label="状态" class="state" @change="(s?: PatentJobState) => choose(s || undefined)"><ElOption v-for="s in PATENT_JOB_STATES" :key="s" :value="s" :label="s === 'busy' ? '进行中' : JOB_STATE[s]" /></ElSelect>
+      <ElSelect :model-value="state" clearable placeholder="全部状态" aria-label="状态" class="state" @change="(s?: PatentJobState) => choose(s || undefined)"><ElOption v-for="s in PATENT_JOB_STATES" :key="s" :value="s" :label="s === 'busy' ? '进行中' : s === 'textless' ? NO_TEXT : JOB_STATE[s]" /></ElSelect>
       <span class="muted tabular">{{ data.total }} 件专利</span>
     </div>
     <ElTable :data="data.rows" row-key="id" class="data-table" :empty-text="state ? '没有这种状态的专利' : '还没有抓取过专利'">
@@ -40,7 +40,7 @@ defineExpose({ reload, clear: () => choose() });
       <ElTableColumn label="品类" min-width="120"><template #default="{ row }: { row: Row }">{{ row.domains.map(domainName).join('、') }}</template></ElTableColumn>
       <ElTableColumn label="最近任务" width="130"><template #default="{ row }: { row: Row }">{{ JOB_KIND[row.kind] }}</template></ElTableColumn>
       <ElTableColumn label="当前步骤" width="130"><template #default="{ row }: { row: Row }">{{ ended(row) ? '' : JOB_STEP_NAME[row.step] }}</template></ElTableColumn>
-      <ElTableColumn label="状态" min-width="200"><template #default="{ row }: { row: Row }"><div class="stack-cell"><span><StatusTag :tone="JOB_TONE[row.state]">{{ JOB_STATE[row.state] }}</StatusTag></span><span v-if="row.problem" class="muted problem">{{ currentWording(row.problem) }}</span></div></template></ElTableColumn>
+      <ElTableColumn label="状态" min-width="200"><template #default="{ row }: { row: Row }"><div class="stack-cell"><span><StatusTag :tone="jobTag(row).tone">{{ jobTag(row).label }}</StatusTag></span><span v-if="row.problem" class="muted problem">{{ currentWording(row.problem) }}</span></div></template></ElTableColumn>
       <ElTableColumn label="结束时间" width="170"><template #default="{ row }: { row: Row }"><span class="tabular">{{ timeText(row.finishedAt) }}</span></template></ElTableColumn>
       <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Row }"><button v-if="row.state === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${row.name}`" @click="retry(row.actId)">重试</button></template></ElTableColumn>
     </ElTable>
