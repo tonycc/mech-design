@@ -3,7 +3,7 @@
 import {
   beginJob, BusyError, countOpen, claimJob, clearProblem, type Db, endJob, enqueueExtraction, enqueueJobs, fireSchedules, hasOpenJobs, holdJob, type Job, logJob, duePublications, pdfSiteDown, prunePending, registerNewFamilies, requeueJob, saveProblem, sourcesReady, updateJob, UserError,
 } from '@mech-design/server';
-import type { BackgroundKind, JobStep, LogLevel } from '@mech-design/shared';
+import { AUTO, type BackgroundKind, type JobStep, type LogLevel } from '@mech-design/shared';
 import { auditTables } from './audit-tables.ts';
 import { backupIfDue, type BackupPlace, checkBackupDisk } from './backup.ts';
 import { loadGood, loadLibrary, withRecords } from './commit-records.ts';
@@ -37,6 +37,7 @@ export interface JobResult { job: Job; state: 'done' | 'needs_slots' | 'failed';
 /** 已知原因的失败：写进任务，不当作程序出错 */
 class StepFailed extends Error {}
 
+const AFTER_SPLIT = '专利拆解完成';
 const OUTCOME: Record<Member['outcome'], string> = { complete: '已取到', no_description: '说明书不全', failed: '解析失败', not_fetched: '未取到原文' };
 
 /** 另存 PDF 的结果。没有取到的不算任务失败，以后自动再试 */
@@ -88,7 +89,11 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     if (!extracting) return;
     const library = await loadLibrary(options);
     const ready = new Set(library.families.filter((f) => !partly || f.patents.some((p) => p.record.parse_state === 'elements_done')).map((f) => f.record.family_id));
-    await enqueueExtraction(db, familiesOf(library, targets).filter((id) => ready.has(id)));
+    const families = familiesOf(library, targets).filter((id) => ready.has(id));
+    // 抓取和上传的，算作它的最后一步
+    const own = job.kind === 'fetch' || job.kind === 'upload' ? families.filter((id) => id === familyId) : [];
+    await enqueueExtraction(db, own, { reason: AFTER_SPLIT, via: AUTO }, job.id);
+    await enqueueExtraction(db, families.filter((id) => !own.includes(id)), { reason: job.kind === 'split' ? '专利重新拆解完成' : AFTER_SPLIT, via: AUTO });
   };
   const onWrite = () => { written = true; };
   const held = { job, alive };
@@ -184,7 +189,11 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
         // 一再在这一步中断的不再取，先把专利拆完
         if (job.interruptions >= 2 && job.step === 'pdf') log('warn', '接连中断，先不取 PDF，以后自动补上');
         // 手动抓取的，以前没有取到的也再试
-        else if (family) for (const [level, note] of pdfNotes(await savePdfs({ ...options, jobId: job.id, alive, onSaved }, family, job.kind === 'fetch' || job.kind === 'upload'))) log(level, note);
+        else if (family) {
+          const notes = [...pdfNotes(await savePdfs({ ...options, jobId: job.id, alive, onSaved }, family, job.kind === 'fetch' || job.kind === 'upload'))];
+          for (const [level, note] of notes) log(level, note);
+          if (!notes.length) log('ok', '没有要补存的');
+        }
       } catch (e) {
         // 只供阅读，出什么错都接着拆解
         alive();
@@ -337,7 +346,7 @@ export async function enqueuePdfs(db: Db, root: string): Promise<void> {
     families.push(family.record.family_id);
     room--;
   }
-  await enqueueJobs(db, 'pdf', families);
+  await enqueueJobs(db, 'pdf', families, { reason: '有专利还没有 PDF', via: AUTO });
 }
 
 /** 把到时间该重试的家族排上队。现有记录不合格时抛错，不排队，免得一再失败 */
@@ -348,7 +357,7 @@ export async function enqueueRetries(db: Db, root: string): Promise<void> {
   const families = missing.filter((x) => x.wanted.some((p) => due.has(p))).map((x) => x.family.record.family_id);
   if (!families.length || !(await sourcesReady(db))) return;
   await loadGood({ db, root });
-  await enqueueJobs(db, 'retry', families);
+  await enqueueJobs(db, 'retry', families, { reason: '有专利没有取全，到了重试时间', via: AUTO });
 }
 
 /** 把到时间的定期任务排上队。现有记录不合格时抛错，改好后再排 */

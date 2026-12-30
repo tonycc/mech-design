@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import { listDataSources, updateDataSource } from '../db/data-sources.ts';
 import { listDomains } from '../db/domains.ts';
 import { listPageTexts, processUpload } from '../db/documents.ts';
 import { countUnplaced } from '../db/fetching.ts';
-import { closeJob, countBadges, getJob, getTodo, listJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
+import { closeJob, countBadges, getJob, getTodo, listJobLogs, listJobs, listPatentJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
 import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
 import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
@@ -45,6 +45,7 @@ const Countries = z.object({ countries });
 const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(1) });
 const RowId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
 const Kinds = z.object({ kinds: z.string().default('').transform((s) => s.split(',').filter(Boolean)).pipe(z.array(z.enum(JOB_KINDS, '没有这种任务'))) });
+const PatentJobs = PageQuery.extend({ state: z.enum(PATENT_JOB_STATES, '没有这种状态').optional() });
 const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
@@ -100,7 +101,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   resolveTerm?: (termId: string, decision: TermDecision, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
   uploadFile?: (input: UploadCreate, handler: Handler) => Promise<{ upload: UploadedFile; jobId: number | null }>;
-  importPatentList?: (input: PatentListImport) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
+  importPatentList?: (input: PatentListImport, handler: Handler) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
   createManualKnowledge?: (input: ManualKnowledgeCreate, handler: Handler) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
   /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
   correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<object | null>;
@@ -303,6 +304,11 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     app.get('/api/todo', manage, () => getTodo(db, today()));
     app.get('/api/badges', manage, () => countBadges(db));
     app.get('/api/jobs', manage, (r) => listJobs(db, parse(Kinds, r.query).kinds, parse(PageQuery, r.query).page));
+    app.get('/api/jobs/patents', manage, (r) => {
+      const { state, page } = parse(PatentJobs, r.query);
+      return listPatentJobs(db, state, page);
+    });
+    app.get('/api/jobs/:id/logs', manage, (r) => listJobLogs(db, parse(RowId, id(r.params))));
     app.get('/api/jobs/:id', manage, async (r) => {
       const job = found(await getJob(db, parse(RowId, id(r.params))));
       return { ...job, file: job.file && { ...job.file, original: (root && (await uploadOriginal(db, root, job.file.id))?.format) || null } };
@@ -317,7 +323,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     app.put('/api/schedules/:id', manage, (r) => updateSchedule(db, parse(Schedule, id(r.params)), parse(ScheduleUpdate, r.body)));
     app.post('/api/schedules/:id/run', manage, (r) => {
       mustRun();
-      return runScheduleNow(db, parse(Schedule, id(r.params)));
+      return runScheduleNow(db, parse(Schedule, id(r.params)), handler(r).by);
     });
     app.get('/api/terms', manage, () => listTerms(db));
     if (resolveTerm) {
@@ -338,7 +344,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     });
     app.post('/api/domains/:id/label', manage, async (r) => {
       mustRun();
-      return found(await labelDomain(db, id(r.params)));
+      return found(await labelDomain(db, id(r.params), handler(r).by));
     });
     if (domainManager) {
       const slotId = (params: unknown) => (params as { slot: string }).slot;
@@ -385,14 +391,14 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     app.get('/api/uploads/:id/pages', manage, (r) => listPageTexts(db, parse(RowId, id(r.params))));
     app.post('/api/uploads/:id/process', manage, async (r) => {
       mustRun();
-      return found(await processUpload(db, parse(RowId, id(r.params)), parse(UploadProcess, r.body ?? {}).redo));
+      return found(await processUpload(db, parse(RowId, id(r.params)), parse(UploadProcess, r.body ?? {}).redo, handler(r).by));
     });
     app.get('/api/manual-sources', manage, () => listManualSources(db));
     if (uploadFile) {
       app.post('/api/uploads', { ...manage, bodyLimit: 45 * 1024 * 1024 }, (r) => uploadFile(parse(UploadCreate, r.body), handler(r)));
     }
     if (importPatentList) {
-      app.post('/api/uploads/patent-list', manage, (r) => importPatentList(parse(PatentListImport, r.body)));
+      app.post('/api/uploads/patent-list', manage, (r) => importPatentList(parse(PatentListImport, r.body), handler(r)));
     }
     if (createManualKnowledge) {
       app.post('/api/knowledge/manual', manage, (r) => createManualKnowledge(parse(ManualKnowledgeCreate, r.body), handler(r)));
@@ -442,6 +448,8 @@ export interface Api {
   todo: Awaited<ReturnType<typeof getTodo>>;
   badges: Awaited<ReturnType<typeof countBadges>>;
   jobs: Awaited<ReturnType<typeof listJobs>>;
+  patentJobs: Awaited<ReturnType<typeof listPatentJobs>>;
+  jobLogs: Awaited<ReturnType<typeof listJobLogs>>;
   job: Omit<NonNullable<Awaited<ReturnType<typeof getJob>>>, 'file'> & { file: (NonNullable<NonNullable<Awaited<ReturnType<typeof getJob>>>['file']> & { original: Original['format'] | null }) | null };
   uploadPages: Awaited<ReturnType<typeof listPageTexts>>;
   schedules: Awaited<ReturnType<typeof listSchedules>>;

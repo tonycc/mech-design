@@ -285,7 +285,7 @@ it('正在删除品类时上传或导入清单：等删除完再确认，品类�
     await lockDomains(tx, 'removing');
     waiting = Promise.allSettled([
       uploadFile(place, { kind: 'patent', domain: 'demo-latch', slots: [], publication: 'US10000001B2', fileName: 'a.txt', contentBase64: Buffer.from('虚构原件').toString('base64') } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' }),
-      importPatentList(place, { domain: 'demo-latch', slots: [], numbers: 'US10000001B2', query: '虚构检索式' }),
+      importPatentList(place, { domain: 'demo-latch', slots: [], numbers: 'US10000001B2', query: '虚构检索式' }, { by: '示例负责人', on: '2026-01-01' }),
     ]);
     // 两个都已通过最初的检查，正等着锁
     await vi.waitFor(async () => {

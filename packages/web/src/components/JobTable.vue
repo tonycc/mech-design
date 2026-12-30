@@ -34,7 +34,7 @@ defineExpose({ reload });
       <ElTableColumn label="状态" min-width="200">
         <template #default="{ row }: { row: Job }"><div class="stack-cell"><span><StatusTag :tone="JOB_TONE[row.state]">{{ JOB_STATE[row.state] }}</StatusTag></span><span v-if="row.problem" class="muted problem">{{ currentWording(row.problem) }}</span></div></template>
       </ElTableColumn>
-      <ElTableColumn label="日期" width="125"><template #default="{ row }: { row: Job }"><span class="tabular">{{ timeText(row.finishedAt ?? row.startedAt) }}</span></template></ElTableColumn>
+      <ElTableColumn label="结束时间" width="170"><template #default="{ row }: { row: Job }"><span class="tabular">{{ timeText(row.finishedAt) }}</span></template></ElTableColumn>
       <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: Job }"><button v-if="row.state === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${jobName(row)}`" @click="retry(row.id)">重试</button></template></ElTableColumn>
     </ElTable>
     <ListPages :pages="{ ...data, show }" />

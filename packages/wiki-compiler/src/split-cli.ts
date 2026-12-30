@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { connect, enqueueExtraction, migrateAll, SECRET_VARIABLE, UserError } from '@mech-design/server';
+import { AUTO } from '@mech-design/shared';
 import { loadLibrary } from './commit-records.ts';
 import { familiesOf } from './jobs.ts';
 import type { Spoil } from './split-claims.ts';
@@ -34,7 +35,7 @@ try {
 } finally {
   if (written) {
     console.log('已写入数据库，刷新门户即可看到');
-    await enqueueExtraction(db, familiesOf(await loadLibrary({ db, root }), split));
+    await enqueueExtraction(db, familiesOf(await loadLibrary({ db, root }), split), { reason: '专利重新拆解完成', via: AUTO });
   }
   await close();
 }

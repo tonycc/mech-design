@@ -12,18 +12,20 @@ export const JOB_STATES = ['queued', 'running', 'done', 'needs_slots', 'failed',
 export type JobState = (typeof JOB_STATES)[number];
 export const JOB_STEPS = ['check', 'fetch', 'place', 'publish', 'pdf', 'split', 'publish_split', 'extract', 'scan', 'conclusions', 'review', 'terms', 'knowledge', 'compare'] as const;
 export type JobStep = (typeof JOB_STEPS)[number];
+/** 页面上的步骤。抓取或上传完接着做的提炼在后台是另一个任务，页面上算作最后一步 */
+export type ShownStep = JobStep | 'distil';
 export const LOG_LEVELS = ['ok', 'warn', 'bad'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-export const JOB_STEP_NAME: Record<JobStep, string> = {
+export const JOB_STEP_NAME: Record<ShownStep, string> = {
   check: '复查法律状态', fetch: '抓取与解析', place: '标注部位', publish: '发布', pdf: '另存 PDF', split: '拆解与复核', publish_split: '发布拆解结果',
   extract: '提取文字', scan: '识别扫描件', conclusions: '拆成单条结论', review: '复核设计知识', terms: '对应标准用语',
-  knowledge: '从说明书提炼', compare: '比对各国技术特征',
+  knowledge: '从说明书提炼', compare: '比对各国技术特征', distil: '提炼设计知识',
 };
 /** 各类任务依次经过的步骤；抓取和上传的，新家族没有指明部位才有“标注部位” */
-export const STEPS_OF: Record<JobKind, JobStep[]> = {
-  fetch: ['fetch', 'place', 'publish', 'pdf', 'split', 'publish_split'],
-  upload: ['fetch', 'place', 'publish', 'pdf', 'split', 'publish_split'],
+export const STEPS_OF: Record<JobKind, ShownStep[]> = {
+  fetch: ['fetch', 'place', 'publish', 'pdf', 'split', 'publish_split', 'distil'],
+  upload: ['fetch', 'place', 'publish', 'pdf', 'split', 'publish_split', 'distil'],
   document: ['extract', 'scan', 'conclusions', 'review', 'terms', 'publish'],
   retry: ['fetch', 'publish', 'pdf', 'split', 'publish_split'],
   members: ['fetch', 'publish', 'pdf', 'split', 'publish_split'],
@@ -33,6 +35,16 @@ export const STEPS_OF: Record<JobKind, JobStep[]> = {
   knowledge: ['knowledge', 'compare', 'review', 'publish'],
   pdf: ['pdf'],
 };
+
+/** 任务为什么、由谁、在哪里发起。by 是账号的姓名，系统自己发起的没有；via 是页面名称，或“系统自动”等，几个页面都能发起的不写 */
+export interface JobOrigin { reason: string; by?: string | undefined; via?: string | undefined }
+export const AUTO = '系统自动';
+export const COMMAND = '命令行';
+export const originText = ({ by, via }: JobOrigin) => (!by ? via ?? '' : via ? `${by}在“${via}”中发起` : `${by}发起`);
+
+/** 专利列表的筛选；busy 是排队中和运行中 */
+export const PATENT_JOB_STATES = ['busy', 'failed', 'needs_slots', 'done', 'closed'] as const;
+export type PatentJobState = (typeof PATENT_JOB_STATES)[number];
 
 export const SCHEDULE_KINDS = ['status', 'members'] as const;
 export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];

@@ -96,7 +96,9 @@ export async function processDocument(options: DocumentOptions, job: Pick<Job, '
   enter('conclusions');
   await split(options, doc, pages, ask);
   enter('review');
+  const checking = (await listConclusions(db, doc.id)).filter((r) => !r.settled).length;
   await review(options, doc, ask, isSameModel(models.of('conclusions'), models.of('knowledge_review')));
+  if (checking) options.log('ok', `已复核 ${checking} 条`);
   enter('terms');
   await match(options, doc, ask);
   enter('publish');

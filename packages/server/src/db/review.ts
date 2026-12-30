@@ -95,12 +95,12 @@ export async function logHandled(tx: Pick<Tx, 'insert'>, action: ReviewAction, {
 }
 
 /** 按新增的部位补标一个品类以前入库的家族。已经在做的，返回那个任务 */
-export const labelDomain = (db: Db, domain: string) =>
+export const labelDomain = (db: Db, domain: string, by: string) =>
   db.transaction(async (tx) => {
     await oneAtATime(tx);
     if (!(await tx.$count(domainVocabularies, eq(domainVocabularies.domainId, domain)))) return null;
     if (!(await tx.$count(patentDocuments, sql`${patentDocuments.slotsUnchecked} ? ${domain}`))) throw new UserError('已经全部标注过，请刷新页面');
-    await requestJob(tx, 'label', domain, null);
+    await requestJob(tx, 'label', domain, null, { reason: '标注新增的部位', by, via: '待处理' });
     const [job] = await tx.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'label'), eq(ingestJobs.request, domain), inArray(ingestJobs.state, ['queued', 'running'])));
     return { jobId: job!.id };
   });
@@ -156,7 +156,7 @@ export const refetchPatent = (db: Db, docId: string, handler: Handler) =>
     const [active] = await tx.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'retry'), eq(ingestJobs.request, doc.familyId), inArray(ingestJobs.state, ['queued', 'running'])));
     // 没到时间的，自动重试时会跳过
     const { rowCount } = await tx.update(pendingFetches).set({ nextTryAt: sql`now()` }).where(and(eq(pendingFetches.publication, doc.awaiting), sql`${pendingFetches.nextTryAt} > now()`));
-    if ((active && !rowCount) || !(await requestJob(tx, 'retry', doc.familyId, doc.familyId))) throw new UserError('这个家族正在抓取，请等它结束后再试');
+    if ((active && !rowCount) || !(await requestJob(tx, 'retry', doc.familyId, doc.familyId, { reason: `${doc.awaiting} 没有取全`, by: handler.by, via: '待处理' }))) throw new UserError('这个家族正在抓取，请等它结束后再试');
     await logHandled(tx, 'refetch', { target: docId, title: `${doc.awaiting} ${doc.title}` }, handler);
     return {};
   });
@@ -176,7 +176,7 @@ export const placeFamily = (db: Db, familyId: string, slots: string[], handler: 
     // 由上传的原件得来的，仍用那份原件，不去网站上取
     const [from] = await tx.select({ kind: ingestJobs.kind, place: ingestJobs.place }).from(ingestJobs).where(and(mine, eq(ingestJobs.state, 'needs_slots'))).orderBy(desc(ingestJobs.id)).limit(1);
     const kind = from?.kind === 'upload' ? 'upload' : 'fetch';
-    const { id } = await enqueueManualJob(tx, kind, family.request, { ...from?.place, domain: family.domainId, slots: chosen });
+    const { id } = await enqueueManualJob(tx, kind, family.request, { ...from?.place, domain: family.domainId, slots: chosen }, { reason: '选定了部位', by: handler.by, via: '待处理' });
     if (kind === 'upload' && from!.place.uploadId) await tx.update(uploadedFiles).set({ jobId: id }).where(eq(uploadedFiles.id, from!.place.uploadId));
     await logHandled(tx, 'slots', { target: familyId, title: `${family.request} ${family.title}`, detail: chosen.map((s) => v!.slotNames[s] ?? s).join('、') }, handler);
     return { jobId: id };

@@ -1,34 +1,45 @@
+import { originText } from '@mech-design/shared/job';
 import { expect, it } from 'vitest';
-import { progressOf, stepsOf, stillGoing } from '../../packages/web/src/lib/job-steps.ts';
+import { pageOfJob, type Progress, resultsOf, stepsOf, stillGoing } from '../../packages/web/src/lib/job-steps.ts';
 
-type Job = Parameters<typeof stepsOf>[0];
-const log = (step: Job['step']) => ({ id: 1, step, level: 'ok', message: '示例', loggedAt: '2026-01-01' }) as unknown as Job['logs'][number];
-const job = (more: Partial<Job>): Job => ({ kind: 'document', step: 'conclusions', state: 'running', logs: [], document: null, ...more });
-const brief = (more: Partial<Job>) => stepsOf(job(more)).map((s) => [s.name, s.state]);
+const task = (more: Partial<Progress>): Progress => ({ kind: 'fetch', step: 'split', state: 'running', steps: ['fetch', 'publish', 'pdf'], ...more });
+const brief = (more: Partial<Progress>) => stepsOf(task(more)).map((s) => s.label);
 
-it('重新处理的文件没有再提取文字，做完后仍列出那一步；其余没有用到的不列', () => {
-  const document = {} as Job['document'];
-  const logs = [log('conclusions'), log('publish')];
-  expect(brief({ state: 'done', step: 'publish', logs, document })).toEqual([['extract', 'ok'], ['conclusions', 'ok'], ['publish', 'ok']]);
-  expect(brief({ state: 'done', step: 'publish', logs })).toEqual([['conclusions', 'ok'], ['publish', 'ok']]);
+it('抓取一直列出 7 步，走过却没有记录的写明跳过，后面的写明未开始', () => {
+  expect(brief({})).toEqual(['完成', '跳过', '完成', '完成', '运行中', '未开始', '未开始']);
+  expect(brief({ state: 'done', step: 'publish_split', steps: ['fetch', 'place', 'publish', 'pdf', 'split', 'publish_split'] })).toEqual([...Array(6).fill('完成'), '跳过']);
+  expect(stepsOf(task({})).at(-1)!.name).toBe('distil');
 });
 
-it('没有做完的照列还没走到的步骤，失败的标在出错的那一步', () => {
-  expect(brief({ state: 'failed' })).toEqual([['extract', 'ok'], ['scan', 'ok'], ['conclusions', 'bad'], ['review', 'later'], ['terms', 'later'], ['publish', 'later']]);
-  expect(brief({})[2]).toEqual(['conclusions', 'on']);
+it('停在哪一步，那一步就写明为什么停', () => {
+  for (const [state, label, tone] of [['queued', '排队中', 'on'], ['failed', '失败', 'bad'], ['needs_slots', '没有写入', 'hold'], ['closed', '已关闭', 'hold']] as const) {
+    expect(stepsOf(task({ state }))[4], state).toMatchObject({ label, state: tone });
+  }
+  expect(brief({ state: 'failed', step: 'distil', steps: ['fetch', 'place', 'publish', 'pdf', 'split', 'publish_split'] })).toEqual([...Array(6).fill('完成'), '失败']);
 });
 
-it('没有记录的“标注部位”不列，正停在这一步的照列', () => {
-  const names = (step: Job['step'], state: Job['state'], done: Job['step'][] = []) => progressOf({ kind: 'fetch', step, state }, done).map((s) => s.name);
-  expect(names('split', 'running', ['fetch', 'publish'])).toEqual(['fetch', 'publish', 'pdf', 'split', 'publish_split']);
-  expect(names('place', 'needs_slots')).toContain('place');
+it('各步结果只列有记录的，编号与步骤条相同', () => {
+  const logs = (['fetch', 'split', 'split'] as const).map((step, id) => ({ id, step, level: 'ok' as const, message: '示例', loggedAt: new Date() }));
+  expect(resultsOf('fetch', logs).map((s) => [s.no, s.name, s.logs.length])).toEqual([[1, 'fetch', 1], [5, 'split', 2]]);
 });
 
 it('自己做完了，同一件专利的其他任务没做完时继续读取', () => {
-  const related = (...states: Job['state'][]) => states.map((state) => ({ state }));
+  const related = (...states: Progress['state'][]) => states.map((state) => ({ state }));
   expect(stillGoing({ state: 'running', related: [] })).toBe(true);
   expect(stillGoing({ state: 'done', related: related('done', 'queued') })).toBe(true);
   expect(stillGoing({ state: 'done', related: related('running') })).toBe(true);
   expect(stillGoing({ state: 'done', related: related('done', 'failed') })).toBe(false);
   expect(stillGoing({ state: 'failed', related: [] })).toBe(false);
+});
+
+it('返回打开它的那个列表；地址里写错的按任务的种类', () => {
+  expect(pageOfJob('fetch', 'split')).toBe('fetch');
+  expect(pageOfJob(undefined, 'split')).toBe('review');
+  expect(pageOfJob('nope', 'document')).toBe('upload');
+});
+
+it('发起方式：人发起的写明是谁、在哪里，系统的只写来处', () => {
+  expect(originText({ reason: '首次抓取', by: '示例负责人', via: '专利抓取' })).toBe('示例负责人在“专利抓取”中发起');
+  expect(originText({ reason: '退回重拆', by: '示例负责人' })).toBe('示例负责人发起');
+  expect(originText({ reason: '专利拆解完成', via: '系统自动' })).toBe('系统自动');
 });

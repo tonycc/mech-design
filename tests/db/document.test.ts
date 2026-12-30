@@ -72,7 +72,7 @@ it('普通 PDF：不设识别模型也能处理，结论带引文和页码发布
   expect(model.count('scan')).toBe(0);
   expect(await held()).toEqual([]);
   // 已处理的不能再开始
-  await expect(processUpload(db, id)).rejects.toThrow('已经处理过');
+  await expect(processUpload(db, id, 'failed', '示例负责人')).rejects.toThrow('已经处理过');
   // 候选用语写进用语表，来源能查到
   const terms = await listTerms(db);
   expect(JSON.stringify(terms)).toContain(`${refId} 第 1 页`);
@@ -329,14 +329,14 @@ it('以前上传、没有处理的文件能开始处理；原件丢了说明原�
   const { jobId, upload: { id, refId, path } } = await upload(Buffer.from('Wear limit is 0.2 mm\nLoad limit is 35 N\n'), 'note.txt', '以前的', false);
   expect(jobId).toBeNull();
   expect(await runNext(options())).toBeUndefined();
-  const started = await processUpload(db, id);
+  const started = await processUpload(db, id, 'failed', '示例负责人');
   renameSync(copy.path(path!), `${copy.path(path!)}.away`);
   expect(await runNext(options())).toMatchObject({ state: 'failed', problem: expect.stringContaining('找不到已保存的原件') });
   renameSync(`${copy.path(path!)}.away`, copy.path(path!));
   await retryJob(db, started!.jobId);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   expect(published(refId!).map((r) => r.sources[0])).toEqual([`${refId}#第 1 行`, `${refId}#第 2 行`]);
-  expect(await processUpload(db, 999)).toBeNull();
+  expect(await processUpload(db, 999, 'failed', '示例负责人')).toBeNull();
 });
 
 const by = { by: '示例', on: '2026-12-25' };
@@ -501,13 +501,13 @@ describe('单页始终处理不了', () => {
     // 再试一次
     model.special = undefined;
     const before = model.asked.length;
-    const again = await processUpload(db, id);
+    const again = await processUpload(db, id, 'failed', '示例负责人');
     expect(await runNext(options())).toMatchObject({ job: { id: again!.jobId }, state: 'done' });
     expect(model.asked.slice(before).map((a) => a.step)).toEqual(['conclusions', 'knowledge_review', 'terms']);
     expect(published(refId!).map((x) => x.value)).toEqual([0.2, 3, 35]);
     expect(published(refId!).slice(0, 2)).toEqual(first);
     expect(await held()).toHaveLength(1);
-    await expect(processUpload(db, id)).rejects.toThrow('已经处理过');
+    await expect(processUpload(db, id, 'failed', '示例负责人')).rejects.toThrow('已经处理过');
   });
 
   it('对方不接受的图片：只跳过那一页；密钥不对时整个任务停下', async () => {
@@ -522,7 +522,7 @@ describe('单页始终处理不了', () => {
     expect(published(refId!)).toHaveLength(1);
     model.special = undefined;
     model.scans = [{ text: 'Wear limit is 0.2 mm' }];
-    await processUpload(db, id);
+    await processUpload(db, id, 'failed', '示例负责人');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(published(refId!).map((x) => x.value)).toEqual([35, 0.2]);
   }, 60_000);

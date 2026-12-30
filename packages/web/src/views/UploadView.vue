@@ -67,7 +67,7 @@ const saved = async (message: string) => {
         <ElTableColumn label="操作" width="80" fixed="right">
           <template #default="{ row }: { row: UploadRow }">
             <button v-if="waiting(row)" class="text-link" :disabled="busy" :aria-label="`开始处理 ${nameOf(row)}`" @click="act(`uploads/${row.id}/process`)">开始处理</button>
-            <button v-else-if="row.jobState === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${nameOf(row)}`" @click="retry(row.jobId!)">重试</button>
+            <button v-else-if="row.jobState === 'failed'" class="text-link" :disabled="busy" :aria-label="`重试 ${nameOf(row)}`" @click="retry(row.actId!)">重试</button>
           </template>
         </ElTableColumn>
       </ElTable>

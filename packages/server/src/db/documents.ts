@@ -1,6 +1,6 @@
 // 论文、标准、手册的处理过程：逐页文字、拆出的结论，以及处理完的标记
 
-import { type ConclusionDraft, isDocumentKind, type UploadProcess } from '@mech-design/shared';
+import { type ConclusionDraft, isDocumentKind, type JobOrigin, type UploadProcess } from '@mech-design/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { documentConclusions, documentPages, ingestJobs, reviewItems, uploadedFiles } from './collection-schema.ts';
@@ -14,8 +14,8 @@ export type DocumentConclusion = typeof documentConclusions.$inferSelect;
 export type NewConclusion = Pick<DocumentConclusion, 'pageNo' | 'batch' | 'record' | 'quotes' | 'language' | 'reason' | 'attempts' | 'objection'> & Partial<Pick<DocumentConclusion, 'sameAs'>>;
 
 /** 排上处理这份文件的任务，返回任务编号；失败的从头再来，已做完的页和批次不重做 */
-export async function enqueueDocument(tx: Tx, { id, refId }: { id: number; refId: string }): Promise<number> {
-  await enqueueJobs(tx, 'document', [refId], { uploadId: id });
+export async function enqueueDocument(tx: Tx, { id, refId }: { id: number; refId: string }, origin: JobOrigin): Promise<number> {
+  await enqueueJobs(tx, 'document', [refId], origin, { place: { uploadId: id } });
   const [job] = await tx.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'document'), eq(ingestJobs.request, refId), inArray(ingestJobs.state, ['queued', 'running', 'failed'])));
   await attachUploadJob(tx, id, job!.id);
   return job!.id;
@@ -34,7 +34,7 @@ export const rescanPages = (db: Db | Tx, uploadId: number) =>
  * 开始处理以前上传、还没有处理的文件，或把处理过的再处理一次。没有这份文件时返回 null。
  * 只有处理完的才重新标出要做的页：上一次还没有做完的接着做，重复点击不会从头再来。以前的结论在写入以前都不动
  */
-export const processUpload = (db: Db, id: number, redo: UploadProcess['redo'] = 'failed') =>
+export const processUpload = (db: Db, id: number, redo: UploadProcess['redo'], by: string) =>
   db.transaction(async (tx) => {
     const [file] = await tx.select().from(uploadedFiles).where(eq(uploadedFiles.id, id)).for('update');
     if (!file) return null;
@@ -49,7 +49,7 @@ export const processUpload = (db: Db, id: number, redo: UploadProcess['redo'] = 
       if (!marked) throw new UserError('这份文件已经处理过，请刷新页面');
       await tx.update(uploadedFiles).set({ processedAt: null }).where(eq(uploadedFiles.id, id));
     }
-    return { jobId: await enqueueDocument(tx, { id, refId: file.refId }) };
+    return { jobId: await enqueueDocument(tx, { id, refId: file.refId }, { reason: !file.processedAt ? '开始处理' : { all: '重新处理', unclear: '重新识别不清楚的页', failed: '重试没有处理的页' }[redo], by, via: '文件上传' }) };
   });
 
 export const listPages = (db: Db | Tx, uploadId: number) => db.select().from(documentPages).where(eq(documentPages.uploadId, uploadId)).orderBy(asc(documentPages.no));

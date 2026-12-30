@@ -1,12 +1,12 @@
 // 任务的排队、进度和结果；定期任务和待办
 
-import { type BackgroundKind, COVERAGE_NOTICE_DAYS, JOB_PAGE, type JobKind, type JobPage, type JobStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { type BackgroundKind, COMMAND, COVERAGE_NOTICE_DAYS, JOB_PAGE, type JobKind, type JobOrigin, type JobPage, type JobState, type JobStep, type PatentJobState, type ShownStep, type LogLevel, MODEL_STEPS, RECHECK, type ScheduleKind, type ScheduleUpdate } from '@mech-design/shared';
+import { and, asc, desc, eq, inArray, isNotNull, like, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
 import { backgroundProblems, dataSources, ingestJobs, jobLogs, legalStatusChecks, modelSettings, modelSteps, schedules, uploadedFiles } from './collection-schema.ts';
 import { getDocumentResult } from './documents.ts';
-import { getExtractionResult, lastExtraction } from './extractions.ts';
+import { getExtractionResult } from './extractions.ts';
 import { readPage } from './pages.ts';
 import { pdfStateOf, readPdfs } from './patent-pdfs.ts';
 import { listFamilyPatents } from './portal.ts';
@@ -21,16 +21,23 @@ const firstStep = (kind: JobKind): JobStep => (kind === 'status' ? 'check' : kin
 /** 重试没取全的须重新请求，只沿用本任务取过的；其余的一天内取过就不再请求。任务拖得再久，也不用七天以前的 */
 const since = sql<Date>`greatest(now() - interval '7 days', case when kind = 'retry' then started_at else least(started_at, now() - interval '1 day') end)`.mapWith(ingestJobs.startedAt);
 
-const fresh = (kind: JobKind, request: string, place: Row['place']) => ({ kind, request, place, familyId: ['fetch', 'upload', 'document', 'label'].includes(kind) ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
+const fresh = (kind: JobKind, request: string, place: Row['place'], origin: JobOrigin | null, parentId: number | null = null) => ({ kind, request, place, origin, parentId, familyId: ['fetch', 'upload', 'document', 'label'].includes(kind) ? null : request, step: firstStep(kind), targets: [], problem: null, finishedAt: null, interruptions: 0, startedAt: sql`now()` });
 /** 排队。同一件事已在排队或运行的不重复；以前失败的从头再来，保留运行次数，好让上次没有拆完的接着拆；自动排队的不重开接连中断而停下的，那要由人决定 */
-export async function enqueueJobs(db: Db | Tx, kind: JobKind, requests: string[], place: Row['place'] = {}): Promise<void> {
+export async function enqueueJobs(db: Db | Tx, kind: JobKind, requests: string[], origin: JobOrigin | null = null, { place = {}, parentId = null }: { place?: Row['place']; parentId?: number | null } = {}): Promise<void> {
   for (const request of requests) {
-    const values = { ...fresh(kind, request, place), state: 'queued' as const };
+    const values = { ...fresh(kind, request, place, origin, parentId), state: 'queued' as const };
     await db.insert(ingestJobs).values(values).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} = 'failed' and (${ingestJobs.kind} in ('fetch', 'upload', 'document') or ${ingestJobs.interruptions} < ${MAX_INTERRUPTIONS})` });
   }
 }
+/** 库里已经有的，或以前抓取过的，算再次抓取 */
+async function fetchReason(db: Db | Tx, request: string): Promise<string> {
+  const known = await db.$count(patentDocuments, sql`${patentDocuments.publications} ? ${request} or ${patentDocuments.effectivePublication} = ${request}`)
+    || await db.$count(ingestJobs, and(inArray(ingestJobs.kind, ['fetch', 'upload']), eq(ingestJobs.request, request)));
+  return known ? '再次抓取' : '首次抓取';
+}
 /** 排队单个手动任务（抓取或上传）并返回任务编号；同公开号已在排队或运行的 upload 拒绝覆盖，旧失败的 upload 先关闭再新建独立任务 */
-export async function enqueueManualJob(db: Db | Tx, kind: 'fetch' | 'upload', request: string, place: Row['place']): Promise<{ id: number; updatedPlace: boolean }> {
+export async function enqueueManualJob(db: Db | Tx, kind: 'fetch' | 'upload', request: string, place: Row['place'], from: Omit<JobOrigin, 'reason'> & { reason?: string }): Promise<{ id: number; updatedPlace: boolean }> {
+  const origin = { ...from, reason: from.reason ?? (kind === 'upload' ? '上传了专利原件' : await fetchReason(db, request)) };
   if (kind === 'upload') {
     const [active] = await db
       .select({ id: ingestJobs.id })
@@ -43,12 +50,12 @@ export async function enqueueManualJob(db: Db | Tx, kind: 'fetch' | 'upload', re
       .where(and(eq(ingestJobs.kind, 'upload'), eq(ingestJobs.request, request), eq(ingestJobs.state, 'failed')));
     const [inserted] = await db
       .insert(ingestJobs)
-      .values({ ...fresh('upload', request, place), state: 'queued' as const })
+      .values({ ...fresh('upload', request, place, origin), state: 'queued' as const })
       .returning({ id: ingestJobs.id });
     return { id: inserted!.id, updatedPlace: true };
   }
   const same = and(eq(ingestJobs.kind, kind), eq(ingestJobs.request, request), OPEN);
-  const values = { ...fresh(kind, request, place), state: 'queued' as const };
+  const values = { ...fresh(kind, request, place, origin), state: 'queued' as const };
   await db.insert(ingestJobs).values(values).onConflictDoUpdate({
     target: [ingestJobs.kind, ingestJobs.request],
     targetWhere: OPEN,
@@ -64,22 +71,26 @@ export async function enqueueManualJob(db: Db | Tx, kind: 'fetch' | 'upload', re
   return { id: row!.id, updatedPlace };
 }
 /** 给手动抓取排队。已在排队的改用这次指明的品类和部位；已经取过、来不及改用的返回 false */
-export async function enqueueFetch(db: Db, request: string, place: Row['place']): Promise<boolean> {
-  return (await enqueueManualJob(db, 'fetch', request, place)).updatedPlace;
+export async function enqueueFetch(db: Db, request: string, place: Row['place'], from: Omit<JobOrigin, 'reason'> = { via: COMMAND }): Promise<boolean> {
+  return (await enqueueManualJob(db, 'fetch', request, place, from)).updatedPlace;
 }
 
 /** 平台负责人点名要做的：重试没取全的、重新拆解一件、补标一个品类，或从一个家族提炼设计知识。失败或接连中断而停下的重新开始；已在排队的沿用；正在运行的返回 false */
-export async function requestJob(db: Db | Tx, kind: 'retry' | 'split' | 'label' | 'knowledge', request: string, familyId: string | null, targets: string[] = []): Promise<boolean> {
-  const values = { ...fresh(kind, request, {}), familyId, targets, state: 'queued' as const };
+export async function requestJob(db: Db | Tx, kind: 'retry' | 'split' | 'label' | 'knowledge', request: string, familyId: string | null, origin: JobOrigin, targets: string[] = []): Promise<boolean> {
+  const values = { ...fresh(kind, request, {}, origin), familyId, targets, state: 'queued' as const };
   const [row] = await db.insert(ingestJobs).values(values).onConflictDoUpdate({
-    target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: values, setWhere: sql`${ingestJobs.state} <> 'running'`,
+    target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN,
+    // 已在排队的，仍是原来发起的那一次
+    set: { ...values, origin: sql`case when ${ingestJobs.state} = 'queued' then ${ingestJobs.origin} else excluded.origin end`, parentId: sql`case when ${ingestJobs.state} = 'queued' then ${ingestJobs.parentId} end` },
+    setWhere: sql`${ingestJobs.state} <> 'running'`,
   }).returning({ id: ingestJobs.id });
   return Boolean(row);
 }
 
 /** 立即开始一个任务。须占着抓取锁，这时不会有别的任务在运行 */
-export async function beginJob(db: Db, kind: JobKind, request: string, place: Row['place'] = {}): Promise<Job> {
-  const values = { ...fresh(kind, request, place), state: 'running' as const };
+export async function beginJob(db: Db, kind: 'fetch' | 'retry', request: string, place: Row['place'] = {}): Promise<Job> {
+  const origin = { reason: kind === 'fetch' ? await fetchReason(db, request) : '重试没有取全的', via: COMMAND };
+  const values = { ...fresh(kind, request, place, origin), state: 'running' as const };
   const [{ id } = { id: 0 }] = await db.insert(ingestJobs).values({ ...values, runs: 1 }).onConflictDoUpdate({ target: [ingestJobs.kind, ingestJobs.request], targetWhere: OPEN, set: { ...values, runs: sql`${ingestJobs.runs} + 1` } }).returning({ id: ingestJobs.id });
   return readJob(db, id);
 }
@@ -113,7 +124,7 @@ export const endJob = (db: Db, id: number, result: { state: 'done' | 'needs_slot
 export const logJob = (db: Db, jobId: number, step: JobStep, level: LogLevel, message: string) => db.insert(jobLogs).values({ jobId, step, level, message });
 
 /** 接连这么多次没有进展就中断的，不再自动继续，免得反复花钱 */
-const MAX_INTERRUPTIONS = 3;
+export const MAX_INTERRUPTIONS = 3;
 /** 处理文档和提炼设计知识的任务调用模型时不占抓取锁，另占一把自己的锁，用任务编号区分；这是锁的类别 */
 export const JOB_LOCK = 1_947_047;
 const held = sql`exists (select 1 from pg_locks where locktype = 'advisory' and classid::bigint = ${JOB_LOCK}::bigint and objid::bigint = ${ingestJobs.id} and objsubid = 2 and granted and database = (select oid from pg_database where datname = current_database()))`;
@@ -141,8 +152,6 @@ const domains = sql<string[]>`case when ${ingestJobs.kind} = 'label' then jsonb_
   when ${ingestJobs.kind} = 'document' then (select jsonb_agg(u.domain_id) from uploaded_files u where u.ref_id = ${ingestJobs.request})
   else coalesce((select jsonb_agg(distinct k) from patent_documents p, jsonb_object_keys(p.domain_slots) k where p.family_id = ${ingestJobs.familyId}), case when ${ingestJobs.place} ->> 'domain' is null then null else jsonb_build_array(${ingestJobs.place} ->> 'domain') end) end`;
 const listed = { ...summary, domains: sql<string[]>`coalesce(${domains}, '[]'::jsonb)` };
-/** 专利发布以后接着提炼设计知识的 */
-const EXTRACTS: JobKind[] = ['fetch', 'upload', 'retry', 'members', 'split'];
 /** 没做完的在前，其余按时间 */
 export const listJobs = (db: Db, kinds: JobKind[] = [], page?: string) => {
   const asked = kinds.length ? inArray(ingestJobs.kind, kinds) : undefined;
@@ -156,61 +165,133 @@ async function withPdf<T extends { publication: string }>(db: Db, patents: T[]) 
   return patents.map((p) => ({ ...p, pdf: pdfStateOf(rows.get(p.publication)) }));
 }
 
-const MANUAL: JobKind[] = ['fetch', 'upload'];
-/** 同一件事的全部任务，新的在前：专利按家族，连同还没有认出家族就停下的，那些按公开号认；文档和补标部位的按文件和品类。steps 是有过记录的步骤 */
-async function relatedJobs(db: Db, { kind, request, familyId }: Pick<Row, 'kind' | 'request' | 'familyId'>) {
-  const manual = MANUAL.includes(kind);
-  const [known] = familyId || !manual ? [] : (await db.execute<{ family: string }>(sql`
-    select family_id as family from (
-      select 1 as rank, family_id from patent_documents where publications ? ${request} or effective_publication = ${request}
-      union all select 2, family_id from unplaced_families where publications ? ${request} or request = ${request}
-      union all select 3, family_id from ingest_jobs where kind in ('fetch', 'upload') and request = ${request} and family_id is not null
-    ) f order by rank, family_id limit 1`)).rows;
-  const family = familyId ?? known?.family;
-  /** 这个家族的各个公开号，和指明过它的抓取 */
-  const asked = sql`(select jsonb_array_elements_text(publications) from patent_documents where family_id = ${family ?? ''}
-    union select effective_publication from patent_documents where family_id = ${family ?? ''}
-    union select jsonb_array_elements_text(publications) from unplaced_families where family_id = ${family ?? ''}
-    union select request from unplaced_families where family_id = ${family ?? ''}
-    union select request from ingest_jobs where kind in ('fetch', 'upload') and family_id = ${family ?? ''})`;
-  return db.select({
-    id: ingestJobs.id, kind: ingestJobs.kind, state: ingestJobs.state, step: ingestJobs.step, startedAt: ingestJobs.startedAt, finishedAt: ingestJobs.finishedAt,
-    steps: sql<JobStep[]>`(select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = ingest_jobs.id)`,
-  }).from(ingestJobs)
-    .where(family ? or(eq(ingestJobs.familyId, family), and(isNull(ingestJobs.familyId), inArray(ingestJobs.kind, MANUAL), sql`${ingestJobs.request} in ${asked}`)) : and(manual ? inArray(ingestJobs.kind, MANUAL) : eq(ingestJobs.kind, kind), eq(ingestJobs.request, request)))
-    .orderBy(desc(ingestJobs.id));
+/** 由哪几步组成、停在哪里，连同接着做的提炼 */
+export interface Task {
+  id: number; kind: JobKind; request: string; state: JobState; step: ShownStep; problem: string | null; startedAt: Date; finishedAt: Date | null;
+  /** 重试或关闭时用的编号：停在提炼的，是提炼那个任务 */
+  actId: number;
+  /** 开始记录以前的为空 */
+  origin: JobOrigin | null;
+  /** 接着做的提炼；没有做过的为空 */
+  distil: JobState | null;
+  /** 有过记录的步骤 */
+  steps: ShownStep[];
+}
+/** 抓取重新开始以后才排上的提炼，才算在它名下 */
+const isPart = sql`exists (select 1 from ingest_jobs p where p.id = j.parent_id and j.started_at >= p.started_at)`;
+/** 各个任务，提炼并入所属的抓取或上传。自己做完了的，再看提炼做得怎样 */
+const tasks = sql`(select j.id, j.kind, j.request, j.family_id, j.place, j.origin, j.started_at, c.state as distil,
+    case when t.late then c.state else j.state end as state, case when t.late then 'distil' else j.step end as step,
+    case when t.late then c.problem else coalesce(j.problem, c.problem) end as problem,
+    case when j.state = 'done' and c.id is not null then c.finished_at else j.finished_at end as finished_at, case when t.late then c.id else j.id end as act_id
+  from ingest_jobs j
+  left join lateral (select * from ingest_jobs c where c.parent_id = j.id and c.started_at >= j.started_at order by c.id desc limit 1) c on true
+  cross join lateral (select j.state = 'done' and coalesce(c.state in ('queued', 'running', 'failed'), false) as late) t
+  where not ${isPart})`;
+/** 每个任务做的是哪一件：专利按家族，还没有认出家族的按公开号认；文档和补标部位的按文件和品类 */
+const keyed = sql`numbers as (
+    select distinct on (number) number, family_id from (
+      select 1 as rank, n as number, family_id from patent_documents, jsonb_array_elements_text(publications) n
+      union all select 1, effective_publication, family_id from patent_documents
+      union all select 2, n, family_id from unplaced_families, jsonb_array_elements_text(publications) n
+      union all select 2, request, family_id from unplaced_families
+      union all select 3, request, family_id from ingest_jobs where kind in ('fetch', 'upload') and family_id is not null
+    ) f order by number, rank, family_id),
+  keyed as (select t.*, case when t.kind in ('document', 'label') then t.kind || ':' || t.request else coalesce(t.family_id, n.family_id, t.request) end as key
+    from ${tasks} t left join numbers n on t.family_id is null and t.kind in ('fetch', 'upload') and n.number = t.request)`;
+/** 失败以后，同一种任务又做成过的，不再算没有解决 */
+const unsolved = sql`(k.state = 'failed' and not exists (select 1 from keyed d where d.key = k.key and d.finished_at > k.finished_at
+  and case when k.step = 'distil' or k.kind = 'knowledge' then (d.kind = 'knowledge' and d.state = 'done') or d.distil = 'done' else d.kind = k.kind and d.state = 'done' end))`;
+/** 一件专利的几个任务里先看哪一个：正在做的，其次是没有解决的失败，再次是最近一次 */
+const headFirst = sql`case when k.state = 'running' then 0 when k.state = 'queued' then 1 when ${unsolved} then 2 else 3 end, coalesce(k.finished_at, k.started_at) desc, k.id desc`;
+type TaskRow = { id: number; kind: JobKind; request: string; state: JobState; step: ShownStep; problem: string | null; started_at: string; finished_at: string | null; act_id: number };
+const taskOf = (r: TaskRow) => ({ id: r.id, kind: r.kind, request: r.request, state: r.state, step: r.step, problem: r.problem, startedAt: new Date(r.started_at), finishedAt: r.finished_at ? new Date(r.finished_at) : null, actId: r.act_id });
+
+/** 同一件事的全部任务，新的在前。first 是列表上显示的那一个 */
+async function relatedTasks(db: Db, id: number): Promise<(Task & { first: boolean })[]> {
+  const { rows } = await db.execute<TaskRow & Pick<Task, 'origin' | 'distil' | 'steps'> & { first: boolean }>(sql`with ${keyed}, mine as (select * from keyed where key = (select key from keyed where id = ${id}))
+    select k.*, k.id = (select k.id from mine k where k.kind <> 'upload' or k.id = ${id} order by ${headFirst} limit 1) as first,
+      (select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = k.id) || case when k.distil = 'done' then '["distil"]'::jsonb else '[]'::jsonb end as steps
+    from mine k order by k.id desc`);
+  return rows.map((r) => ({ ...taskOf(r), origin: r.origin, distil: r.distil, steps: r.steps, first: r.first }));
 }
 
-/** 没有这个任务时返回 null */
-export async function getJob(db: Db, id: number) {
-  const [found] = await db.select({ ...summary, uploadId: sql<number | null>`(${ingestJobs.place} ->> 'uploadId')::int` }).from(ingestJobs).where(eq(ingestJobs.id, id));
-  if (!found) return null;
-  const { uploadId, ...job } = found;
-  const [file] = JOB_PAGE[job.kind] !== 'upload' ? [] : await db.select({
+/** 专利抓取的列表：一件专利一行，各国的专利号合在一起。只上传过原件、没有抓取过的不列 */
+const byPatent = (state?: PatentJobState) => sql`with ${keyed}, groups as (
+    select key, max(coalesce(finished_at, started_at)) as at from keyed where kind not in ('upload', 'document', 'label') group by key having bool_or(kind <> 'split')),
+  heads as (select distinct on (k.key) k.*, g.at from keyed k join groups g on g.key = k.key where k.kind <> 'upload' order by k.key, ${headFirst}),
+  chosen as (select * from heads ${state === undefined ? sql`` : state === 'busy' ? sql`where state in ('queued', 'running')` : sql`where state = ${state}`})`;
+export const listPatentJobs = (db: Db, state?: PatentJobState, page?: string) =>
+  readPage(db, page, async (tx) => (await tx.execute<{ n: number }>(sql`${byPatent(state)} select count(*)::int as n from chosen`)).rows[0]!.n, async (tx, limit, offset) => {
+    const { rows } = await tx.execute<TaskRow & { name: string; title: string | null; domains: string[] }>(sql`${byPatent(state)} select h.*,
+        coalesce((select f.request from keyed f where f.key = h.key and f.kind = 'fetch' order by f.started_at desc, f.id desc limit 1),
+          (select p.effective_publication from patent_documents p where p.family_id = h.key order by p.parse_state = 'elements_done' desc, p.country, p.doc_id limit 1), h.request) as name,
+        coalesce((select p.title from patent_documents p where p.family_id = h.key limit 1), (select u.title from unplaced_families u where u.family_id = h.key)) as title,
+        coalesce((select jsonb_agg(distinct d) from patent_documents p, jsonb_object_keys(p.domain_slots) d where p.family_id = h.key),
+          case when h.place ->> 'domain' is null then '[]'::jsonb else jsonb_build_array(h.place ->> 'domain') end) as domains
+      from chosen h order by case h.state when 'running' then 0 when 'queued' then 1 else 2 end, h.at desc, h.id desc limit ${limit} offset ${offset}`);
+    return rows.map((r) => ({ ...taskOf(r), name: r.name, title: r.title, domains: r.domains }));
+  });
+
+/** 这几个任务并入提炼以后的样子 */
+export async function readTasks(db: Db | Tx, ids: number[]): Promise<Map<number, ReturnType<typeof taskOf>>> {
+  if (!ids.length) return new Map();
+  const { rows } = await db.execute<TaskRow>(sql`select t.* from ${tasks} t where t.id in (${sql.join(ids, sql`, `)})`);
+  return new Map(rows.map((r) => [r.id, taskOf(r)]));
+}
+
+/** 一个任务每一步的结果；接着做的提炼算作最后一步 */
+export async function listJobLogs(db: Db, id: number) {
+  const { parentId, startedAt } = ingestJobs;
+  const parts = db.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(parentId, id), sql`${startedAt} >= (select p.started_at from ingest_jobs p where p.id = ${id})`));
+  const logs = await db.select({ id: jobLogs.id, jobId: jobLogs.jobId, step: jobLogs.step, level: jobLogs.level, message: jobLogs.message, loggedAt: jobLogs.loggedAt }).from(jobLogs).where(or(eq(jobLogs.jobId, id), inArray(jobLogs.jobId, parts))).orderBy(asc(jobLogs.id));
+  return logs.map(({ jobId, step, ...l }) => ({ ...l, step: jobId === id ? step as ShownStep : 'distil' as const }));
+}
+
+/** 详情固定显示走得最完整的那次抓取或上传，一样完整的取最早的；没有抓取过的，以及文档和补标部位的，显示打开的这一个 */
+function mainTask(tasks: Task[], opened: Task): Task {
+  if (['document', 'label'].includes(opened.kind)) return opened;
+  return tasks.filter((t) => ['fetch', 'upload'].includes(t.kind)).reduceRight<Task | undefined>((best, t) => (!best || t.steps.length > best.steps.length ? t : best), undefined) ?? opened;
+}
+
+/** 没有这个任务时返回 null。打开并入抓取的提炼，就是打开那次抓取 */
+export async function getJob(db: Db, asked: number) {
+  const [part] = (await db.execute<{ id: number }>(sql`select case when ${isPart} then j.parent_id else j.id end as id from ingest_jobs j where j.id = ${asked}`)).rows;
+  if (!part) return null;
+  const all = await relatedTasks(db, part.id);
+  const opened = all.find((t) => t.id === part.id)!;
+  const { origin: _origin, ...main } = mainTask(all, opened);
+  const [found] = await db.select({ ...summary, uploadId: sql<number | null>`(${ingestJobs.place} ->> 'uploadId')::int` }).from(ingestJobs).where(eq(ingestJobs.id, main.id));
+  const { uploadId: _id, ...job } = { ...found!, ...main };
+  const [upload] = JOB_PAGE[opened.kind] !== 'upload' ? [] : await db.select({ id: sql<number | null>`(${ingestJobs.place} ->> 'uploadId')::int` }).from(ingestJobs).where(eq(ingestJobs.id, opened.id));
+  const [file] = !upload ? [] : await db.select({
     id: uploadedFiles.id, fileName: uploadedFiles.fileName, kind: uploadedFiles.kind, title: uploadedFiles.title, authorOrPublisher: uploadedFiles.authorOrPublisher, edition: uploadedFiles.edition, url: uploadedFiles.url,
     uploadedAt: uploadedFiles.uploadedAt,
-  }).from(uploadedFiles).where(uploadId === null ? eq(uploadedFiles.refId, job.request) : eq(uploadedFiles.id, uploadId));
-  const logs = await db.select({ id: jobLogs.id, step: jobLogs.step, level: jobLogs.level, message: jobLogs.message, loggedAt: jobLogs.loggedAt }).from(jobLogs).where(eq(jobLogs.jobId, id)).orderBy(asc(jobLogs.id));
+  }).from(uploadedFiles).where(upload.id === null ? eq(uploadedFiles.refId, opened.request) : eq(uploadedFiles.id, upload.id));
+  const ofPatent = job.familyId && job.kind !== 'label' && job.kind !== 'document';
   return {
-    ...job, logs, file: file ?? null, related: await relatedJobs(db, job),
-    /** 已经入库的整个家族；提炼设计知识和补标部位的不列 */
-    patents: job.familyId && !['knowledge', 'label'].includes(job.kind) ? await withPdf(db, await listFamilyPatents(db, job.familyId)) : [],
+    ...job, origin: all.find((t) => t.id === job.id)!.origin, logs: await listJobLogs(db, job.id), file: file ?? null,
+    /** 打开的是哪一个；与显示的不同时，在处理记录里展开它 */
+    opened: { id: opened.id, kind: opened.kind },
+    related: all,
+    /** 已经入库的整个家族；只提炼设计知识和补标部位的不列 */
+    patents: ofPatent && job.kind !== 'knowledge' ? await withPdf(db, await listFamilyPatents(db, job.familyId!)) : [],
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
     /** 从这个家族提炼的设计知识 */
-    extraction: job.kind === 'knowledge' ? await getExtractionResult(db, job.request) : job.familyId && EXTRACTS.includes(job.kind) ? await getExtractionResult(db, job.familyId) : null,
-    /** 专利发布以后接着提炼设计知识的任务 */
-    knowledge: job.familyId && EXTRACTS.includes(job.kind) ? await lastExtraction(db, job.familyId) : null,
+    extraction: ofPatent ? await getExtractionResult(db, job.familyId!) : null,
   };
 }
 
 /** 各菜单旁的数字：失败的任务归到所属的页 */
 export const countBadges = (db: Db) =>
   snapshot(db, async (tx) => {
-    const failed = await tx.select({ kind: ingestJobs.kind, n: sql<number>`count(*)::int` }).from(ingestJobs).where(eq(ingestJobs.state, 'failed')).groupBy(ingestJobs.kind);
+    const { rows: failed } = await tx.execute<{ kind: JobKind; n: number }>(sql`select t.kind, count(*)::int as n from ${tasks} t where t.state = 'failed' group by t.kind`);
     const lost = (page: JobPage) => failed.filter((f) => JOB_PAGE[f.kind] === page).reduce((n, f) => n + f.n, 0);
+    const patents = (await tx.execute<{ n: number }>(sql`${byPatent('failed')} select count(*)::int as n from chosen`)).rows[0]!.n;
     const { missing, kinds, split, slots, labels, conclusions } = await readReview(tx);
     return {
-      fetch: lost('fetch'), upload: lost('upload'),
+      /** 有失败没有解决的专利，与列表按失败筛选的件数相同 */
+      fetch: patents, upload: lost('upload'),
       review: lost('review') + missing.length + kinds.length + split.length + slots.length + conclusions.length + labels.reduce((n, l) => n + l.families.length, 0),
       reports: await tx.$count(errorReports, eq(errorReports.status, 'open')), publish: (await pendingChanges(tx)).length,
     };
@@ -245,8 +326,8 @@ export async function updateSchedule(db: Db, kind: ScheduleKind, { revision, set
   if (!row) throw new UserError('已在别处改过，没有保存。请关闭后重新打开再改');
   return row;
 }
-export async function runScheduleNow(db: Db, kind: ScheduleKind) {
-  const { rowCount } = await db.update(schedules).set({ nextRunAt: sql`now()` }).where(and(eq(schedules.kind, kind), eq(schedules.enabled, true)));
+export async function runScheduleNow(db: Db, kind: ScheduleKind, by: string) {
+  const { rowCount } = await db.update(schedules).set({ nextRunAt: sql`now()`, requestedBy: by }).where(and(eq(schedules.kind, kind), eq(schedules.enabled, true)));
   if (!rowCount) throw new UserError('这项定期任务已停用，请先启用');
   return {};
 }
@@ -257,8 +338,11 @@ export async function fireSchedules(db: Db, familiesOf: () => Promise<string[]>)
   if (!(await db.$count(schedules, due)) || !(await sourcesReady(db))) return;
   const families = await familiesOf();
   await db.transaction(async (tx) => {
-    const fired = await tx.update(schedules).set({ nextRunAt: sql`now() + ${schedules.days} * interval '1 day'` }).where(due).returning({ kind: schedules.kind });
-    for (const { kind } of fired) await enqueueJobs(tx, kind, families);
+    const fired = await tx.select({ kind: schedules.kind, days: schedules.days, by: schedules.requestedBy }).from(schedules).where(due).for('update');
+    for (const { kind, days, by } of fired) {
+      await tx.update(schedules).set({ nextRunAt: sql`now() + ${days} * interval '1 day'`, requestedBy: null }).where(eq(schedules.kind, kind));
+      await enqueueJobs(tx, kind, families, by ? { reason: '手动开始定期任务', by, via: '定期任务' } : { reason: `到了${kind === 'status' ? '复查' : '查找'}时间，每 ${days} 天一次`, via: '系统定期任务' });
+    }
   });
 }
 

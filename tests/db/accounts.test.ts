@@ -109,7 +109,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'GET /api/data-sources': LEAD, 'PUT /api/data-sources/:id': LEAD,
   'GET /api/models': LEAD, 'POST /api/models': LEAD, 'PUT /api/models/:id': LEAD, 'DELETE /api/models/:id': LEAD, 'POST /api/models/:id/test': LEAD,
   'POST /api/model-ids': LEAD, 'POST /api/model-trials': LEAD, 'PUT /api/model-steps/:id': LEAD,
-  'GET /api/todo': LEAD, 'GET /api/badges': LEAD, 'GET /api/jobs': LEAD, 'GET /api/jobs/:id': LEAD, 'POST /api/jobs/:id/retry': LEAD, 'POST /api/jobs/:id/close': LEAD,
+  'GET /api/todo': LEAD, 'GET /api/badges': LEAD, 'GET /api/jobs': LEAD, 'GET /api/jobs/:id': LEAD, 'GET /api/jobs/:id/logs': LEAD, 'GET /api/jobs/patents': LEAD, 'POST /api/jobs/:id/retry': LEAD, 'POST /api/jobs/:id/close': LEAD,
   'GET /api/schedules': LEAD, 'PUT /api/schedules/:id': LEAD, 'POST /api/schedules/:id/run': LEAD,
   'GET /api/terms': LEAD, 'PUT /api/terms/:id': LEAD,
   'GET /api/review': LEAD, 'GET /api/review/handled': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/domains/:id/label': LEAD, 'POST /api/conclusions/:id/drop': LEAD,

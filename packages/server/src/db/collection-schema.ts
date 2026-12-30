@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type OtherVersion, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type JobOrigin, type OtherVersion, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -51,6 +51,10 @@ export const ingestJobs = pgTable(
     runs: integer('runs').notNull().default(0),
     /** 没有进展而接连中断的次数，太多就不再自动继续 */
     interruptions: integer('interruptions').notNull().default(0),
+    /** 为什么、由谁发起；开始记录以前的为空 */
+    origin: jsonb('origin').$type<JobOrigin>(),
+    /** 抓取或上传完接着提炼的，是哪个任务的最后一步 */
+    parentId: integer('parent_id'),
     /** 重试不改，用来判断哪些原件是这个任务取的 */
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -59,6 +63,7 @@ export const ingestJobs = pgTable(
     oneOf('ingest_job_kind_valid', t.kind, JOB_KINDS),
     oneOf('ingest_job_state_valid', t.state, JOB_STATES),
     oneOf('ingest_job_step_valid', t.step, JOB_STEPS),
+    index('ingest_jobs_parent').on(t.parentId),
     // 同一件事没有做完时不另建任务
     uniqueIndex('ingest_jobs_open').on(t.kind, t.request).where(sql`state in ('queued', 'running', 'failed')`),
   ],
@@ -85,6 +90,8 @@ export const schedules = pgTable(
     days: integer('days').notNull(),
     enabled: boolean('enabled').notNull(),
     nextRunAt: timestamp('next_run_at', { withTimezone: true }).notNull(),
+    /** 点了“立即运行”的人，排上任务后清空 */
+    requestedBy: text('requested_by'),
     /** 每次修改加 1 */
     revision: integer('revision').notNull().default(1),
   },

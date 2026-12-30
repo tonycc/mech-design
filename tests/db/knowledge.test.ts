@@ -1009,7 +1009,7 @@ describe('任务', () => {
     expect(fetched.state).toBe('done');
     const failed = await run();
     expect(failed).toMatchObject({ job: { kind: 'knowledge', request: 'FAM-US16000001' }, state: 'failed', problem: expect.stringContaining('“提炼设计知识”还没有设置大模型') });
-    expect((await getJob(db, fetched.job.id))).toMatchObject({ state: 'done', knowledge: { id: failed.job.id, state: 'failed' } });
+    expect((await getJob(db, fetched.job.id))).toMatchObject({ state: 'failed', step: 'distil', actId: failed.job.id, steps: expect.arrayContaining(['publish_split']) });
     // 不会自动一再重来
     expect(await update()).toBeUndefined();
     await db.insert(c.modelSteps).values((['knowledge', 'knowledge_review'] as const).map((step) => ({ step, modelId: row!.id })));

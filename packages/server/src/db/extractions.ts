@@ -1,10 +1,10 @@
 // 从专利提炼设计知识的进度和结论
 
-import { type ConclusionDraft, recordHash, type Seen, type SourceQuote } from '@mech-design/shared';
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { COMMAND, type ConclusionDraft, type JobOrigin, recordHash, type Seen, type SourceQuote } from '@mech-design/shared';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { extractedConclusions, ingestJobs, knowledgeExtractions, reviewItems } from './collection-schema.ts';
-import { enqueueJobs, requestJob } from './jobs.ts';
+import { enqueueJobs, MAX_INTERRUPTIONS, requestJob } from './jobs.ts';
 import { holdConclusion } from './review.ts';
 import { libraryHistory } from './library-schema.ts';
 import type { Tx } from './snapshot.ts';
@@ -23,12 +23,17 @@ export async function registerNewFamilies(db: Db, jobId: number, familyIds: stri
   const added = first.filter((r) => r.jobId === jobId).map((r) => r.id);
   if (added.length) await mark(db, added);
 }
+/** 以前那次抓取留下的失败，由这次接着做：关闭它，不改成这次的 */
+const closeOthers = (tx: Tx, familyIds: string[], parentId: number | null) => tx.update(ingestJobs).set({ state: 'closed' })
+  .where(and(eq(ingestJobs.kind, 'knowledge'), inArray(ingestJobs.request, familyIds), eq(ingestJobs.state, 'failed'), isNotNull(ingestJobs.parentId), sql`${ingestJobs.parentId} is distinct from ${parentId}::int`, lt(ingestJobs.interruptions, MAX_INTERRUPTIONS)));
 /** 排上提炼。只排登记过的：本次新建的，和点名提炼过的 */
-export const enqueueExtraction = (db: Db, familyIds: string[]) =>
+export const enqueueExtraction = (db: Db, familyIds: string[], origin: JobOrigin | null = null, parentId: number | null = null) =>
   db.transaction(async (tx) => {
     if (!familyIds.length) return;
     const known = await tx.select({ id: knowledgeExtractions.familyId }).from(knowledgeExtractions).where(inArray(knowledgeExtractions.familyId, familyIds)).orderBy(asc(knowledgeExtractions.familyId));
-    await enqueueJobs(tx, 'knowledge', known.map((r) => r.id));
+    const ids = known.map((r) => r.id);
+    await closeOthers(tx, ids, parentId);
+    await enqueueJobs(tx, 'knowledge', ids, origin, { parentId });
   });
 /** 正在抓取，或还有要拆解、发布的家族。排队等着抓取的不算，数据源停用时会一直排着 */
 export const familiesInProgress = async (db: Db) =>
@@ -37,7 +42,8 @@ export const familiesInProgress = async (db: Db) =>
 export const requestExtraction = (db: Db, familyId: string) =>
   db.transaction(async (tx) => {
     await mark(tx, [familyId]);
-    if (!(await requestJob(tx, 'knowledge', familyId, familyId))) return false;
+    await closeOthers(tx, [familyId], null);
+    if (!(await requestJob(tx, 'knowledge', familyId, familyId, { reason: '点名重新提炼', via: COMMAND }))) return false;
     await tx.update(knowledgeExtractions).set({ gaps: [], tries: {} }).where(eq(knowledgeExtractions.familyId, familyId));
     return true;
   });
@@ -183,11 +189,6 @@ export async function getExtractionResult(db: Db, familyId: string) {
       recordId: r.published, sameAs: r.sameAs, open: r.open, settled: r.settled,
     })),
   };
-}
-/** 一个家族最近一次提炼的任务 */
-export async function lastExtraction(db: Db, familyId: string) {
-  const [job] = await db.select({ id: ingestJobs.id, state: ingestJobs.state, problem: ingestJobs.problem }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'knowledge'), eq(ingestJobs.request, familyId))).orderBy(sql`${ingestJobs.id} desc`).limit(1);
-  return job ?? null;
 }
 /** 提炼所依据的内容 */
 export const extractionBasis = (docId: string | null, description: string | null, compared: Record<string, string>) => recordHash([docId, description, Object.entries(compared).sort(([a], [b]) => a.localeCompare(b))]);
