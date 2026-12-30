@@ -13,7 +13,7 @@ import OriginalFile from '../components/OriginalFile.vue';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
-import { isBusy, pageOfJob, stillGoing } from '../lib/job-steps.ts';
+import { emptyReasons, pageOfJob, stillGoing } from '../lib/job-steps.ts';
 import { fromJob, JOB_LIST, useJobActions, usePolling } from '../lib/jobs.ts';
 import { countryName, currentWording, JOB_KIND, jobName, jobTag, timeText } from '../lib/labels.ts';
 import { usePages } from '../lib/pages.ts';
@@ -40,21 +40,10 @@ const patentLink = (p: Patent, claims = false) => ({ path: `/patent/${encodeURIC
 const reading = ref(false);
 const { data: pages, error: pagesError, reload: readAgain } = useApi<Api['uploadPages']>(() => (reading.value && file.value ? { path: `uploads/${file.value.id}/pages` } : null));
 
-/** 重新处理的文件不再提取文字，提取过的仍算做完 */
-const main = computed(() => data.value && { ...data.value, steps: [...data.value.steps, ...(data.value.document ? ['extract' as const] : [])] });
 /** 上面显示的已经做完，别的任务失败了还没有解决 */
 const lost = computed(() => data.value?.related.find((r) => r.first && r.id !== data.value!.id && r.state === 'failed'));
 const ofPatent = computed(() => Boolean(data.value && !['document', 'label'].includes(data.value.kind)));
-/** 没有内容的模块照样显示，写明为什么没有 */
-const nothing = computed(() => {
-  const { kind, state, familyId } = data.value!;
-  return {
-    patents: isBusy(state) && !familyId ? '还没有取到专利' : state === 'needs_slots' ? '没有写入，等待选定部位' : familyId ? '这件专利不在库里' : '没有取到专利',
-    conclusions: kind === 'document' ? (state === 'done' ? '没有拆出结论' : '还没有拆出结论') : distilled.value ? '没有提炼出设计知识' : isBusy(state) || state === 'failed' ? '还没有提炼完' : '没有提炼过设计知识',
-  };
-});
-/** 提炼做完了 */
-const distilled = computed(() => Boolean(data.value && (data.value.distil === 'done' || (data.value.kind === 'knowledge' && data.value.state === 'done'))));
+const nothing = computed(() => emptyReasons(data.value!));
 type Result = NonNullable<Api['job']['document']>;
 type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
 const conclusions = computed<Conclusion[]>(() => data.value?.document?.conclusions ?? data.value?.extraction?.conclusions ?? []);
@@ -119,7 +108,7 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
             <span class="muted tabular panel-end">{{ JOB_KIND[data.kind] }}　{{ timeText(data.finishedAt) }}</span>
             <ElButton v-if="data.document?.processed && data.state === 'done'" size="small" :loading="busy" @click="redoAll">重新处理</ElButton>
           </div>
-          <JobSteps :task="main!" />
+          <JobSteps :task="data" />
         </section>
         <section v-if="ofPatent" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">各国专利 {{ data.patents.length }}</h2><span v-if="data.patents.length">{{ data.patents[0]!.title }}</span></div>
@@ -171,7 +160,7 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
         </section>
         <section class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">各步结果</h2></div>
-          <JobResults :task="main!" :logs="data.logs" />
+          <JobResults :task="data" :logs="data.logs" />
           <details v-if="texts" class="panel-item texts" @toggle="reading = ($event.target as HTMLDetailsElement).open">
             <summary>提取的文字</summary>
             <button v-if="pagesError" class="text-link" @click="readAgain">{{ pagesError }}，重试</button>

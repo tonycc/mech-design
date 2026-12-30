@@ -176,18 +176,27 @@ export interface Task {
   distil: JobState | null;
   /** 有过记录的步骤 */
   steps: ShownStep[];
-  /** 做完了，却一件正文也没有取到，库里现在也没有 */
+  /** 做完了，却一件正文也没有取到；这个家族别的抓取也没有取到过，库里现在也没有 */
   textless: boolean;
   /** 发起时已经指定部位 */
   slotted: boolean;
-  /** 这个家族提炼过，或已经登记要提炼 */
-  extracted: boolean;
+  /** 这个家族登记过要提炼 */
+  registered: boolean;
+  /** 另有单独的提炼任务 */
+  apart: boolean;
+  /** 库里有已经拆成的、有以前没有拆成的 */
+  hasSplit: boolean;
+  unsplit: boolean;
+  /** 文档里有扫描页 */
+  scanned: boolean;
 }
 /** 抓取的记录里有没有这样的结果 */
-const fetchedAs = (...results: string[]) => sql`exists (select 1 from job_logs l where l.job_id = j.id and l.step = 'fetch' and (${sql.join(results.map((r) => sql`l.message like ${`%：${r}%`}`), sql` or `)}))`;
-const textless = sql`(j.state = 'done' and j.kind in ('fetch', 'upload', 'retry', 'members')
-  and ${fetchedAs(FETCH_RESULT.not_fetched, FETCH_RESULT.failed)} and not ${fetchedAs(FETCH_RESULT.complete, FETCH_RESULT.no_description)}
-  and not exists (select 1 from patent_documents p where p.family_id = j.family_id and p.parse_state not in ('not_fetched', 'failed')))`;
+const fetchedAs = (job: 'j' | 'g', ...results: string[]) => sql`exists (select 1 from job_logs l where l.job_id = ${sql.raw(job)}.id and l.step = 'fetch' and (${sql.join(results.map((r) => sql`l.message like ${`%：${r}%`}`), sql` or `)}))`;
+const GOT = [FETCH_RESULT.complete, FETCH_RESULT.no_description];
+const textless = sql`(case when j.state = 'done' and j.kind in ('fetch', 'upload', 'retry', 'members')
+  and ${fetchedAs('j', FETCH_RESULT.not_fetched, FETCH_RESULT.failed)} and not ${fetchedAs('j', ...GOT)}
+  and not exists (select 1 from patent_documents p where p.family_id = j.family_id and p.parse_state not in ('not_fetched', 'failed'))
+  then not exists (select 1 from ingest_jobs g where g.family_id = j.family_id and g.id <> j.id and ${fetchedAs('g', ...GOT)}) else false end)`;
 /** 抓取重新开始以后才排上的提炼，才算在它名下 */
 const isPart = sql`exists (select 1 from ingest_jobs p where p.id = j.parent_id and j.started_at >= p.started_at)`;
 /** 各个任务，提炼并入所属的抓取或上传。自己做完或关闭了的，再看提炼做得怎样 */
@@ -218,31 +227,40 @@ const headFirst = sql`case when k.state = 'running' then 0 when k.state = 'queue
 type TaskRow = { id: number; kind: JobKind; request: string; state: JobState; step: ShownStep; problem: string | null; started_at: string; finished_at: string | null; act_id: number; textless: boolean };
 const taskOf = (r: TaskRow) => ({ id: r.id, kind: r.kind, request: r.request, state: r.state, step: r.step, problem: r.problem, startedAt: new Date(r.started_at), finishedAt: r.finished_at ? new Date(r.finished_at) : null, actId: r.act_id, textless: r.textless });
 
+/** 判断为什么跳过某一步要用到的 */
+const FACTS = {
+  slotted: sql`coalesce(jsonb_array_length(k.place -> 'slots'), 0) > 0`,
+  registered: sql`exists (select 1 from knowledge_extractions e where e.family_id = k.key)`,
+  apart: sql`exists (select 1 from mine m where m.kind = 'knowledge')`,
+  hasSplit: sql`exists (select 1 from patent_documents p where p.family_id = k.key and p.parse_state = 'elements_done')`,
+  unsplit: sql`exists (select 1 from patent_documents p where p.family_id = k.key and p.split_problem is not null)`,
+  scanned: sql`exists (select 1 from document_pages p join uploaded_files u on u.id = p.upload_id where k.kind = 'document' and u.ref_id = k.request and p.scanned)`,
+};
 /** 同一件事的全部任务，新的在前。first 是列表上显示的那一个 */
-async function relatedTasks(db: Db, id: number): Promise<(Task & { first: boolean })[]> {
-  const { rows } = await db.execute<TaskRow & Pick<Task, 'origin' | 'distil' | 'steps' | 'slotted' | 'extracted'> & { first: boolean }>(sql`with ${keyed}, mine as (select * from keyed where key = (select key from keyed where id = ${id}))
+async function relatedTasks(db: Db, id: number): Promise<{ key: string; tasks: (Task & { first: boolean })[] }> {
+  const { rows } = await db.execute<TaskRow & Pick<Task, 'origin' | 'distil' | 'steps' | keyof typeof FACTS> & { first: boolean; key: string }>(sql`with ${keyed}, mine as (select * from keyed where key = (select key from keyed where id = ${id}))
     select k.*, k.id = (select k.id from mine k where k.kind <> 'upload' or k.id = ${id} order by ${headFirst} limit 1) as first,
       (select coalesce(jsonb_agg(distinct l.step), '[]'::jsonb) from job_logs l where l.job_id = k.id) || case when k.distil = 'done' then '["distil"]'::jsonb else '[]'::jsonb end as steps,
-      coalesce(jsonb_array_length(k.place -> 'slots'), 0) > 0 as slotted, exists (select 1 from knowledge_extractions e where e.family_id = k.family_id) as extracted
+      ${sql.join(Object.entries(FACTS).map(([name, fact]) => sql`${fact} as ${sql.identifier(name)}`), sql`, `)}
     from mine k order by k.id desc`);
-  return rows.map((r) => ({ ...taskOf(r), origin: r.origin, distil: r.distil, steps: r.steps, slotted: r.slotted, extracted: r.extracted, first: r.first }));
+  return { key: rows[0]!.key, tasks: rows.map(({ origin, distil, steps, first, slotted, registered, apart, hasSplit, unsplit, scanned, ...r }) => ({ ...taskOf(r), origin, distil, steps, first, slotted, registered, apart, hasSplit, unsplit, scanned })) };
 }
 
 /** 专利抓取的列表：一件专利一行，各国的专利号合在一起。只上传过原件、没有抓取过的不列 */
 const byPatent = (state?: PatentJobState) => sql`with ${keyed}, groups as (
-    select key, max(coalesce(finished_at, started_at)) as at from keyed where kind not in ('upload', 'document', 'label') group by key having bool_or(kind <> 'split')),
-  heads as (select distinct on (k.key) k.*, g.at from keyed k join groups g on g.key = k.key where k.kind <> 'upload' order by k.key, ${headFirst}),
-  chosen as (select * from heads ${state === undefined ? sql`` : state === 'busy' ? sql`where state in ('queued', 'running')` : state === 'textless' ? sql`where textless` : sql`where state = ${state} and not textless`})`;
+    select key, max(coalesce(finished_at, started_at)) filter (where kind <> 'upload') as at, bool_or(textless) as bare from keyed where kind not in ('document', 'label') group by key having bool_or(kind not in ('upload', 'split'))),
+  heads as (select distinct on (k.key) k.*, g.at, k.state = 'done' and g.bare as lacking from keyed k join groups g on g.key = k.key where k.kind <> 'upload' order by k.key, ${headFirst}),
+  chosen as (select * from heads ${state === undefined ? sql`` : state === 'busy' ? sql`where state in ('queued', 'running')` : state === 'textless' ? sql`where lacking` : sql`where state = ${state} and not lacking`})`;
 export const listPatentJobs = (db: Db, state?: PatentJobState, page?: string) =>
   readPage(db, page, async (tx) => (await tx.execute<{ n: number }>(sql`${byPatent(state)} select count(*)::int as n from chosen`)).rows[0]!.n, async (tx, limit, offset) => {
-    const { rows } = await tx.execute<TaskRow & { name: string; title: string | null; domains: string[] }>(sql`${byPatent(state)} select h.*,
+    const { rows } = await tx.execute<TaskRow & { name: string; title: string | null; domains: string[]; lacking: boolean }>(sql`${byPatent(state)} select h.*,
         coalesce((select f.request from keyed f where f.key = h.key and f.kind = 'fetch' order by f.started_at desc, f.id desc limit 1),
           (select p.effective_publication from patent_documents p where p.family_id = h.key order by p.parse_state = 'elements_done' desc, p.country, p.doc_id limit 1), h.request) as name,
         coalesce((select p.title from patent_documents p where p.family_id = h.key limit 1), (select u.title from unplaced_families u where u.family_id = h.key)) as title,
         coalesce((select jsonb_agg(distinct d) from patent_documents p, jsonb_object_keys(p.domain_slots) d where p.family_id = h.key),
           case when h.place ->> 'domain' is null then '[]'::jsonb else jsonb_build_array(h.place ->> 'domain') end) as domains
       from chosen h order by case h.state when 'running' then 0 when 'queued' then 1 else 2 end, h.at desc, h.id desc limit ${limit} offset ${offset}`);
-    return rows.map((r) => ({ ...taskOf(r), name: r.name, title: r.title, domains: r.domains }));
+    return rows.map((r) => ({ ...taskOf(r), /** 最近一次不是抓取的，也按整件专利写明 */ textless: r.lacking, name: r.name, title: r.title, domains: r.domains }));
   });
 
 /** 这几个任务并入提炼以后的样子 */
@@ -270,7 +288,7 @@ function mainTask(tasks: Task[], opened: Task): Task {
 export async function getJob(db: Db, asked: number) {
   const [part] = (await db.execute<{ id: number }>(sql`select case when ${isPart} then j.parent_id else j.id end as id from ingest_jobs j where j.id = ${asked}`)).rows;
   if (!part) return null;
-  const all = await relatedTasks(db, part.id);
+  const { key, tasks: all } = await relatedTasks(db, part.id);
   const opened = all.find((t) => t.id === part.id)!;
   const { origin: _origin, ...main } = mainTask(all, opened);
   const [found] = await db.select({ ...summary, uploadId: sql<number | null>`(${ingestJobs.place} ->> 'uploadId')::int` }).from(ingestJobs).where(eq(ingestJobs.id, main.id));
@@ -280,17 +298,19 @@ export async function getJob(db: Db, asked: number) {
     id: uploadedFiles.id, fileName: uploadedFiles.fileName, kind: uploadedFiles.kind, title: uploadedFiles.title, authorOrPublisher: uploadedFiles.authorOrPublisher, edition: uploadedFiles.edition, url: uploadedFiles.url,
     uploadedAt: uploadedFiles.uploadedAt,
   }).from(uploadedFiles).where(upload.id === null ? eq(uploadedFiles.refId, opened.request) : eq(uploadedFiles.id, upload.id));
-  const ofPatent = job.familyId && job.kind !== 'label' && job.kind !== 'document';
+  // 这一次没有认出家族的，用同一件专利的其他任务或库里认出的
+  const ofPatent = job.kind !== 'label' && job.kind !== 'document';
+  const patents = ofPatent ? await withPdf(db, await listFamilyPatents(db, key)) : [];
   return {
     ...job, origin: all.find((t) => t.id === job.id)!.origin, logs: await listJobLogs(db, job.id), file: file ?? null,
     /** 打开的是哪一个；与显示的不同时，在处理记录里展开它 */
     opened: { id: opened.id, kind: opened.kind },
     related: all,
     /** 库里现有的整个家族 */
-    patents: ofPatent ? await withPdf(db, await listFamilyPatents(db, job.familyId!)) : [],
+    patents,
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
     /** 从这个家族提炼的设计知识 */
-    extraction: ofPatent ? await getExtractionResult(db, job.familyId!) : null,
+    extraction: ofPatent ? await getExtractionResult(db, key) : null,
   };
 }
 
