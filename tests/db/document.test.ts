@@ -700,7 +700,7 @@ describe('与待发布的改动', () => {
       const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
       const ended = new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); });
       try {
-        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and query like 'insert into "domain_vocabularies"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and datname = current_database() and query like 'insert into "domain_vocabularies"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
       } finally {
         doomed.kill('SIGKILL');
       }
