@@ -1,7 +1,7 @@
 // 用大模型识别扫描页、拆成单条结论、对应标准用语。回答都由程序核对，不通过就带着原因重拆；这里只算结果，不读写文件和数据库
 
 import { ModelAnswerError } from '@mech-design/server';
-import { TERM_KINDS, type StructureTerm, UNITS } from '@mech-design/shared';
+import { MATERIAL_RULE, TERM_KINDS, type StructureTerm, UNITS } from '@mech-design/shared';
 import { z } from 'zod';
 import { type Ask, readAnswer, termsOf, type Words } from '../split-claims.ts';
 import { type AuditContext, auditConclusion, type Checked, CONCLUSION_KINDS, type FoundTerm, PATENT_KINDS, readClaimed } from './document-audit.ts';
@@ -349,9 +349,10 @@ const TERMS = `你给机械设计的单条结论标出涉及的标准用语。�
 格式：{"items":[{"id":"…","terms":["…"]}],"new_terms":[{"id":"…","kind":"…","name":"…"}]}
 规则：
 ${rules(
-  '每条结论都要给出，id 照抄。只标结论里写到的零件、连接、位置关系、尺寸关系、形状或功能；没有写到具体结构的，terms 写空数组。',
+  '每条结论都要给出，id 照抄。只标结论里写到的零件、连接、位置关系、尺寸关系、形状、材料或功能；没有写到具体结构的，terms 写空数组。',
   'terms 写用语编号。含义和范围都相符才能用现有的；现有用语更窄或更宽时不能用。',
   `没有相符的，在 new_terms 里新增：id 用小写英文、数字和下划线，kind 是 ${TERM_KINDS.join('、')} 之一，name 用简短的中文，写清楚是什么零件或关系。同一个意思只新增一条。`,
+  `${MATERIAL_RULE}。结论只讲材料本身、没有写明是哪个零件的，不写材料用语，也不猜是哪个零件。`,
 )}
 ${NOT_ORDERS}`;
 const filled = z.string().trim().min(1);

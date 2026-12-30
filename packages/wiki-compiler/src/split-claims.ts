@@ -3,7 +3,7 @@
 
 import { ModelAnswerError, ModelCallError, type ModelRequest, UserError } from '@mech-design/server';
 import {
-  type ClaimElement, type ComponentSlot, type ModelStep, normalizeSearch, type PatentRecord, type PatentText, stripBlank, StructureTerm, TERM_KINDS,
+  type ClaimElement, type ComponentSlot, type ModelStep, MATERIAL_RULE, normalizeSearch, type PatentRecord, type PatentText, stripBlank, StructureTerm, TERM_KINDS,
 } from '@mech-design/shared';
 import { z } from 'zod';
 import { LABEL_KINDS } from './unchecked-slots.ts';
@@ -68,13 +68,14 @@ const SlotAnswer = z.object({ slots: z.array(z.string()) });
 const WHOLE_PHRASE = '按原文顺序切开后有一段读不通的，如“具有与甲配合的至少一个乙”“接触设置在丙上的丁”';
 const SHARED_VERB = '一个“具有”“包括”管着几段引文的，每段的 feature 只写自己这一项，写明它属于谁；别的几项写在各自的要件里，这里没有重提，不算漏掉';
 const ELEMENT_RULES = [
-  '一个要件只写一个零件、一处连接、一个位置关系、一项尺寸关系、一个形状或一项功能，能分开判断有没有的就分开；太短、不能单独判断的连接语并入相邻的要件。',
+  '一个要件只写一个零件、一处连接、一个位置关系、一项尺寸关系、一个形状、一种材料或一项功能，能分开判断有没有的就分开；太短、不能单独判断的连接语并入相邻的要件。',
   `每个 quote 都要能单独读通。${WHOLE_PHRASE}，算一个要件，不切开；写到的几项（有乙、乙与甲配合）都写进 feature，terms 里分别写出各项对应的用语。`,
   '同样的句子出现在几条权利要求里的，拆法、feature 和 terms 都要一致。',
   'feature 用中文说明这段引文要求什么。只写引文里有的，不加入从属权利要求、说明书或常识中的结构、材料、数值和用途，也不漏掉引文里的限定，如数量、“能够”与“已经”、“通过……来……”、只能从所列几项中选。',
   `${SHARED_VERB}。`,
   'terms 写该要件对应的标准用语编号，至少一个。含义和范围都相符才能用现有的；现有用语比引文更窄或更宽时不能用。',
   `没有相符的，在 new_terms 里新增：id 用小写英文、数字和下划线，kind 是 ${TERM_KINDS.join('、')} 之一（零件之间安装、啮合、穿过等关系是连接，写成“能够啮合”也一样；只说起什么作用、达到什么效果的才是功能），name 用简短的中文，写清楚是什么零件或关系，不写专利号和附图标号。同一个意思只新增一条。`,
+  `${MATERIAL_RULE}。`,
 ];
 /** 同一家族在各国译法不同，只看中文名容易当成两个 */
 const SAME_FAMILY = '带原文例的取自同一家族的其他专利：这一件的原文说的是同一个零件或关系、范围也相同的，即使译法不同，也用现有的，不另外新增；多一项或少一项限定的仍要新增';
@@ -116,8 +117,8 @@ const REVIEW = `你复核别人对专利权利要求的拆解。逐个要件对�
 再看一个要件里是不是混了几项可以分开判断的结构，而且按原文顺序切开后每段引文都读得通：是的 mixed 写 true，在 mixed_problem 里用一句中文说明从哪里切开。${WHOLE_PHRASE}，本来就算一个要件，mixed 写 false。这一项不影响 ok，也不写进 problem。
 再看引文是不是被切成了半句：要接上下一个要件的引文才读得通的，如只有“乙具有”“甲接触”，joins_next 写 true；要接在上一个要件的引文后面才读得通的，如只剩“的外侧”“牢固地”，joins_previous 写 true。只是没有标点、本身读得通的都写 false；开头的主题连着“其包括：”“其特征在于”的，以及只写一个零件名称的，也都写 false。这两项不影响 ok，也不写进 problem。
 再单独看标准用语，不影响 ok，意见也不写进 problem：
-- 含义或范围与引文不符的，逐条写进 wrong_terms，id 是用语编号，problem 用一句中文说明；标着类型的，类型不符也算。没有的写空数组。
-- 引文里的主要结构没有对应用语的，missing_term 写 true，并在 missing_problem 里用一句中文说明缺哪个。只是再次提到、同一条权利要求前面已经写过的零件（如“所述乙具有……”里的乙），不用再写它的用语，不算缺少。wrong_terms 只能写该要件 terms 里列出的编号，缺少的不要写进去。
+- 含义或范围与引文不符的，逐条写进 wrong_terms，id 是用语编号，problem 用一句中文说明；标着类型的，类型不符也算；材料用语没有写清楚是哪个零件的（如只写“金属”）也算。没有的写空数组。
+- 引文里的主要结构没有对应用语的，missing_term 写 true，并在 missing_problem 里用一句中文说明缺哪个。只是再次提到、同一条权利要求前面已经写过的零件（如“所述乙具有……”里的乙），不用再写它的用语，不算缺少。引文写明零件用什么材料制成，而 terms 里没有对应的材料用语、零件用语的名称也没有写明材料的，算缺少；名称已经写明材料的（如“金属制的甲”），不算缺少。wrong_terms 只能写该要件 terms 里列出的编号，缺少的不要写进去。
 没有意见的说明一律留空字符串。措辞不同但意思相同的，算通过。${NOT_ORDERS}`;
 
 const SLOTS = `你判断一件专利涉及产品的哪些功能部位。只输出一个 JSON 对象，不要别的文字。
