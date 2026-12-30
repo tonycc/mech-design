@@ -255,6 +255,21 @@ it('最后一次才发现是半句的，由程序合并后通过，用语的疑�
   expect(out.terms.map((t) => t.id)).toEqual(['grip']);
 });
 
+it('半句与用语没有定义的相邻：并成的一样不再切开，以前的意见只留一份', async () => {
+  const answer = twins(HALVES);
+  answer.claims[1]!.elements[3]!.terms = ['nope'];
+  const cutAgain = (p: string) => { const a = cutFix(p); return { fixes: a.fixes.map((f) => ({ ...f, elements: f.elements.map((e) => ({ ...e, terms: ['two_leaves'] })) })) }; };
+  const m = model({ split: [answer, cutAgain], review: [halfOf('US-C2-F3'), pass] });
+  const out = await onTwins(m.ask);
+  expect(m.asked[2]!.prompt).toContain('"whole": true');
+  expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toContain(WHOLE);
+  const half = (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, joins_next: true })) });
+  const back = model({ split: [uncut(), cutFix, repair], review: [mixedOn(WHOLE), half, pass] });
+  await onTwins(back.ask);
+  const items = JSON.parse(back.asked.at(-1)!.prompt.split('待复核的要件：\n')[1]!) as { previous: { quote: string; problem: string }[] }[];
+  expect(items[0]!.previous.filter((x) => x.problem.includes('可在 grips 处切开')).map((x) => x.quote)).toEqual([WHOLE]);
+});
+
 it('复核说混写却写成不混的，再问一次', async () => {
   const m = model({ review: [judge({ mixed_problem: '可以切开' }), pass] });
   expect((await run(m.ask)).claims).toEqual(done.independent_claims);

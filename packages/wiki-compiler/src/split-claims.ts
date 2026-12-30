@@ -95,7 +95,7 @@ ${rules(
   '没有通过的每个要件都要给出，id 照抄，不多也不少；elements 是用来替换它的内容，通常一个，须分开判断的写成几个。',
   'problem 写着“引文已换成原文”的，原来的引文抄错了，可能抄自另一条相近的权利要求。只看现在的 quote，重新写 feature 和 terms，含有几个要件的分开写；原来的 feature 只供参考，不符的不要沿用。',
   'problem 写着“复核没有定论”的，对照引文和所附的意见检查，没有问题的照原样给出。',
-  'previous 是这个要件以前的译述和意见，从早到晚。改的时候一并满足，不要改回以前没有通过的写法。',
+  'previous 是这个要件以前的引文、译述和意见，从早到晚；那时的引文可能更长，只看与现在的引文有关的。改的时候一并满足，不要改回以前没有通过的写法。',
   '标着 whole 的切开读不通，只能写成一个，不再切开。',
   'quote 按顺序首尾相接，须正好等于原来那个要件的引文，逐字照抄，不翻译、不改写、不省略。',
   ...ELEMENT_RULES,
@@ -108,7 +108,7 @@ const REVIEW = `你复核别人对专利权利要求的拆解。逐个要件对�
 先只看 feature，不看标准用语。有下列任一情形的，ok 写 false，并在 problem 里用一句中文说明：
 1. feature 写了引文里没有的结构、材料、数值或关系，包括只在从属权利要求里出现的特征。引文中的代称可以按同一条权利要求的前文理解。
 2. feature 漏掉或改变了引文里的限定，或翻译有误。${SHARED_VERB}。
-带 previous 的是按以前的意见改过的，从早到晚列出当时的译述和意见。照意见改了的，不要反过来又要求改回去；改完仍与引文不符的，才写 false。
+带 previous 的是按以前的意见改过的，从早到晚列出当时的引文、译述和意见；当时的引文更长的，别的几段已写进别的要件，不算这里漏掉。照意见改了的，不要反过来又要求改回去；改完仍与引文不符的，才写 false。
 再看一个要件里是不是混了几项可以分开判断的结构，而且按原文顺序切开后每段引文都读得通：是的 mixed 写 true，在 mixed_problem 里用一句中文说明从哪里切开。${WHOLE_PHRASE}，本来就算一个要件，mixed 写 false。这一项不影响 ok，也不写进 problem。
 再看引文是不是被切成了半句：要接上下一个要件的引文才读得通的，如只有“乙具有”“甲接触”，joins_next 写 true；要接在上一个要件的引文后面才读得通的，如只剩“的外侧”“牢固地”，joins_previous 写 true。只是没有标点、本身读得通的都写 false；开头的主题连着“其包括：”“其特征在于”的，以及只写一个零件名称的，也都写 false。这两项不影响 ok，也不写进 problem。
 再单独看标准用语，不影响 ok，意见也不写进 problem：
@@ -215,15 +215,16 @@ interface Checked { problems: string[]; draft?: Draft; fresh: ClaimElement[]; re
 
 /** 一件专利各次拆解之间要记住的 */
 class Memory {
-  /** 要件以前的译述和意见，从早到晚。复核和修改时都给出，免得这次的要求与上次相反 */
-  readonly #past = new WeakMap<ClaimElement, { feature: string; problem: string }[]>();
+  /** 要件以前的引文、译述和意见，从早到晚。复核和修改时都给出，免得这次的要求与上次相反 */
+  readonly #past = new WeakMap<ClaimElement, { quote: string; feature: string; problem: string }[]>();
   /** 半句并成的引文。切开就读不通，不能再要求切开 */
   readonly #whole = new Set<string>();
   past(e: ClaimElement) { return this.#past.get(e) ?? []; }
   /** to 由 from 改成或并成；problem 是 from 这次没有通过的原因 */
   carry(from: ClaimElement[], to: ClaimElement, problem?: string): void {
-    const list = [...from.flatMap((e) => this.past(e)), ...(problem ? [{ feature: from.map((e) => e.feature).join('；'), problem }] : [])];
-    if (list.length) this.#past.set(to, list);
+    const list = [...from.flatMap((e) => this.past(e)), ...(problem ? [{ quote: from.map((e) => e.source_clause_quote).join(''), feature: from.map((e) => e.feature).join('；'), problem }] : [])];
+    // 切开的几段各带着同样的意见，并回时只留一份
+    if (list.length) this.#past.set(to, [...new Map(list.map((x) => [JSON.stringify(x), x])).values()]);
   }
   keepWhole(e: ClaimElement): void { this.#whole.add(stripBlank(e.source_clause_quote)); }
   isWhole(e: ClaimElement): boolean { return this.#whole.has(stripBlank(e.source_clause_quote)); }
@@ -498,7 +499,7 @@ interface Halves { next: Set<string>; previous: Set<string> }
 /**
  * 半句与它要接的要件并成一个再退回：修改时只能动退回的要件，不并就永远接不上。编号随之顺延。
  * 各条权利要求里同样的半句一起并，否则复核只点了其中一条时，拆法就不一致。
- * misquoted 是引文对不上的，里面可能有几个要件，并过以后仍可切开。alone 是没有可并的半句
+ * misquoted 是引文对不上、换成了原文的，里面可能有几个要件，并过以后仍可切开。alone 是没有可并的半句
  */
 function joinHalves(draft: Draft, rejected: ReadonlyMap<string, string>, halves: Halves, misquoted: ReadonlySet<string>, memory: Memory, task: SplitTask): { draft: Draft; rejected: Map<string, string>; alone: boolean } {
   const returned: Checked['returned'] = new Map();
@@ -593,8 +594,9 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
         if (!problems.length) return { claims: draft.claims, terms: draft.added };
         const onlyCutting = [...rejected.keys()].every((id) => found?.cutting.has(id));
         let alone = false;
-        if (found?.halves.next.size || found?.halves.previous.size) ({ draft, rejected, alone } = joinHalves(draft, rejected, found.halves, new Set(returned.map(([id]) => id)), memory, task));
-        // 比对时看的是整条权利要求的全部用语，切得粗些不改变结论。译述和用语都对的，不因此算没有拆成
+        if (found?.halves.next.size || found?.halves.previous.size) ({ draft, rejected, alone } = joinHalves(draft, rejected, found.halves, new Set(returned.filter(([, why]) => why.includes(REPLACED)).map(([id]) => id)), memory, task));
+        // 比对时看的是整条权利要求的全部用语，切得粗些不会漏报风险：没有“甲或乙”的结论不变，有的至多由“缺少”变成“看具体结构”。
+        // 译述和用语都对的，不因此算没有拆成
         if (n === ATTEMPTS && onlyCutting && !alone) {
           say('复核译述：只差切得粗细，半句已与相邻的合并，其余照现在的写法通过');
           return { claims: draft.claims, terms: draft.added };

@@ -141,6 +141,14 @@ describe('对照规则', () => {
       ['韩文写在最后', ['나사,', '리벳 중 적어도 하나'], [0, 1]],
       ['写在最后，几种在同一个里', ['页板、', '螺钉和铆钉中的至少一种'], [1]],
       ['至少一个后面列出几种', ['a leaf;', 'at least one of:', 'a screw;', 'a rivet;', 'and a clip;', 'a lid'], [1, 2, 3, 4]],
+      ['清单开头与第一项在一起', ['a base comprising at least one of: a screw;', 'a bolt;', 'and a rivet;', 'a lid;'], [0, 1, 2]],
+      ['清单开头与前两项在一起', ['at least one of: a screw; a bolt;', 'a clip;', 'and a rivet;', 'a lid;'], [0, 1, 2]],
+      ['中文清单开头与第一项在一起', ['连接件选自以下至少一种：螺钉；', '螺栓；', '和铆钉；', '页板；'], [0, 1, 2]],
+      ['清单开头没有冒号', ['the pin is selected from a screw,', 'a bolt,', 'and a rivet;', 'a lid;'], [0, 1, 2]],
+      ['一起写完的清单不往后算', ['at least one of: a screw, a bolt, and a rivet;', 'a lid;', 'a spring;'], [0]],
+      ['只写两种的也不往后算', ['at least one of a screw or a rivet;', 'a lid;', 'a spring;'], [0]],
+      ['说的是一组里的一个，不往后算', ['a spring on any one of the leaves;', 'a lid;', 'a pin;'], [0]],
+      ['一对中的一个，不往后算', ['a spring on one of a pair of leaves;', 'a lid;', 'a pin;'], [0]],
       ['几种的最后一个前面写着 and', ['at least one of:', 'a screw;', 'a rivet; and', 'a clip;', 'a lid'], [0, 1, 2, 3]],
       ['几种写在同一个里就结束', ['the pin having at least one of:', 'a tapered end and a pressed end;', 'a lid;', 'a spring'], [0, 1]],
       ['选自后面没有冒号', ['所述紧固件选自', '螺钉、', '铆钉、', '和卡扣；', '盖'], [0, 1, 2, 3]],
@@ -158,6 +166,12 @@ describe('对照规则', () => {
     ])('%s', (_, quotes, expected) => {
       const elements = quotes.map((q, i) => quoted(String(i), q));
       expect([...choicesIn(elements)].map((e) => Number(e.id)).sort()).toEqual(expected);
+    });
+    it('清单开头与第一项切开或写在一起，结论一样', () => {
+      const all = { screw: 'yes', rivet: 'no', clip: 'yes' } as const;
+      const cut = only(quoted('A', 'a base comprising at least one of:', 'screw'), quoted('B', 'a screw;', 'screw'), quoted('C', 'a rivet;', 'rivet'), quoted('D', 'and a clip.', 'clip'));
+      const joined = only(quoted('A', 'a base comprising at least one of: a screw;', 'screw'), quoted('C', 'a rivet;', 'rivet'), quoted('D', 'and a clip.', 'clip'));
+      expect([compare(all, cut).verdict, compare(all, joined).verdict]).toEqual(['depends', 'depends']);
     });
     it('演示用的两件虚构专利：只差“或”与“和”，结果不同', () => {
       const root = mkdtempSync(join(tmpdir(), 'mech-choice-'));

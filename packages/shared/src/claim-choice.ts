@@ -57,6 +57,23 @@ const flat = (quote: string) => quote.normalize('NFKC').replace(/\s+/g, ' ').tri
 /** 去掉只说数量的写法再看 */
 const chooses = (quote: string) => CHOICE.test(quote.replace(QUANTITY, ' '));
 
+/** 不看冒号时，这样开头的是在说一组零件中的一个，不是清单的第一项 */
+const NOT_LISTED = any(String.raw`^\s*(?:(?:the|said|its|their)(?!\p{L})|(?:a|an) (?:pair|plurality|set|group|number)(?!\p{L})|所述|前述|上述|该|該|前記|상기)`);
+/** “at least one of: a screw;”这样把清单的开头和前几项写在一起、后面还有几项的，按写成几段看：切得粗细不同，结论要一样。清单已经写完的不分 */
+function unfold(quote: string): string[] {
+  if (OPENER.test(quote) || !separator(quote) || !CHOICE.test(quote)) return [quote];
+  for (let at = quote.length - 1; at > 0; at--) {
+    const [head, rest] = [quote.slice(0, at), quote.slice(at)];
+    if (!/\p{L}/u.test(rest) || (/^\p{L}/u.test(rest) && /[a-z]$/iu.test(head)) || !OPENER.test(head)) continue;
+    // 开头语会把后面的冠词一并算进去
+    const listed = `${/(?:the|an?)\s*$/iu.exec(head)?.[0] ?? ''}${rest}`;
+    const items = rest.split(/(?<=[,，、;；])/u).filter((x) => x.trim());
+    if (HAS_AND.test(rest) || chooses(rest) || !items.every(isItem) || (!/[:：]\s*$/.test(head) && NOT_LISTED.test(listed))) return [quote];
+    return [head, ...items];
+  }
+  return [quote];
+}
+
 interface Quoted { source_clause_quote: string }
 function mark(quotes: string[]): Set<number> {
   const marked = new Set<number>();
@@ -107,7 +124,8 @@ const known = new WeakMap<readonly Quoted[], ReadonlySet<Quoted>>();
 export function choicesIn<T extends Quoted>(elements: readonly T[]): ReadonlySet<T> {
   const done = known.get(elements);
   if (done) return done as ReadonlySet<T>;
-  const result = new Set([...mark(elements.map((e) => flat(e.source_clause_quote)))].map((i) => elements[i]!));
+  const parts = elements.flatMap((e) => unfold(flat(e.source_clause_quote)).map((quote) => ({ e, quote })));
+  const result = new Set([...mark(parts.map((p) => p.quote))].map((i) => parts[i]!.e));
   known.set(elements, result);
   return result;
 }
