@@ -183,7 +183,7 @@ export async function getExtractionResult(db: Db, familyId: string) {
   return {
     gaps: state.gaps.map(({ text, problem }) => ({ text, problem })),
     conclusions: (await listExtracted(db, familyId)).filter((r) => !r.absent).map((r) => ({
-      id: r.id, statement: r.record.statement, literalCheck: r.record.literal_check ?? null, quotes: r.quotes.map(({ where, text }) => ({ where, text })), language: r.language, reason: r.settled ? r.reason : r.reason ?? r.objection,
+      id: r.id, statement: r.record.statement, literalCheck: r.record.literal_check ?? null, sources: r.record.sources ?? [], quotes: r.quotes.map(({ where, text }) => ({ where, text })), language: r.language, reason: r.settled ? r.reason : r.reason ?? r.objection,
       sameModel: r.sameModel, reviewItemId: r.reviewItemId, dropped: r.dropped,
       /** 已经发布的编号；来源变了、等人决定的，仍是原来那一条 */
       recordId: r.published, sameAs: r.sameAs, open: r.open, settled: r.settled,

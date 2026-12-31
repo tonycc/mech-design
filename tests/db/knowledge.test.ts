@@ -99,6 +99,11 @@ it('从说明书和各国权利要求提炼，连同逐字引文自动发布，�
   const shown = await getJob(db, job.id);
   expect(shown).toMatchObject({ kind: 'knowledge', state: 'done', problem: null });
   expect(shown!.extraction!.conclusions).toHaveLength(records().length);
+  // 页面据此写明公开号，并链接到说明书或那一条权利要求
+  const from = (kind: string) => shown!.extraction!.conclusions.filter((x) => x.recordId && records().find((r) => r.record_id === x.recordId)?.kind === kind);
+  for (const x of from('failure_mode')) expect(x).toMatchObject({ sources: ['US90000001#description'], quotes: [{ where: 'description' }, { where: 'description' }] });
+  expect(from('design_around')[0]!.quotes[0]).toMatchObject({ where: 'US90000001#1' });
+  for (const x of from('design_around')) for (const q of x.quotes) expect(x.sources).toContain(q.where);
   // 抓取这件专利的任务里也列出来；只补标部位的不列
   const [fetchJob, labelJob] = await db.insert(c.ingestJobs).values((['fetch', 'label'] as const).map((kind) => ({ kind, request: FAM, familyId: FAM, state: 'done' as const, step: 'publish' as const }))).returning();
   expect((await getJob(db, fetchJob!.id))!.extraction).toEqual(shown!.extraction);

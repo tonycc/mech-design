@@ -15,6 +15,7 @@ import StatusTag from '../components/StatusTag.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { emptyReasons, pageOfJob, stillGoing } from '../lib/job-steps.ts';
 import { fromJob, JOB_LIST, useJobActions, usePolling } from '../lib/jobs.ts';
+import { type JobTab, pickTab, placesOf, tabsOf } from '../lib/job-tabs.ts';
 import { countryName, currentWording, JOB_KIND, jobName, jobTag, timeText } from '../lib/labels.ts';
 import { usePages } from '../lib/pages.ts';
 import { pageHome, pageTitle } from '../lib/state.ts';
@@ -32,7 +33,10 @@ watch([data, () => route.path], () => {
 }, { flush: 'post' });
 
 const file = computed(() => data.value?.file ?? null);
-const showsFile = computed(() => route.query.show === 'original' && Boolean(file.value));
+const tabs = computed(() => tabsOf(data.value!));
+const tab = computed(() => pickTab(tabs.value, route.query.show));
+const has = (key: JobTab) => tabs.value.some((t) => t.key === key);
+const toTab = (show: JobTab) => ({ path: route.path, query: { ...route.query, show } });
 type Patent = Api['job']['patents'][number];
 const patentLink = (p: Patent, claims = false) => ({ path: `/patent/${encodeURIComponent(p.docId)}${claims ? '/claims' : ''}`, query: fromJob(data.value!.opened.id, page.value) });
 
@@ -42,10 +46,9 @@ const { data: pages, error: pagesError, reload: readAgain } = useApi<Api['upload
 
 /** 上面显示的已经做完，别的任务失败了还没有解决 */
 const lost = computed(() => data.value?.related.find((r) => r.first && r.id !== data.value!.id && r.state === 'failed'));
-const ofPatent = computed(() => Boolean(data.value && !['document', 'label'].includes(data.value.kind)));
 const nothing = computed(() => emptyReasons(data.value!));
 type Result = NonNullable<Api['job']['document']>;
-type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
+type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { sources?: string[]; quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
 const conclusions = computed<Conclusion[]>(() => data.value?.document?.conclusions ?? data.value?.extraction?.conclusions ?? []);
 const patents = usePages(() => data.value?.patents ?? [], { name: 'patents' });
 const found = usePages(() => conclusions.value, { name: 'conclusions' });
@@ -82,7 +85,6 @@ async function redoAll() {
   }
   await again('all');
 }
-const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === 'description' ? '说明书' : q.where.replace('#', ' 权利要求 '))))].join('、');
 </script>
 
 <template>
@@ -90,59 +92,38 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
     <PageState v-if="error || !data" :loading="loading" :error="error" @retry="reload" />
     <template v-else>
       <ElAlert v-if="failure" type="error" :title="failure" role="alert" @close="failure = ''" />
-      <div v-if="file" class="tab-bar">
-        <div class="status-tabs">
-          <RouterLink class="status-tab" :class="{ active: !showsFile }" replace :to="{ path: route.path }">处理结果</RouterLink>
-          <RouterLink class="status-tab" :class="{ active: showsFile }" replace :to="{ path: route.path, query: { show: 'original' } }">原件</RouterLink>
+      <JobProblem v-if="lost" :task="lost" :prefix="`${JOB_KIND[lost.kind]}失败：`" :busy="busy" @retry="retry(lost.actId)" @close="close(lost.actId, jobName(data))" />
+      <JobProblem :task="data" :busy="busy" @retry="retry(data.actId)" @close="close(data.actId, jobName(data))" />
+      <section class="content-panel content-panel--flush">
+        <div class="panel-header">
+          <h2 class="panel-title">处理过程</h2><StatusTag :tone="jobTag(data).tone">{{ jobTag(data).label }}</StatusTag><span v-if="progress" class="tabular">{{ progress }}</span>
+          <span class="muted tabular panel-end">{{ JOB_KIND[data.kind] }}　{{ timeText(data.finishedAt) }}</span>
+          <ElButton v-if="data.document?.processed && data.state === 'done'" size="small" :loading="busy" @click="redoAll">重新处理</ElButton>
         </div>
-        <div class="tab-end"><span>{{ UPLOAD_KIND_NAME[file.kind] }}</span><template v-if="file.kind !== 'patent'"><span v-if="file.fileName">{{ file.title }}</span><span v-if="file.authorOrPublisher">{{ file.authorOrPublisher }}</span><span v-if="file.edition">{{ file.edition }}</span></template><a v-if="file.url" :href="file.url" target="_blank" rel="noopener noreferrer">查看来源</a></div>
+        <JobSteps :task="data" />
+      </section>
+      <div class="tab-bar">
+        <div class="status-tabs">
+          <RouterLink v-for="t in tabs" :key="t.key" class="status-tab" :class="{ active: tab === t.key }" replace :to="toTab(t.key)">{{ t.name }}</RouterLink>
+        </div>
+        <div class="tab-end">
+          <span v-if="data.patents.length">{{ data.patents[0]!.title }}</span>
+          <template v-if="file"><span>{{ UPLOAD_KIND_NAME[file.kind] }}</span><template v-if="file.kind !== 'patent'"><span v-if="file.fileName">{{ file.title }}</span><span v-if="file.authorOrPublisher">{{ file.authorOrPublisher }}</span><span v-if="file.edition">{{ file.edition }}</span></template><a v-if="file.url" :href="file.url" target="_blank" rel="noopener noreferrer">查看来源</a></template>
+        </div>
       </div>
-      <PageState v-if="showsFile && !file!.original" empty="原件已经不在了" />
-      <OriginalFile v-else-if="showsFile" :path="`uploads/${file!.id}/original`" :format="file!.original!" :label="file!.fileName ?? file!.title" />
-      <template v-else>
-        <JobProblem v-if="lost" :task="lost" :prefix="`${JOB_KIND[lost.kind]}失败：`" :busy="busy" @retry="retry(lost.actId)" @close="close(lost.actId, jobName(data))" />
-        <JobProblem :task="data" :busy="busy" @retry="retry(data.actId)" @close="close(data.actId, jobName(data))" />
-        <section class="content-panel content-panel--flush">
-          <div class="panel-header">
-            <h2 class="panel-title">处理过程</h2><StatusTag :tone="jobTag(data).tone">{{ jobTag(data).label }}</StatusTag><span v-if="progress" class="tabular">{{ progress }}</span>
-            <span class="muted tabular panel-end">{{ JOB_KIND[data.kind] }}　{{ timeText(data.finishedAt) }}</span>
-            <ElButton v-if="data.document?.processed && data.state === 'done'" size="small" :loading="busy" @click="redoAll">重新处理</ElButton>
-          </div>
-          <JobSteps :task="data" />
-        </section>
-        <section v-if="ofPatent" class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">各国专利 {{ data.patents.length }}</h2><span v-if="data.patents.length">{{ data.patents[0]!.title }}</span></div>
-          <ElTable :data="patents.rows" row-key="docId" class="data-table" :empty-text="nothing.patents">
-            <ElTableColumn label="国家" width="90"><template #default="{ row }: { row: Patent }">{{ countryName(row.country) }}</template></ElTableColumn>
-            <ElTableColumn label="公开号" min-width="150"><template #default="{ row }: { row: Patent }"><span class="mono">{{ row.publication }}</span></template></ElTableColumn>
-            <ElTableColumn label="原文" width="110"><template #default="{ row }: { row: Patent }"><StatusTag v-if="row.parseState === 'not_fetched'" tone="warning">没有取到</StatusTag><RouterLink v-else :to="patentLink(row)" :aria-label="`查看原文 ${row.publication}`">查看原文</RouterLink><div v-if="row.pdf === 'absent' || row.pdf === 'failed'" class="muted">{{ row.pdf === 'absent' ? '没有 PDF' : 'PDF 没有取到' }}</div></template></ElTableColumn>
-            <ElTableColumn label="权利要求" min-width="160"><template #default="{ row }: { row: Patent }">{{ row.claims ? `${row.claims} 条${row.independent.length ? `，独立项 ${row.independent.join('、')}` : ''}` : '' }}</template></ElTableColumn>
-            <ElTableColumn label="技术特征" width="110"><template #default="{ row }: { row: Patent }"><RouterLink v-if="row.claims" :to="patentLink(row, true)" :aria-label="`技术特征 ${row.publication}`">{{ row.features ? `${row.features} 项` : row.type === 'design' ? '不拆解' : '未拆解' }}</RouterLink></template></ElTableColumn>
-            <ElTableColumn label="法律状态" min-width="200"><template #default="{ row }: { row: Patent }"><div class="stack-cell"><span v-for="l in row.lights" :key="l.light + l.reason"><LightTag :light="l.light" :reason="l.reason" /><span v-if="l.countries > 1" class="muted tabular">　{{ l.countries }} 国</span></span></div></template></ElTableColumn>
-          </ElTable>
-          <ListPages :pages="patents" />
-        </section>
-        <section v-if="data.kind !== 'label'" class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">{{ data.kind === 'document' ? '拆出的结论' : '提炼的设计知识' }} {{ conclusions.length }}</h2></div>
-          <ElTable :data="found.rows" row-key="id" class="data-table" :empty-text="nothing.conclusions">
-            <ElTableColumn label="原文" min-width="300">
-              <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span class="muted">{{ quoted(row) }}</span><span v-for="(q, i) in row.quotes" :key="i" class="original" :lang="row.language ?? undefined">{{ q.text }}</span></div></template>
-            </ElTableColumn>
-            <ElTableColumn label="结论" min-width="300">
-              <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span>{{ row.statement || '没有写明结论' }}</span><span v-if="row.literalCheck">{{ currentWording(row.literalCheck) }}</span><span v-if="row.reason" class="message muted">{{ currentWording(row.reason) }}</span><span v-if="row.sameAs" class="muted">已有相同的，没有另建</span></div></template>
-            </ElTableColumn>
-            <ElTableColumn label="状态" width="130">
-              <template #default="{ row }: { row: Conclusion }">
-                <RouterLink v-if="row.recordId" :to="{ path: '/knowledge', query: { at: row.recordId } }" class="mono">{{ row.recordId }}</RouterLink>
-                <StatusTag v-else-if="row.dropped" tone="neutral">不收录</StatusTag>
-                <RouterLink v-if="row.open || (!row.recordId && !row.dropped && row.reviewItemId)" :to="{ path: '/review', query: { at: `conclusion-${row.reviewItemId}` } }"><StatusTag tone="warning">待处理</StatusTag></RouterLink>
-                <StatusTag v-else-if="!row.recordId && !row.dropped" tone="neutral">未发布</StatusTag>
-                <StatusTag v-if="row.sameModel" tone="warning" class="same">同模型复核</StatusTag>
-              </template>
-            </ElTableColumn>
-          </ElTable>
-          <ListPages :pages="found" />
-        </section>
+      <!-- 各页签先画好，只切换显示：表格要过几帧才有高度，换的时候才画会跳回页面顶部 -->
+      <section v-if="has('patents')" v-show="tab === 'patents'" class="content-panel content-panel--flush">
+        <ElTable :data="patents.rows" row-key="docId" class="data-table" :empty-text="nothing.patents">
+          <ElTableColumn label="国家" width="90"><template #default="{ row }: { row: Patent }">{{ countryName(row.country) }}</template></ElTableColumn>
+          <ElTableColumn label="公开号" min-width="150"><template #default="{ row }: { row: Patent }"><span class="mono">{{ row.publication }}</span></template></ElTableColumn>
+          <ElTableColumn label="原文" width="110"><template #default="{ row }: { row: Patent }"><StatusTag v-if="row.parseState === 'not_fetched'" tone="warning">没有取到</StatusTag><RouterLink v-else :to="patentLink(row)" :aria-label="`查看原文 ${row.publication}`">查看原文</RouterLink><div v-if="row.pdf === 'absent' || row.pdf === 'failed'" class="muted">{{ row.pdf === 'absent' ? '没有 PDF' : 'PDF 没有取到' }}</div></template></ElTableColumn>
+          <ElTableColumn label="权利要求" min-width="160"><template #default="{ row }: { row: Patent }">{{ row.claims ? `${row.claims} 条${row.independent.length ? `，独立项 ${row.independent.join('、')}` : ''}` : '' }}</template></ElTableColumn>
+          <ElTableColumn label="技术特征" width="110"><template #default="{ row }: { row: Patent }"><RouterLink v-if="row.claims" :to="patentLink(row, true)" :aria-label="`技术特征 ${row.publication}`">{{ row.features ? `${row.features} 项` : row.type === 'design' ? '不拆解' : '未拆解' }}</RouterLink></template></ElTableColumn>
+          <ElTableColumn label="法律状态" min-width="200"><template #default="{ row }: { row: Patent }"><div class="stack-cell"><span v-for="l in row.lights" :key="l.light + l.reason"><LightTag :light="l.light" :reason="l.reason" /><span v-if="l.countries > 1" class="muted tabular">　{{ l.countries }} 国</span></span></div></template></ElTableColumn>
+        </ElTable>
+        <ListPages :pages="patents" />
+      </section>
+      <div v-if="has('conclusions')" v-show="tab === 'conclusions'" class="found">
         <section v-if="data.document?.failed.length" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">没有处理的{{ data.document.unit }} {{ data.document.failed.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('failed')">重试</ElButton></div>
           <ul class="logs"><li v-for="p in data.document.failed" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ currentWording(p.problem ?? '') }}</span></li></ul>
@@ -154,27 +135,51 @@ const quoted = (c: Conclusion) => [...new Set(c.quotes.map((q) => (q.where === '
           <div class="panel-header"><h2 class="panel-title">识别不清的页 {{ data.document.unclear.length }}</h2><ElButton v-if="data.document.processed" size="small" :loading="busy" @click="again('unclear')">重新识别</ElButton></div>
           <ul class="logs"><li v-for="p in data.document.unclear" :key="p.no"><span class="tabular">第 {{ p.no }} {{ data.document.unit }}</span><span class="message">{{ currentWording(p.problem ?? '') }}</span></li></ul>
         </section>
+        <section class="content-panel content-panel--flush">
+          <ElTable :data="found.rows" row-key="id" class="data-table" :empty-text="nothing.conclusions">
+            <ElTableColumn label="原文" min-width="300">
+              <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span class="places"><template v-for="p in placesOf(row, data.patents)" :key="p.text"><RouterLink v-if="p.to" :to="p.to" target="_blank" rel="noopener">{{ p.text }}</RouterLink><span v-else class="muted">{{ p.text }}</span></template></span><span v-for="(q, i) in row.quotes" :key="i" class="original" :lang="row.language ?? undefined">{{ q.text }}</span></div></template>
+            </ElTableColumn>
+            <ElTableColumn label="结论" min-width="300">
+              <template #default="{ row }: { row: Conclusion }"><div class="stack-cell"><span>{{ row.statement || '没有写明结论' }}</span><span v-if="row.literalCheck">{{ currentWording(row.literalCheck) }}</span><span v-if="row.reason" class="message muted">{{ currentWording(row.reason) }}</span><span v-if="row.sameAs" class="muted">已有相同的，没有另建</span></div></template>
+            </ElTableColumn>
+            <ElTableColumn label="状态" width="130">
+              <template #default="{ row }: { row: Conclusion }">
+                <RouterLink v-if="row.recordId" :to="{ path: '/knowledge', query: { at: row.recordId } }" target="_blank" rel="noopener" class="mono">{{ row.recordId }}</RouterLink>
+                <StatusTag v-else-if="row.dropped" tone="neutral">不收录</StatusTag>
+                <RouterLink v-if="row.open || (!row.recordId && !row.dropped && row.reviewItemId)" :to="{ path: '/review', query: { at: `conclusion-${row.reviewItemId}` } }" target="_blank" rel="noopener"><StatusTag tone="warning">待处理</StatusTag></RouterLink>
+                <StatusTag v-else-if="!row.recordId && !row.dropped" tone="neutral">未发布</StatusTag>
+                <StatusTag v-if="row.sameModel" tone="warning" class="same">同模型复核</StatusTag>
+              </template>
+            </ElTableColumn>
+          </ElTable>
+          <ListPages :pages="found" />
+        </section>
         <section v-if="data.extraction?.gaps.length" class="content-panel content-panel--flush">
           <div class="panel-header"><h2 class="panel-title">说明书里没有提炼的段落 {{ data.extraction.gaps.length }}</h2></div>
           <ul class="gaps"><li v-for="(g, i) in data.extraction.gaps" :key="i"><span class="original">{{ g.text }}……</span><br />{{ g.problem }}</li></ul>
         </section>
-        <section class="content-panel content-panel--flush">
-          <div class="panel-header"><h2 class="panel-title">各步结果</h2></div>
-          <JobResults :task="data" :logs="data.logs" />
-          <details v-if="texts" class="panel-item texts" @toggle="reading = ($event.target as HTMLDetailsElement).open">
-            <summary>提取的文字</summary>
-            <button v-if="pagesError" class="text-link" @click="readAgain">{{ pagesError }}，重试</button>
-            <span v-else-if="!pages" class="muted">正在读取…</span>
-            <template v-else><p v-for="p in pages" :key="p.no"><span class="muted tabular">第 {{ p.no }} {{ data.document!.unit }}</span><br><span class="original text">{{ p.text }}</span></p></template>
-          </details>
-        </section>
-        <JobRecords :tasks="data.related" :opened="data.opened.id === data.id ? null : data.opened.id" :busy="busy" @retry="(t) => retry(t.actId)" @close="(t) => close(t.actId, jobName(data!))" />
-      </template>
+      </div>
+      <section v-show="tab === 'results'" class="content-panel content-panel--flush">
+        <JobResults :task="data" :logs="data.logs" />
+        <details v-if="texts" class="panel-item texts" @toggle="reading = ($event.target as HTMLDetailsElement).open">
+          <summary>提取的文字</summary>
+          <button v-if="pagesError" class="text-link" @click="readAgain">{{ pagesError }}，重试</button>
+          <span v-else-if="!pages" class="muted">正在读取…</span>
+          <template v-else><p v-for="p in pages" :key="p.no"><span class="muted tabular">第 {{ p.no }} {{ data.document!.unit }}</span><br><span class="original text">{{ p.text }}</span></p></template>
+        </details>
+      </section>
+      <JobRecords v-show="tab === 'records'" :tasks="data.related" :opened="data.opened.id === data.id ? null : data.opened.id" :busy="busy" @retry="(t) => retry(t.actId)" @close="(t) => close(t.actId, jobName(data!))" />
+      <PageState v-if="tab === 'original' && !file!.original" empty="原件已经不在了" />
+      <OriginalFile v-else-if="tab === 'original'" :path="`uploads/${file!.id}/original`" :format="file!.original!" :label="file!.fileName ?? file!.title" />
     </template>
   </div>
 </template>
 
 <style scoped>
+.found { display: grid; gap: 20px; }
+.found > * { min-width: 0; }
+.places { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .same { display: flex; width: fit-content; margin-top: 4px; }
 .message { white-space: pre-line; overflow-wrap: anywhere; }
 .gaps { margin: 0; padding: 8px 16px; list-style: none; }
