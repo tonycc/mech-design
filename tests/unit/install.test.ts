@@ -201,7 +201,7 @@ describe('升级', () => {
     child.stderr.on('data', (d) => { text += d; });
     child.stdin.end(readFileSync(SCRIPT, 'utf8'));
     await vi.waitFor(() => expect(calls().some((c) => c.includes('stop -t 3600 jobs'))).toBe(true), 20_000);
-    const closed = new Promise((done) => child.on('exit', done));
+    const closed = new Promise((done) => child.on('close', done));
     child.kill(signal);
     await closed;
     return text;
