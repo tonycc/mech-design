@@ -120,6 +120,10 @@ describe('照另几国的原文写结论', () => {
   });
 });
 
+it.each([null, '', '加宽到 9 mm'])('没有对应措施的，模型多写的 %j 不要，回答照样能用', async (requiredMeasure) => {
+  const { list, prompts } = await write(reply({ ...good, requiredMeasure }));
+  expect([list, prompts.length]).toEqual([[good], 1]);
+});
 it('失效模式的对应措施也照另几国的原文写，漏了的不能用', async () => {
   const failure = { ...draft, record: { ...draft.record, kind: 'failure_mode' as const, required_measure: '槽 5 加宽到 2 mm' } };
   const full = { ...good, requiredMeasure: '槽 5 加宽到 3 mm' };
