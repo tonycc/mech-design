@@ -311,9 +311,9 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
   const symptoms = failing ? [...new Set(claimed.symptoms)] : [];
   const wrongSymptoms = symptoms.filter((s) => !ctx.symptoms.some((x) => x.id === s));
   if (wrongSymptoms.length) problems.push(`没有登记故障现象 ${wrongSymptoms.join('、')}`);
-  // 待处理的表单选不了部位，没有部位的失效模式存不进去，只能先按机理存下
+  // 没有部位的失效模式存不进去，先按机理存下，部位由人在待处理里选
   const unplaced = failing && !goodSlots.length;
-  if (unplaced) (ctx.slots.length ? problems : final).push('这是失效模式，却没有写明部位；处理时只能按机理收录');
+  if (unplaced) (ctx.slots.length ? problems : final).push('这是失效模式，却没有写明部位');
   // 退回去只会让模型编一个
   if (failing && !measure) final.push('原文没有写明对应措施，失效模式不能发布');
   else if (failing && !claimed.quotes.some((q) => q.measure)) problems.push('对应措施没有引文；原文没有写的，required_measure 留空，不要自己补');
@@ -324,7 +324,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       kind, statement, conditions: claimed.conditions || NO_CONDITIONS,
       ...(goodSlots.length ? { applies_to: { component_slots: goodSlots, architectures: [] } } : {}),
       ...(metric ? { metric: metricName(metric, unit) } : {}), ...(value !== undefined && Number.isFinite(value) ? { value } : {}), ...(unit ? { unit } : {}),
-      ...(kind === 'failure_mode' && measure ? { required_measure: measure } : {}),
+      ...((kind === 'failure_mode' || unplaced) && measure ? { required_measure: measure } : {}),
       symptom_tags: kind === 'failure_mode' ? symptoms.filter((s) => !wrongSymptoms.includes(s)) : [], related_records: [],
       ...(quotes.length ? { sources: [...new Set(quotes.map((q) => `${ctx.refId}#${q.where}`))] } : {}),
       credibility: ctx.patent ? PATENT_CREDIBILITY : credibilityOf(ctx.kind, quotes.some((q) => ctx.pages.get(q.page)!.scanned)),

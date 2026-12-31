@@ -388,7 +388,10 @@ describe('重新抓取', () => {
     await useModels();
     site.broken.set('JP7000001B2', () => new Response('', { status: 500 }));
     await fetchNow(options(), 'US10000001B2', hinge);
-    expect((await review()).missing).toMatchObject([{ docId: 'JP2019000001', awaiting: 'JP7000001B2', reason: '未取到原文', tried: '对方返回错误 500', job: null }]);
+    // 没有取到原文的不用人处理，写在专利页
+    expect((await review()).missing).toEqual([]);
+    expect((await call<Api['todo']>('GET', 'todo')).body.review.map((r) => r.key)).not.toContain('missing-JP2019000001');
+    expect(await patent('JP2019000001')).toMatchObject({ patent: { parseState: 'not_fetched' }, fetching: { reason: '对方返回错误 500', retries: true, job: null } });
     await refused('POST', 'patents/JP2019000001/refetch', {}, '不运行任务', false);
     await db.update(c.dataSources).set({ state: 'disabled' });
     await refused('POST', 'patents/JP2019000001/refetch', {}, '没有启用的数据源');
@@ -396,12 +399,12 @@ describe('重新抓取', () => {
     site.broken.clear();
     const asked = site.asked.length;
     await ok('POST', 'patents/JP2019000001/refetch');
-    expect((await review()).missing[0]!.job).toEqual(expect.any(Number));
+    expect((await patent('JP2019000001')).fetching!.job).toEqual(expect.any(Number));
     await refused('POST', 'patents/JP2019000001/refetch', {}, '正在抓取');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     expect(site.asked.length).toBeGreaterThan(asked);
     expect(record(`${DIR}/JP2019000001.yaml`).parse_state).toBe('elements_done');
-    expect((await review()).missing).toEqual([]);
+    expect((await patent('JP2019000001')).fetching).toBeNull();
     await refused('POST', 'patents/JP2019000001/refetch', {}, '没有要取的文本');
     expect((await handled())[0]).toEqual(['refetch', 'JP2019000001', BY, TODAY]);
   });
@@ -620,6 +623,149 @@ describe('单条结论', () => {
     expect((await call('POST', 'conclusions/999/drop')).status).toBe(404);
     expect((await call('POST', 'conclusions/US90000001/drop')).status).toBe(400);
     await expect(db.insert(c.reviewItems).values({ target: 'US90000001', title: 'x', action: 'dropped', handledBy: BY, handledOn: TODAY })).rejects.toThrow();
+  });
+});
+
+describe('按要做的事处理单条结论', () => {
+  const BASIS = { credibility: '专利披露，无实测数据；由大模型提炼', conditions: '无' };
+  const record = (statement: string, more: object = {}): ConclusionDraft['record'] => ({ kind: 'mechanism', statement, ...BASIS, sources: ['US90000001#description'], ...more });
+  const manual = () => (existsSync(copy.path(`${DOMAIN}/records/knowledge/manual.yaml`)) ? parse(text(`${DOMAIN}/records/knowledge/manual.yaml`)).knowledge : []);
+  const item = async (id: number) => (await review()).conclusions.find((x) => x.id === id)!;
+  const hint = async (id: number) => (await review()).hints.conclusions[id]!;
+  const editOf = (statement: string, more: object = {}) => ({ statement, conditions: '无', value: null, sources: ['US90000001#description'], ...more });
+  const rows = () => db.select().from(c.extractedConclusions).orderBy(asc(c.extractedConclusions.id));
+  /** 提炼出来、已经发布或等人处理的一条 */
+  const extracted = async (statement: string, change: Partial<typeof c.extractedConclusions.$inferInsert>) => {
+    await db.insert(c.knowledgeExtractions).values({ familyId: 'FAM-DEMO', docId: 'US90000001' }).onConflictDoNothing();
+    await db.insert(c.extractedConclusions).values({ familyId: 'FAM-DEMO', batch: 0, record: record(statement), quotes: [], attempts: 1, basis: 'x', settled: true, ...change });
+  };
+  const publishOld = async (statement = '油槽润滑销轴') => {
+    const id = await holdConclusion(db, '示例', { domain: 'demo-hinge', record: record(statement) });
+    await ok('PUT', `conclusions/${id}`, editOf(statement));
+    const recordId = manual().at(-1).record_id as string;
+    await db.delete(c.reviewItems).where(eq(c.reviewItems.id, id));
+    await extracted(statement, { recordId });
+    return recordId;
+  };
+
+  it('分数写成小数，按改好的写法收录；权利要求按引用句式给出建议', async () => {
+    const id = await holdConclusion(db, '结论里的“1/2 mm”写法不清（是分数），小数用小数点，不分节，乘方写成 10^5', { domain: 'demo-hinge', record: record('油槽深 1/2 mm') });
+    expect(await hint(id)).toMatchObject({ task: 'writing', statement: '油槽深 0.5 mm', changes: [['1/2', '0.5']] });
+    const { kinds, hints } = await review();
+    expect(kinds.find((k) => k.docId === 'US90000001')!.claims).toEqual([{ claimNo: 5, text: 'The assembly of claim 3, wherein the leaves are steel.', cited: [{ claimNo: 3, text: expect.any(String) }] }]);
+    // 说的不是同一个名称，没有把握
+    expect(hints.kinds.US90000001).toEqual({});
+  });
+
+  it('没有写明部位的失效模式：选了部位按失效模式收录，须有对应措施；不针对部位的按机理收录', async () => {
+    const hold = () => holdConclusion(db, '这是失效模式，却没有写明部位', { domain: 'demo-hinge', record: record('缺油时销轴磨损') });
+    const id = await hold();
+    expect((await hint(id)).task).toBe('slot');
+    await refused('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { slots: ['no_such'], requiredMeasure: '开油槽' }), '没有部位 no_such');
+    await refused('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { slots: ['pin_joint'] }), '失效模式必须写明');
+    await ok('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { slots: ['pin_joint'], requiredMeasure: '开油槽' }));
+    expect(manual()).toMatchObject([{ kind: 'failure_mode', applies_to: { component_slots: ['pin_joint'] }, required_measure: '开油槽', severity: null }]);
+    expect((await handledRows()).rows[0]).toMatchObject({ action: 'edited', detail: '销轴连接' });
+    await ok('PUT', `conclusions/${await hold()}`, editOf('缺油时销轴磨损，与部位无关', { slots: [], requiredMeasure: '开油槽' }));
+    expect(manual()[1]).toMatchObject({ kind: 'mechanism' });
+    expect(manual()[1].required_measure).toBeUndefined();
+    const other = await holdConclusion(db, '示例', { domain: 'demo-hinge', record: record('别的') });
+    await refused('PUT', `conclusions/${other}`, editOf('别的', { slots: ['pin_joint'], requiredMeasure: '开油槽' }), '不用选部位');
+  });
+
+  describe('与已发布的一条重复', () => {
+    const REASON = '可能与另一条结论重复，出自同一处原文：油槽润滑销轴';
+    const hold = async (reason = REASON) => {
+      const id = await holdConclusion(db, reason, { domain: 'demo-hinge', record: record('油槽向销轴供油') });
+      await extracted('油槽向销轴供油', { reviewItemId: id, reason });
+      return id;
+    };
+    const into = async (id: number) => ({ into: { recordId: (await item(id)).twin!.recordId, hash: (await item(id)).twin!.hash } });
+
+    it('换成新的：编号不变，来源留着；原来提炼的那一条记成不收录，不再更新这个编号', async () => {
+      const old = await publishOld();
+      const id = await hold();
+      expect(await item(id)).toMatchObject({ twin: { recordId: old, statement: '油槽润滑销轴' } });
+      expect((await hint(id)).task).toBe('repeat');
+      await ok('PUT', `conclusions/${id}`, editOf('油槽向销轴供油', await into(id)));
+      expect(manual()).toMatchObject([{ record_id: old, statement: '油槽向销轴供油', sources: ['US90000001#description'] }]);
+      expect((await rows()).map((r) => r.recordId)).toEqual([null, null]);
+      expect((await handledRows()).rows.map((h) => [h.action, h.target, h.title]).sort()).toEqual([['dropped', null, '油槽润滑销轴'], ['edited', old, '油槽向销轴供油']]);
+      expect(errors()).toEqual([]);
+    });
+    it('都保留、保留已发布的，原来那一条都不动', async () => {
+      const old = await publishOld();
+      await ok('PUT', `conclusions/${await hold()}`, editOf('油槽向销轴供油'));
+      expect(manual()).toMatchObject([{ record_id: old, statement: '油槽润滑销轴' }, { statement: '油槽向销轴供油' }]);
+      await ok('POST', `conclusions/${await hold(`复核认为与 ${old} 意思相同，没有自动合并：油槽润滑销轴`)}/drop`);
+      expect(manual()).toHaveLength(2);
+    });
+    it('那一条看过以后变了、有人动过、已停用，或与它无关的，都不换', async () => {
+      const old = await publishOld();
+      const id = await hold();
+      const seenTwin = await into(id);
+      await refused('PUT', `conclusions/${id}`, editOf('甲', { into: { recordId: 'DK-DEMO-001', hash: seenTwin.into.hash } }), '无关');
+      await refused('PUT', `conclusions/${id}`, editOf('甲', { into: { recordId: old, hash: '000000000000' } }), '在这之后改过');
+      await setKnowledgeEnabled(db, old, false, { by: BY, on: TODAY });
+      await refused('PUT', `conclusions/${id}`, editOf('甲', seenTwin), '已停用');
+      await setKnowledgeEnabled(db, old, true, { by: BY, on: TODAY });
+      await signKnowledge(copy, old, { by: BY, on: TODAY });
+      await refused('PUT', `conclusions/${id}`, editOf('甲', await into(id)), '有人核对过');
+      expect(manual()).toMatchObject([{ statement: '油槽润滑销轴' }]);
+      expect((await rows())[0]!.recordId).toBe(old);
+    });
+  });
+
+  describe('各国说法不一致', () => {
+    const KR = 'KR1020900000002#description';
+    const held = async () => {
+      const id = await holdConclusion(db, '与韩国的原文不一致', {
+        domain: 'demo-hinge', quote: { text: 'The pin is lubricated by an oil groove.', where: '说明书', language: 'en' }, record: record('销轴由油槽润滑'),
+        versions: { source: 'US90000001#description', others: [{ source: KR, country: 'KR', language: 'ko', result: 'different', quotes: ['상기 핀은 윤활 홈을 갖는다.'], problem: '韩国写的是销轴上有油槽', hash: textHash('상기 핀은 윤활 홈을 갖는다.') }] },
+      });
+      await extracted('销轴由油槽润滑', { reviewItemId: id, reason: '与韩国的原文不一致' });
+      return id;
+    };
+    const wording = { countries: ['KR'], statement: '销轴上开有润滑槽', conditions: '无' };
+    const answer = (value: object) => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }] });
+    const written = (id: number, version: string) => reviewer({ db, root: copy.root, runsJobs: true, split: { secret: undefined, call: { fetch: model.fetch } } }).writeWordings(id, version);
+
+    it('照另一国写好的结论存下来，不再重复问；草稿换了就不再用', async () => {
+      await useModels();
+      model.special = () => answer({ wordings: [wording] });
+      const id = await held();
+      const { version, wordings } = await item(id);
+      expect([(await hint(id)).task, wordings]).toEqual(['versions', null]);
+      expect(await Promise.all([written(id, version), written(id, version)])).toEqual([{ wordings: [wording] }, { wordings: [wording] }]);
+      expect(model.asked).toHaveLength(1);
+      expect(await item(id)).toMatchObject({ version, wordings: [wording] });
+      await expect(written(id, '000000000000')).rejects.toThrow('请刷新页面');
+      expect(await written(999, version)).toBeNull();
+      await db.update(c.reviewItems).set({ reason: '与韩国、日本的原文不一致' }).where(eq(c.reviewItems.id, id));
+      expect((await item(id)).wordings).toBeNull();
+    });
+    it('没有设置模型时说明原因，不影响处理', async () => {
+      const id = await held();
+      const r = await call('POST', `conclusions/${id}/wordings`, { version: (await item(id)).version });
+      expect([r.status, r.body.message]).toEqual([400, expect.stringContaining('大模型')]);
+      await ok('PUT', `conclusions/${id}`, editOf('销轴上开有润滑槽', { sources: [KR] }));
+      expect(manual()).toMatchObject([{ statement: '销轴上开有润滑槽', sources: [KR], source_quotes: [{ source: KR }] }]);
+      expect((await handledRows()).rows[0]!.detail).toBe('以韩国的原文为准');
+    });
+    it('各写一条：两条一起写入，各有来历；有一条不合格就都不写', async () => {
+      const id = await held();
+      const also = { statement: '销轴上开有润滑槽', conditions: '依据韩国的原文', sources: [KR], value: null };
+      await refused('PUT', `conclusions/${id}`, editOf('销轴由油槽润滑', { also: [{ ...also, statement: '润滑槽深 3 mm' }] }), '韩国的原文里没有 3 mm');
+      await refused('PUT', `conclusions/${id}`, editOf('销轴由油槽润滑', { also: [{ ...also, sources: ['US90000001#9'] }] }), '来源 US90000001#9 不存在');
+      expect(manual()).toEqual([]);
+      await ok('PUT', `conclusions/${id}`, editOf('销轴由油槽润滑', { conditions: '依据美国的原文', also: [also] }));
+      expect(manual().map((k: { statement: string; sources: string[] }) => [k.statement, k.sources])).toEqual([['销轴由油槽润滑', ['US90000001#description']], ['销轴上开有润滑槽', [KR]]]);
+      const { rows: log } = await handledRows();
+      expect(log.map((h) => [h.target, h.detail]).sort()).toEqual(manual().map((k: { record_id: string }, i: number) => [k.record_id, `以${['美国', '韩国'][i]}的原文为准`]));
+      expect(new Set((await rows()).map((r) => r.reviewItemId)).size).toBe(2);
+      const other = await holdConclusion(db, '示例', { domain: 'demo-hinge', record: record('别的') });
+      await refused('PUT', `conclusions/${other}`, editOf('别的', { also: [also] }), '不能分开写');
+    });
   });
 });
 

@@ -326,7 +326,7 @@ export const countBadges = (db: Db) =>
     return {
       /** 有失败没有解决的专利，与列表按失败筛选的件数相同 */
       fetch: patents, upload: lost('upload'),
-      review: lost('review') + missing.length + kinds.length + split.length + slots.length + conclusions.length + labels.reduce((n, l) => n + l.families.length, 0),
+      review: lost('review') + missing.length + kinds.length + split.length + slots.length + conclusions.length + labels.length,
       reports: await tx.$count(errorReports, eq(errorReports.status, 'open')), publish: (await pendingChanges(tx)).length,
     };
   });
@@ -419,7 +419,7 @@ export const getTodo = (db: Db, on: string) =>
       ...split.map((p) => one('split', p.docId, p, p.splitProblem ?? '还没有拆解')),
       ...slots.map((u) => ({ key: `slots-${u.familyId}`, country: null, name: `${u.request} ${u.title}`, reason: u.reason })),
       ...conclusions.map((c) => ({ key: `conclusion-${c.id}`, country: null, name: c.title, reason: c.reason })),
-      ...labels.flatMap((l) => l.families.map((f) => ({ key: `label-${l.domain}-${f.familyId}`, country: null, name: f.title, reason: `还没有标注：${f.slots.join('、')}` }))),
+      ...labels.map((l) => ({ key: `labels-${l.domain}`, country: null, name: l.name, reason: `${l.families.length} 个专利家族还没有标注新增的部位` })),
     ];
     const changes = (await pendingChanges(tx)).map(({ id, kind, target, title }) => ({ id, kind, target, title }));
     const reports = await tx.select({ id: errorReports.id, targetId: errorReports.targetId, description: errorReports.description, reportedBy: errorReports.reportedBy, reportedOn: errorReports.reportedOn }).from(errorReports).where(eq(errorReports.status, 'open')).orderBy(desc(errorReports.id));

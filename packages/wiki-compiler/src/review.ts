@@ -1,12 +1,14 @@
 // 人工处理：退回重拆、确认权利要求类型、修改单条结论。改动立即生效，处理人和日期另记一行
 
-import { closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, requestJob, reservedRecordIds, reserveRecordId, UserError } from '@mech-design/server';
-import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, type PatentRecord, type Seen, metricName } from '@mech-design/shared';
+import { closeAlso, closeConclusion, type Db, documentTermIds, type Handler, hasChanges, isHandWritten, isKnowledgeDisabled, logHandled, openConclusion, pendingKnowledge, repeatedRecord, requestJob, reservedRecordIds, reserveRecordId, retireWritten, type ReviewList, UserError } from '@mech-design/server';
+import { claimsHash, type ConclusionDraft, type ConclusionEdit, type ConfirmKinds, countryName, describeError, KnowledgeRecord, originOf, type PatentRecord, type Seen, metricName } from '@mech-design/shared';
 import { mustPass } from './build-library.ts';
+import { hintsFor } from './review-hints.ts';
+import { wordingsFor, type WritingTools } from './write-wordings.ts';
 import { commitRecords, loadGood, type Tx, withRecords } from './commit-records.ts';
 import { otherNumbers } from './compare-versions.ts';
 import { knowledgeHash, patentHash } from './content-hash.ts';
-import { mismatchedValues, setKnowledge } from './correct-knowledge.ts';
+import { mismatchedValues } from './correct-knowledge.ts';
 import { countClaims } from './family-records.ts';
 import { nextRecordId } from './ingest/manual-knowledge.ts';
 import type { Library, PatentFile } from './library.ts';
@@ -15,7 +17,7 @@ import { isWaiting } from './split-family.ts';
 import { change as setRecord, type Changes, remove } from './records.ts';
 import { dropUnusedTerms } from './resolve-term.ts';
 
-export interface ReviewOptions { db: Db; root: string; /** 有后台程序在运行任务；没有时不能重新拆解和抓取 */ runsJobs: boolean }
+export interface ReviewOptions { db: Db; root: string; /** 有后台程序在运行任务；没有时不能重新拆解和抓取 */ runsJobs: boolean; /** 照另几国的原文写结论时调用大模型 */ split?: WritingTools }
 interface Plan {
   changes: Changes;
   /** 检查通过后、写入以前单独保存的 */
@@ -176,13 +178,47 @@ function withVersions({ record: { source_quotes: quotes = [], source_basis: basi
   return [[...quotes, ...chosen.flatMap((v) => v.quotes!.map((text) => ({ source: v.source, text })))], { ...basis, texts: { ...basis?.texts, ...Object.fromEntries(chosen.map((v) => [v.source, v.hash!])) } }];
 }
 
+/** 用新的换掉意思相同的那一条：以新的说法为准，那一条的来源、引文、部位和故障现象都留着 */
+function mergedInto(old: KnowledgeRecord, next: KnowledgeRecord): KnowledgeRecord {
+  const join = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const quotes = [...(next.source_quotes ?? []), ...(old.source_quotes ?? []).filter((q) => !next.source_quotes?.some((x) => x.source === q.source && x.text === q.text))];
+  const texts = { ...old.source_basis?.texts, ...next.source_basis?.texts };
+  const slots = join(old.applies_to?.component_slots, next.applies_to?.component_slots);
+  return {
+    ...next, record_id: old.record_id, sources: join(next.sources, old.sources),
+    ...(quotes.length ? { source_quotes: quotes, source_basis: { ...old.source_basis, ...next.source_basis, ...(Object.keys(texts).length ? { texts } : {}) } } : {}),
+    ...(slots.length ? { applies_to: { component_slots: slots, architectures: join(old.applies_to?.architectures, next.applies_to?.architectures) } } : {}),
+    ...(next.kind === 'failure_mode' ? { symptom_tags: join(old.symptom_tags, next.symptom_tags), severity: null } : {}),
+    ...(old.sub_architecture && !next.sub_architecture ? { sub_architecture: old.sub_architecture } : {}),
+  };
+}
+/** 要换掉的那一条：须仍是页面上看到的样子，也没有人动过 */
+async function twinOf({ db }: ReviewOptions, library: Library, id: number, reason: string, { recordId, hash }: NonNullable<ConclusionEdit['into']>, kind: KnowledgeRecord['kind']) {
+  if ((await repeatedRecord(db, id, reason)) !== recordId) throw new UserError(`这一条与 ${recordId} 无关，请刷新页面`);
+  const twin = library.knowledge.find((k) => k.record.record_id === recordId);
+  if (!twin) throw new UserError(`${recordId} 已经不在记录里，请选“不是同一条，都保留”`);
+  if (knowledgeHash(library, twin.record) !== hash) throw new UserError(`${recordId} 在这之后改过，请刷新页面，看过现在的内容再处理`);
+  const kept = twin.record.kind !== kind ? '类型不同' : originOf(twin.record.credibility) === '人工录入' ? '是人工录入的' : (await isHandWritten(db, recordId)) ? '由人改好收录'
+    : (await isKnowledgeDisabled(db, recordId)) ? '已停用' : Object.values(await pendingKnowledge(db, recordId)).some(Boolean) ? '还有待发布的改动' : twin.record.reviewed_by ? '有人核对过' : undefined;
+  if (kept) throw new UserError(`${recordId} ${kept}，不能换掉`);
+  return twin;
+}
+
 /** 改好没有通过检查的单条结论，合格的写入并发布 */
 export const editConclusion = (options: ReviewOptions, id: number, edit: ConclusionEdit, handler: Handler) =>
   change(options, handler, async (library) => {
     const item = await openConclusion(options.db, id);
     if (!item) return null;
     if (item.version !== edit.version) return 'changed';
-    const { domain, record: draft } = item.draft;
+    const { domain } = item.draft;
+    const { into, also = [], slots } = edit;
+    if (slots && !item.reason.includes('没有写明部位')) throw new UserError('这一条不用选部位，请刷新页面');
+    const wrong = slots?.filter((s) => !library.vocabularies.get(domain)?.slots.has(s)) ?? [];
+    if (wrong.length) throw new UserError(`没有部位 ${wrong.join('、')}，请刷新页面后重选`);
+    if (also.length && (!item.draft.versions || item.draft.replaces)) throw new UserError('这一条不能分开写，请刷新页面');
+    // 选了部位的按失效模式收录
+    if (slots?.length) item.draft = { ...item.draft, record: { ...item.draft.record, kind: 'failure_mode', applies_to: { component_slots: slots, architectures: item.draft.record.applies_to?.architectures ?? [] } } };
+    const draft = item.draft.record;
     if (!library.vocabularies.has(domain)) throw new UserError(`没有品类 ${domain}`);
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
     const { base } = item.draft;
@@ -201,36 +237,77 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     if (replaces && !written) throw new UserError(`${replaces} 已经不在记录里，请选“${base ? '另存一条' : '不收录'}”`);
     if (replaces && (await isKnowledgeDisabled(options.db, replaces))) throw new UserError(`${replaces} 已停用，请先恢复${base ? '，或选“另存一条”' : ''}`);
     if (replaces && Object.values(await pendingKnowledge(options.db, replaces)).some(Boolean)) throw new UserError(`${replaces} 还有待发布的改动，请先在“发布更新”页发布或撤回`);
-    const parsed = KnowledgeRecord.safeParse({
-      ...kept, record_id: written ? written.record.record_id : taken || !reserved ? nextRecordId(library, await reservedRecordIds(options.db)) : reserved, statement: edit.statement, conditions: edit.conditions, sources: edit.sources, reviewed_by: null,
-      ...tracked(edit.sources, ...withVersions(item.draft, edit.sources)),
-      ...(edit.value === null ? {} : { value: edit.value }), ...(edit.metric ? { metric: metricName(edit.metric, edit.unit) } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
-      ...(edit.requiredMeasure ? { required_measure: edit.requiredMeasure } : {}),
+    const reservedIds = await reservedRecordIds(options.db);
+    const compose = (recordId: string, { statement, conditions, sources, value }: Pick<ConclusionEdit, 'statement' | 'conditions' | 'sources' | 'value'>) => KnowledgeRecord.safeParse({
+      ...kept, record_id: recordId, statement, conditions, sources, reviewed_by: null,
+      ...tracked(sources, ...withVersions(item.draft, sources)),
+      ...(value === null ? {} : { value }), ...(edit.metric ? { metric: metricName(edit.metric, edit.unit) } : {}), ...(edit.unit ? { unit: edit.unit } : {}),
+      ...(edit.requiredMeasure && !(slots && !slots.length) ? { required_measure: edit.requiredMeasure } : {}),
       // 严重度不用模型写的
       ...(draft.kind === 'failure_mode' ? { severity: null } : {}),
     });
+    const parsed = compose(written ? written.record.record_id : taken || !reserved ? nextRecordId(library, reservedIds) : reserved, edit);
     if (!parsed.success) throw new UserError(describeError(parsed.error).join('\n'));
     const record = replaces && base ? withAdded(parsed.data, written!.record, base.added) : parsed.data;
     const seen = base ?? item.draft.seen;
     if (replaces && seen && !isAsSeen(library, written!.record, seen, record)) {
       throw new UserError(`${replaces} 在这之后改过，请先查看现在的内容${base ? '' : '。仍要改的，请报告错误后更正，这一条选“保持原样”'}`);
     }
-    const { record_id: recordId, value, unit } = record;
-    const wrong = value === undefined || !unit ? [] : mismatchedValues(record.statement, value, unit);
-    // 换成另一国为准的，写的数值也须是那一国的
-    const others = item.draft.versions && !edit.sources.includes(item.draft.versions.source) ? item.draft.versions.others.filter((v) => v.quotes && edit.sources.includes(v.source)) : [];
-    for (const v of others) {
-      const text = sourceText(library, v.source) ?? '';
-      const numbers = otherNumbers([record.statement, record.required_measure ?? '', ...(value === undefined || !unit ? [] : [`${value}${unit === '1' ? '' : ` ${unit}`}`])].join('\n'), v.quotes!, { text, language: v.language });
-      if (numbers) throw new UserError(`${countryName(v.country)}的原文里没有 ${numbers.mine}${numbers.other ? `，写的是 ${numbers.other}` : ''}，请按选定的原文改结论`);
+    checkNumbers(library, item.draft, record);
+    const { record_id: recordId } = record;
+    const packageId = written?.packageId ?? domain;
+    const changes: Changes = new Map();
+    if (into) {
+      if (written || replaces) throw new UserError('这一条不能换掉别的，请刷新页面');
+      const twin = await twinOf(options, library, id, item.reason, into, record.kind);
+      setRecord(changes, library, { kind: 'knowledge', id: into.recordId, domainId: twin.packageId, content: mergedInto(twin.record, record) });
+      return {
+        changes,
+        settle: async (tx) => {
+          await retireWritten(tx, domain, into.recordId, handler);
+          await closeConclusion(tx, id, { action: 'edited', target: into.recordId, title: record.statement, detail: '换掉原来的说法' }, handler);
+        },
+      };
     }
-    if (wrong.length) throw new UserError(`结论里写的是 ${wrong.join('、')}，与数值 ${value}${unit === '1' ? '' : ` ${unit}`} 不一致，请改成一致`);
+    setRecord(changes, library, { kind: 'knowledge', id: recordId, domainId: packageId, content: record });
+    const more: KnowledgeRecord[] = [];
+    for (const one of also) {
+      const next = compose(nextRecordId(library, [...reservedIds, recordId, ...more.map((m) => m.record_id)]), one);
+      if (!next.success) throw new UserError(describeError(next.error).join('\n'));
+      checkNumbers(library, item.draft, next.data);
+      more.push(next.data);
+      setRecord(changes, library, { kind: 'knowledge', id: next.data.record_id, domainId: domain, content: next.data });
+    }
+    const nameOf = (s: string) => library.vocabularies.get(domain)!.componentSlots.find((x) => x.id === s)?.name ?? s;
+    const told = slots ? { detail: slots.map(nameOf).join('、') || '不针对某个部位' } : detailOf(item.draft, record);
     return {
-      changes: setKnowledge(library, written?.packageId ?? domain, record),
+      changes,
       prepare: () => reserveRecordId(options.db, id, recordId),
-      settle: (tx) => closeConclusion(tx, id, { action: 'edited', target: recordId, title: record.statement }, handler),
+      settle: async (tx) => {
+        for (const m of more) await closeAlso(tx, id, { target: m.record_id, title: m.statement, detail: detailOf(item.draft, m).detail ?? '' }, handler);
+        await closeConclusion(tx, id, { action: 'edited', target: recordId, title: record.statement, ...told }, handler);
+      },
     };
   });
+
+/** 以哪一国的原文为准 */
+function detailOf({ versions }: ConclusionDraft, { sources }: KnowledgeRecord): { detail?: string } {
+  if (!versions) return {};
+  const countries = [...new Set([versions.source, ...versions.others.map((v) => v.source)].filter((s) => sources.includes(s)).map((s) => versions.others.find((v) => v.source === s)?.country ?? s.slice(0, 2)))];
+  return countries.length ? { detail: `以${countries.map(countryName).join('、')}的原文为准` } : {};
+}
+/** 结论里写的数值，须与 value 一致；换成另一国为准的，也须是那一国原文里的 */
+function checkNumbers(library: Library, { versions }: ConclusionDraft, record: KnowledgeRecord): void {
+  const { value, unit } = record;
+  const wrong = value === undefined || !unit ? [] : mismatchedValues(record.statement, value, unit);
+  const others = versions && !record.sources.includes(versions.source) ? versions.others.filter((v) => v.quotes && record.sources.includes(v.source)) : [];
+  for (const v of others) {
+    const text = sourceText(library, v.source) ?? '';
+    const numbers = otherNumbers([record.statement, record.required_measure ?? '', ...(value === undefined || !unit ? [] : [`${value}${unit === '1' ? '' : ` ${unit}`}`])].join('\n'), v.quotes!, { text, language: v.language });
+    if (numbers) throw new UserError(`${countryName(v.country)}的原文里没有 ${numbers.mine}${numbers.other ? `，写的是 ${numbers.other}` : ''}，请按选定的原文改结论`);
+  }
+  if (wrong.length) throw new UserError(`结论里写的是 ${wrong.join('、')}，与数值 ${value}${unit === '1' ? '' : ` ${unit}`} 不一致，请改成一致`);
+}
 
 /** 不收录：只用于单条结论，专利不能这样隐藏。上次修改中断、已经写进记录的，一并移除，之后有人动过的除外 */
 export const dropConclusion = (options: ReviewOptions, id: number, version: string, handler: Handler) =>
@@ -259,4 +336,6 @@ export const reviewer = (options: ReviewOptions) => ({
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => confirmKinds(options, docId, input, handler),
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => editConclusion(options, id, edit, handler),
   dropConclusion: (id: number, version: string, handler: Handler) => dropConclusion(options, id, version, handler),
+  writeWordings: (id: number, version: string) => wordingsFor(options.db, options.split ?? { secret: undefined }, id, version),
+  hintsFor: (review: ReviewList) => hintsFor(review),
 });

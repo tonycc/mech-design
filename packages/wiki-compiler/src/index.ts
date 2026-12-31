@@ -54,3 +54,5 @@ export * from './describe-record.ts';
 export * from './record-history.ts';
 export * from './transfer-archive.ts';
 export * from './audit-tables.ts';
+export * from './review-hints.ts';
+export * from './write-wordings.ts';

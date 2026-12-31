@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, type ReviewHints, type Wording, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -23,7 +23,7 @@ import {
 } from '../db/portal.ts';
 import { listRegister } from '../db/register.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
-import { labelDomain, listHandled, listReview, placeFamily, refetchPatent } from '../db/review.ts';
+import { fetchStateOf, labelDomain, listHandled, listReview, type ReviewList, placeFamily, refetchPatent } from '../db/review.ts';
 import { checkSetupCode, createFirstLead, finishSetup, type SetupStep, setupStep } from '../db/setup.ts';
 import { searchLibrary } from '../db/search.ts';
 import { listTerms } from '../db/terms.ts';
@@ -49,12 +49,16 @@ const PatentJobs = PageQuery.extend({ state: z.enum(PATENT_JOB_STATES, '没有�
 const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
 const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
 
+const NO_HINTS: ReviewHints = { kinds: {}, conclusions: {} };
 /** 处理时要改动记录并发布的操作，由启动方传入。没有这一条时返回 null */
 export interface Reviewer {
   splitAgain: (docId: string, version: string, handler: Handler) => Promise<object | null>;
   confirmKinds: (docId: string, input: ConfirmKinds, handler: Handler) => Promise<object | null>;
   editConclusion: (id: number, edit: ConclusionEdit, handler: Handler) => Promise<object | null>;
   dropConclusion: (id: number, version: string, handler: Handler) => Promise<object | null>;
+  /** 照另几国的原文写好结论并存下；没有这一条时返回 null */
+  writeWordings: (id: number, version: string) => Promise<{ wordings: Wording[] } | null>;
+  hintsFor: (review: ReviewList) => ReviewHints;
 }
 
 /** 管理品类和部位，立即生效，由启动方传入。slot 为空时指品类本身；没有这个品类或部位时返回 null */
@@ -249,7 +253,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   app.get('/api/patents/:id', view, async (r) => {
     const patent = found(await getPatent(db, id(r.params)));
     const saved = await original(id(r.params));
-    return { ...patent, original: saved?.file?.format ?? null, pdf: saved?.pdf ?? null };
+    return { ...patent, fetching: collection ? await fetchStateOf(db, id(r.params)) : null, original: saved?.file?.format ?? null, pdf: saved?.pdf ?? null };
   });
   const sendOriginal = async (reply: FastifyReply, file: Parameters<typeof readOriginal>[0]) => {
     const { data, headers } = await readOriginal(file);
@@ -332,7 +336,10 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
         return {};
       });
     }
-    app.get('/api/review', manage, () => listReview(db));
+    app.get('/api/review', manage, async () => {
+      const review = await listReview(db);
+      return { ...review, hints: reviewer?.hintsFor(review) ?? NO_HINTS };
+    });
     app.get('/api/review/handled', manage, (r) => listHandled(db, parse(PageQuery, r.query).page));
     app.post('/api/patents/:id/refetch', manage, async (r) => {
       mustRun();
@@ -357,6 +364,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
       app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params), handler(r))));
     }
     if (reviewer) {
+      app.post('/api/conclusions/:id/wordings', manage, async (r) => found(await reviewer.writeWordings(parse(RowId, id(r.params)), parse(ReviewVersion, r.body).version)));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
       app.put('/api/patents/:id/claim-kinds', manage, async (r) => found(await reviewer.confirmKinds(id(r.params), parse(ConfirmKinds, r.body), handler(r))));
       app.post('/api/conclusions/:id/drop', manage, async (r) => found(await reviewer.dropConclusion(parse(RowId, id(r.params)), parse(ReviewVersion, r.body).version, handler(r))));
@@ -432,7 +440,7 @@ export interface Api {
   patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
   expired: Awaited<ReturnType<typeof listExpired>>;
   /** original 是保存的原件的格式，没有保存的为空；看的是网页时，pdf 写明为什么不是 PDF */
-  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>> & { original: Original['format'] | null; pdf: PatentOriginal['pdf'] };
+  patent: NonNullable<Awaited<ReturnType<typeof getPatent>>> & { original: Original['format'] | null; pdf: PatentOriginal['pdf']; fetching: Awaited<ReturnType<typeof fetchStateOf>> };
   checkSaved: NonNullable<Awaited<ReturnType<typeof createCustomerCheck>>>;
   unsettledChecks: Awaited<ReturnType<typeof listUnsettledChecks>>;
   family: NonNullable<Awaited<ReturnType<typeof getFamilyHead>>>;
@@ -454,7 +462,8 @@ export interface Api {
   uploadPages: Awaited<ReturnType<typeof listPageTexts>>;
   schedules: Awaited<ReturnType<typeof listSchedules>>;
   terms: Awaited<ReturnType<typeof listTerms>>;
-  review: Awaited<ReturnType<typeof listReview>>;
+  review: ReviewList & { hints: ReviewHints };
+  wordings: { wordings: Wording[] };
   handled: Awaited<ReturnType<typeof listHandled>>;
   changes: Awaited<ReturnType<typeof listChanges>>;
   coverage: Awaited<ReturnType<typeof listCoverage>>;
