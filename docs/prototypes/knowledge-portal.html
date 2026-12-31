@@ -497,7 +497,9 @@ const gotPatents=j=>{const f=famOfJob(j);if(!f)return'';const P=(p,t,at='')=>`<b
 const lamps=p=>{const m=new Map();for(const r of p.rights){const h=lamp(light(p,r));m.set(h,(m.get(h)||0)+1)}return[...m].map(([h,n])=>h+(n>1?` <span class="mute num">${n} 国</span>`:'')).join('<br>')};
 const conclRows=j=>j.concl?j.concl.map(c=>[`<div class="mute">第 ${c.p} 页</div><span class="orig">${esc(c.x)}</span>`,c.s?esc(c.s):`<span class="mute">${esc(c.why)}</span>`,c.id&&kn(c.id)?`<button class="a mono" data-go="knowledge/${kn(c.id).kind}">${c.id}</button>`:S.queue.some(q=>q.id===c.q)?`<button class="a" data-go="check">${tag('待处理')}</button><div class="mute">${esc(S.queue.find(q=>q.id===c.q).why)}</div>`:'不收录'])
  :(j.know||[]).map(kn).filter(Boolean).map(k=>[`${k.quote?`<span class="orig" lang="en">${esc(k.quote)}</span>`:''}${srcLinks(k)}`,esc(k.statement)+(k.literal_check?`<div class="mute">${esc(k.literal_check)}</div>`:''),`<button class="a mono" data-go="knowledge/${k.kind}">${k.record_id}</button>`]);
-const conclTable=j=>{const rows=conclRows(j);return rows.length?table2(rows,['原文','结论','状态']):''};
+/* 从结论点出去的都在新窗口打开，看完不用再找回这一条 */
+const newWin=h=>h.replace(/<button class="(a[^"]*)" data-go="([^"]*)"([^>]*)>(.*?)<\/button>/gs,'<a class="$1" href="#$2" target="_blank" rel="noopener"$3>$4</a>');
+const conclTable=j=>{const rows=conclRows(j);return rows.length?newWin(table2(rows,['原文','结论','状态'])):''};
 const conclName=j=>j.kind==='patent'?'提炼的设计知识':'拆出的结论';
 const conclOf=j=>{const rows=conclRows(j);return rows.length?panel(`${conclName(j)}　${rows.length}`,conclTable(j)):''};
 /* 全部步骤按序号横排：没有走到的、跳过的也列出 */
