@@ -31,6 +31,7 @@ describe('带数值的知识，结论不能与数值矛盾', () => {
     ['不动数字', '销轴与销孔的单边间隙为 0.05 mm，销径 8 mm'],
     ['换一种写法', '间隙为 0.050mm'],
     ['结论里不再写数', '销轴与孔的间隙'],
+    ['每次、每齿和相乘的尺寸', '间隙 0.05 mm × 宽，每次 0.05 毫米每次，0.05 mm per tooth'],
     ['增加序号', '第1轴承、第 12 级处的间隙为 0.05 mm'],
     ['删掉其中一个数', '销径 8 mm'],
   ])('%s时可以保存', (_name, corrected) => {
@@ -51,6 +52,9 @@ describe('带数值的知识，结论不能与数值矛盾', () => {
     expect(conflictingValue(spring, '弹簧力为 300 mN')).toBe('300 mN');
     expect(conflictingValue({ statement: '力矩为 5 newton-meters' }, '力为 5 N')).toBeUndefined();
     expect(conflictingValue({ statement: '力矩为 5 newton-meters', value: 5, unit: 'N·m' }, '力为 5 N')).toBe('5 N');
+    for (const [written, half] of [['5 牛顿每米', '5 N'], ['5 千牛每米', '5 kN'], ['5 帕秒', '5 Pa'], ['5 千瓦时', '5 kW'], ['5 转每分钟每秒', '5 rpm'], ['5 newton-millimeters', '5 N'], ['5 kilowatt-hours', '5 kW'], ['5 newton.meter', '5 N'], ['5 kilograms of force', '5 kg']] as const) {
+      expect([written, conflictingValue({ statement: `取 ${written}`, value: 1, unit: '1' }, `取 ${half}`)]).toEqual([written, half]);
+    }
   });
   it('没有单位的数值', () => {
     const ratio = { statement: '摩擦系数为 0.1', value: 0.1, unit: '1' as const };

@@ -220,6 +220,8 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
       final.push(`单位 ${unit} 不在允许的单位表内`);
     } else {
       if (found.length && !found.some((h) => h.unit === unit)) problems.push(`引文里没有 ${show(value, unit)}，写的是 ${list(found.map((h) => h.text))}`);
+      const metric = unit === 'mph' ? main.flatMap((s) => glosses(s.page.text, readSpots(ctx, s.page, claimed.language).spots).filter((g) => g.other.some((m) => m.value === value && s.have.includes(m))).flatMap((g) => g.metric)) : [];
+      if (metric.length) problems.push(`原文公制和英制成对，数值和单位填公制的 ${list(metric.map((m) => m.text))}`);
       const same = inOwn.filter((q) => q.unit === unit);
       if (same.length && !same.some((q) => q.value === value)) problems.push(`结论里写的是 ${list(same.map((q) => q.text))}，与数值 ${show(value, unit)} 不一致`);
     }

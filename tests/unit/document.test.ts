@@ -211,14 +211,29 @@ describe('单位的写法', () => {
     ['240 mm/second', '240 mm/s'], ['240 mm per second', '240 mm/s'], ['40 newtons per millimeter', '40 N/mm'], ['5 newton-meters', '5 N·m'], ['5 Newton metres', '5 N·m'], ['5 grams per cubic centimeter', '5 g/cm3'],
     ['25 mph', '25 mph'], ['25 miles per hour', '25 mph'], ['30 kilometers per hour', '30 km/h'], ['300 revolutions per minute', '300 rpm'], ['300 rev/min', '300 rpm'], ['5 microns', '5 um'], ['8 Mpa', '8 MPa'],
     ['5 牛顿', '5 N'], ['5 牛·米', '5 N·m'], ['3 米/秒²', '3 m/s2'], ['3 米/秒', '3 m/s'], ['300 转/分', '300 rpm'], ['20 兆帕', '20 MPa'], ['25 公里/小时', '25 km/h'], ['2 公斤', '2 kg'],
+    ['3 meters per second²', '3 m/s2'], ['5 newton-\nmeters', '5 N·m'], ['3 meters / second', '3 m/s'], ['4 newtons-per-millimeter', '4 N/mm'], ['5 newton.meter', '5 N·m'], ['5 N / mm', '5 N/mm'], ['5 millimeters²', '5 mm2'], ['5 牛顿 · 米', '5 N·m'], ['5 牛毫米', '5 N·mm'], ['3 米每秒平方', '3 m/s2'],
   ])('只换写法，不换算：%s', (text, expected) => {
     expect(measures(text).map((m) => `${m.value} ${m.unit}`)).toEqual([expected]);
   });
   it.each([
-    '5 newtons per tooth', '3 meters per minute', '5 kilogram-force', '5 kg-force', '5 watt hours', '5 newton-seconds', '5 meters squared', '5 公斤力', '5 牛顿每米', '90 度/秒', '300 转每秒', '20 psi', '300 °F', '2 inches',
+    '5 newtons per tooth', '3 meters per minute', '5 kilogram-force', '5 kg-force', '5 watt hours', '5 newton-seconds', '5 meters squared', '5 公斤力', '5 牛顿每米', '90 度/秒', '300 转每秒', '40 newtons per mm²', '30 kilometers per hour²', '5 kilograms of force', '10 kW hours', '10 kW-hr', '5 Pa sec', '5 ms-2', '5 cm H2O', '5 kPa per minute', '5 cm per second', '25 miles per hour per second', '300 revolutions per minute per volt',
+    '40 牛/毫米²', '5 厘米²', '3 毫米/秒²', '5 千牛米', '5 牛/mm²', '5 千瓦时', '5 帕秒', '5 兆帕/s', '20 psi', '300 °F', '2 inches',
   ])('合起来不在表内的不取前一半，英制仍不放开：%s', (text) => {
     const [only, ...more] = measures(text);
     expect([more.length, only!.unit === '1' || isListed(only!.unit)]).toEqual([0, false]);
+  });
+  it('后面的普通词不并进单位，动词和符号不当作单位', () => {
+    const units = (text: string) => measures(text).map((m) => `${m.value} ${m.unit}`);
+    expect(['a 10 mm squared shaft', '20 kg force the lever', 'the valve 12 meters the flow', 'a 10 cm bar', '5 ms-10 ms', '10 mm × 20 mm', '加载 5 牛时', 'Allowable load, Pa | 500 | 700'].map(units)).toEqual([
+      ['10 mm'], ['20 kg'], ['12 1'], ['10 cm'], ['5 ms', '10 ms'], ['10 mm', '20 mm'], ['5 N'], ['500 1', '700 1'],
+    ]);
+  });
+  it('公制和 mph 成对的，指标填公制；只写了 mph 的照填', () => {
+    const speed = (value: number, unit: string) => ({ metric: '车速', value, unit });
+    const both = 'It runs at 40 km/h (25 mph) here.';
+    expect(plainCheck(both, '车速为 40 km/h（25 mph）', speed(40, 'km/h'))).toBe('');
+    expect(plainCheck(both, '车速为 25 mph', speed(25, 'mph'))).toContain('填公制的 40 km/h');
+    expect(plainCheck('It runs at 25 mph here.', '车速为 25 mph', speed(25, 'mph'))).toBe('');
   });
   it('圈数、个数和每齿的量照旧', () => {
     expect(measures('10 revolutions, 6 degrees of freedom, 0.1 mm per tooth').map((m) => m.unit)).toEqual(['1', '1', 'mm']);
