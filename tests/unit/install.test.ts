@@ -1,65 +1,15 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SCRIPT, calls, dir, disk, docker, fake, manage, mark, root, run, settings, useInstaller } from '../install.ts';
 
-const SCRIPT = join(import.meta.dirname, '../../deploy/install.sh');
-const SERVER = join(import.meta.dirname, '../../deploy/server');
-// 每条都要启动很多子进程，机器忙时很慢
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
-let root: string;
-let dir: string;
+useInstaller();
 let taken: Server | undefined;
-
-/** 假的 docker：只认安装脚本用到的命令 */
-const docker = (version = '27.1.0') => {
-  writeFileSync(join(root, 'bin/docker'), `#!/bin/sh
-echo "$*" >>'${root}/calls'
-echo "\${DB_PASSWORD-}\${DATA_DIR-}\${PROJECT-}\${COMPOSE_PROJECT_NAME-}" >>'${root}/leaked'
-case "$*" in
-  version*) echo '${version}' ;;
-  *'cat '*'/compose.yaml') cat '${SERVER}/compose.yaml' ;;
-  *'cat '*'/mech-design') cat '${SERVER}/mech-design' ;;
-  *' up '*' db') ;;
-  *'stop -t 3600 jobs') while [ -e '${root}/busy' ]; do sleep 0.1; done ;;
-  *'--status running'*) [ ! -e '${root}/unstoppable' ] || echo portal ;;
-  *'select exists'*) [ ! -e '${root}/accounts' ] || echo t ;;
-  *' up '*) [ ! -e '${root}/broken' ] && ! grep -qs "^IMAGE='bad'" "$3" ;;
-  *'ps -aq jobs') echo jobs ;;
-  inspect*) if [ -e '${root}/jobs-broken' ]; then echo 'true 3'; else echo 'true 0'; fi ;;
-  *'backup.ts --check') [ ! -e '${root}/newer' ] || { echo '现有的数据来自更新的版本' >&2; exit 1; } ;;
-  *backup.ts) [ ! -e '${root}/full' ] || { echo '备份位置的硬盘满了' >&2; exit 1; }; echo 20261228-020005 ;;
-  *'restore.ts --check '*) [ ! -e '${root}/damaged' ] || { echo '备份不完整' >&2; exit 1; } ;;
-  *restore.ts*) [ ! -e '${root}/stuck' ] || { echo '数据库没有恢复' >&2; exit 1; } ;;
-  *setup-code.ts) echo ABCD-EFGH-JKMN-PQRS ;;
-esac
-`);
-  chmodSync(join(root, 'bin/docker'), 0o755);
-};
-/** 假的 df，免得结果随本机的硬盘变化 */
-const disk = (gb: string) => {
-  writeFileSync(join(root, 'bin/df'), `#!/bin/sh\necho head\necho "disk 1 1 $((${gb} * 1048576)) 1% /"\n`);
-  chmodSync(join(root, 'bin/df'), 0o755);
-};
-const run = (args: string[] = [], script = readFileSync(SCRIPT, 'utf8'), env: Record<string, string> = {}, net = ['--skip-net-check']) => {
-  const r = spawnSync('sh', ['-s', '--', '--yes', ...net, '--image', 'example', '--dir', dir, '--port', '48123', ...args], { input: script, encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), MECH_SETTLE: '0.2', ...env } });
-  return { status: r.status, text: r.stdout + r.stderr };
-};
-const settings = () => readFileSync(join(dir, '.env'), 'utf8');
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'mech-install-'));
-  dir = join(root, 'srv/mech');
-  mkdirSync(join(root, 'bin'));
-  docker();
-  disk('100');
-});
 afterEach(async () => {
   await new Promise((done) => (taken ? taken.close(done) : done(null)));
   taken = undefined;
-  rmSync(root, { recursive: true, force: true });
 });
 
 it('按默认值装好，给出网址和初始化码；设置只有自己能读', () => {
@@ -126,128 +76,6 @@ it('没有启动成功时，再运行会换成这次的程序，密码不变', (
   expect(settings()).toContain("IMAGE='fixed'");
   expect(settings()).toContain(password);
   expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
-});
-
-const calls = () => readFileSync(join(root, 'calls'), 'utf8').trim().split('\n');
-const manage = (...args: string[]) => {
-  const r = spawnSync(join(dir, 'mech-design'), args, { encoding: 'utf8', env: { PATH: `${root}/bin:/usr/bin:/bin` } });
-  return { status: r.status, text: r.stdout + r.stderr };
-};
-const mark = (name: string) => writeFileSync(join(root, name), '');
-
-describe('升级', () => {
-  beforeEach(() => {
-    expect(run(['--image', 'app:v1.2.0']).status).toBe(0);
-    rmSync(join(root, 'calls'));
-  });
-
-  it('等任务做完，停下后备份，再换新版；设置和密码不变', () => {
-    const before = settings();
-    const { status, text } = run(['--image', 'app:v1.10.0']);
-    expect(text).toContain('已升级到 app:v1.10.0');
-    expect(status).toBe(0);
-    expect(settings()).toBe(before.replace('v1.2.0', 'v1.10.0'));
-    expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600);
-    expect(existsSync(join(dir, '.upgrade'))).toBe(false);
-    const order = ['stop -t 3600 jobs', 'stop portal jobs', 'scripts/backup.ts', ' up '].map((x) => calls().findIndex((c) => c.includes(x) && !c.includes('--check')));
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(order).not.toContain(-1);
-  });
-
-  it.each([
-    ['新版启动不了', 'bad', () => {}],
-    ['新版的后台任务反复重启', 'app:v2.0.0', () => mark('jobs-broken')],
-  ])('%s 时恢复内容，退回旧版', (_, image, prepare) => {
-    const before = settings();
-    prepare();
-    const { status, text } = run(['--image', image]);
-    expect(status).toBe(1);
-    expect(text).toContain('已退回 app:v1.2.0');
-    expect(settings()).toBe(before);
-    expect(calls().some((c) => c.includes('scripts/restore.ts 20261228-020005'))).toBe(true);
-    expect(existsSync(join(dir, '.upgrade'))).toBe(false);
-  });
-
-  it('没有退回成功的，不能直接启动；再运行时先退回', () => {
-    mark('stuck');
-    expect(run(['--image', 'bad']).text).toContain('没有退回成功，内容都在备份 20261228-020005 里');
-    expect(manage('start')).toMatchObject({ status: 1, text: expect.stringContaining('没有做完') });
-    rmSync(join(root, 'stuck'));
-    const { status, text } = run(['--image', 'app:v1.3.0']);
-    expect(text).toMatch(/已退回 app:v1\.2\.0[^]*已升级到 app:v1\.3\.0/);
-    expect(status).toBe(0);
-  });
-
-  it.each([
-    ['备份没有成功', 'app:v2.0.0', () => mark('full'), '备份位置的硬盘满了'],
-    ['数据来自更新的版本', 'app', () => mark('newer'), '来自更新的版本'],
-    ['换成更早的版本', 'app:v1.1.9', () => {}, '不能换成更早的 v1.1.9'],
-  ])('%s 时不升级', (_, image, prepare, message) => {
-    const before = settings();
-    prepare();
-    const { status, text } = run(['--image', image]);
-    expect(status).toBe(1);
-    expect(text).toContain(message);
-    expect(settings()).toBe(before);
-    expect(calls().some((c) => c.includes('restore.ts'))).toBe(false);
-  });
-
-  /** 开始升级，停在等任务做完那里 */
-  const waiting = async (signal: NodeJS.Signals) => {
-    mark('busy');
-    const child = spawn('sh', ['-s', '--', '--yes', '--skip-net-check', '--image', 'app:v2.0.0', '--dir', dir], { env: { PATH: `${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: root, MECH_BIN_DIR: join(root, 'bin'), MECH_SETTLE: '0.2' } });
-    let text = '';
-    child.stdout.on('data', (d) => { text += d; });
-    child.stderr.on('data', (d) => { text += d; });
-    child.stdin.end(readFileSync(SCRIPT, 'utf8'));
-    await vi.waitFor(() => expect(calls().some((c) => c.includes('stop -t 3600 jobs'))).toBe(true), 20_000);
-    const closed = new Promise((done) => child.on('close', done));
-    child.kill(signal);
-    await closed;
-    return text;
-  };
-  const backedUp = () => calls().some((c) => c.endsWith('scripts/backup.ts'));
-
-  it('升级时断开连接，后台照样做完；再运行时接着显示进度', async () => {
-    await waiting('SIGHUP');
-    expect(manage('start')).toMatchObject({ status: 1, text: expect.stringContaining('正在升级') });
-    setTimeout(() => rmSync(join(root, 'busy')), 0);
-    await new Promise((done) => setTimeout(done, 50));
-    const { status, text } = run(['--image', 'app:v2.0.0']);
-    expect(text).toMatch(/已升级到 app:v2\.0\.0|已经是 app:v2\.0\.0/);
-    expect(status).toBe(0);
-    expect(calls().filter((c) => c.endsWith('scripts/backup.ts')).length).toBe(1);
-    expect(settings()).toContain("IMAGE='app:v2.0.0'");
-  });
-
-  it('等任务做完时可以取消，任务做完后原来的版本接着运行', async () => {
-    expect(await waiting('SIGINT')).toContain('已取消，仍使用原来的版本');
-    const before = calls().length;
-    rmSync(join(root, 'busy'));
-    await vi.waitFor(() => expect(readFileSync(join(dir, '.upgrade.status'), 'utf8')).toBe('1\n'), 20_000);
-    expect(calls().slice(before).some((c) => c.includes(' up -d'))).toBe(true);
-    expect(backedUp()).toBe(false);
-    expect(settings()).toContain("IMAGE='app:v1.2.0'");
-    expect(manage('start').status).toBe(0);
-  });
-
-  it('门户停不下来时不备份也不更换', () => {
-    mark('unstoppable');
-    expect(run(['--image', 'app:v2.0.0']).text).toContain('停不下来，没有升级，仍使用原来的版本');
-    expect(backedUp()).toBe(false);
-  });
-
-  it('没有记下装成功过，但已经建了账号的，也先备份再升级', () => {
-    rmSync(join(dir, '.installed'));
-    mark('accounts');
-    expect(run(['--image', 'app:v2.0.0']).text).toContain('已升级到 app:v2.0.0');
-    expect(backedUp()).toBe(true);
-  });
-
-  it('已经是这一版的不升级', () => {
-    expect(run(['--image', 'app:v1.2.0']).text).toContain('已经是 app:v1.2.0');
-    expect(calls().some((c) => c.includes('backup.ts'))).toBe(false);
-  });
 });
 
 it('备份目录只有管理员能进；换位置时改好设置，路径不对的不改', () => {
@@ -350,10 +178,8 @@ it('没有下载全的脚本什么也不做', () => {
 });
 
 it('专利网站不通时不装；只有存放专利 PDF 的网站不通时照常安装，并说明要放行哪个地址', () => {
-  const curl = (blocked: string) => {
-    writeFileSync(join(root, 'bin/curl'), `#!/bin/sh\ncase "$*" in *${blocked}*) exit 7 ;; esac\nexit 0\n`);
-    chmodSync(join(root, 'bin/curl'), 0o755);
-  };
+  fake('curl');
+  const curl = (blocked: string) => writeFileSync(join(root, 'blocked'), blocked);
   curl('patents.google.com');
   const blocked = run([], undefined, {}, []);
   expect(blocked.text).toContain('不能访问 patents.google.com');
