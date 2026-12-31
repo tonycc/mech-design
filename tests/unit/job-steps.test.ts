@@ -43,6 +43,17 @@ it('没有提炼的写明原因；以前的任务判断不了时写没有记录�
   for (const step of ['place', 'publish', 'pdf', 'split', 'distil'] as const) expect(skipReason(task({ ...whole, origin: null }), step), step).toBe('没有记录');
 });
 
+it('后来由别的任务提炼成功的，第 7 步写完成并说明；自己提炼过的不另说明，没做完和失败的不变', () => {
+  const whole = { state: 'done' as const, step: 'publish_split' as const, steps: ['fetch' as const, 'split' as const, 'publish_split' as const], apart: true };
+  const last = (more: Partial<Progress>) => resultsOf(task({ ...whole, distilledLater: true, ...more }), []).at(-1)!.note;
+  expect(stepsOf(task({ ...whole, distilledLater: true })).at(-1)).toMatchObject({ state: 'ok', label: '完成' });
+  expect(last({})).toBe('完成：由后来的任务提炼，见处理记录');
+  expect(last({ steps: [...whole.steps, 'distil'], distil: 'done' })).toBe('完成');
+  expect(last({ distilledLater: false })).toBe('跳过：另有单独的任务提炼');
+  expect(last({ state: 'failed', step: 'distil' })).toBe('失败');
+  expect(last({ state: 'running', step: 'split' })).toBe('未开始');
+});
+
 it('以前没有拆成的写明不自动重拆', () => {
   expect(skipReason(task({ state: 'done', unsplit: true }), 'split')).toBe('以前没有拆成的不自动重拆');
 });

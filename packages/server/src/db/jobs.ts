@@ -306,6 +306,8 @@ export async function getJob(db: Db, asked: number) {
     /** 打开的是哪一个；与显示的不同时，在处理记录里展开它 */
     opened: { id: opened.id, kind: opened.kind },
     related: all,
+    /** 显示的这次没有提炼，后来别的任务提炼成功了 */
+    distilledLater: all.some((t) => t.id !== main.id && t.startedAt >= main.startedAt && (t.kind === 'knowledge' ? t.state : t.distil) === 'done'),
     /** 库里现有的整个家族 */
     patents,
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,

@@ -4,7 +4,7 @@ import { JOB_STATE } from './labels.ts';
 
 type Job = Api['job'];
 /** 一个任务走到哪里；steps 是有过记录的步骤 */
-export type Progress = Pick<Job, 'kind' | 'step' | 'state' | 'steps' | 'origin' | 'distil' | 'textless' | 'slotted' | 'registered' | 'apart' | 'hasSplit' | 'unsplit' | 'scanned'>;
+export type Progress = Pick<Job, 'kind' | 'step' | 'state' | 'steps' | 'origin' | 'distil' | 'textless' | 'slotted' | 'registered' | 'apart' | 'hasSplit' | 'unsplit' | 'scanned'> & Partial<Pick<Job, 'distilledLater'>>;
 type StepState = 'ok' | 'skip' | 'later' | 'bad' | 'hold' | 'on';
 export interface Step { name: ShownStep; state: StepState; label: string }
 
@@ -15,13 +15,15 @@ export const stillGoing = (job: { state: JobState; related: { state: JobState }[
 /** 停在这一步时怎么显示 */
 const STOPPED: Record<JobState, StepState> = { queued: 'on', running: 'on', done: 'ok', needs_slots: 'hold', failed: 'bad', closed: 'hold' };
 /** 列出全部步骤，编号不变。走过了却没有记录的，是这次用不到 */
-export function stepsOf({ kind, step, state, steps, textless }: Progress): Step[] {
+export function stepsOf({ kind, step, state, steps, textless, distilledLater }: Progress): Step[] {
   const all = STEPS_OF[kind];
   const at = state === 'done' ? all.length : all.indexOf(step);
   return all.map((name, i) => {
     if (i > at) return { name, state: 'later', label: '未开始' };
     if (i === at) return { name, state: STOPPED[state], label: JOB_STATE[state] };
     if (name === 'fetch' && textless) return { name, state: 'hold', label: '没有取到' };
+    // 上面的处理过程按整件专利看；处理记录里的每一条只写自己做了什么，不带 distilledLater
+    if (name === 'distil' && distilledLater) return { name, state: 'ok', label: '完成' };
     // 重新处理的文件不再提取文字，也就没有记录；没有提取完的走不到后面
     return steps.includes(name) || name === 'extract' ? { name, state: 'ok', label: '完成' } : { name, state: 'skip', label: '跳过' };
   });
@@ -54,7 +56,7 @@ export function skipReason({ kind, steps, origin, distil, textless, slotted, reg
 
 /** 每一步的结果，没有记录的写明原因或状态 */
 export const resultsOf = (task: Progress, logs: Job['logs']) =>
-  stepsOf(task).map(({ name, state, label }, i) => ({ no: i + 1, name, logs: logs.filter((l) => l.step === name), note: state === 'skip' ? `${label}：${skipReason(task, name)}` : label }));
+  stepsOf(task).map(({ name, state, label }, i) => ({ no: i + 1, name, logs: logs.filter((l) => l.step === name), note: state === 'skip' ? `${label}：${skipReason(task, name)}` : name === 'distil' && state === 'ok' && !task.steps.includes(name) ? `${label}：由后来的任务提炼，见处理记录` : label }));
 
 type Shown = Pick<Job, 'kind' | 'state' | 'familyId'> & { related: Pick<Job['related'][number], 'kind' | 'state' | 'distil' | 'startedAt'>[] };
 /** 没有内容的模块照样显示，写明为什么没有。同一件专利的其他任务也要看，不只看显示的这一次 */
