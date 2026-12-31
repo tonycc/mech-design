@@ -18,7 +18,8 @@ import { describeSources } from '../db/sources.ts';
 import { mcpTokenOwner, storable } from '../db/mcp-tokens.ts';
 import { findStructuresIn } from '../db/structures.ts';
 import { getWikiPage } from '../db/wiki.ts';
-import { architecturesOf, checkSlots, citedDocs, COMMON_OUTPUT, coverageOf, groupRights, KnowledgeFacts, knowledgeFacts, legalStatus, NOTICE, type OpenReports, PatentFacts, patentFacts, reportFacts, reportsOn, type Vocabularies, vocabularyOf } from './facts.ts';
+import { architecturesOf, checkSlots, citedDocs, COMMON_OUTPUT, coverageOf, groupRights, KnowledgeFacts, knowledgeFacts, legalStatus, NOTICE, type OpenReports, PatentFacts, patentFacts, patentPendingFacts, reportFacts, reportsOn, type Vocabularies, vocabularyOf } from './facts.ts';
+import { isAbout, openPending, patentPending, type Pending, pendingArchitectures, PendingFacts, pendingFacts, pendingMatcher, slotsOf, UnplacedFacts, unplacedFacts } from './pending.ts';
 
 export interface ToolContext {
   db: Db;
@@ -27,7 +28,7 @@ export interface ToolContext {
   /** 判断采集记录是否过期的日期，格式 YYYY-MM-DD */
   today: () => string;
 }
-interface Read { tx: Tx; vocabularies: Vocabularies; on: string; /** 本地停用的知识编号 */ disabled: Set<string>; /** 还没有处理完的报错 */ reports: OpenReports }
+interface Read { tx: Tx; vocabularies: Vocabularies; on: string; /** 本地停用的知识编号 */ disabled: Set<string>; /** 还没有处理完的报错 */ reports: OpenReports; /** 等人处理、还没有发布的设计知识 */ pending: Pending[]; /** 没有采集功能时，没有待处理的内容 */ collection: boolean }
 
 const Id = z.string().trim().min(1).max(200);
 const Text = z.string().trim().min(1).max(200);
@@ -68,14 +69,16 @@ const fetchFtoSet = define({
       patents: z.array(z.strictObject({
         doc_id: z.string(), publication: z.string(), right_type: z.string(),
         split: z.boolean().describe('是否已拆成技术特征；false 的须看原文'),
+        pending: patentPendingFacts,
         ...reportFacts, legal_status: legalStatus,
       })),
     })),
     confirmed_expired: z.number().int().describe('经查册确认失效、没有列出的件数；失效只排除本件专利权利'),
     designs_not_screened: z.number().int().describe('没有筛查的外观设计件数'),
+    unplaced_families: z.array(UnplacedFacts).describe('该品类里还没有标注部位的家族，不分国家和部位全部列出，不计入 total；可能与所查的部位有关，须一并提示'),
     message: z.string().optional(),
   },
-  run: async ({ tx, vocabularies, on, reports }, input) => {
+  run: async ({ tx, vocabularies, on, reports, collection }, input) => {
     const vocabulary = vocabularyOf(vocabularies, input.domain);
     if (!vocabulary.componentSlots.length) throw new UserError(`${input.domain} 是各品类通用的部分，没有部位和专利清单，请选具体品类`);
     checkSlots(vocabulary, input.component_slots);
@@ -85,6 +88,7 @@ const fetchFtoSet = define({
     const listed = screened.filter((r) => r.light !== 'WHITE');
     const matched = input.keywords ? new Set((await searchLibrary(within(tx), { text: input.keywords, countries: [], on })).families.map((f) => f.familyId)) : undefined;
     const docs = new Set(listed.map((r) => r.patent.docId));
+    const unfinished = await patentPending(tx, [...docs]);
     const families = [...new Set(listed.map((r) => r.patent.familyId))].map((familyId) => {
       const own = listed.filter((r) => r.patent.familyId === familyId);
       const patents = [...new Map(own.map((r) => [r.patent.docId, r.patent])).values()];
@@ -92,7 +96,7 @@ const fetchFtoSet = define({
         family_id: familyId, title: patents[0]!.title, assignee: patents[0]!.assigneeOrAuthor,
         ...(matched ? { matches_keywords: matched.has(familyId) } : {}),
         patents: patents.map((p) => ({
-          doc_id: p.docId, publication: p.effectivePublication, right_type: p.patentRightType, split: p.parseState === 'elements_done', ...reportsOn(reports, p.docId),
+          doc_id: p.docId, publication: p.effectivePublication, right_type: p.patentRightType, split: p.parseState === 'elements_done', pending: unfinished.get(p.docId) ?? [], ...reportsOn(reports, p.docId),
           legal_status: groupRights(own.filter((r) => r.patent.docId === p.docId).map((r) => ({ country: r.right.country, light: r.light, reason: r.reason }))),
         })),
       };
@@ -104,6 +108,7 @@ const fetchFtoSet = define({
         // 在所查国家全部失效的才没有列出
         confirmed_expired: new Set(screened.filter((r) => r.light === 'WHITE' && !docs.has(r.patent.docId)).map((r) => r.patent.docId)).size,
         designs_not_screened: new Set(rows.filter((r) => r.patent.patentRightType === 'design').map((r) => r.patent.docId)).size,
+        unplaced_families: collection ? await unplacedFacts(tx, input.domain) : [],
         ...(docs.size ? {} : { message: '没有记录。不代表没有风险，请看 uncovered' }),
       },
     };
@@ -112,7 +117,7 @@ const fetchFtoSet = define({
 
 const PAGE_SIZE = 50;
 const queryEvidences = define({
-  description: '查设计知识：机理、设计基线、材料、公差、失效模式、规避参考、术语和结构方案。可以按文字、种类、部位和数值范围查，条件之间是“并且”。',
+  description: '查设计知识：机理、设计基线、材料、公差、失效模式、规避参考、术语和结构方案。可以按文字、种类、部位和数值范围查，条件之间是“并且”。没有通过检查、还没有发布的也返回，单独列在 pending_records。',
   input: z.strictObject({
     domain: Domain.optional().describe('品类编号；不填就查所有品类'),
     query: Text.optional().describe('中、日、韩、英文都可以，多个词用空格分开，须全部命中；查不到时减少词再试。也可以写故障现象'),
@@ -124,13 +129,15 @@ const queryEvidences = define({
     offset: z.number().int().min(0).max(1_000_000).default(0).describe('接着读时填上次返回的 next_offset'),
   }),
   output: {
-    total: z.number().int(),
-    records: z.array(KnowledgeFacts),
+    total: z.number().int().describe('已发布的条数'),
+    records: z.array(KnowledgeFacts).describe('已发布的'),
+    pending_total: z.number().int().describe('待处理的条数，接着 records 往后翻页'),
+    pending_records: z.array(PendingFacts).describe('没有通过检查、还没有发布的；引用时须写明“待处理”和原因，不能当作已确认的知识'),
     next_offset: z.number().int().nullable().describe('不为 null 表示后面还有，没有读完'),
     cited_patents: z.array(PatentFacts).describe('这些结论所引的专利'),
     message: z.string().optional(),
   },
-  run: async ({ tx, vocabularies, on, disabled, reports }, input) => {
+  run: async ({ tx, vocabularies, on, disabled, reports, pending }, input) => {
     if (input.domain) vocabularyOf(vocabularies, input.domain);
     if (input.component_slot) {
       if (!input.domain) throw new UserError('按部位查须同时填写 domain');
@@ -155,14 +162,25 @@ const queryEvidences = define({
       && (!input.kinds.length || input.kinds.includes(k.kind))
       && fits(input.component_slot, k.appliesTo?.component_slots ?? []) && fits(input.sub_architecture, architecturesOf(k))
       && inRange(k)).sort((a, b) => unmarked(a) - unmarked(b));
+    const says = input.query ? pendingMatcher(input.query, vocabularies.flatMap((v) => v.structureTerms), vocabularies) : () => true;
+    const known = new Set(matched.map((k) => k.recordId));
+    // 单位写法认不出、数值没有读出的，不能判断在不在范围内，照样列出
+    const mayBeInRange = ({ draft: { record } }: Pending) => input.metric_ranges.every((r) => record.metric === r.metric && (record.value === undefined || record.unit !== r.unit || (record.value >= (r.min ?? -Infinity) && record.value <= (r.max ?? Infinity))));
+    // 要换掉已查到的那一条的，文字对不上也列出，免得只看到旧的
+    const waiting = pending.filter((p) => isAbout(p, new Set(), known) || ((!input.domain || p.draft.domain === input.domain || p.draft.domain === 'common')
+      && (!input.kinds.length || (input.kinds as string[]).includes(p.draft.record.kind))
+      && fits(input.component_slot, slotsOf(p)) && fits(input.sub_architecture, pendingArchitectures(p)) && mayBeInRange(p) && says(p)));
     const shown = matched.slice(input.offset, input.offset + PAGE_SIZE);
-    const next = input.offset + shown.length;
+    const start = Math.max(0, input.offset - matched.length);
+    const held = waiting.slice(start, start + PAGE_SIZE - shown.length);
+    const next = input.offset + shown.length + held.length;
     return {
       areas: input.domain ? [{ domain: input.domain, slots: input.component_slot ? [input.component_slot] : vocabularyOf(vocabularies, input.domain).componentSlots }] : allSlots(vocabularies),
       result: {
         total: matched.length, records: (await describeSources(tx, shown)).map((k) => knowledgeFacts(k, vocabularies, disabled, reports)),
-        next_offset: next < matched.length ? next : null, cited_patents: await patentFacts(tx, citedDocs(shown), reports),
-        ...(matched.length ? {} : { message: '没有记录。没有符合全部条件的，可以减少条件再查；不要用自己的知识补成库里的结论' }),
+        pending_total: waiting.length, pending_records: await pendingFacts(tx, held),
+        next_offset: next < matched.length + waiting.length ? next : null, cited_patents: await patentFacts(tx, citedDocs([...shown, ...held.map((p) => ({ sources: p.draft.record.sources ?? [] }))]), reports),
+        ...(matched.length ? {} : waiting.length ? { message: `没有已发布的记录，另有 ${waiting.length} 条待处理，见 pending_records` } : { message: '没有记录。没有符合全部条件的，可以减少条件再查；不要用自己的知识补成库里的结论' }),
       },
     };
   },
@@ -170,7 +188,7 @@ const queryEvidences = define({
 
 const DESCRIPTION_PART = 20_000;
 const Claim = z.strictObject({
-  claim_no: z.number().int(), kind: z.string(), refers_to: z.array(z.number().int()), text: z.string().describe('该国原文，逐字引用，不要改写'),
+  claim_no: z.number().int(), kind: z.string().describe('to_confirm 表示类型待人工确认，可能是独立、从属或引用其他主题'), refers_to: z.array(z.number().int()), text: z.string().describe('该国原文，逐字引用，不要改写'),
   elements: z.array(z.strictObject({ id: z.string(), quote: z.string(), feature: z.string(), terms: z.array(z.string()), species: z.array(z.string()) })).nullable().describe('拆解出的技术特征；null 表示没有拆解，或正在等待重新拆解，须直接看原文'),
 });
 const readDetail = define({
@@ -193,11 +211,13 @@ const readDetail = define({
       description: z.strictObject({ text: z.string(), total_length: z.number().int(), next_offset: z.number().int().nullable(), complete: z.boolean().describe('公开源的说明书是否完整') }).optional(),
     })),
     records: z.array(KnowledgeFacts),
+    pending_records: z.array(PendingFacts).describe('出自这些专利家族、或与所查设计知识有关，但没有通过检查、还没有发布的；引用时须写明“待处理”和原因'),
     cited_patents: z.array(PatentFacts),
+    unplaced_families: z.array(UnplacedFacts).describe('所查的公开号属于这些家族，但还没有标注部位、没有写入知识库'),
     not_found: z.array(z.string()).describe('库里没有记录的编号'),
     message: z.string().optional(),
   },
-  run: async ({ tx, vocabularies, disabled, reports }, input) => {
+  run: async ({ tx, vocabularies, disabled, reports, pending, collection }, input) => {
     const owners = await findOwners(tx, input.doc_ids);
     const ids = [...new Set(input.doc_ids.flatMap((id) => owners.get(id) ?? []))];
     if (input.include_description && ids.length !== 1) throw new UserError('读说明书时一次只能填一件专利');
@@ -218,6 +238,13 @@ const readDetail = define({
     }
     const rows = input.record_ids.length ? await tx.select(knowledgeColumns).from(designKnowledge).where(and(inUse, inArray(designKnowledge.recordId, input.record_ids))).orderBy(designKnowledge.recordId) : [];
     const missing = [...input.doc_ids.filter((id) => !owners.get(id)?.length), ...input.record_ids.filter((id) => !rows.some((k) => k.recordId === id))];
+    const wanted = new Set(missing.map((id) => id.toUpperCase()));
+    const unplaced = collection && missing.length ? (await unplacedFacts(tx)).filter((f) => [f.family_id, ...f.publications].some((x) => wanted.has(x.toUpperCase()))) : [];
+    const placed = new Set(unplaced.flatMap((f) => [f.family_id, ...f.publications].map((x) => x.toUpperCase())));
+    const absent = missing.filter((id) => !placed.has(id.toUpperCase()));
+    const family = new Set(patents.flatMap((x) => [x.doc_id, ...x.family_members]));
+    const asked = new Set(rows.map((k) => k.recordId));
+    const held = pending.filter((p) => isAbout(p, family, asked));
     const slots = new Map<string, Set<string>>();
     const mark = (domain: string, list: string[]) => slots.set(domain, new Set([...(slots.get(domain) ?? []), ...list]));
     if (ids.length) {
@@ -229,8 +256,9 @@ const readDetail = define({
     return {
       areas: [...slots].map(([domain, list]) => ({ domain, slots: [...list] })),
       result: {
-        patents, records: (await describeSources(tx, rows)).map((k) => knowledgeFacts(k, vocabularies, disabled, reports)), cited_patents: await patentFacts(tx, citedDocs(rows).filter((id) => !facts.has(id)), reports),
-        not_found: missing, ...(missing.length ? { message: `没有记录：${missing.join('、')}` } : {}),
+        patents, records: (await describeSources(tx, rows)).map((k) => knowledgeFacts(k, vocabularies, disabled, reports)), pending_records: await pendingFacts(tx, held),
+        cited_patents: await patentFacts(tx, citedDocs(rows).filter((id) => !facts.has(id)), reports), unplaced_families: unplaced,
+        not_found: absent, ...(absent.length ? { message: `没有记录：${absent.join('、')}` } : {}),
       },
     };
   },
@@ -273,9 +301,10 @@ const navigate = define({
     structures: z.array(Structure).optional(),
     patents: z.array(PatentFacts).describe('涉及的专利，灯号以这里为准'),
     records: z.array(z.strictObject({ record_id: z.string(), caution: z.string().nullable().describe('不为 null 时，引用这一条须原样写出'), ...reportFacts })).describe('涉及的设计知识'),
+    pending_total: z.number().int().describe('同一范围里没有通过检查、还没有发布的设计知识条数，页面正文里没有它们；不为 0 时用 query_domain_evidences 读取 pending_records'),
     message: z.string().optional(),
   },
-  run: async ({ tx, vocabularies, on, disabled, reports }, { domain, entry_type, slug, countries }) => {
+  run: async ({ tx, vocabularies, on, disabled, reports, pending }, { domain, entry_type, slug, countries }) => {
     if (domain === undefined && entry_type !== 'catalog') throw new UserError(`读${ENTRY[entry_type]}须填写 domain`);
     if (domain !== undefined) vocabularyOf(vocabularies, domain);
     const documents = await tx.select({ docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title, assignee: patentDocuments.assigneeOrAuthor, slots: patentDocuments.domainSlots }).from(patentDocuments).orderBy(patentDocuments.familyId, patentDocuments.docId);
@@ -297,6 +326,7 @@ const navigate = define({
           }),
           patents: domain === undefined ? [] : await patentFacts(tx, docsOf(familiesIn(domain)), reports),
           records: domain === undefined ? [] : await recordFacts(tx, eq(designKnowledge.domainId, domain), reports),
+          pending_total: pending.filter((p) => domain === undefined || p.draft.domain === domain).length,
         },
       };
     }
@@ -333,6 +363,7 @@ const navigate = define({
         ...(structures ? { structures } : {}),
         patents,
         records: cited.length ? await recordFacts(tx, inArray(designKnowledge.recordId, cited), reports) : [],
+        pending_total: pending.filter((p) => entry_type === 'source' ? isAbout(p, new Set(docsOf(families)), new Set()) : p.draft.domain === domain && (entry_type !== 'slot' || !slotsOf(p).length || slotsOf(p).includes(slug!))).length,
       },
     };
   },
@@ -410,7 +441,7 @@ export async function runTool({ db, collection, today }: ToolContext, name: McpQ
   return snapshot(db, async (tx) => {
     const vocabularies = await vocabulariesOf(tx);
     const disabled = await disabledIds(tx);
-    const { areas, result } = await run({ tx, vocabularies, on, disabled, reports: await openReports(tx) }, input);
+    const { areas, result } = await run({ tx, vocabularies, on, disabled, reports: await openReports(tx), pending: collection ? await openPending(tx, disabled) : [], collection }, input);
     const domains = [...new Set(areas.map((a) => a.domain))];
     let unplaced = 0;
     if (collection) for (const d of domains) unplaced += await countUnplaced(within(tx), d);

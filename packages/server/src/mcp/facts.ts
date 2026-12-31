@@ -7,6 +7,7 @@ import { findGaps } from '../db/coverage.ts';
 import { loadCustomerChecks } from '../db/customer.ts';
 import { UserError } from '../db/client.ts';
 import type { vocabulariesOf } from '../db/portal.ts';
+import { patentPending } from './pending.ts';
 import { type designKnowledge, patentDocuments, patentRights } from '../db/schema.ts';
 import type { openReports } from '../db/reports.ts';
 import type { Tx } from '../db/snapshot.ts';
@@ -35,6 +36,8 @@ export const reportsOn = (reports: OpenReports, id: string) => {
   return { error_reported: own.length > 0, error_reports: own.slice(0, MAX_REPORTS) };
 };
 
+export const patentPendingFacts = z.array(z.string()).describe('还没有处理完的地方，不为空时，提到这件专利须一并写出');
+
 export const PatentFacts = z.strictObject({
   doc_id: z.string(),
   family_id: z.string(),
@@ -43,6 +46,7 @@ export const PatentFacts = z.strictObject({
   country: z.string().describe('受理局'),
   right_type: z.string().describe('design 是外观设计，没有筛查也没有比对，不能与发明、实用新型一起计入风险'),
   legal_status: legalStatus,
+  pending: patentPendingFacts,
   ...reportFacts,
 });
 export const KnowledgeFacts = z.strictObject({
@@ -129,10 +133,11 @@ export async function patentFacts(tx: Tx, docIds: string[], reports: OpenReports
   }).from(patentDocuments).where(inArray(patentDocuments.docId, ids)).orderBy(patentDocuments.familyId, patentDocuments.docId);
   const rights = await tx.select().from(patentRights).where(inArray(patentRights.docId, ids)).orderBy(patentRights.country);
   const checks = await loadCustomerChecks(tx);
+  const pending = await patentPending(tx, ids);
   return documents.map((d) => ({
     doc_id: d.docId, family_id: d.familyId, publication: d.publication, title: d.title, country: d.country, right_type: d.rightType,
     legal_status: groupRights(rights.filter((r) => r.docId === d.docId).map((r) => ({ country: r.country, ...checks.light(d, r) }))),
-    ...reportsOn(reports, d.docId),
+    pending: pending.get(d.docId) ?? [], ...reportsOn(reports, d.docId),
   }));
 }
 
