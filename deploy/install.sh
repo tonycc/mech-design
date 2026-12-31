@@ -348,6 +348,10 @@ running() { [ -r "$DIR/.upgrade.pid" ] && [ "$(sed 1d "$DIR/.upgrade.pid")" = "$
 detached() {
   rm -f "$DIR/.upgrade.status"
   : >"$DIR/upgrade.log"
+  id=$(boot)
+  # 转到后台的一瞬间按的 Ctrl+C 先记下，开始显示进度时再取消；不记的话前台直接退出，升级却照样进行
+  early=''
+  trap 'early=1' INT
   # 单独一组，按 Ctrl+C 时不会打断它
   set -m 2>/dev/null || true
   (
@@ -355,12 +359,13 @@ detached() {
     trap 'echo $? >"$DIR/.upgrade.status"' EXIT
     "$@"
   ) >"$DIR/upgrade.log" 2>&1 </dev/null &
-  { echo $!; boot; } >"$DIR/.upgrade.pid"
+  { echo $!; echo "$id"; } >"$DIR/.upgrade.pid"
   set +m 2>/dev/null || true
   follow
 }
 follow() {
   trap cancel INT
+  [ -z "${early:-}" ] || cancel
   shown=0
   while :; do
     going=''
