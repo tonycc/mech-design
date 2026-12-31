@@ -1,7 +1,7 @@
 // 从资料原文和结论里读出数量。原文写法各异：小数逗号、科学计数法、范围里只写一次的单位；分不清的如实标明，不猜
 
 import { HARDNESS_SCALES, UNITS } from '@mech-design/shared';
-import { COUNTED, SCALE_RANGE, SCALE_WORD, scaleBefore, UNIT_ALIASES } from '../correct-knowledge.ts';
+import { COUNTED, SCALE_RANGE, SCALE_WORD, scaleBefore, UNIT_ALIASES, UNIT_WORDS } from '../correct-knowledge.ts';
 
 export interface Measure {
   value: number;
@@ -33,22 +33,28 @@ interface Options {
 const listed = new Set<string>(UNITS.filter((u) => u !== '1'));
 export const isListed = (unit: string) => listed.has(unit);
 
-/** 只是写法不同、不用换算的 */
-const SPELLINGS: Record<string, string> = {
-  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%', degree: 'deg', degrees: 'deg',
-};
+/** 后面跟着 C 或 F 的是温度，要连着后面的字看，所以不放进 UNIT_ALIASES */
+const SPELLINGS: Record<string, string> = { degree: 'deg', degrees: 'deg' };
 /** 常见、但不在允许表内的单位；认得出来才能说明原因，也才知道引文有没有把它截断 */
 const OTHERS = new Set((
-  'ksi psi bar mbar Pa kPa hPa Mpa MPA KN lbf lb lbs oz inch inches ft cm dm km nm pm mil mils thou t ton tons K F °F C J kJ mJ kW MW mW hp A mA µA V kV mV Ω kΩ MΩ ohm ohms L l ml mL cc cP cSt St rad mrad kgf gf dyn daN mN MN T mT G Gs H F Wb lx lm cd mol ppm ppb '
-  + 'HBS HRBW HK day days d week weeks month months year years yr ms us μs ns cycles rev kHz MHz GHz km/h mph rps min-1 s-1 Grad μ Kg KG GPA kHZ'
+  'ksi psi bar mbar hPa lbf lb lbs oz inch inches ft dm km nm pm mil mils thou t ton tons K F °F C J kJ mJ MW mW hp A mA µA V kV mV Ω kΩ MΩ ohm ohms L l ml mL cc cP cSt St rad mrad kgf gf dyn daN mN MN T mT G Gs H F Wb lx lm cd mol ppm ppb '
+  + 'HBS HRBW HK day days d week weeks month months year years yr us μs ns cycles rev MHz GHz rps min-1 s-1 Grad μ'
 ).split(' ').map((u) => u.normalize('NFKC')));
 /** 长的在前 */
-const CHINESE = ['转每分钟', '转每分', '转/分钟', '转/分', '平方毫米', '立方毫米', '平方米', '立方米', '牛顿', '千牛', '牛·米', '牛米', '兆帕', '千帕', '吉帕', '帕', '厘米', '分米', '千米', '公里', '纳米', '丝', '公斤', '毫克', '吨', '赫兹', '千赫', '英寸', '英尺', '磅', '毫秒', '弧度', '毫升', '升', '分贝', '牛', '转', '天', '周', '年', '月', '日'];
+const CHINESE = ['转每秒', '转/秒', '公斤力', '千克力', '克力', '吨力', '平方厘米', '立方厘米', '平方米', '立方米', '分米', '千米', '公里', '英里', '纳米', '丝', '毫克', '吨', '英寸', '英尺', '磅', '弧度', '毫升', '升', '转', '天', '周', '年', '月', '日'];
 
 const CHINESE_UNITS = [...Object.keys(UNIT_ALIASES).filter((u) => /\p{Script=Han}/u.test(u)), ...CHINESE].sort((a, b) => b.length - a.length);
 
 const parts = (unit: string) => unit.split(/[·*/.]/).map((p) => p.replace(/\^?-?\d$/, ''));
-const known = (unit: string) => SPELLINGS[unit] ?? UNIT_ALIASES[unit] ?? (listed.has(unit) ? unit : undefined);
+const direct = (unit: string) => SPELLINGS[unit] ?? UNIT_ALIASES[unit] ?? (listed.has(unit) ? unit : undefined);
+/** 合写的逐段换成通用写法再查：mm/second、newton·meters。合起来不在表内的不算认得 */
+function known(unit: string): string | undefined {
+  const own = direct(unit);
+  if (own || !/[·*/\d]/.test(unit)) return own;
+  const joined = unit.split(/([·*/])/).map((p) => (p === '*' ? '·' : p.replace(/^([^\d^-]+)/, (name) => direct(name) ?? name))).join('').replace(/\^(?=\d)/g, '');
+  const whole = direct(joined);
+  return whole && listed.has(whole) ? whole : undefined;
+}
 /** 上标写法 mm^2 与 mm2 相同 */
 const plain = (unit: string) => unit.replace(/\^(?=\d)/g, '');
 function unitOf(token: string): { unit: string; sure: boolean } {
@@ -219,8 +225,39 @@ export function strangeGrades(written: string, sources: string[]): string[] {
   });
 }
 
+/** 整个说法才是单位；单独的 revolutions 是圈数，不当作单位 */
+const PHRASE = /(?:(revolutions?|revs?\.?)\s+per\s+min(?:ute)?|(miles?)\s+per\s+hour|kilomet(?:er|re)s?\s+per\s+hour)(?![A-Za-z])/iy;
+/** 单位要看到真正结束的地方，不能只取前一半。这几种是新收的缩写，与英文全称一样从严：连着不认识的也不取前一半 */
+const STRICT = new Set(['cm', 'Pa', 'kPa', 'kHz', 'km/h', 'mph', 'ms', 'kW']);
+const isStrict = (token: string) => token in UNIT_WORDS || STRICT.has(known(token) ?? '');
+const either = (names: Iterable<string>) => [...new Set(names)].sort((a, b) => b.length - a.length).map((u) => u.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
+const LATIN_UNITS = either([...listed, ...OTHERS, ...Object.keys(UNIT_ALIASES), ...Object.keys(SPELLINGS)].filter((u) => /^[A-Za-zμΩ]+$/.test(u)));
+const RAISED = '(?:\\^?(-?\\d))?(?![A-Za-z\\d^])';
+/** N / mm、N × m；连字符只在从严时看：newton-meters，可在行末断开 */
+const LINKED = new RegExp(`^\\s*([/·×*])\\s*(${LATIN_UNITS})${RAISED}`);
+const HYPHENED = new RegExp(`^-(?:[ \\t]*\\n[ \\t]*)?(${LATIN_UNITS})${RAISED}`);
+/** 只隔空格的：watt hours、Pa sec。second 也是“第二”，只跟在力、压力和功率后面时算 */
+const SPACED = new RegExp(`^\\s+(${either([...Object.keys(UNIT_WORDS), 'mm', 'cm', 'm', 's', 'h', 'sec', 'seconds', 'hour', 'hours', 'hr', 'hrs'])})${RAISED}`);
+const SECOND = new RegExp(`^\\s+(second)${RAISED}`);
+/** 用词写出的除号和乘方：newtons per millimeter、meters per second squared、kilograms of force */
+const PER = new RegExp(`^[\\s-]+per[\\s-]+(?:(square|cubic)\\s+)?(${LATIN}+)(?:\\s+(squared|cubed)|\\^?(-?\\d))?(?![A-Za-z\\d^])`);
+const POWER = /^\s+(squared|cubed)(?![A-Za-z])/;
+const FORCE = /^[\s-]+(?:of\s+)?force(?![A-Za-z])/;
+/** 水柱和汞柱 */
+const HEAD = /^\s?(?:H_?2_?O|Hg)(?![A-Za-z])/;
+const exponent = (word: string | undefined) => (word === undefined ? '' : /^(?:square|squared)$/.test(word) ? '2' : /^cub/.test(word) ? '3' : word);
+/** 中文单位后面还乘除别的单位，或带着乘方：牛顿每米、千瓦时、牛/毫米² */
+const CHINESE_MORE = new RegExp(`^(?:(?:\\s*[/·×*・]\\s*|每)(?:${either(CHINESE_UNITS)}|(?:${LATIN_UNITS})(?![A-Za-z]))|\\^-?\\d|[23](?![\\d.,])|[平立]方(?![毫厘分]?米))+`);
+const CHINESE_JOINED = /^(?:[毫厘]?米|秒|小时)/;
+function chineseUnit(name: string, after: string): { unit: string; length: number } {
+  const next = /[牛顿帕瓦]$/.test(name) ? (CHINESE_JOINED.exec(after) ?? (name.endsWith('瓦') ? /^时/.exec(after) : null))?.[0] ?? '' : '';
+  const more = next + (CHINESE_MORE.exec(after.slice(next.length))?.[0] ?? '');
+  const whole = (name + more).replace(/\s/g, '').replace(/[×*・]/g, '·');
+  return { unit: UNIT_ALIASES[whole] ?? whole, length: name.length + more.length };
+}
+
 /** 单位后面还连着别的单位时，合起来才是完整的单位；不在表内的照实写出，不能只取前一半 */
-function extendUnit(token: string, after: string): { token: string; length: number } | undefined {
+function extendUnit(token: string, after: string, phrase: boolean): { token: string; length: number } | undefined {
   let [whole, length] = [token, 0];
   const more = SPLIT_UNITS.filter(([one]) => one.test(token)).map(([, two]) => two.exec(after)).find(Boolean)
     ?? (/^(?:lbf?|oz)$/.test(token) ? HYPHEN_INCH.exec(after) : null)
@@ -229,16 +266,46 @@ function extendUnit(token: string, after: string): { token: string; length: numb
     whole += `·${more[1]}`;
     length += more[0].length;
   }
-  for (let m; (m = DIVIDED.exec(after.slice(length))); length += m[0].length) {
-    const name = m[1] ?? m[3]!;
-    if (!known(name) && !known(plain(name)) && !OTHERS.has(name) && !OTHERS.has(plain(name))) break;
-    whole += `/${name}${m[2] && m[2] !== '1' ? m[2] : ''}`;
+  const strict = phrase || isStrict(token);
+  if (/^(?:k?g|(?:kilo)?grams?)$/i.test(token) && !length) {
+    const force = (strict ? FORCE : /^-force(?![A-Za-z])/).exec(after);
+    if (force) return { token: `${token}-force`, length: force[0].length };
+  }
+  for (;;) {
+    const rest = after.slice(length);
+    const divided = DIVIDED.exec(rest);
+    const name = divided?.[1] ?? divided?.[3];
+    if (divided && name && (known(name) || known(plain(name)) || OTHERS.has(name) || OTHERS.has(plain(name)))) {
+      whole += `/${name}${divided[2] && divided[2] !== '1' ? divided[2] : ''}`;
+      length += divided[0].length;
+      continue;
+    }
+    const linked = LINKED.exec(rest);
+    if (linked) {
+      whole += `${linked[1] === '/' ? '/' : '·'}${linked[2]}${linked[3] ?? ''}`;
+      length += linked[0].length;
+      continue;
+    }
+    const per = PER.exec(rest);
+    const next = per && `${whole}/${per[2]}${exponent(per[1] ?? per[3] ?? per[4])}`;
+    // “每齿”“每转”这类合起来不在表内的，以前就收的缩写照旧只取前面
+    if (next && (strict || isListed(known(next) ?? ''))) {
+      whole = next;
+      length += per[0].length;
+      continue;
+    }
+    if (!strict) break;
+    const joined = HYPHENED.exec(rest) ?? SPACED.exec(rest) ?? (/^(?:[kKmMgG].*)?(?:[Nn]ewton|[Pp]a|[Ww])/.test(token) ? SECOND.exec(rest) : null);
+    const tail = joined ? null : POWER.exec(rest) ?? HEAD.exec(rest) ?? /^\^-?\d/.exec(rest) ?? (token === 'ms' ? /^-2(?![\d.,]|\s*ms)/.exec(rest) : null);
+    if (!joined && !tail) break;
+    whole += joined ? `·${joined[1]}${joined[2] ?? ''}` : exponent(tail![1]) || tail![0].trim();
+    length += (joined ?? tail)![0].length;
   }
   return length ? { token: whole, length } : undefined;
 }
 
 /** 归一后只有一个字符、换行后仍认得准的写法。second 也是“第二”，sec. 也是“节”；“% Elongation” 是下一行的名称 */
-const WRAPPED = /^(?:%(?!\s*[A-Z])|(?:percent|hours?|hrs?|seconds)(?![A-Za-z])|小时)/;
+const WRAPPED = /^(?:%(?!\s*[A-Z])|(?:percent|hours?|hrs?|seconds|newtons?|met(?:er|re)s?|grams?|watts?)(?![A-Za-z])|小时)/;
 
 /** 连接两个数的写法：范围、公差和并列；后一个数写了单位，前一个是同样的单位 */
 const JOINED = /^\s*(?:[-~〜±、]|\+\/-|(?:,\s*)?(?:to|and|or|through|bis|und|oder|à|et|ou)(?![A-Za-z])|[至到和与或及])\s*$/iu;
@@ -316,27 +383,36 @@ export function measures(source: string, { style = 'point', own = false }: Optio
     const chinese = CHINESE_UNITS.find((u) => text.startsWith(u, start));
     const term = chinese || gap.includes('\n') ? undefined : termAt(text, i, start);
     const tested = chinese || gap.includes('\n') ? undefined : stickAt(TESTED, start)?.[0];
-    let token = term ? undefined : chinese ?? tested ?? stickAt(TOKEN, start)?.[0];
-    if (token && !chinese && !tested && !unitOf(token).sure) {
+    const phrase = chinese || tested ? undefined : stickAt(PHRASE, start);
+    let token = term ? undefined : chinese ?? tested ?? phrase?.[0] ?? stickAt(TOKEN, start)?.[0];
+    let compound: string | undefined;
+    if (token && !chinese && !tested && !phrase && !unitOf(token).sure) {
       // “5 mm.The next” 这样少了空格的，取前面认得的一段
       const cut = token.split('.')[0]!;
-      if (cut && cut !== token && unitOf(cut).sure) token = cut;
+      const dotted = token.replaceAll('.', '·');
+      // newton.meter 是一个单位
+      if (token.split('.').every((p) => p in UNIT_WORDS)) compound = dotted;
+      else if (cut && cut !== token && unitOf(cut).sure) token = cut;
     }
     if (token) {
-      const { unit: name, sure } = chinese ? { unit: UNIT_ALIASES[chinese] ?? chinese, sure: true } : tested ? { unit: tested.replace(' ', ''), sure: true } : unitOf(token);
+      const han = chinese ? chineseUnit(chinese, text.slice(start + chinese.length, start + chinese.length + 40)) : undefined;
+      if (han) token = text.slice(start, start + han.length);
+      const { unit: name, sure } = han ? { unit: han.unit, sure: true } : tested ? { unit: tested.replace(' ', ''), sure: true } : phrase ? { unit: phrase[1] ? 'rpm' : phrase[2] ? 'mph' : 'km/h', sure: true } : unitOf(compound ?? token);
       const glued = !gap;
       const upper = /^[A-Z]/.test(token);
       const wrapped = gap.includes('\n');
       if (!sure && glued && upper) { i = done = start + /^\w*(?:[-./]\w+)*/.exec(text.slice(start))![0].length; continue; }
       // 后面还有字的 in 是介词
+      // 动词：the valve 12 meters the flow
+      const verb = /^met(?:er|re)s$/.test(token) && /^\s+(?:the|an?|out)(?![A-Za-z])/.test(text.slice(start + token.length));
       const preposition = token === 'in' && /^\s+[A-Za-z]/.test(text.slice(start + 2));
       const isUnit = wrapped ? listed.has(name) && (name.length > 1 || WRAPPED.test(text.slice(start)))
         : sure || (token === 'in' && !preposition) || /^[′″'"]/.test(token) && glued || (!/^[′″'"]/.test(token) && (glued || (own && !/^[A-Z][A-Z\d-]+$/.test(token))));
       const degrees = /^degrees?$/i.test(token) ? degreesAfter(text.slice(start + token.length, start + 60)) : null;
-      if (isUnit && !degrees?.[3]) {
+      if (isUnit && !verb && !degrees?.[3]) {
         unit = degrees ? (degrees[1] ? 'degC' : degrees[2] ? '°F' : `degrees ${(degrees[4] ?? degrees[5])!.trim()}`) : name;
         end = start + token.length + (degrees?.[0].length ?? 0);
-        const longer = chinese || tested || degrees ? undefined : extendUnit(token, text.slice(end, end + 60));
+        const longer = chinese || tested || degrees ? undefined : extendUnit(phrase ? name : compound ?? token, text.slice(end, end + 60), Boolean(phrase));
         if (longer) {
           unit = unitOf(longer.token).unit;
           end += longer.length;
@@ -431,8 +507,8 @@ function tableRows(text: string): Row[] {
     const unit = wholeUnit(listedUnit ?? bracketed ?? '');
     const other = second === undefined ? undefined : wholeUnit(second);
     if (!unit || !isListed(unit) || (second !== undefined && !other)) return [];
-    // “Number of teeth, N”“Module (m)” 里的是符号，“Number of teeth, min” 里的是最少；与英制成对的才确定是单位
-    if (/^(?:[A-Za-z]|min)$/.test(unit) && !(other && IMPERIAL[unit]?.includes(other))) return [];
+    // “Number of teeth, N”“Module (m)” 里的是符号，“Number of teeth, min” 里的是最少，Pa 也常是许用载荷的符号；与英制成对的才确定是单位
+    if (/^(?:[A-Za-z]|min|Pa)$/.test(unit) && !(other && IMPERIAL[unit]?.includes(other))) return [];
     let at = m.index + label.length + 1;
     const above = rowsAbove(text, m.index);
     const cells = rest.flatMap((cell, i) => {
@@ -449,8 +525,8 @@ function tableRows(text: string): Row[] {
 const LENGTHS = ['in', 'inch', 'inches', 'ft', 'mil', 'mils', 'thou'];
 const TORQUES = ['ft·lbf', 'ft·lb', 'lbf·ft', 'lb·ft', 'in·lbf', 'in·lb', 'lbf·in', 'lb·in', 'in·oz', 'oz·in'];
 const IMPERIAL: Record<string, string[]> = {
-  degC: ['°F', 'F'], mm: LENGTHS, um: LENGTHS, m: LENGTHS, mm2: ['in2'], mm3: ['in3'], MPa: ['psi', 'ksi'], GPa: ['psi', 'ksi'], N: ['lbf', 'lb', 'lbs'], kN: ['lbf', 'lb', 'lbs'],
-  'N·m': TORQUES, 'N·mm': TORQUES, 'N/mm': ['lbf/in', 'lb/in'], g: ['oz', 'lb', 'lbs'], kg: ['oz', 'lb', 'lbs'], W: ['hp'], 'm/s': ['ft/s', 'ft/min', 'mph'],
+  degC: ['°F', 'F'], mm: LENGTHS, um: LENGTHS, cm: LENGTHS, m: LENGTHS, mm2: ['in2'], mm3: ['in3'], Pa: ['psi'], kPa: ['psi'], MPa: ['psi', 'ksi'], GPa: ['psi', 'ksi'], N: ['lbf', 'lb', 'lbs'], kN: ['lbf', 'lb', 'lbs'],
+  'N·m': TORQUES, 'N·mm': TORQUES, 'N/mm': ['lbf/in', 'lb/in'], g: ['oz', 'lb', 'lbs'], kg: ['oz', 'lb', 'lbs'], W: ['hp'], kW: ['hp'], 'km/h': ['mph'], 'm/s': ['ft/s', 'ft/min', 'mph'],
 };
 /** 公制后面括注的英制，如 121 °C (250 °F)、71 到 149 °C（160 到 300 °F）。原文先写英制的也算一对 */
 export interface Gloss { metric: Measure[]; other: Measure[] }

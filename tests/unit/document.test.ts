@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { callModel } from '@mech-design/server';
 import { METHODS, metricName } from '@mech-design/shared';
 import {
-  type AuditContext, auditConclusion, decimalStyle, findRepeats, judgePage, locate, measures, onlyRepeated, pageNames, PdfReader, readClaimed, readPassages, reasonsOf, reclaim, splitBatch, toDraft, toRecord, whereOf,
+  type AuditContext, auditConclusion, decimalStyle, findRepeats, isListed, judgePage, locate, measures, onlyRepeated, pageNames, PdfReader, readClaimed, readPassages, reasonsOf, reclaim, splitBatch, toDraft, toRecord, whereOf,
 } from '@mech-design/wiki-compiler';
 import { buildTestPdf, scanned } from '../pdf.ts';
 
@@ -205,6 +205,48 @@ it('合格的结论：引文换成原文，来源写页码，可信程度按资�
   expect(why({ statement: '摩擦系数为 0.12', metric: '摩擦系数', value: 0.12, unit: '1', conditions: '', quotes: [{ page: 1, text: 'The friction coefficient is 0.12 in air' }] })).toEqual({ problems: '', final: '' });
 });
 
+describe('单位的写法', () => {
+  it.each<[string, string]>([
+    ['0.3 newtons (N)', '0.3 N'], ['0.3\nnewtons', '0.3 N'], ['300 m/s/s.', '300 m/s2'], ['2 m/sec²', '2 m/s2'], ['3 meters per second squared', '3 m/s2'], ['3 meters per second per second', '3 m/s2'],
+    ['240 mm/second', '240 mm/s'], ['240 mm per second', '240 mm/s'], ['40 newtons per millimeter', '40 N/mm'], ['5 newton-meters', '5 N·m'], ['5 Newton metres', '5 N·m'], ['5 grams per cubic centimeter', '5 g/cm3'],
+    ['25 mph', '25 mph'], ['25 miles per hour', '25 mph'], ['30 kilometers per hour', '30 km/h'], ['300 revolutions per minute', '300 rpm'], ['300 rev/min', '300 rpm'], ['5 microns', '5 um'], ['8 Mpa', '8 MPa'],
+    ['5 牛顿', '5 N'], ['5 牛·米', '5 N·m'], ['3 米/秒²', '3 m/s2'], ['3 米/秒', '3 m/s'], ['300 转/分', '300 rpm'], ['20 兆帕', '20 MPa'], ['25 公里/小时', '25 km/h'], ['2 公斤', '2 kg'],
+    ['3 meters per second²', '3 m/s2'], ['5 newton-\nmeters', '5 N·m'], ['3 meters / second', '3 m/s'], ['4 newtons-per-millimeter', '4 N/mm'], ['5 newton.meter', '5 N·m'], ['5 N / mm', '5 N/mm'], ['5 millimeters²', '5 mm2'], ['5 牛顿 · 米', '5 N·m'], ['5 牛毫米', '5 N·mm'], ['3 米每秒平方', '3 m/s2'],
+  ])('只换写法，不换算：%s', (text, expected) => {
+    expect(measures(text).map((m) => `${m.value} ${m.unit}`)).toEqual([expected]);
+  });
+  it.each([
+    '5 newtons per tooth', '3 meters per minute', '5 kilogram-force', '5 kg-force', '5 watt hours', '5 newton-seconds', '5 meters squared', '5 公斤力', '5 牛顿每米', '90 度/秒', '300 转每秒', '40 newtons per mm²', '30 kilometers per hour²', '5 kilograms of force', '10 kW hours', '10 kW-hr', '5 Pa sec', '5 ms-2', '5 cm H2O', '5 kPa per minute', '5 cm per second', '25 miles per hour per second', '300 revolutions per minute per volt',
+    '40 牛/毫米²', '5 厘米²', '3 毫米/秒²', '5 千牛米', '5 牛/mm²', '5 千瓦时', '5 帕秒', '5 兆帕/s', '20 psi', '300 °F', '2 inches',
+  ])('合起来不在表内的不取前一半，英制仍不放开：%s', (text) => {
+    const [only, ...more] = measures(text);
+    expect([more.length, only!.unit === '1' || isListed(only!.unit)]).toEqual([0, false]);
+  });
+  it('后面的普通词不并进单位，动词和符号不当作单位', () => {
+    const units = (text: string) => measures(text).map((m) => `${m.value} ${m.unit}`);
+    expect(['a 10 mm squared shaft', '20 kg force the lever', 'the valve 12 meters the flow', 'a 10 cm bar', '5 ms-10 ms', '10 mm × 20 mm', '加载 5 牛时', 'Allowable load, Pa | 500 | 700'].map(units)).toEqual([
+      ['10 mm'], ['20 kg'], ['12 1'], ['10 cm'], ['5 ms', '10 ms'], ['10 mm', '20 mm'], ['5 N'], ['500 1', '700 1'],
+    ]);
+  });
+  it('公制和 mph 成对的，指标填公制；只写了 mph 的照填', () => {
+    const speed = (value: number, unit: string) => ({ metric: '车速', value, unit });
+    const both = 'It runs at 40 km/h (25 mph) here.';
+    expect(plainCheck(both, '车速为 40 km/h（25 mph）', speed(40, 'km/h'))).toBe('');
+    expect(plainCheck(both, '车速为 25 mph', speed(25, 'mph'))).toContain('填公制的 40 km/h');
+    expect(plainCheck('It runs at 25 mph here.', '车速为 25 mph', speed(25, 'mph'))).toBe('');
+  });
+  it('圈数、个数和每齿的量照旧', () => {
+    expect(measures('10 revolutions, 6 degrees of freedom, 0.1 mm per tooth').map((m) => m.unit)).toEqual(['1', '1', 'mm']);
+  });
+  it('结论换成通用写法的通过；换算过、截掉一半的拦下', () => {
+    const quote = 'At 25 mph a spring force of 0.3 newtons gives the pin 300 m/s/s here.';
+    expect(plainCheck(quote, '25 mph 时，0.3 N 的弹簧力使销轴加速度为 300 m/s2', { metric: '加速度', value: 300, unit: 'm/s/s' })).toBe('');
+    expect(plainCheck(quote, '11 m/s 时弹簧力为 0.3 N')).toContain('不在引文里');
+    expect(plainCheck('Tighten to 5 newton-meters here.', '拧紧力为 5 N')).toContain('不在引文里');
+    expect(plainCheck('The chain runs at 3 meters per second here.', '链条移动 3 m')).toContain('不在引文里');
+  });
+});
+
 it('引文在数字和 percent 之间换行，结论照常通过；换了数的仍查出来', () => {
   const quote = 'For 40 percent of the time one pair is in contact and 60\npercent of the time two pairs are.';
   expect(plainCheck(quote, '40% 的时间一对齿接触，60% 的时间两对齿接触')).toBe('');
@@ -366,7 +408,8 @@ it('不填数值时，结论、条件和措施里的单位也须在表内', () =
   expect(plainCheck('x', '预紧力为 3 ksi', more, 'en', text)).toContain('单位 ksi 不在允许的单位表内');
   expect(plainCheck('x', '预紧力有规定', { ...more, conditions: '压力 20 psi' }, 'en', text)).toContain('单位 psi 不在允许的单位表内');
   expect(plainCheck('x', '预紧力不足会松动', { ...more, kind: 'failure_mode', slots: ['pin_joint'], required_measure: '重新拧紧到 4 ksi', measure_quote: [{ page: 1, text: 'Retighten to 4 ksi.' }] }, 'en', text)).toContain('单位 ksi 不在允许的单位表内');
-  expect(plainCheck('x', '压力为 3 兆帕', more, 'en', text)).toContain('兆帕');
+  expect(plainCheck('x', '压力为 3 兆帕', more, 'en', text)).toContain('3 MPa 不在引文里');
+  expect(plainCheck('x', '预紧力为 3 磅', more, 'en', text)).toContain('单位 磅 不在允许的单位表内');
 });
 
 it('公制后面括注的英制，与原文成对的通过；单独用、数写错、配错对的不通过', () => {
@@ -412,7 +455,7 @@ it.each<[string, string, string, object?]>([
   ['旁边有比值，符号仍须相同', 'For this gear ratio the radius is r_c=1.1 A sin ψ here.', '半径为 r_c=1.1 B sin ψ'],
   ['括注的不是英制', 'Harden to 1.2 mm (600 HK) here.', '淬硬层 1.2 mm（600 HK）'],
   ['括注的硬度写错', 'Harden to 1.2 mm (60 HRC) here.', '淬硬层 1.2 mm（62 HRC）'],
-  ['括注的是另一种量', 'It runs at 900 rpm (75 kW) here.', '转速为 900 rpm（75 kW）'],
+  ['括注的是另一种量', 'It runs at 900 rpm (75 hp) here.', '转速为 900 rpm（75 hp）'],
   ['括注配到公差上', 'Hold the oil at 149 ± 5 °C (300 °F) here.', '油温允许偏差 5 °C（300 °F）'],
 ])('放宽以后仍要拦下：%s', (_, quote, statement, more = {}) => {
   expect(plainCheck(quote, statement, more)).not.toBe('');

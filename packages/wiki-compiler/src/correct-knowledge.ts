@@ -8,12 +8,28 @@ import type { Library } from './library.ts';
 import { mustApply } from './publish-changes.ts';
 import { change as setRecord, type Changes } from './records.ts';
 
-/** 单位的其他写法，按 NFKC 归一以后的样子 */
-export const UNIT_ALIASES: Record<string, string> = { HRc: 'HRC', 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY' };
+/** 单位的英文全称，单复数和 metre 一类的拼法由程序补上 */
+const NAMES: Record<string, string> = {
+  newton: 'N', kilonewton: 'kN', millimeter: 'mm', centimeter: 'cm', micrometer: 'um', micron: 'um', meter: 'm', gram: 'g', kilogram: 'kg',
+  pascal: 'Pa', kilopascal: 'kPa', megapascal: 'MPa', gigapascal: 'GPa', hertz: 'Hz', kilohertz: 'kHz', watt: 'W', kilowatt: 'kW', decibel: 'dB', millisecond: 'ms',
+};
+export const UNIT_WORDS: Record<string, string> = Object.fromEntries(Object.entries(NAMES).flatMap(([name, unit]) => (
+  [name, name.replace(/meter$/, 'metre')].flatMap((n) => [n, `${n}s`]).flatMap((n) => [n, n[0]!.toUpperCase() + n.slice(1)]).map((n) => [n, unit]))));
+/** 单位的其他写法，按 NFKC 归一以后的样子。只换写法，不换算 */
+export const UNIT_ALIASES: Record<string, string> = {
+  ...UNIT_WORDS,
+  Nm: 'N·m', 'N.m': 'N·m', Nmm: 'N·mm', 'N.mm': 'N·mm', RPM: 'rpm', 'r.p.m': 'rpm', 'rev/min': 'rpm', sec: 's', second: 's', seconds: 's', minute: 'min', minutes: 'min', hour: 'h', hours: 'h', hr: 'h', hrs: 'h', percent: '%',
+  'm/s/s': 'm/s2', MPH: 'mph', 'mi/h': 'mph', kph: 'km/h', KN: 'kN', Kg: 'kg', KG: 'kg', Mpa: 'MPa', MPA: 'MPa', GPA: 'GPa', kHZ: 'kHz',
+  牛顿: 'N', 牛: 'N', 千牛: 'kN', '牛顿·米': 'N·m', 牛顿米: 'N·m', '牛·米': 'N·m', 牛米: 'N·m', '牛·毫米': 'N·mm', '牛顿·毫米': 'N·mm', 牛毫米: 'N·mm', 牛顿毫米: 'N·mm', '牛顿/毫米': 'N/mm', 牛顿每毫米: 'N/mm', '牛/毫米': 'N/mm', 牛每毫米: 'N/mm',
+  帕: 'Pa', 千帕: 'kPa', 兆帕: 'MPa', 吉帕: 'GPa', 厘米: 'cm', 平方毫米: 'mm2', '毫米^2': 'mm2', 毫米2: 'mm2', 立方毫米: 'mm3', '毫米^3': 'mm3', 毫米3: 'mm3', 公斤: 'kg', 赫兹: 'Hz', 千赫: 'kHz', 分贝: 'dB', 毫秒: 'ms', 千瓦: 'kW',
+  转每分钟: 'rpm', 转每分: 'rpm', '转/分钟': 'rpm', '转/分': 'rpm', '米/秒': 'm/s', 米每秒: 'm/s', '毫米/秒': 'mm/s', 毫米每秒: 'mm/s', '米/秒2': 'm/s2', '米/秒^2': 'm/s2', '米/二次方秒': 'm/s2', 米每二次方秒: 'm/s2', 米每秒平方: 'm/s2',
+  '公里/小时': 'km/h', 公里每小时: 'km/h', '千米/小时': 'km/h', 千米每小时: 'km/h', '英里/小时': 'mph', 英里每小时: 'mph',
+  HRc: 'HRC', 'μm': 'um', 微米: 'um', 毫米: 'mm', 米: 'm', '°C': 'degC', 摄氏度: 'degC', '°': 'deg', 度: 'deg', 千克: 'kg', 克: 'g', 秒: 's', 分钟: 'min', 小时: 'h', 'N*m': 'N·m', 'N*mm': 'N·mm', 'r/min': 'rpm', 元: 'CNY',
+};
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const UNIT = [...UNITS.filter((u) => u !== '1'), ...Object.keys(UNIT_ALIASES)].sort((a, b) => b.length - a.length).map((u) => escape(u.normalize('NFKC'))).join('|');
-/** “第 2 级”这类序号不算；不认识的单位照原文留着，不当作没有单位 */
-const QUANTITY = new RegExp(`(?<![\\d.]|第\\s*)(?:(?<![\\w%])(-))?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*\\.\\d+|\\d+)(?:\\s*(?:(${UNIT})(?![A-Za-z\\d/·*^])|([A-Za-zμΩ°%‰][^\\s,，。；;、）)]*)))?`, 'gu');
+/** “第 2 级”这类序号不算；后面还连着别的单位的不取前一半；不认识的单位照原文留着，不当作没有单位 */
+const QUANTITY = new RegExp(`(?<![\\d.]|第\\s*)(?:(?<![\\w%])(-))?(\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*\\.\\d+|\\d+)(?:\\s*(?:(${UNIT})(?![A-Za-z\\d/·*^]|[\\s.-]*(?:(?:milli|centi)?met(?:er|re)|per[\\s-]|seconds?|hours?|hrs?|(?:of )?force)|\\s*[×・·]\\s*(?:[毫厘]?米|m(?![A-Za-z]))|每(?:[毫厘千]?米|秒|分|小时|[平立]方)|[顿钟]|[毫厘]?米|秒|小时|(?<=瓦)时|[平立]方)|([A-Za-zμΩ°%‰][^\\s,，。；;、）)]*)))?`, 'gu');
 
 const SCALE_BEFORE = new RegExp(`(?<![A-Za-z\\d])(${[...HARDNESS_SCALES].sort((a, b) => b.length - a.length).join('|')})[ \\t\\u202f]*(?:[≥≤><=≈]|>=|<=)?[ \\t\\u202f]*$`);
 /** 各标度能取的值；超出的不是硬度，如标准号 HB 2219 */
