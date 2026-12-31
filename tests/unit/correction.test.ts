@@ -45,6 +45,13 @@ describe('带数值的知识，结论不能与数值矛盾', () => {
     expect(conflictingValue({ ...clearance, statement: '间隙为 0.08 mm' }, '间隙为 0.05 mm')).toBeUndefined();
     expect(conflictingValue({ statement: '间隙为 0.08 mm' }, '间隙为 0.1 mm')).toBeUndefined();
   });
+  it('只把单位换成通用写法的可以保存，换算过或截掉一半的拒绝', () => {
+    const spring = { statement: '弹簧力为 0.3 newtons，加速度为 300 m/s/s，用时 0.0016 seconds', value: 300, unit: 'm/s2' as const };
+    expect(conflictingValue(spring, '弹簧力为 0.3 N，加速度为 300 m/s2，用时 0.0016 s')).toBeUndefined();
+    expect(conflictingValue(spring, '弹簧力为 300 mN')).toBe('300 mN');
+    expect(conflictingValue({ statement: '力矩为 5 newton-meters' }, '力为 5 N')).toBeUndefined();
+    expect(conflictingValue({ statement: '力矩为 5 newton-meters', value: 5, unit: 'N·m' }, '力为 5 N')).toBe('5 N');
+  });
   it('没有单位的数值', () => {
     const ratio = { statement: '摩擦系数为 0.1', value: 0.1, unit: '1' as const };
     expect(conflictingValue(ratio, '摩擦系数为 0.2')).toBe('0.2');
