@@ -176,14 +176,22 @@ export async function finishExtraction(tx: Tx, familyId: string, { published, he
   return familyId;
 }
 
-/** 任务页显示的结果 */
-export async function getExtractionResult(db: Db, familyId: string) {
+/** 引文出自哪一件专利。只写了说明书的都出自这个家族；一条结论可以另有别处的来源，认不准时返回 null，不猜 */
+export function quoteSource({ sources = [], source_quotes: known = [] }: Pick<ConclusionDraft['record'], 'sources' | 'source_quotes'>, { where, text }: { where: string; text: string }, members: string[]): string | null {
+  if (where !== 'description') return where.includes('#') ? where : null;
+  const own = [...new Set([...sources, ...known.map((q) => q.source)])].filter((s) => s.endsWith('#description') && members.includes(s.slice(0, s.lastIndexOf('#'))));
+  const exact = own.filter((s) => known.some((q) => q.source === s && q.text === text));
+  const found = exact.length ? exact : own;
+  return found.length === 1 ? found[0]! : null;
+}
+/** 任务页显示的结果；members 是家族里各件专利的编号 */
+export async function getExtractionResult(db: Db, familyId: string, members: string[]) {
   const [state] = await db.select().from(knowledgeExtractions).where(eq(knowledgeExtractions.familyId, familyId));
   if (!state) return null;
   return {
     gaps: state.gaps.map(({ text, problem }) => ({ text, problem })),
     conclusions: (await listExtracted(db, familyId)).filter((r) => !r.absent).map((r) => ({
-      id: r.id, statement: r.record.statement, literalCheck: r.record.literal_check ?? null, sources: r.record.sources ?? [], quotes: r.quotes.map(({ where, text }) => ({ where, text })), language: r.language, reason: r.settled ? r.reason : r.reason ?? r.objection,
+      id: r.id, statement: r.record.statement, literalCheck: r.record.literal_check ?? null, quotes: r.quotes.map(({ where, text }) => ({ where, text, source: quoteSource(r.record, { where, text }, members) })), language: r.language, reason: r.settled ? r.reason : r.reason ?? r.objection,
       sameModel: r.sameModel, reviewItemId: r.reviewItemId, dropped: r.dropped,
       /** 已经发布的编号；来源变了、等人决定的，仍是原来那一条 */
       recordId: r.published, sameAs: r.sameAs, open: r.open, settled: r.settled,

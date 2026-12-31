@@ -20,15 +20,13 @@ export const pickTab = (tabs: { key: JobTab }[], wanted: unknown): JobTab => (ta
 interface Place { text: string; to: string | null }
 const CLAIM = /^\d+$/;
 /** 一条结论引用了哪里。专利的可以打开，权利要求定位到那一条；其余的只写位置 */
-export function placesOf({ sources = [], quotes }: { sources?: string[]; quotes: { where: string }[] }, patents: Pick<Job['patents'][number], 'docId' | 'publication'>[]): Place[] {
-  return [...new Set(quotes.map((q) => q.where))].map((where) => {
-    // 比对出的写明是哪一件的第几条；从说明书提炼的只写说明书，是哪一件在 sources 里
-    const ref = where === 'description' ? sources.find((s) => s.endsWith('#description')) : where.includes('#') ? where : undefined;
-    const name = (anchor: string) => (anchor === 'description' ? '说明书' : CLAIM.test(anchor) ? `权利要求 ${anchor}` : anchor);
-    if (!ref) return { text: name(where), to: null };
-    const at = ref.lastIndexOf('#');
-    const [id, anchor] = [ref.slice(0, at), ref.slice(at + 1)];
+export function placesOf({ quotes }: { quotes: { where: string; source?: string | null }[] }, patents: Pick<Job['patents'][number], 'docId' | 'publication'>[]): Place[] {
+  return [...new Map(quotes.map((q) => [q.source ?? q.where, q])).values()].map(({ where, source }) => {
+    if (!source) return { text: where === 'description' ? '说明书' : where, to: null };
+    const at = source.lastIndexOf('#');
+    const [id, anchor] = [source.slice(0, at), source.slice(at + 1)];
     const patent = patents.find((p) => p.docId === id);
-    return { text: `${patent?.publication ?? id} ${name(anchor)}`, to: patent ? `/patent/${encodeURIComponent(id)}${CLAIM.test(anchor) ? `/${anchor}` : ''}` : null };
+    const claim = CLAIM.test(anchor);
+    return { text: `${patent?.publication ?? id} ${claim ? `权利要求 ${anchor}` : '说明书'}`, to: patent ? `/patent/${encodeURIComponent(id)}${claim ? `/${anchor}` : ''}` : null };
   });
 }

@@ -48,7 +48,7 @@ const { data: pages, error: pagesError, reload: readAgain } = useApi<Api['upload
 const lost = computed(() => data.value?.related.find((r) => r.first && r.id !== data.value!.id && r.state === 'failed'));
 const nothing = computed(() => emptyReasons(data.value!));
 type Result = NonNullable<Api['job']['document']>;
-type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { sources?: string[]; quotes: { where: string; text: string }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
+type Conclusion = Pick<Result['conclusions'][number], 'id' | 'statement' | 'language' | 'reason' | 'recordId' | 'reviewItemId' | 'dropped' | 'sameModel'> & { quotes: { where: string; text: string; source?: string | null }[]; literalCheck?: string | null; sameAs?: string | null; open?: boolean };
 const conclusions = computed<Conclusion[]>(() => data.value?.document?.conclusions ?? data.value?.extraction?.conclusions ?? []);
 const patents = usePages(() => data.value?.patents ?? [], { name: 'patents' });
 const found = usePages(() => conclusions.value, { name: 'conclusions' });
