@@ -37,7 +37,7 @@ const webRoot = mkdtempSync(join(tmpdir(), 'mech-web-'));
 const refuse = () => Promise.reject(new Error('不应调用'));
 /** 打开全部可选功能，免得漏掉路由 */
 const fullApp = (on: Db) => buildApp({
-  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { splitAgain: refuse, confirmKinds: refuse, editConclusion: refuse, dropConclusion: refuse }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { publish: refuse, withdraw: refuse, registerCoverage: refuse, registerCheck: refuse}, modelSecret: undefined,
+  db: on, webRoot, collection: true, runsJobs: true, resolveTerm: refuse, reviewer: { splitAgain: refuse, confirmKinds: refuse, editConclusion: refuse, dropConclusion: refuse, writeWordings: refuse, hintsFor: () => ({ kinds: {}, conclusions: {} }) }, uploadFile: refuse, importPatentList: refuse, createManualKnowledge: refuse, correctKnowledge: refuse, setup: true, publisher: { publish: refuse, withdraw: refuse, registerCoverage: refuse, registerCheck: refuse}, modelSecret: undefined,
 });
 
 beforeAll(async () => {
@@ -112,7 +112,7 @@ const EXPECTED: Record<string, readonly Role[] | 'public' | 'token'> = {
   'GET /api/todo': LEAD, 'GET /api/badges': LEAD, 'GET /api/jobs': LEAD, 'GET /api/jobs/:id': LEAD, 'GET /api/jobs/:id/logs': LEAD, 'GET /api/jobs/patents': LEAD, 'POST /api/jobs/:id/retry': LEAD, 'POST /api/jobs/:id/close': LEAD,
   'GET /api/schedules': LEAD, 'PUT /api/schedules/:id': LEAD, 'POST /api/schedules/:id/run': LEAD,
   'GET /api/terms': LEAD, 'PUT /api/terms/:id': LEAD,
-  'GET /api/review': LEAD, 'GET /api/review/handled': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/domains/:id/label': LEAD, 'POST /api/conclusions/:id/drop': LEAD,
+  'GET /api/review': LEAD, 'GET /api/review/handled': LEAD, 'POST /api/patents/:id/refetch': LEAD, 'PUT /api/unplaced/:id/slots': LEAD, 'POST /api/domains/:id/label': LEAD, 'POST /api/conclusions/:id/drop': LEAD, 'POST /api/conclusions/:id/wordings': LEAD,
   'POST /api/patents/:id/split': LEAD, 'PUT /api/patents/:id/claim-kinds': LEAD, 'PUT /api/conclusions/:id': LEAD,
   'GET /api/uploads': LEAD, 'GET /api/uploads/:id/original': LEAD, 'GET /api/uploads/:id/pages': LEAD, 'GET /api/manual-sources': LEAD, 'POST /api/uploads': LEAD, 'POST /api/uploads/:id/process': LEAD, 'POST /api/uploads/patent-list': LEAD, 'POST /api/knowledge/manual': LEAD,
 };

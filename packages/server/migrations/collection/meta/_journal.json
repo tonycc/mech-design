@@ -176,6 +176,13 @@
       "when": 1798608784180,
       "tag": "0024_job_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798732222218,
+      "tag": "0025_pending-wordings",
+      "breakpoints": true
     }
   ]
 }

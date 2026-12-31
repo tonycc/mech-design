@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type JobOrigin, type OtherVersion, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type JobOrigin, type OtherVersion, type Wording, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -224,6 +224,8 @@ export const reviewItems = pgTable(
     /** 为什么要处理 */
     reason: text('reason'),
     draft: jsonb('draft').$type<ConclusionDraft>(),
+    /** 各国说法不一致的，照另几国的原文写好的结论；version 是写的时候草稿的校验值，草稿换了就不再用 */
+    wordings: jsonb('wordings').$type<{ version: string; list: Wording[] }>(),
     /** 为空表示还没有处理 */
     action: text('action', { enum: REVIEW_ACTIONS }),
     /** 选定的类型、部位等 */

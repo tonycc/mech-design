@@ -7,6 +7,7 @@ import CustomerCheckDialog, { type Target } from '../components/CustomerCheckDia
 import HistoryLink from '../components/HistoryLink.vue';
 import OriginalFile from '../components/OriginalFile.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
+import NotFetched from '../components/NotFetched.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
 import PatentReview from '../components/PatentReview.vue';
@@ -148,7 +149,7 @@ async function revoke(g: Group, i: number) {
         <div v-if="data.patent.scopeVsUs" class="panel-item">与美国版相比：{{ data.patent.scopeVsUs }}</div>
       </section>
 
-      <ElAlert v-if="!got" type="warning" :closable="false" title="这件专利没有取到原文，不能判断是否落入，请看来源。" />
+      <NotFetched v-if="!got" :doc-id="data.patent.docId" :state="data.fetching" />
       <template v-else-if="tab === 'original'">
         <ElAlert v-if="!data.patent.descriptionComplete" type="warning" :closable="false" :title="data.patent.description ? '说明书没有取全，请看来源' : '说明书没有取到原文，请看来源'" />
         <ElAlert v-if="data.pdf" type="info" :closable="false" :title="NO_PDF[data.pdf]" />

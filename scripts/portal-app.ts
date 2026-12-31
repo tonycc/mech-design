@@ -14,7 +14,7 @@ export const portalApp = ({ db, root, runsJobs, ...rest }: Options & { db: Db; r
   ...rest,
   ...(root
     ? {
-        reviewer: reviewer({ db, root, runsJobs }),
+        reviewer: reviewer({ db, root, runsJobs, split: { secret: process.env[SECRET_VARIABLE] } }),
         resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
         uploadFile: (input, handler) => uploadFile({ db, root, runsJobs }, input, handler),
         importPatentList: (input, handler) => importPatentList({ db, root, runsJobs }, input, handler),

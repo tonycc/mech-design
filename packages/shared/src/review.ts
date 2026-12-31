@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { recordHash, stripBlank } from './hash.ts';
 import { KnowledgeRecord } from './knowledge.ts';
-import { CONFIRMED_KINDS, type PatentRecord, type PatentText } from './patent.ts';
+import { CONFIRMED_KINDS, type ConfirmedKind, type PatentRecord, type PatentText } from './patent.ts';
+import type { ConclusionTask } from './review-state.ts';
 
 export * from './review-state.ts';
 
@@ -36,6 +37,15 @@ export const OtherVersion = z.strictObject({
   hash: z.string().optional(),
 });
 export type OtherVersion = z.infer<typeof OtherVersion>;
+/** 与原来所引的那一国说法不同的国家，说法相同的合在一起，由大模型照那几国的原文写好 */
+export interface Wording { countries: string[]; statement: string; conditions: string; requiredMeasure?: string | undefined }
+/** 程序替人先想好的，供待处理页预先填上；没有把握的不给 */
+export interface ReviewHints {
+  /** 专利编号 → 权利要求号 → 建议的类型 */
+  kinds: Record<string, Record<number, ConfirmedKind>>;
+  /** 单条结论的编号 → 要做的事，和改好的写法 */
+  conclusions: Record<number, { task: ConclusionTask; statement: string; conditions: string; requiredMeasure?: string; unit?: string; /** 改了哪些写法 */ changes: [from: string, to: string][] }>;
+}
 
 /** 修改表单能填的字段，换成能通过检查的值 */
 const FILLED = { record_id: 'x', statement: 'x', conditions: 'x', sources: ['x'], reviewed_by: null };
@@ -80,18 +90,27 @@ export const ConclusionDraft = z.strictObject({
 });
 export type ConclusionDraft = z.infer<typeof ConclusionDraft>;
 
+const statement = z.string('请填写结论').trim().min(1, '请填写结论').max(2000, '结论最多 2000 个字');
+const conditions = z.string('请填写适用条件').trim().min(1, '请填写适用条件').max(1000, '适用条件最多 1000 个字');
+const sources = z.array(z.string().trim().min(1).max(300)).min(1, '请填写来源').max(50, '来源过多');
 const optional = (max: number) => z.string().trim().max(max, `最多 ${max} 个字`).optional().transform((x) => x || undefined);
 /** 修改单条结论；其余字段沿用原来的，保存时按设计知识的规则检查 */
 export const ConclusionEdit = z.strictObject({
   version,
-  statement: z.string('请填写结论').trim().min(1, '请填写结论').max(2000, '结论最多 2000 个字'),
-  conditions: z.string('请填写适用条件').trim().min(1, '请填写适用条件').max(1000, '适用条件最多 1000 个字'),
+  statement,
+  conditions,
   metric: optional(100),
   value: z.number('数值须为数字').nullable(),
   unit: optional(20),
-  sources: z.array(z.string().trim().min(1).max(300)).min(1, '请填写来源').max(50, '来源过多'),
+  sources,
   requiredMeasure: optional(1000),
   /** 与已发布的一条有关、可以换掉它的必须写明：true 是另存为一条，false 是换掉 */
   asNew: z.boolean().optional(),
-});
+  /** 没有写明部位的失效模式：选定的部位；空的表示不针对某个部位，按机理收录 */
+  slots: z.array(z.string().min(1)).max(100, '部位过多').optional(),
+  /** 与已发布的这一条是同一件事，用新的换掉它；hash 是页面上看到的那一条的校验值 */
+  into: z.strictObject({ recordId: z.string().min(1), hash: z.string().min(1) }).optional(),
+  /** 各国说法不一致，各写一条的其余几条 */
+  also: z.array(z.strictObject({ statement, conditions, sources, value: z.number('数值须为数字').nullable(), unit: optional(20), requiredMeasure: optional(1000) })).min(1).max(20, '一次最多写 20 条').optional(),
+}).refine((e) => [e.slots, e.into, e.also].filter(Boolean).length <= 1 && (e.asNew === undefined || (!e.into && !e.also)), '一次只能选一种处理方式');
 export type ConclusionEdit = z.infer<typeof ConclusionEdit>;

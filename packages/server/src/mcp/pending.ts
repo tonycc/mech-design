@@ -1,9 +1,10 @@
 // 待处理的内容：还没有发布的设计知识、没有标注部位的家族，和专利里没有处理完的地方。一并返回，但与已发布的分开，并写明为什么没有通过
 
 import { cautionOf, type ConclusionDraft, currentWording, searchText, type StructureTerm } from '@mech-design/shared';
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { documentConclusions, extractedConclusions, knowledgeExtractions, reviewItems, unplacedFamilies, uploadedFiles } from '../db/collection-schema.ts';
+import { REPEATED, repeatedRecord } from '../db/review.ts';
 import { wordVariants } from '../db/search.ts';
 import { patentClaims, patentDocuments } from '../db/schema.ts';
 import type { Tx } from '../db/snapshot.ts';
@@ -15,8 +16,6 @@ const STATUS = '待处理：没有通过检查，还没有发布';
 const COPIED = '照抄了原文';
 /** 引文没有对上原文的，草稿里这样写出处；这段文字可能是模型改写的，不能当作原文 */
 const UNMATCHED = '没有核对上出处';
-/** 与同一份文件或同一家族的另一条重复的，原因里写着那一条的正文，没有写编号 */
-const REPEATED = /可能与另一条结论重复，出自同一处原文：([\s\S]*?)(?=。相关的旧结论：|$)/;
 
 export const PendingFacts = z.strictObject({
   pending_id: z.number().int().describe('在“待处理”里的编号，不是记录编号，不能用来报错'),
@@ -79,12 +78,8 @@ export async function openPending(tx: Tx, disabled: Set<string>): Promise<Pendin
     const [draft, own, file] = [row.draft!, extracted.get(row.id), uploaded.get(row.id)];
     let reason = row.reason!;
     let repeats: string | undefined;
-    const twin = REPEATED.exec(reason);
-    if (twin) {
-      const same = (table: typeof extractedConclusions | typeof documentConclusions) => and(isNotNull(table.recordId), sql`${table.record} ->> 'statement' = ${twin[1]!}`);
-      const [found] = own ? await tx.select({ id: extractedConclusions.recordId }).from(extractedConclusions).where(and(eq(extractedConclusions.familyId, own.group), same(extractedConclusions)))
-        : file ? await tx.select({ id: documentConclusions.recordId }).from(documentConclusions).where(and(eq(documentConclusions.uploadId, file.group), same(documentConclusions))) : [];
-      repeats = found?.id ?? undefined;
+    if (REPEATED.test(reason)) {
+      repeats = await repeatedRecord(tx, row.id, reason);
       // 正文不返回：那一条可能已经停用，也可能照抄了资料
       reason = reason.replace(REPEATED, () => `可能与${repeats ? ` ${repeats} ` : '另一条结论'}重复，出自同一处原文`);
     }

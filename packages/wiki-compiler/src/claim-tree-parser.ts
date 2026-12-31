@@ -38,7 +38,7 @@ const MENTION = /\bclaim(?:s|ed)?\b|(?<!be)anspr(?:uch|üch|\.)|revendication|�
 const CJK = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]';
 const CJK_GAP = new RegExp(`(?<=${CJK})\\s+(?=${CJK}|\\d)`, 'gu');
 /** 中日文网页常在词中间换行，匹配前去掉字间空白 */
-const normalize = (text: string) => text.normalize('NFKC').replace(CJK_GAP, '');
+export const normalize = (text: string) => text.normalize('NFKC').replace(CJK_GAP, '');
 
 interface References {
   numbers: number[];
@@ -80,7 +80,7 @@ const LATIN = /^[A-Za-zÀ-ÿ]/u;
 const LATIN_HEAD_END = /,|:|;| for | of | in | as | that | which | having | with | according| comprising| including| wherein| adapted| configured| to | nach | gemäß | zum | zur | für | mit | einer | eines | des | der | aufweisend| umfassend| wobei| selon | avec | comprenant| comportant| dans /u;
 
 /** 开头写明的保护对象，不含冠词、“一种”和引用语；日文和韩文写在句末，只取最后的名称 */
-function heading(text: string): string {
+export function heading(text: string): string {
   const plain = text.replace(/\([^)]*\)/gu, '');
   // 名称不足 4 个字时，不能带上前面的助词或词尾
   if (AT_END.test(text)) return tail(plain.replace(/[\s。.．]+$/u, ''), 4).replace(/^.*(?:\p{Script=Hiragana}|[는은인한된의할될던]\s)(?=.)/su, '');
@@ -98,7 +98,7 @@ function heading(text: string): string {
 }
 
 /** 两条保护的是不是同一种东西。只比较中心词，西文允许“X 环”与“环”这类复合词 */
-function sameSubject(one: string, other: string): boolean {
+export function sameSubject(one: string, other: string): boolean {
   const [a, b] = [heading(one), heading(other)];
   if (!a || !b) return false;
   if (AT_END.test(one)) return a === b;
@@ -111,7 +111,7 @@ function sameSubject(one: string, other: string): boolean {
 }
 
 /** 写成“甲，包含权利要求 1 的乙” */
-const contains = (text: string, before: string) =>
+export const contains = (text: string, before: string) =>
   /\s(?:with|comprising|including|having|mit|aufweisend|umfassend|comprenant|comportant)\s/iu.test(before) ||
   /(?:記載|係る|かかる)の?[^、。,]*を(?:備|有|含|具|用|搭載)/u.test(text) ||
   /(?:기재|따른)[^,.]*[을를]\s*(?:포함|구비|갖|가지)/u.test(text);

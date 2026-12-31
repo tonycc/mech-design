@@ -508,7 +508,7 @@ const sameReason = (library: Library, id: string) => {
 };
 
 /** 失效模式的严重度由人填，不算改过内容。校验值与各栏的先后有关，先按记录的格式排好 */
-const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(library, KnowledgeRecord.parse(record.kind === 'failure_mode' ? { ...record, severity: null } : record));
+export const plainHash = (library: Library, record: KnowledgeRecord) => knowledgeHash(library, KnowledgeRecord.parse(record.kind === 'failure_mode' ? { ...record, severity: null } : record));
 
 /** 要写进 recordId 的一条；没有 wrote 的只记下结果，不改记录。draft 是退下来时放进待处理的内容 */
 type Write = { row: Extracted; draft: Extracted; recordId: string; wrote?: true; sameAs?: string; added?: Extracted['added'] };
