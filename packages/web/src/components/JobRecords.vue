@@ -21,7 +21,6 @@ const toggle = (t: Task) => { open.value = isOpen(t) ? open.value.filter((id) =>
 
 <template>
   <section class="content-panel content-panel--flush">
-    <div class="panel-header"><h2 class="panel-title">处理记录 {{ tasks.length }}</h2></div>
     <ElTable :data="pages.rows" row-key="id" class="data-table records" :expand-row-keys="open">
       <ElTableColumn type="expand" width="1" class-name="arrow"><template #default="{ row }: { row: Task }"><JobRecord :task="row" :busy="busy" @retry="$emit('retry', row)" @close="$emit('close', row)" /></template></ElTableColumn>
       <ElTableColumn label="任务类型" width="150"><template #default="{ row }: { row: Task }">{{ JOB_KIND[row.kind] }}</template></ElTableColumn>
