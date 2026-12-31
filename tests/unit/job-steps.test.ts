@@ -21,8 +21,8 @@ it('停在哪一步，那一步就写明为什么停', () => {
 it('各步结果列出全部步骤，没有记录的写明原因或状态', () => {
   const logs = (['fetch', 'split', 'split'] as const).map((step, id) => ({ id, step, level: 'ok' as const, message: '示例', loggedAt: new Date() }));
   expect(resultsOf(task({ steps: ['fetch'], slotted: true }), logs).map((s) => [s.no, s.name, s.logs.length, s.note])).toEqual([
-    [1, 'fetch', 1, '完成'], [2, 'place', 0, '跳过：发起时已经指定部位'], [3, 'publish', 0, '跳过：没有新的内容'], [4, 'pdf', 0, '跳过：没有要补存的'],
-    [5, 'split', 2, '运行中'], [6, 'publish_split', 0, '未开始'], [7, 'distil', 0, '未开始'],
+    [1, 'fetch', 1, ''], [2, 'place', 0, '跳过：发起时已经指定部位'], [3, 'publish', 0, '跳过：没有新的内容'], [4, 'pdf', 0, '跳过：没有要补存的'],
+    [5, 'split', 2, ''], [6, 'publish_split', 0, '未开始'], [7, 'distil', 0, '未开始'],
   ]);
 });
 
@@ -41,6 +41,20 @@ it('没有提炼的写明原因；以前的任务判断不了时写没有记录�
   expect(skipReason(task({ ...whole, registered: true }), 'distil')).toBe('没有记录');
   expect(skipReason(task({ ...whole, distil: 'closed' }), 'distil')).toBe('提炼已经关闭');
   for (const step of ['place', 'publish', 'pdf', 'split', 'distil'] as const) expect(skipReason(task({ ...whole, origin: null }), step), step).toBe('没有记录');
+});
+
+it('后来由别的任务提炼成功的，第 7 步写完成并说明；自己提炼过的不另说明，没做完和失败的不变', () => {
+  const whole = { state: 'done' as const, step: 'publish_split' as const, steps: ['fetch' as const, 'split' as const, 'publish_split' as const], apart: true };
+  const last = (more: Partial<Progress>) => resultsOf(task({ ...whole, distilledLater: true, ...more }), []).at(-1)!.note;
+  expect(stepsOf(task({ ...whole, distilledLater: true })).at(-1)).toMatchObject({ state: 'ok', label: '完成' });
+  expect(last({})).toBe('完成：由后来的任务提炼，见处理记录');
+  expect(last({ steps: [...whole.steps, 'distil'], distil: 'done' })).toBe('完成');
+  // 这次的提炼失败后关闭，留有失败的记录
+  const bad = [{ id: 1, step: 'distil' as const, level: 'bad' as const, message: '示例', loggedAt: new Date() }];
+  expect(resultsOf(task({ ...whole, distil: 'closed', distilledLater: true }), bad).at(-1)).toMatchObject({ logs: bad, note: '完成：由后来的任务提炼，见处理记录' });
+  expect(last({ distilledLater: false })).toBe('跳过：另有单独的任务提炼');
+  expect(last({ state: 'failed', step: 'distil' })).toBe('失败');
+  expect(last({ state: 'running', step: 'split' })).toBe('未开始');
 });
 
 it('以前没有拆成的写明不自动重拆', () => {

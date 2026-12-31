@@ -667,6 +667,28 @@ it('抓取重新来过以后，以前的提炼不算在它名下；别的任务�
   expect(again.related).toHaveLength(3);
 });
 
+it('抓取时没有提炼、后来单独提炼成功的，按整件写明；还没做成的和更早的不算', async () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 0, n));
+  const [, fetched, later] = await seed(
+    { kind: 'knowledge', step: 'publish', startedAt: day(1) },
+    { kind: 'fetch', request: 'US1B2', startedAt: day(2) },
+    { kind: 'knowledge', state: 'failed', step: 'review', problem: '示例', startedAt: day(3) },
+  );
+  expect(await jobOf(fetched!)).toMatchObject({ id: fetched, distil: null, distilledLater: false });
+  await db.update(c.ingestJobs).set({ state: 'done', problem: null }).where(eq(c.ingestJobs.id, later!));
+  // 从哪一条打开都一样；处理记录里的每一条不带这一项
+  for (const id of [fetched!, later!]) expect(await jobOf(id)).toMatchObject({ id: fetched, state: 'done', distil: null, distilledLater: true });
+  expect((await jobOf(fetched!)).related.some((r) => 'distilledLater' in r)).toBe(false);
+  // 排队比抓取早，做成比抓取晚
+  await db.update(c.ingestJobs).set({ startedAt: day(1) }).where(eq(c.ingestJobs.id, later!));
+  expect((await jobOf(fetched!)).distilledLater).toBe(true);
+  // 后来另一次抓取自己接着提炼成功的也算
+  const [again] = await seed({ kind: 'fetch', request: 'US1B2', startedAt: day(4) });
+  await db.update(c.ingestJobs).set({ parentId: again!, startedAt: day(5), finishedAt: day(6) }).where(eq(c.ingestJobs.id, later!));
+  await db.insert(c.jobLogs).values((['fetch', 'split'] as const).map((step) => ({ jobId: fetched!, step, level: 'ok' as const, message: '示例' })));
+  expect(await jobOf(fetched!)).toMatchObject({ id: fetched, distil: null, distilledLater: true });
+});
+
 it('以前那次抓取留下的提炼失败，由后来这次接着做：关闭旧的，不改挂到这次名下', async () => {
   await useModels();
   await fetchNow(options(), 'US10000001B2', hinge);
