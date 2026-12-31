@@ -11,7 +11,30 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
+  # 不需要数据库的。只改文档时也要跑：页面规范和单元测试会读文档
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: 迁移文件与表定义一致
+        run: |
+          pnpm db:generate
+          test -z "$(git status --porcelain packages/server/migrations)"
+      - run: pnpm records:check tests/fixtures/library
+      - run: pnpm ui:check
+      - run: pnpm --filter @mech-design/web build
+  # 数据库测试分成几组同时跑；加减组数只改 shard 这一行
+  db:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -29,15 +52,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
+          # PR 检出的是与 main 合并后的样子，要有上一个提交才能比出改了哪些
+          fetch-depth: 2
+      - name: PR 只改了文档的，不跑下面的数据库测试
+        id: changed
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)
+          echo "$files"
+          if [ -n "$files" ] && ! echo "$files" | grep -qvE '^(docs/.*|[^/]+\.md)$'; then echo "docs=only" >> "$GITHUB_OUTPUT"; fi
+      - uses: ./.github/actions/setup
+        if: steps.changed.outputs.docs != 'only'
       - name: pg_dump 和 pg_restore 用数据库容器里的，和镜像里一样是 16 版；机器自带的更新，恢复不到 16
+        if: steps.changed.outputs.docs != 'only'
         run: |
           mkdir "$RUNNER_TEMP/pg"
           for tool in pg_dump pg_restore; do
@@ -46,15 +73,10 @@ jobs:
           chmod +x "$RUNNER_TEMP"/pg/*
           echo "$RUNNER_TEMP/pg" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pg/pg_restore" --version | grep ' 16\.'
-      - run: pnpm test:db
-      - name: 迁移文件与表定义一致
-        run: |
-          pnpm db:generate
-          test -z "$(git status --porcelain packages/server/migrations)"
-      - run: pnpm records:check tests/fixtures/library
-      - run: pnpm ui:check
-      - run: pnpm --filter @mech-design/web build
+      - run: pnpm test:db --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        if: steps.changed.outputs.docs != 'only'
       - name: 用命令行建库并导入
+        if: steps.changed.outputs.docs != 'only' && matrix.shard == 1
         run: |
           pnpm db:migrate
           pnpm records:import tests/fixtures/library
