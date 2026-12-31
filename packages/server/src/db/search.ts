@@ -36,6 +36,13 @@ function expand({ word, same }: SearchWord, terms: StructureTerm[]) {
   return { word, own, terms: [...matched], variants: [...new Set([...own, ...[...matched].flatMap(names).map(normalizeSearch)])] };
 }
 
+/** 每个查询词的全部写法，供不在库里建索引的内容使用 */
+export function wordVariants(text: string, terms: StructureTerm[]): string[][] {
+  const words = searchWords(text);
+  if (!words.length) throw new UserError('请输入要查找的词');
+  return words.map((w) => expand(w, terms).variants);
+}
+
 export const matches = (column: PgColumn, variants: string[]): SQL<boolean> => sql`${column} &@| ${sql.param(variants)}::text[]`;
 
 /**
