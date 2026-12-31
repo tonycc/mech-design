@@ -312,7 +312,7 @@ export async function getJob(db: Db, asked: number) {
     patents,
     document: job.kind === 'document' ? await getDocumentResult(db, job.request) : null,
     /** 从这个家族提炼的设计知识 */
-    extraction: ofPatent ? await getExtractionResult(db, key) : null,
+    extraction: ofPatent ? await getExtractionResult(db, key, patents.map((p) => p.docId)) : null,
   };
 }
 
