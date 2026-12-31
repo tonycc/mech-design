@@ -11,7 +11,7 @@ defineProps<{ task: Progress; logs: Api['jobLogs'] }>();
   <dl>
     <template v-for="s in resultsOf(task, logs)" :key="s.name">
       <dt><span class="tabular">{{ s.no }}</span>　{{ JOB_STEP_NAME[s.name] }}</dt>
-      <dd><div v-for="l in s.logs" :key="l.id" :class="l.level" :title="timeText(l.loggedAt)"><b v-if="l.level !== 'ok'">{{ LOG_LEVEL[l.level] }}</b>{{ currentWording(l.message) }}</div><span v-if="!s.logs.length" class="note">{{ s.note }}</span></dd>
+      <dd><div v-for="l in s.logs" :key="l.id" :class="l.level" :title="timeText(l.loggedAt)"><b v-if="l.level !== 'ok'">{{ LOG_LEVEL[l.level] }}</b>{{ currentWording(l.message) }}</div><span v-if="s.note" class="note">{{ s.note }}</span></dd>
     </template>
   </dl>
 </template>

@@ -54,9 +54,14 @@ export function skipReason({ kind, steps, origin, distil, textless, slotted, reg
   }
 }
 
-/** 每一步的结果，没有记录的写明原因或状态 */
+/** 每一步的结果，没有记录的写明原因或状态；由后来的任务提炼的，这次留有失败的记录也要写明，否则与“完成”矛盾 */
 export const resultsOf = (task: Progress, logs: Job['logs']) =>
-  stepsOf(task).map(({ name, state, label }, i) => ({ no: i + 1, name, logs: logs.filter((l) => l.step === name), note: state === 'skip' ? `${label}：${skipReason(task, name)}` : name === 'distil' && state === 'ok' && !task.steps.includes(name) ? `${label}：由后来的任务提炼，见处理记录` : label }));
+  stepsOf(task).map(({ name, state, label }, i) => {
+    const own = logs.filter((l) => l.step === name);
+    const later = name === 'distil' && state === 'ok' && !task.steps.includes(name);
+    const note = state === 'skip' ? `${label}：${skipReason(task, name)}` : later ? `${label}：由后来的任务提炼，见处理记录` : label;
+    return { no: i + 1, name, logs: own, note: later || !own.length ? note : '' };
+  });
 
 type Shown = Pick<Job, 'kind' | 'state' | 'familyId'> & { related: Pick<Job['related'][number], 'kind' | 'state' | 'distil' | 'startedAt'>[] };
 /** 没有内容的模块照样显示，写明为什么没有。同一件专利的其他任务也要看，不只看显示的这一次 */
