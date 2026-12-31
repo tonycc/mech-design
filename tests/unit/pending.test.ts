@@ -18,6 +18,8 @@ describe('建议权利要求的类型', () => {
     ['The hinges of claim 1, wherein the pin is steel.', [HINGE], undefined],
     ['The door comprising the hinge of claim 1.', [HINGE], undefined],
     ['The hinge of claim 9.', [], undefined],
+    ['所述铰链具有油槽，见权利要求1。', ['一种铰链，包括销轴。'], undefined],
+    ['一种铰链，具有油槽，包括权利要求1所述的销轴。', ['一种铰链，包括销轴。'], undefined],
     ['如权利要求1所述的铰链，具有油槽。', ['一种铰链，包括销轴。'], undefined],
   ] as const)('%s', (text, cited, kind) => { expect(suggestKind(text, cited)).toBe(kind); });
   it('标出提到别的权利要求的那几个字', () => {
@@ -33,6 +35,16 @@ describe('改写法', () => {
     expect(tidy('结论里的“1/2 at^2”写法不清（是分数）', record('按 s=ut+1/2 at^2 计算'))).toMatchObject({ statement: '按 s=ut+0.5 at^2 计算', changes: [['1/2', '0.5']], done: true });
     expect(tidy('单位 m/s/s 不在允许的单位表内', record('加速度为 200 m/s/s', 'm/s/s'))).toMatchObject({ statement: '加速度为 200 m/s2', unit: 'm/s2', changes: [['m/s/s', 'm/s2']], done: true });
     expect(tidy('单位 mph 不在允许的单位表内', record('在 25 mph 时'))).toMatchObject({ statement: '在 25 mph 时', changes: [], done: true });
+  });
+  it('带整数的分数合成一个小数；前面连着别的数字、分不清的不改', () => {
+    const reason = '结论里的“1/2 mm”写法不清（是分数）';
+    expect(tidy(reason, record('深 1 1/2 mm'))).toMatchObject({ statement: '深 1.5 mm', changes: [['1 1/2', '1.5']], done: true });
+    for (const text of ['深 1-1/2 mm', '深 2.5 1/2 mm']) expect(tidy(reason, record(text)), text).toMatchObject({ statement: text, done: false });
+  });
+  it('对应措施里的也改', () => {
+    const failure = (measure: string) => ({ ...record('缺油时磨损'), kind: 'failure_mode' as const, required_measure: measure });
+    expect(tidy('对应措施里的“1/2 mm”写法不清（是分数）', failure('油槽深 1/2 mm'))).toMatchObject({ requiredMeasure: '油槽深 0.5 mm', changes: [['1/2', '0.5']], done: true });
+    expect(tidy('对应措施里的“1/3 mm”写法不清（是分数）', failure('油槽深 1/3 mm')).done).toBe(false);
   });
   it('除不尽的分数和表里没有的单位改不了，交给人看整条', () => {
     expect(tidy('结论里的“1/3 mm”写法不清（是分数）', record('厚 1/3 mm'))).toMatchObject({ statement: '厚 1/3 mm', done: false });
@@ -58,6 +70,7 @@ describe('要人做哪一件事', () => {
     ['这是失效模式，却没有写明部位；原文没有写明对应措施，失效模式不能发布', 'check'],
     ['有数值没有单位：数值里的 5；与中国的原文不一致', 'check'],
     ['来源已变，DK-MAN-001 有人改过或有待发布的改动，没有自动更新', 'check'],
+    ['可能与另一条结论重复，出自同一处原文：甲。相关的旧结论：不收录的一条，乙', 'check'],
     ['以后新加的原因', 'check'],
   ] as const)('%s', (reason, task) => { expect(taskOf(reason, all)).toBe(task); });
   it('缺少对照内容的、与已发布的一条有关的，核对整条', () => {
@@ -80,7 +93,8 @@ const draft: ConclusionDraft = {
 };
 const reply = (...wordings: object[]) => JSON.stringify({ wordings });
 const good = { countries: ['JP', 'KR'], statement: '槽 5 宽 3 mm', conditions: 'UNKNOWN（原文没有写明适用条件）' };
-async function write(...answers: string[]) {
+async function write(...answers: string[]) { return writeFor(draft, ...answers); }
+async function writeFor(draft: ConclusionDraft, ...answers: string[]) {
   const prompts: string[] = [];
   const list = await writeWordings(async (_, { prompt }) => { prompts.push(prompt); return answers[Math.min(prompts.length, answers.length) - 1]!; }, draft);
   return { list, prompts };
@@ -104,6 +118,16 @@ describe('照另几国的原文写结论', () => {
     expect(prompts[1]).toContain(why);
     await expect(write(bad)).rejects.toThrow(ModelAnswerError);
   });
+});
+
+it('失效模式的对应措施也照另几国的原文写，漏了的不能用', async () => {
+  const failure = { ...draft, record: { ...draft.record, kind: 'failure_mode' as const, required_measure: '槽 5 加宽到 2 mm' } };
+  const full = { ...good, requiredMeasure: '槽 5 加宽到 3 mm' };
+  const { list, prompts } = await writeFor(failure, reply(good), reply(full));
+  expect(list).toEqual([full]);
+  expect(prompts[1]).toContain('没有写对应措施');
+  await expect(writeFor(failure, reply({ ...full, requiredMeasure: '槽 5 加宽到 2 mm' }))).rejects.toThrow('原文里没有 2 mm');
+  expect(sidesOf({ draft: failure, wordings: [full] }).map((s) => s.requiredMeasure)).toEqual(['槽 5 加宽到 2 mm', '槽 5 加宽到 3 mm']);
 });
 
 describe('以哪国的原文为准', () => {

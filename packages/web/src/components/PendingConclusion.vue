@@ -22,16 +22,17 @@ const form = reactive({
   statement: props.hint.statement, conditions: props.hint.conditions, metric: record.metric ?? '', value: record.value === undefined ? '' : String(record.value),
   // 不在单位表里的不能沿用，须重新选
   unit: (UNITS as readonly string[]).includes(unit) ? unit : '',
-  sources: (record.sources ?? []).join('\n'), requiredMeasure: record.required_measure ?? '',
+  sources: (record.sources ?? []).join('\n'), requiredMeasure: props.hint.requiredMeasure ?? record.required_measure ?? '',
 });
 /** 改过的写法在原文里也标出来，好对照 */
 const words = [...changes.map(([from]) => from), ...(task === 'unit' && record.value !== undefined ? [String(record.value)] : [])];
 
-/** 选了部位的按失效模式收录 */
+/** 没有写明部位的失效模式，选了部位的按失效模式收录；另有别的原因的也要选 */
+const unplaced = props.item.reason.includes('没有写明部位');
 const NONE = 'none';
 const slots = ref<string[]>([]);
 const slotOptions = [...slotsOf(domain).map((s) => ({ value: s.id, name: s.name })), { value: NONE, name: '不针对某个部位', note: '按机理收录' }];
-const failing = computed(() => (task === 'slot' ? Boolean(slots.value.length) && !slots.value.includes(NONE) : record.kind === 'failure_mode'));
+const failing = computed(() => (unplaced ? Boolean(slots.value.length) && !slots.value.includes(NONE) : record.kind === 'failure_mode'));
 
 /** 各国说法不一致时，以哪一国的原文为准；换了就换来源，引文随之更换 */
 const choices = versions ? [versions.source, ...versions.others.filter((v) => v.quotes).map((v) => v.source)] : [];
@@ -55,8 +56,9 @@ function save() {
   else if (value === null && (form.metric.trim() || form.unit)) found.value = '填写了指标或单位时，请填写数值';
   if (value !== null && !form.metric.trim()) found.metric = '有数值就必须写明指标';
   if (value !== null && !form.unit) found.unit = '有数值就必须选择单位';
+  if (!found.requiredMeasure && fraction(form.requiredMeasure)) found.requiredMeasure = '还有分数，请写成小数，如 0.5';
   if (!sources.length) found.sources = '请填写来源';
-  if (task === 'slot' && !slots.value.length) found.slot = '请选择部位';
+  if (unplaced && !slots.value.length) found.slot = '请选择部位';
   if (failing.value && !form.requiredMeasure.trim()) found.requiredMeasure = '请填写对应措施';
   if (base && asNew.value === undefined) found.asNew = '请选择换掉还是另存';
   errors.value = found;
@@ -64,8 +66,8 @@ function save() {
   const picked = slots.value.filter((s) => s !== NONE);
   emit('save', {
     statement: form.statement, conditions: form.conditions, metric: form.metric, value, unit: form.unit, sources, requiredMeasure: form.requiredMeasure,
-    ...(base ? { asNew: asNew.value } : {}), ...(task === 'slot' ? { slots: picked } : {}),
-  }, task !== 'slot' ? '已收录' : picked.length ? `已收录到${picked.map((s) => slotName(domain, s)).join('、')}` : '已按机理收录');
+    ...(base ? { asNew: asNew.value } : {}), ...(unplaced ? { slots: picked } : {}),
+  }, !unplaced ? '已收录' : picked.length ? `已收录到${picked.map((s) => slotName(domain, s)).join('、')}` : '已按机理收录');
 }
 /** 表单里没有显示的几栏出错时，也要看得到 */
 const hidden = computed(() => [errors.value.slot, ...(whole ? [] : [errors.value.sources]), ...(whole || task === 'unit' ? [] : [errors.value.value, errors.value.metric, errors.value.unit])].filter(Boolean).join('\n'));
@@ -80,12 +82,12 @@ const hidden = computed(() => [errors.value.slot, ...(whole ? [] : [errors.value
     <ElTableColumn label="不同之处" min-width="260"><template #default="{ row }: { row: Version }">{{ currentWording(row.problem ?? '') }}</template></ElTableColumn>
   </ElTable>
   <div v-if="whole && record.literal_check" class="panel-item">{{ currentWording(record.literal_check) }}</div>
-  <PickList v-if="task === 'slot'" v-model="slots" :options="slotOptions" label="部位" />
+  <PickList v-if="unplaced" v-model="slots" :options="slotOptions" label="部位" />
   <ElForm label-position="top" class="panel-item form" @submit.prevent="save">
     <p v-if="task === 'writing'" class="changes"><template v-if="changes.length"><span v-for="[from, to] in changes" :key="from"><del>{{ from }}</del>　→　<ins>{{ to }}</ins></span></template><template v-else>写法不用改</template></p>
     <ElFormItem label="结论" :error="errors.statement"><ElInput v-model="form.statement" type="textarea" :autosize="{ minRows: 2 }" maxlength="2000" /></ElFormItem>
     <ElFormItem v-if="whole && versions" label="以哪一国的原文为准"><ElRadioGroup v-model="chosen" @change="choose(chosen!)"><ElRadio v-for="s in choices" :key="s" :value="s">{{ nameOf(s) }}</ElRadio></ElRadioGroup></ElFormItem>
-    <ElFormItem v-if="failing" label="对应措施" :error="errors.requiredMeasure"><ElInput v-model="form.requiredMeasure" maxlength="1000" /></ElFormItem>
+    <ElFormItem v-if="failing || (!unplaced && record.required_measure)" label="对应措施" :error="errors.requiredMeasure"><ElInput v-model="form.requiredMeasure" maxlength="1000" /></ElFormItem>
     <ElFormItem label="适用条件" :error="errors.conditions"><ElInput v-model="form.conditions" type="textarea" :autosize="{ minRows: 1 }" maxlength="1000" /></ElFormItem>
     <template v-if="whole || task === 'unit'">
       <div class="pair">

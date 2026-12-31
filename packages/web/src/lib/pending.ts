@@ -39,7 +39,7 @@ export const nextOf = (all: Pending[], handled: Pending): Pending | undefined =>
 };
 
 /** 说法相同的国家合成一栏：第一栏是原来所引的，其余各栏取自另几国的原文 */
-export interface Side { countries: string[]; source: string; statement: string; conditions: string; quotes: { country: string; language: string | undefined; text: string }[]; problems: string[] }
+export interface Side { countries: string[]; source: string; statement: string; conditions: string; requiredMeasure: string; quotes: { country: string; language: string | undefined; text: string }[]; problems: string[] }
 export function sidesOf({ draft, wordings }: Pick<PendingConclusion, 'draft' | 'wordings'>): Side[] {
   const { versions, record, quote } = draft;
   if (!versions) return [];
@@ -48,12 +48,12 @@ export function sidesOf({ draft, wordings }: Pick<PendingConclusion, 'draft' | '
   const quotesOf = (list: typeof written) => list.map((v) => ({ country: v.country, language: v.language, text: v.quotes!.join('\n……\n') }));
   const alike = written.filter((v) => v.result === 'same');
   const different = written.filter((v) => v.result === 'different');
-  const groups = wordings ?? different.map((v) => ({ countries: [v.country], statement: '', conditions: '' }));
+  const groups: NonNullable<typeof wordings> = wordings ?? different.map((v) => ({ countries: [v.country], statement: '', conditions: '' }));
   return [
-    { countries: [own, ...alike.map((v) => v.country)], source: versions.source, statement: record.statement, conditions: record.conditions ?? '', quotes: [{ country: own, language: quote?.language, text: quote?.text ?? '' }, ...quotesOf(alike)], problems: [] },
+    { countries: [own, ...alike.map((v) => v.country)], source: versions.source, statement: record.statement, conditions: record.conditions ?? '', requiredMeasure: record.required_measure ?? '', quotes: [{ country: own, language: quote?.language, text: quote?.text ?? '' }, ...quotesOf(alike)], problems: [] },
     ...groups.map((g) => {
       const list = different.filter((v) => g.countries.includes(v.country));
-      return { ...g, source: list[0]!.source, quotes: quotesOf(list), problems: list.flatMap((v) => v.problem ?? []) };
+      return { countries: g.countries, statement: g.statement, conditions: g.conditions, requiredMeasure: g.requiredMeasure ?? '', source: list[0]!.source, quotes: quotesOf(list), problems: list.flatMap((v) => v.problem ?? []) };
     }),
   ];
 }

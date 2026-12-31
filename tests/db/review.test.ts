@@ -673,6 +673,20 @@ describe('按要做的事处理单条结论', () => {
     await refused('PUT', `conclusions/${other}`, editOf('别的', { slots: ['pin_joint'], requiredMeasure: '开油槽' }), '不用选部位');
   });
 
+  it('没有写明部位、又有别的原因的也能选部位；没有选的按机理收录，不留对应措施', async () => {
+    const hold = () => holdConclusion(db, '没有写明来源；这是失效模式，却没有写明部位', { domain: 'demo-hinge', record: record('缺油时销轴磨损', { required_measure: '开油槽' }) });
+    const id = await hold();
+    expect((await hint(id)).task).toBe('check');
+    await ok('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { requiredMeasure: '开油槽' }));
+    await ok('PUT', `conclusions/${await hold()}`, editOf('缺油时销轴磨损，须处理', { slots: ['pin_joint'], requiredMeasure: '开油槽' }));
+    expect(manual().map((k: { kind: string; required_measure?: string }) => [k.kind, k.required_measure])).toEqual([['mechanism', undefined], ['failure_mode', '开油槽']]);
+  });
+  it('结论里写的单位与所选的不一致时不收录', async () => {
+    const id = await holdConclusion(db, '示例', { domain: 'demo-hinge', record: record('槽宽 3 cm') });
+    await refused('PUT', `conclusions/${id}`, editOf('槽宽 3 cm', { metric: '槽宽', value: 3, unit: 'mm' }), '与单位 mm 不一致');
+    await ok('PUT', `conclusions/${id}`, editOf('槽宽 3 cm', { metric: '槽宽', value: 3, unit: 'cm' }));
+  });
+
   describe('与已发布的一条重复', () => {
     const REASON = '可能与另一条结论重复，出自同一处原文：油槽润滑销轴';
     const hold = async (reason = REASON) => {
@@ -685,13 +699,33 @@ describe('按要做的事处理单条结论', () => {
     it('换成新的：编号不变，来源留着；原来提炼的那一条记成不收录，不再更新这个编号', async () => {
       const old = await publishOld();
       const id = await hold();
-      expect(await item(id)).toMatchObject({ twin: { recordId: old, statement: '油槽润滑销轴' } });
+      expect(await item(id)).toMatchObject({ twin: { recordId: old, statement: '油槽润滑销轴', requiredMeasure: null, metric: null, value: null, unit: null } });
       expect((await hint(id)).task).toBe('repeat');
       await ok('PUT', `conclusions/${id}`, editOf('油槽向销轴供油', await into(id)));
       expect(manual()).toMatchObject([{ record_id: old, statement: '油槽向销轴供油', sources: ['US90000001#description'] }]);
       expect((await rows()).map((r) => r.recordId)).toEqual([null, null]);
       expect((await handledRows()).rows.map((h) => [h.action, h.target, h.title]).sort()).toEqual([['dropped', null, '油槽润滑销轴'], ['edited', old, '油槽向销轴供油']]);
       expect(errors()).toEqual([]);
+    });
+    it('要换掉的那一条自己也在待处理里时，先处理那一条', async () => {
+      const old = await publishOld();
+      const id = await hold();
+      await holdConclusion(db, '来源已变', { domain: 'demo-hinge', record: record('油槽润滑销轴'), replaces: old });
+      await refused('PUT', `conclusions/${id}`, editOf('甲', await into(id)), '自己也在待处理里');
+    });
+    it('原来那一条出自别的家族的，改记成补充的出处，来源变了照样处理', async () => {
+      const old = await publishOld();
+      await db.insert(c.knowledgeExtractions).values({ familyId: 'FAM-OTHER' });
+      const [was] = await rows();
+      const id = await hold(`复核认为与 ${old} 意思相同，没有自动合并：油槽润滑销轴`);
+      // 新提炼的这一条属于另一个家族
+      await db.update(c.extractedConclusions).set({ familyId: 'FAM-OTHER' }).where(eq(c.extractedConclusions.reviewItemId, id));
+      await copy.edit(`${DOMAIN}/records/knowledge/manual.yaml`, (d) => { Object.assign(d.knowledge[0], { source_quotes: [{ source: 'US90000001#description', text: 'The pin is lubricated by an oil groove.' }], source_basis: { texts: { 'US90000001#description': textHash('The pin is lubricated by an oil groove.') } } }); }).save();
+      await ok('PUT', `conclusions/${id}`, editOf('油槽向销轴供油', await into(id)));
+      const kept = (await rows()).find((r) => r.id === was!.id)!;
+      expect(kept).toMatchObject({ recordId: old, sameAs: old, reviewItemId: null, writtenHash: expect.any(String), added: { sources: ['US90000001#description'], quotes: [{ source: 'US90000001#description' }] } });
+      const [{ hash }] = (await db.select({ hash: schema.designKnowledge.contentHash }).from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, old))) as [{ hash: string }];
+      expect(kept.writtenHash).toBe(hash);
     });
     it('都保留、保留已发布的，原来那一条都不动', async () => {
       const old = await publishOld();
@@ -739,6 +773,9 @@ describe('按要做的事处理单条结论', () => {
       expect(await Promise.all([written(id, version), written(id, version)])).toEqual([{ wordings: [wording] }, { wordings: [wording] }]);
       expect(model.asked).toHaveLength(1);
       expect(await item(id)).toMatchObject({ version, wordings: [wording] });
+      // 写好以后再打开，用存下的
+      expect(await written(id, version)).toEqual({ wordings: [wording] });
+      expect(model.asked).toHaveLength(1);
       await expect(written(id, '000000000000')).rejects.toThrow('请刷新页面');
       expect(await written(999, version)).toBeNull();
       await db.update(c.reviewItems).set({ reason: '与韩国、日本的原文不一致' }).where(eq(c.reviewItems.id, id));

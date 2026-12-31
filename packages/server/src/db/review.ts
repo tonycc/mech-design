@@ -1,6 +1,6 @@
 // 待处理：异常由库里的内容现查现列，处理完或自动补上后就不再列出；单条结论没有发布，存在 review_items 里
 
-import { ConclusionDraft, patentVersion, recordHash, type ReviewAction, type Wording } from '@mech-design/shared';
+import { ConclusionDraft, type KnowledgeRecord, patentVersion, recordHash, type ReviewAction, type Wording } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
 import { dataSources, documentConclusions, extractedConclusions, ingestJobs, labelFailures, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
@@ -110,7 +110,7 @@ export const listReview = (db: Db) =>
     const conclusions = [];
     for (const c of review.conclusions) {
       const recordId = await repeatedRecord(tx, c.id, c.reason);
-      const [twin] = recordId ? await tx.select({ recordId: designKnowledge.recordId, statement: designKnowledge.statement, conditions: designKnowledge.conditions, hash: designKnowledge.contentHash }).from(designKnowledge).where(eq(designKnowledge.recordId, recordId)) : [];
+      const [twin] = recordId ? await tx.select({ recordId: designKnowledge.recordId, statement: designKnowledge.statement, conditions: designKnowledge.conditions, requiredMeasure: designKnowledge.requiredMeasure, metric: designKnowledge.metric, value: designKnowledge.value, unit: designKnowledge.unit, hash: designKnowledge.contentHash }).from(designKnowledge).where(eq(designKnowledge.recordId, recordId)) : [];
       conclusions.push({ ...c, twin: twin ?? null });
     }
     return { ...review, conclusions };
@@ -153,11 +153,12 @@ export async function holdConclusion(db: Pick<Db, 'insert'>, reason: string, inp
 /** 等人处理的内容的校验值：提炼时可能就地换成新的草稿。须用从库里读出的草稿来算 */
 export const conclusionVersion = (reason: string, draft: ConclusionDraft) => recordHash([reason, draft]);
 /** 还没处理的单条结论；处理过的说明原因，没有的返回 null。recordId 是上次修改时预定的编号 */
-export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promise<{ title: string; reason: string; draft: ConclusionDraft; recordId: string | null; version: string } | null> {
+export async function openConclusion(tx: Pick<Tx, 'select'>, id: number): Promise<{ title: string; reason: string; draft: ConclusionDraft; recordId: string | null; version: string; /** 照另几国的原文写好的，草稿换了的不算 */ wordings: Wording[] | null } | null> {
   const [row] = await tx.select().from(reviewItems).where(eq(reviewItems.id, id));
   if (!row?.draft) return null;
   if (row.action) throw new UserError('这一条已经处理过，请刷新页面');
-  return { title: row.title, reason: row.reason!, draft: row.draft, recordId: row.target, version: conclusionVersion(row.reason!, row.draft) };
+  const version = conclusionVersion(row.reason!, row.draft);
+  return { title: row.title, reason: row.reason!, draft: row.draft, recordId: row.target, version, wordings: row.wordings?.version === version ? row.wordings.list : null };
 }
 /** 写入以前先存下预定的编号，别的记录不再占用 */
 export const reserveRecordId = (db: Pick<Db, 'update'>, id: number, recordId: string) => db.update(reviewItems).set({ target: recordId }).where(and(eq(reviewItems.id, id), isNull(reviewItems.action)));
@@ -195,8 +196,19 @@ export async function closeAlso(tx: Tx, id: number, change: { target: string; ti
 }
 /** 有没有人改过、收录过这一条 */
 export const isHandWritten = async (db: Pick<Db, '$count'>, recordId: string) => (await db.$count(reviewItems, and(eq(reviewItems.action, 'edited'), eq(reviewItems.target, recordId)))) > 0;
-/** 原来提炼出 recordId 的那几条被人换掉了：记成不收录，重新提炼时不再拿它更新这个编号。给它补充过出处的不动 */
-export async function retireWritten(tx: Tx, domain: string, recordId: string, { by, on }: Handler): Promise<void> {
+/**
+ * 原来提炼出 recordId 的那几条被 id 这一条换掉了：记成不收录，重新提炼时不再拿它更新这个编号。给它补充过出处的不动。
+ * 出自别的家族的，引文还留在记录里，改记成补充的出处，来源变了照样撤回或交给人
+ */
+export async function retireWritten(tx: Tx, id: number, domain: string, recordId: string, { record, hash }: { record: KnowledgeRecord; hash: string }, { by, on }: Handler): Promise<void> {
+  const [own] = await tx.select({ familyId: extractedConclusions.familyId }).from(extractedConclusions).where(eq(extractedConclusions.reviewItemId, id));
+  for (const row of await tx.select().from(extractedConclusions).where(and(eq(extractedConclusions.recordId, recordId), isNull(extractedConclusions.sameAs)))) {
+    if (row.familyId === own?.familyId) continue;
+    const members = await tx.select({ docId: patentDocuments.docId }).from(patentDocuments).where(eq(patentDocuments.familyId, row.familyId));
+    const sources = members.map((m) => `${m.docId}#description`);
+    const quotes = (record.source_quotes ?? []).filter((q) => sources.includes(q.source));
+    if (quotes.length) await tx.update(extractedConclusions).set({ sameAs: recordId, writtenHash: hash, added: { sources: record.sources.filter((s) => sources.includes(s)), quotes } }).where(eq(extractedConclusions.id, row.id));
+  }
   for (const table of [extractedConclusions, documentConclusions] as const) {
     const same = and(eq(table.recordId, recordId), ...(table === extractedConclusions ? [isNull(extractedConclusions.sameAs)] : []));
     for (const row of await tx.select({ id: table.id, record: table.record }).from(table).where(same)) {

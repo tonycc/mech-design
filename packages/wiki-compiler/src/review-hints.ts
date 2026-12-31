@@ -9,8 +9,11 @@ const DELETED = /^[\s(（[【]*(?:claims?\s*\d*\s*)?(?:was |is |has been |curren
 /** “The 甲 of claim 1”“The 甲 recited in claim 1” */
 const THE_SAME = /^The\s+(.+?)\s*,?\s+(?:(?:as\s+)?(?:recited|claimed|defined|described|set\s+forth)\s+)?(?:of|in|according\s+to|as\s+in)\s+(?:any\s+(?:one\s+)?of\s+)?(?:the\s+)?claims?\s*\d/iu;
 /** 中日韩文里另起的一种东西：“具备权利要求 1 所述乙的甲”“請求項１に記載の乙と、を備えた甲” */
-const MADE_WITH = /具备|具備|具有|包括|包含|設有|设有|備え|有する|구비|포함|가지/u;
-const REFERS_FIRST = /^(?:一[种種])?\s*(?:如|根据|依據|根據|按照|請求項|请求项|权利要求|權利要求|제\s*\d|청구항)/u;
+const MADE_WITH = [
+  /^一[种種][^，,：:]{1,40}[，,：:].*?(?:具备|具備|具有|包括|包含|設有|设有)[^，。]*?(?:权利要求|權利要求|請求項|请求项)\s*\p{Nd}/su,
+  /請求項[^、。]*(?:記載|係る|かかる)の?[^、。]*?と?、?\s*を\s*(?:備|有|具)[^、。]*[^、。\s]。?$/u,
+  /항[^,.]*(?:기재|따른)[^,.]*[을를]\s*(?:포함|구비|갖|가지)[^,.]*\.?$/u,
+];
 
 /** 没有把握的返回 undefined，由人选 */
 export function suggestKind(text: string, cited: readonly string[]): ConfirmedKind | undefined {
@@ -22,7 +25,7 @@ export function suggestKind(text: string, cited: readonly string[]): ConfirmedKi
     if (contains(plain, ` ${name} `)) return undefined;
     return cited.every((c) => { const other = c.replace(/^\s*(?:An?|The)\s+/iu, '').toLowerCase(); return other.startsWith(name) && !/^[\p{L}\p{N}-]/u.test(other.slice(name.length)); }) ? 'dependent' : undefined;
   }
-  if (!/^[A-Za-zÀ-ÿ]/u.test(plain) && MADE_WITH.test(plain) && !REFERS_FIRST.test(plain) && !cited.some((c) => sameSubject(text, c))) return 'cross_reference';
+  if (!/^[A-Za-zÀ-ÿ]/u.test(plain) && MADE_WITH.some((x) => x.test(plain)) && !cited.some((c) => sameSubject(text, c))) return 'cross_reference';
   return undefined;
 }
 
@@ -34,13 +37,17 @@ function withoutFractions(text: string, changes: Change[]): string {
   let next = text;
   // 从后往前改，前面的位置不变
   for (const m of measures(text, { own: true }).filter((x) => x.unclear === '是分数').reverse()) {
-    const found = /(?:(\d+)\s+)?(\d+)\s*[/⁄]\s*(\d+)/u.exec(m.text);
-    const to = found && decimal(Number(found[1] ?? 0), Number(found[2]), Number(found[3]));
-    if (!found || !to) continue;
-    const from = m.at + found.index;
-    if (!text.startsWith(found[0], from)) continue;
-    next = next.slice(0, from) + to + next.slice(from + found[0].length);
-    changes.unshift([found[0], to]);
+    const found = /(\d+)\s*[/⁄]\s*(\d+)/u.exec(m.text);
+    if (!found || !text.startsWith(found[0], m.at + found.index)) continue;
+    // “1 1/2”是一又二分之一；前面连着别的数字或连字符的分不清，不改
+    const before = text.slice(0, m.at + found.index);
+    const whole = /(?<![\d.,/⁄])(\d+)\s+$/u.exec(before);
+    if (!whole && /[\d.,/⁄]\s*[-－–]?\s*$/u.test(before)) continue;
+    const to = decimal(Number(whole?.[1] ?? 0), Number(found[1]), Number(found[2]));
+    if (!to) continue;
+    const [from, end] = [whole ? whole.index : before.length, before.length + found[0].length];
+    next = next.slice(0, from) + to + next.slice(end);
+    changes.unshift([text.slice(from, end), to]);
   }
   return next;
 }
@@ -51,7 +58,7 @@ export function listedUnit(token: string): string | undefined {
 }
 
 /** 分数写成小数，原因里点到的单位换成通用写法。done 表示已经没有不能用的写法 */
-export function tidy(reason: string, { statement, conditions = '', unit }: ConclusionDraft['record']) {
+export function tidy(reason: string, { statement, conditions = '', required_measure: measure = '', unit }: ConclusionDraft['record']) {
   const changes: Change[] = [];
   const named = [...reason.matchAll(/单位 ([^；]*?) 不在允许的单位表内/g)].flatMap((m) => m[1]!.split('、'));
   const units = [...new Set(named)].map((from) => ({ from, to: listedUnit(from) }));
@@ -60,10 +67,10 @@ export function tidy(reason: string, { statement, conditions = '', unit }: Concl
     changes.push([from, to]);
     return t.replaceAll(from, to);
   }, withoutFractions(text, changes));
-  const next = { statement: clean(statement), conditions: clean(conditions) };
+  const next = { statement: clean(statement), conditions: clean(conditions), ...(measure ? { requiredMeasure: clean(measure) } : {}) };
   const own = unit && (unit === '1' || isListed(unit) ? unit : listedUnit(unit));
   if (unit && own && own !== unit) changes.push([unit, own]);
-  const left = measures(`${next.statement}\n${next.conditions}`, { own: true });
+  const left = measures(`${next.statement}\n${next.conditions}\n${next.requiredMeasure ?? ''}`, { own: true });
   return {
     ...next, ...(own ? { unit: own } : {}),
     changes: changes.filter(([from, to], i) => changes.findIndex((c) => c[0] === from && c[1] === to) === i),

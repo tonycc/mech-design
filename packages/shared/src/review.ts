@@ -38,13 +38,13 @@ export const OtherVersion = z.strictObject({
 });
 export type OtherVersion = z.infer<typeof OtherVersion>;
 /** 与原来所引的那一国说法不同的国家，说法相同的合在一起，由大模型照那几国的原文写好 */
-export interface Wording { countries: string[]; statement: string; conditions: string }
+export interface Wording { countries: string[]; statement: string; conditions: string; requiredMeasure?: string | undefined }
 /** 程序替人先想好的，供待处理页预先填上；没有把握的不给 */
 export interface ReviewHints {
   /** 专利编号 → 权利要求号 → 建议的类型 */
   kinds: Record<string, Record<number, ConfirmedKind>>;
   /** 单条结论的编号 → 要做的事，和改好的写法 */
-  conclusions: Record<number, { task: ConclusionTask; statement: string; conditions: string; unit?: string; /** 改了哪些写法 */ changes: [from: string, to: string][] }>;
+  conclusions: Record<number, { task: ConclusionTask; statement: string; conditions: string; requiredMeasure?: string; unit?: string; /** 改了哪些写法 */ changes: [from: string, to: string][] }>;
 }
 
 /** 修改表单能填的字段，换成能通过检查的值 */
@@ -111,6 +111,6 @@ export const ConclusionEdit = z.strictObject({
   /** 与已发布的这一条是同一件事，用新的换掉它；hash 是页面上看到的那一条的校验值 */
   into: z.strictObject({ recordId: z.string().min(1), hash: z.string().min(1) }).optional(),
   /** 各国说法不一致，各写一条的其余几条 */
-  also: z.array(z.strictObject({ statement, conditions, sources, value: z.number('数值须为数字').nullable() })).min(1).max(20, '一次最多写 20 条').optional(),
-}).refine((e) => [e.asNew !== undefined, e.slots, e.into, e.also].filter(Boolean).length <= 1, '一次只能选一种处理方式');
+  also: z.array(z.strictObject({ statement, conditions, sources, value: z.number('数值须为数字').nullable(), unit: optional(20), requiredMeasure: optional(1000) })).min(1).max(20, '一次最多写 20 条').optional(),
+}).refine((e) => [e.slots, e.into, e.also].filter(Boolean).length <= 1 && (e.asNew === undefined || (!e.into && !e.also)), '一次只能选一种处理方式');
 export type ConclusionEdit = z.infer<typeof ConclusionEdit>;

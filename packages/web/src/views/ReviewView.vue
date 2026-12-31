@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ConfirmedKind } from '@mech-design/shared';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import JobTable from '../components/JobTable.vue';
 import ListPages from '../components/ListPages.vue';
@@ -63,12 +63,17 @@ watch([list, () => current.value?.at[0]], () => {
 watch(() => Boolean(data.value), (ready) => { if (ready && at.value && !tab.value) void toDetail(); }, { flush: 'post' });
 
 /** 处理一条：成功后接着显示下一条；还要等任务做完的留在原处 */
+let left = false;
+onBeforeUnmount(() => { left = true; });
 async function run(p: Pending, work: () => Promise<unknown>, said: string) {
   done.value = '';
   const before = all.value;
+  const from = route.fullPath;
   const ok = await act(work);
+  if (left) return;
   await reload();
-  if (!ok) return;
+  // 保存期间去了别处的，不拉回来
+  if (!ok || left || route.fullPath !== from) return;
   const next = all.value.some((x) => x.at[0] === p.at[0]) ? p : nextOf(before, p);
   done.value = `${said}：${p.title}`;
   await go(all.value.find((x) => x.at[0] === next?.at[0]), true);
