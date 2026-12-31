@@ -431,6 +431,84 @@ describe('待处理的内容', () => {
     expect(found.pending_records).toMatchObject([{ statement: '概括的说法', quote: { text: null, where: '说明书' }, sources: [{ label: '示例手册 p3' }] }, { statement: expect.stringContaining('没有返回'), conditions: null }]);
     expect(JSON.stringify(found)).not.toMatch(/furlongs|整句/);
   });
+  /** 存下从专利家族提炼的一条 */
+  const extracted = async (statement: string, more: { recordId?: string; reviewItemId?: number; quotes?: { page: number; where: string; text: string }[] }) => {
+    await db.insert(collectionSchema.knowledgeExtractions).values({ familyId: 'FAM-DEMO', docId: US }).onConflictDoNothing();
+    await db.insert(collectionSchema.extractedConclusions).values({ familyId: 'FAM-DEMO', batch: 0, record: draft({ statement }).record, quotes: [], attempts: 1, basis: '示例', settled: true, ...more });
+  };
+  const uploaded = async () => (await db.insert(collectionSchema.uploadedFiles).values({ refId: 'REF-900', domainId: 'demo-hinge', kind: 'handbook', title: '示例手册' }).returning())[0]!.id;
+  const clear = async () => {
+    await db.delete(collectionSchema.extractedConclusions);
+    await db.delete(collectionSchema.knowledgeExtractions);
+    await db.delete(collectionSchema.documentConclusions);
+  };
+  it('可能与另一条重复的写明编号，不带它的正文；那一条停用后不返回', async () => {
+    try {
+      const id = await holdConclusion(db, '可能与另一条结论重复，出自同一处原文：已发布的正文', draft());
+      await extracted('已发布的正文', { recordId: 'DK-DEMO-002' });
+      await extracted('油槽越深越耐磨', { reviewItemId: id });
+      const unknown = await holdConclusion(db, '可能与另一条结论重复，出自同一处原文：找不到的正文', draft());
+      const found = await ask('query_domain_evidences', {});
+      expect(found.pending_records).toMatchObject([
+        { pending_id: id, family_id: 'FAM-DEMO', reason: '可能与 DK-DEMO-002 重复，出自同一处原文', related_records: ['DK-DEMO-002'] },
+        { pending_id: unknown, reason: '可能与另一条结论重复，出自同一处原文', related_records: [] },
+      ]);
+      expect(JSON.stringify(found)).not.toMatch(/已发布的正文|找不到的正文/);
+      expect((await request('rd_lead', 'PUT', 'knowledge/DK-DEMO-002/state', { enabled: false })).status).toBe(200);
+      expect((await ask('query_domain_evidences', {})).pending_records).toMatchObject([{ pending_id: unknown }]);
+    } finally {
+      await clear();
+    }
+  });
+  it('出自手册的：原因只写类别，不带别的结论的正文；引文没有对上的和照抄的，指标也不给', async () => {
+    try {
+      const file = await uploaded();
+      const sources = ['REF-900#p3'];
+      const why = '数值 5 mm 不在引文里。相关的旧结论：在待处理里的一条，整句原文';
+      await holdConclusion(db, why, draft({ sources, statement: '概括的说法' }, { replaces: 'DK-DEMO-001' }));
+      const lost = await holdConclusion(db, '引文在第 3 页找不到，须逐字摘抄', draft({ sources: undefined, statement: '整句原文', conditions: '整句条件' }, { quote: { text: '整句引文', where: '没有核对上出处' } }));
+      await db.insert(collectionSchema.documentConclusions).values({ uploadId: file, batch: 1, record: draft().record, quotes: [], attempts: 1, reviewItemId: lost, settled: true });
+      await holdConclusion(db, '照抄了原文，须用自己的话概括', draft({ sources, statement: '整句', metric: '整句指标', value: 5, unit: 'mm' }));
+      await holdConclusion(db, '原文是“整句意见”，结论说反了', draft({ sources, statement: '另一种说法' }));
+      const found = await ask('query_domain_evidences', {});
+      expect(found.pending_records).toMatchObject([
+        { statement: '概括的说法', reason: expect.stringMatching(/^数值或单位没有核对上；与 DK-DEMO-001 有关/) },
+        { statement: expect.stringContaining('没有返回'), reason: expect.stringContaining('引文没有核对上') },
+        { statement: expect.stringContaining('没有返回'), metric: null, reason: expect.stringContaining('照抄了原文') },
+        { statement: '另一种说法', reason: expect.stringContaining('没有通过复核') },
+      ]);
+      expect(JSON.stringify(found)).not.toContain('整句');
+    } finally {
+      await clear();
+    }
+  });
+  it('专利的引文没有对上的：读该专利时仍能看到，只给出对上的引文', async () => {
+    try {
+      const missed = { page: 0, where: '没有核对上出处', text: 'Reworded by the model.' };
+      const none = await holdConclusion(db, '引文在说明书里找不到，须逐字摘抄', draft({ sources: undefined }, { quote: { text: missed.text, where: missed.where } }));
+      await extracted('油槽越深越耐磨', { reviewItemId: none, quotes: [missed] });
+      const part = await holdConclusion(db, '引文在说明书里找不到，须逐字摘抄', draft({}, { quote: { text: `Real quote.\n……\n${missed.text}`, where: `说明书、${missed.where}` } }));
+      await extracted('油槽越深越耐磨', { reviewItemId: part, quotes: [{ page: 1, where: 'description', text: 'Real quote.' }, missed] });
+      const read = await ask('get_source_evidence_detail', { doc_ids: [US] });
+      expect(read.pending_records).toMatchObject([{ pending_id: none, family_id: 'FAM-DEMO', statement: '油槽越深越耐磨', quote: null }, { pending_id: part, quote: { text: 'Real quote.', where: '说明书' } }]);
+      expect(JSON.stringify(read)).not.toContain('Reworded');
+      expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-DEMO' })).pending_total).toBe(2);
+      expect((await ask('query_domain_evidences', { kinds: ['mechanism'] })).cited_patents).toMatchObject([{ doc_id: US }]);
+    } finally {
+      await clear();
+    }
+  });
+  it('规避参考带上各国的比对结果；待处理内容所引的专利一并给出法律状态', async () => {
+    await db.insert(collectionSchema.uploadedFiles).values({ refId: 'REF-900', domainId: 'demo-hinge', kind: 'handbook', title: '示例手册' });
+    const [before] = await db.select({ sources: schema.designKnowledge.sources }).from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-001'));
+    await holdConclusion(db, '来源变了', draft({ kind: 'design_around', literal_check: '美国：缺少销轴' }, { replaces: 'DK-DEMO-001' }));
+    await db.update(schema.designKnowledge).set({ sources: ['REF-900#p3'] }).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-001'));
+    try {
+      expect(await ask('get_source_evidence_detail', { record_ids: ['DK-DEMO-001'] })).toMatchObject({ pending_records: [{ literal_check: '美国：缺少销轴' }], cited_patents: [{ doc_id: US }] });
+    } finally {
+      await db.update(schema.designKnowledge).set(before!).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-001'));
+    }
+  });
   it('专利写明哪些地方没有处理完', async () => {
     const of = async () => {
       const fto = (await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] })).families.flatMap((f: any) => f.patents).find((p: any) => p.doc_id === US).pending;

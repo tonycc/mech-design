@@ -19,7 +19,7 @@ import { mcpTokenOwner, storable } from '../db/mcp-tokens.ts';
 import { findStructuresIn } from '../db/structures.ts';
 import { getWikiPage } from '../db/wiki.ts';
 import { architecturesOf, checkSlots, citedDocs, COMMON_OUTPUT, coverageOf, groupRights, KnowledgeFacts, knowledgeFacts, legalStatus, NOTICE, type OpenReports, PatentFacts, patentFacts, patentPendingFacts, reportFacts, reportsOn, type Vocabularies, vocabularyOf } from './facts.ts';
-import { isAbout, openPending, patentPending, type Pending, pendingArchitectures, PendingFacts, pendingFacts, pendingMatcher, slotsOf, UnplacedFacts, unplacedFacts } from './pending.ts';
+import { isAbout, openPending, patentPending, type Pending, pendingArchitectures, PendingFacts, pendingFacts, pendingMatcher, pendingSources, slotsOf, UnplacedFacts, unplacedFacts } from './pending.ts';
 
 export interface ToolContext {
   db: Db;
@@ -178,8 +178,8 @@ const queryEvidences = define({
       areas: input.domain ? [{ domain: input.domain, slots: input.component_slot ? [input.component_slot] : vocabularyOf(vocabularies, input.domain).componentSlots }] : allSlots(vocabularies),
       result: {
         total: matched.length, records: (await describeSources(tx, shown)).map((k) => knowledgeFacts(k, vocabularies, disabled, reports)),
-        pending_total: waiting.length, pending_records: await pendingFacts(tx, held),
-        next_offset: next < matched.length + waiting.length ? next : null, cited_patents: await patentFacts(tx, citedDocs([...shown, ...held.map((p) => ({ sources: p.draft.record.sources ?? [] }))]), reports),
+        pending_total: waiting.length, pending_records: await pendingFacts(tx, held, vocabularies),
+        next_offset: next < matched.length + waiting.length ? next : null, cited_patents: await patentFacts(tx, citedDocs([...shown, ...held.map((p) => ({ sources: pendingSources(p) }))]), reports),
         ...(matched.length ? {} : waiting.length ? { message: `没有已发布的记录，另有 ${waiting.length} 条待处理，见 pending_records` } : { message: '没有记录。没有符合全部条件的，可以减少条件再查；不要用自己的知识补成库里的结论' }),
       },
     };
@@ -256,8 +256,8 @@ const readDetail = define({
     return {
       areas: [...slots].map(([domain, list]) => ({ domain, slots: [...list] })),
       result: {
-        patents, records: (await describeSources(tx, rows)).map((k) => knowledgeFacts(k, vocabularies, disabled, reports)), pending_records: await pendingFacts(tx, held),
-        cited_patents: await patentFacts(tx, citedDocs(rows).filter((id) => !facts.has(id)), reports), unplaced_families: unplaced,
+        patents, records: (await describeSources(tx, rows)).map((k) => knowledgeFacts(k, vocabularies, disabled, reports)), pending_records: await pendingFacts(tx, held, vocabularies),
+        cited_patents: await patentFacts(tx, citedDocs([...rows, ...held.map((p) => ({ sources: pendingSources(p) }))]).filter((id) => !facts.has(id)), reports), unplaced_families: unplaced,
         not_found: absent, ...(absent.length ? { message: `没有记录：${absent.join('、')}` } : {}),
       },
     };
