@@ -101,7 +101,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   runsJobs?: boolean;
   /** 原件所在的目录；没有指明时不能查看原件 */
   root?: string | undefined;
-  /** 拆开归并错的名称，存为待发布的改动 */
+  /** 拆开归并错的名称，立即生效 */
   splitTerm?: (termId: string, split: TermSplit, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
   uploadFile?: (input: UploadCreate, handler: Handler) => Promise<{ upload: UploadedFile; jobId: number | null }>;
