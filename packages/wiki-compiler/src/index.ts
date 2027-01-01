@@ -18,6 +18,8 @@ export * from './fetch-family.ts';
 export * from './jobs.ts';
 export * from './legal-status.ts';
 export * from './manage-domains.ts';
+export * from './merged-library.ts';
+export * from './merge-terms.ts';
 export * from './publish-changes.ts';
 export * from './register-check.ts';
 export * from './register-coverage.ts';

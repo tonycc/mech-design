@@ -22,6 +22,7 @@ export * from './db/search.ts';
 export * from './db/setup.ts';
 export * from './db/structures.ts';
 export * from './db/portal.ts';
+export * from './db/term-merges.ts';
 export * from './db/terms.ts';
 export * from './db/uploads.ts';
 export * from './db/wiki.ts';

@@ -26,7 +26,7 @@ defineExpose({ reload });
   <section v-else class="content-panel content-panel--flush">
     <ElTable :data="data.rows" row-key="id" class="data-table" :empty-text="empty">
       <ElTableColumn :label="name" min-width="190">
-        <template #default="{ row }: { row: Job }"><div class="stack-cell"><RouterLink :to="`/jobs/${row.id}`" :class="{ mono: row.kind !== 'label' }">{{ jobName(row) }}</RouterLink><span v-if="row.title && row.kind !== 'label'">{{ row.title }}</span></div></template>
+        <template #default="{ row }: { row: Job }"><div class="stack-cell"><RouterLink :to="`/jobs/${row.id}`" :class="{ mono: row.kind !== 'label' && row.kind !== 'merge' }">{{ jobName(row) }}</RouterLink><span v-if="row.title && jobName(row) !== row.title">{{ row.title }}</span></div></template>
       </ElTableColumn>
       <ElTableColumn label="品类" min-width="120"><template #default="{ row }: { row: Job }">{{ row.domains.map(domainName).join('、') }}</template></ElTableColumn>
       <ElTableColumn label="任务类型" width="130"><template #default="{ row }: { row: Job }">{{ JOB_KIND[row.kind] }}</template></ElTableColumn>

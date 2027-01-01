@@ -11,6 +11,8 @@ import { countryName, RIGHT_TYPE } from '../lib/labels.ts';
 import { domains, places, scope } from '../lib/state.ts';
 import { GROUPS_PER_PAGE, usePages } from '../lib/pages.ts';
 
+/** 一个家族的用语多的有几十个，先列前几个 */
+const TERMS_SHOWN = 8;
 type Row = Api['expired'][number]['patents'][number];
 const route = useRoute();
 const expired = computed(() => route.path === '/patents/expired');
@@ -42,9 +44,9 @@ const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, rese
     <template v-else-if="families">
       <section v-for="f in paged.rows" :key="f.familyId" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">{{ f.assigneeOrAuthor }}</h2><span>{{ f.title }}</span></div>
-        <div v-if="f.terms.length + f.candidates.length && !expired" class="terms">
-          <span v-for="t in f.terms" :key="t" class="term-tag">{{ t }}</span>
-          <details v-if="f.candidates.length"><summary class="muted">候选用语 {{ f.candidates.length }} 个</summary><span v-for="t in f.candidates" :key="t" class="term-tag term-tag--candidate">{{ t }}</span></details>
+        <div v-if="f.terms.length && !expired" class="terms">
+          <span v-for="t in f.terms.slice(0, TERMS_SHOWN)" :key="t" class="term-tag">{{ t }}</span>
+          <details v-if="f.terms.length > TERMS_SHOWN"><summary class="muted">另有 {{ f.terms.length - TERMS_SHOWN }} 个</summary><span v-for="t in f.terms.slice(TERMS_SHOWN)" :key="t" class="term-tag">{{ t }}</span></details>
         </div>
         <ElTable v-if="f.patents.length" :data="f.patents" class="data-table">
           <ElTableColumn label="国家" min-width="90"><template #default="{ row }: { row: Row }">{{ countryName(row.country) }}</template></ElTableColumn>

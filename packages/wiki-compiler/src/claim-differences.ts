@@ -2,6 +2,7 @@
 
 import { choicesIn, countryName, currentWording, narrowerTerms, type PatentRecord, recordHash, type SourceQuote, type StructureTerm } from '@mech-design/shared';
 import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
+import { mergedId, mergedLibrary } from './merged-library.ts';
 
 /** has 写了这个技术特征；absent 没有写；unknown 不能判断 */
 export interface ClaimResult { claimNo: number; result: 'has' | 'absent' | 'unknown'; /** 为什么不能判断 */ reason?: string; quotes: { text: string; feature: string }[] }
@@ -47,7 +48,7 @@ function compareClaim(claim: PatentRecord['independent_claims'][number], same: S
   return { ...base, result: 'absent' };
 }
 
-/** 去掉一条用语，连同它所含的具体零件，逐国逐条对照。外观设计不参与 */
+/** 去掉一条用语，连同它所含的具体零件，逐国逐条对照。外观设计不参与。library 和 family 须是归并以后的 */
 export function compareWithout(library: Library, family: Family, term: StructureTerm): Comparison {
   const terms = termsIn(library, family);
   const known = new Map(terms.map((t) => [t.id, t]));
@@ -103,8 +104,11 @@ const unclear = (p: PatentResult) => {
   return [...new Set(open.map((c) => c.reason!))].map((reason) => `权利要求 ${open.filter((c) => c.reason === reason).map((c) => c.claimNo).join('、')} ${reason}，不能判断`);
 };
 
-/** 可以写成规避参考的：正式用语，而且至少有一条独立权利要求确实要求它 */
-export function differencesOf(library: Library, family: Family): Comparison[] {
+/** 可以写成规避参考的：确认过的用语，而且至少有一条独立权利要求确实要求它 */
+export function differencesOf(given: Library, { record }: Pick<Family, 'record'>): Comparison[] {
+  const library = mergedLibrary(given);
+  const family = library.families.find((f) => f.record.family_id === record.family_id);
+  if (!family) return [];
   let known = found.get(family);
   if (!known) {
     const terms = new Map(termsIn(library, family).filter((t) => !t.candidate).map((t) => [t.id, t]));
@@ -118,5 +122,5 @@ const found = new WeakMap<Family, Comparison[]>();
 /** 按记录里写的用语重新比对；家族或用语已经不在、或没有一条权利要求要求它的，返回 undefined */
 export function compareAgain(library: Library, { family_id, term }: { family_id: string; term: string }): Comparison | undefined {
   const family = library.families.find((f) => f.record.family_id === family_id);
-  return family && differencesOf(library, family).find((c) => c.term.id === term);
+  return family && differencesOf(library, family).find((c) => c.term.id === mergedId(library, term));
 }

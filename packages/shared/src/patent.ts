@@ -80,7 +80,7 @@ export const ClaimElement = z.strictObject({
   source_clause_quote: nonEmpty,
   feature: nonEmpty,
   structure_terms: z.array(nonEmpty).min(1),
-  /** 复核认为候选用语不够准确的地方，处理该用语时参考，处理后删去 */
+  /** 复核认为模型取的名称不够准确的地方，归并零件名称时参考 */
   term_doubts: z.array(z.strictObject({ term: nonEmpty, problem: nonEmpty })).min(1).optional(),
   genus_term: nonEmpty.optional(),
   covered_mechanical_species: z.array(nonEmpty).optional(),

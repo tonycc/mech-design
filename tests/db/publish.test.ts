@@ -6,9 +6,10 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange, getTodo } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
-import { auditTables, correctKnowledge, type JobOptions, knowledgeHash, type Library, loadLibrary, publishChanges, registerCheck, registerCoverage, replaceLibrary, resolveTerm, reviewer, runNext, setKnowledge, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
+import { auditTables, correctKnowledge, type JobOptions, knowledgeHash, type Library, loadLibrary, publishChanges, registerCheck, registerCoverage, replaceLibrary, reviewer, runNext, setKnowledge, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO, whileFailing, wikiBody } from '../library.ts';
 import { signedIn } from '../login.ts';
+import { oldTermChange } from '../old-term.ts';
 
 const admin = connect();
 const search = await hasPgroonga(admin.db);
@@ -58,7 +59,6 @@ const start = () => {
   const { root } = copy;
   return buildApp({
     db, collection: true, today: () => TODAY, reviewer: reviewer({ db, root, runsJobs: true }),
-    resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler),
     correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler),
     publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: (id) => withdraw({ db, root }, id), registerCoverage: (input, handler) => registerCoverage({ db, root }, input, handler), registerCheck: (docId, input, handler) => registerCheck({ db, root }, docId, input, handler) },
   });
@@ -87,7 +87,7 @@ const get = async <K extends keyof Api>(_kind: K, path: string, role: Role = LEA
   expect([status, body.message]).toEqual([200, undefined]);
   return body;
 };
-const ok = async (sent: ReturnType<typeof call>) => {
+const ok = async (sent: Promise<{ status: number; body: any }>) => {
   const { status, body } = await sent;
   expect([status, body.message]).toEqual([200, undefined]);
   return body;
@@ -110,7 +110,10 @@ async function approve(target = FAILURE) {
   const payload = own?.kind === 'correction' ? own.payload : undefined;
   await db.insert(c.recordChanges).values({ kind: 'approval', target, title: payload?.statement ?? row.statement, payload: target === FAILURE ? { severity: '高' } : {}, baseHash: payload?.hash ?? row.contentHash, proposedBy: '测试账号', proposedOn: TODAY });
 }
-const merge = (id = 'conical_pin_tip', into: string | null = 'tapered_pin_end') => call(LEAD, 'PUT', `terms/${id}`, { into, sameScope: into !== null });
+const merge = async (id = 'conical_pin_tip', into: string | null = 'tapered_pin_end') => {
+  const message = await oldTermChange({ db, root: copy.root }, id, into, { by: '测试账号', on: TODAY }).then(() => undefined, (e: Error) => e.message);
+  return { status: message ? 400 : 200, body: { message } };
+};
 const shownTerms = async () => (await get('patent', 'patents/US90000001')).claims.flatMap((x) => x.elements ?? []).flatMap((e) => e.terms);
 /** 门户上看得到的知识 */
 const portal = async () => [await db.select().from(schema.designKnowledge).orderBy(schema.designKnowledge.recordId), await db.select().from(schema.domainVocabularies).orderBy(schema.domainVocabularies.domainId), await shownTerms(), await Promise.all(PAGES.map((slug) => wikiBody(db, slug)))];
@@ -155,9 +158,8 @@ it('三种改动一起发布，同时生效，版本加一；账号、报错、�
   const kept = async () => [await db.select().from(schema.users), await db.select().from(schema.customerRegisterChecks), await db.select().from(schema.domainOverrides), (await reports()).map(({ status: _, ...r }) => r)];
   const customer = await kept();
   expect(customer.map((rows) => rows.length > 0)).toEqual([true, true, true, true]);
-  // 发布前：门户不变，仍是未审定；处理过的不再列为待处理
+  // 发布前：门户不变，仍是未审定
   expect(await known(FAILURE)).toMatchObject({ statement: OLD, severity: null, reviewedBy: null });
-  expect((await get('terms', 'terms')).candidates).toEqual([]);
   const todo = await get('todo', 'todo');
   expect([todo.reports, todo.changes.length]).toEqual([[], 5]);
   expect((await get('reports', 'reports', 'engineer'))[0]!.status).toBe('corrected_pending');
@@ -324,7 +326,7 @@ describe('更正，以及以前留下的审定', () => {
     expect(await known(FAILURE)).toMatchObject({ statement: NEW, conditions: '新条件' });
     expect((await reports()).map((r) => r.status)).toEqual(['corrected', 'corrected']);
   });
-  it('撤回更正：报错都恢复待处理，针对它的审定一并撤回；候选用语撤回后重新列出', async () => {
+  it('撤回更正：报错都恢复待处理，针对它的审定一并撤回；以前处理候选用语的也能撤回', async () => {
     await ok(correct());
     await ok(correct(FAILURE, { statement: '再改' }));
     await approve();
@@ -339,7 +341,6 @@ describe('更正，以及以前留下的审定', () => {
     const term = changes.find((x) => x.kind === 'term')!.id;
     await ok(call(LEAD, 'DELETE', `changes/${term}`));
     expect((await call(LEAD, 'DELETE', `changes/${term}`)).status).toBe(404);
-    expect((await get('terms', 'terms')).candidates.map((x) => x.id)).toEqual(['conical_pin_tip', 'pin_cap']);
     expect(await portal()).toEqual(before);
   });
   it('再次更正时，原来的更正恰好被撤回的，不存', async () => {

@@ -6,6 +6,7 @@ import { COMMON, type Family, type Issue, type Library, type PatentFile } from '
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { hasGrant } from './patent-number.ts';
 import { compareAgain } from './claim-differences.ts';
+import { mergedId, mergedLibrary } from './merged-library.ts';
 import { sourceState } from './source-basis.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
 
@@ -120,6 +121,11 @@ function checkTerms(library: Library, error: Report) {
         if (part === term.name || term.synonyms.includes(part)) {
           error(packageId, `标准用语 ${term.id} 的“${part}”既是同义词又是所含零件`);
         }
+      }
+      if (term.same_as) {
+        const into = terms.find((t) => t.id === term.same_as);
+        if (!into) error(packageId, `标准用语 ${term.id} 归并到的 ${term.same_as} 不在这个品类里`);
+        else if (into.same_as || into.kind !== '零件') error(packageId, `标准用语 ${term.id} 只能归并到标准名称，${into.id} ${into.same_as ? '自己也归并到别的用语' : '不是零件'}`);
       }
     }
   }
@@ -355,12 +361,16 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
       if (!registered.some((v) => v.id === s)) error(where, `${record.record_id} 的故障现象 ${s} 没有登记`);
     }
     if (record.kind === 'structure') {
-      const terms = [packageId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []);
-      const presences = record.structure_terms ?? {};
+      const terms = [packageId, COMMON].flatMap((p) => mergedLibrary(library).vocabularies.get(p)?.terms ?? []);
+      const presences: Record<string, string> = {};
+      for (const [given, presence] of Object.entries(record.structure_terms ?? {})) {
+        const id = mergedId(library, given);
+        if (presences[id] !== undefined && presences[id] !== presence) error(where, `${record.record_id} 的 ${given} 与 ${id} 是同一个零件，写的有无却不同`);
+        presences[id] = presence;
+      }
       for (const [id, presence] of Object.entries(presences)) {
         const term = terms.find((t) => t.id === id);
         if (!term) error(where, `${record.record_id} 的标准用语 ${id} 不存在`);
-        else if (term.candidate) error(where, `${record.record_id} 用了候选用语 ${id}，须先处理成正式用语`);
         else if (presence === 'no') {
           for (const part of narrowerTerms(term, terms)) {
             if (presences[part.id] === 'yes' || presences[part.id] === 'unclear') {

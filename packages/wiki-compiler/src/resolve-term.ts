@@ -1,7 +1,7 @@
-// 处理候选用语：转为正式用语，或并入已有用语。先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入记录
+// 改用语表：新增、删去没有用到的，和拆开归并错的名称。拆开先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入记录
 
-import { type Db, type Handler, pendingChanges, saveTermChange, UserError } from '@mech-design/server';
-import { type ChangeOf, type ClaimElement, narrowerTerms, normalizeSearch, type PatentRecord, recordHash, type StructureTerm, type TermDecision } from '@mech-design/shared';
+import { type Db, type Handler, saveTermChange, UserError } from '@mech-design/server';
+import { type ChangeOf, type ClaimElement, narrowerTerms, normalizeSearch, type PatentRecord, recordHash, type StructureTerm, type TermSplit } from '@mech-design/shared';
 import { loadGood, withRecords } from './commit-records.ts';
 import { COMMON, type Library } from './library.ts';
 import { mustApply } from './publish-changes.ts';
@@ -16,31 +16,38 @@ function findTerm(library: Library, id: string): { packageId: string; term: Stru
 }
 
 /** 改动用语表；同一张可以接着改 */
-function editTerms(library: Library, changes: Changes, packageId: string, edit: (terms: StructureTerm[]) => StructureTerm[]) {
+export function editTerms(library: Library, changes: Changes, packageId: string, edit: (terms: StructureTerm[]) => StructureTerm[]) {
   const now = contentAfter<{ structure_terms: StructureTerm[] }>(changes, library, 'domain', packageId);
   // 通用用语表要到有了第一条通用用语才有
   if (!now && packageId !== COMMON) throw new UserError(`没有品类 ${packageId}`);
   change(changes, library, { kind: 'domain', id: packageId, domainId: packageId, content: { ...now, structure_terms: edit(now?.structure_terms ?? []) } });
 }
 
-/** 在用语表末尾新增候选用语 */
+/** 在用语表末尾新增用语，用模型取的名称 */
 export const addTerms = (library: Library, changes: Changes, packageId: string, terms: StructureTerm[]) =>
   editTerms(library, changes, packageId, (list) => [...list, ...terms.map(({ id, kind, name, key }) => ({ id, kind, name, key, candidate: true as const, synonyms: [], includes: [] }))]);
 
 const elementTerms = (claims: PatentRecord['independent_claims']) => claims.flatMap((c) => c.elements.flatMap((e) => e.structure_terms));
-/** 从用语表删去 ids 里全库都没有用到的候选用语，正式用语不删。cited 是记录以外还在用的 */
+/** 从用语表删去 ids 里全库都没有用到的、由模型取名的用语，确认过的不删；还有其他名称归并在它下面的也不删。cited 是记录以外还在用的 */
 function dropCandidates(library: Library, changes: Changes, ids: string[], patents: PatentRecord[], cited: string[]): string[] {
   const used = new Set([...cited, ...patents.flatMap((p) => elementTerms(p.independent_claims)), ...library.knowledge.flatMap((k) => Object.keys(k.record.structure_terms ?? {}))]);
-  const dropped = [...new Set(ids)].flatMap((id) => { const found = used.has(id) ? undefined : findTerm(library, id); return found?.term.candidate ? [found] : []; });
+  // 其他名称删去以后，它的标准名称也可能没有用处了
+  const wanted = new Set(ids.flatMap((id) => [id, findTerm(library, id)?.term.same_as ?? []].flat()));
+  const unused = (id: string) => !used.has(id) && wanted.has(id);
+  const all = [...library.vocabularies.values()].flatMap((v) => v.terms);
+  const dropped = [...wanted].flatMap((id) => {
+    const found = unused(id) && !all.some((t) => t.same_as === id && !unused(t.id)) ? findTerm(library, id) : undefined;
+    return found?.term.candidate ? [found] : [];
+  });
   for (const { packageId, term } of dropped) editTerms(library, changes, packageId, (list) => list.filter((t) => t.id !== term.id));
   return dropped.map((d) => d.term.name);
 }
-/** 一件专利换掉或去掉技术特征后，只有旧技术特征用过、现在全库都没有用到的候选用语，一并从用语表删去。cited 是文档的结论用到的，只存在采集库里 */
+/** 一件专利换掉或去掉技术特征后，只有旧技术特征用过、现在全库都没有用到的由模型取名的用语，一并从用语表删去。cited 是文档的结论用到的，只存在采集库里 */
 export function dropUnusedTerms(library: Library, changes: Changes, before: PatentRecord, after: PatentRecord['independent_claims'], cited: string[]): void {
   const others = patentsOf(library).map((p) => p.record).filter((r) => r.doc_id !== before.doc_id);
   dropCandidates(library, changes, elementTerms(before.independent_claims), others, [...cited, ...elementTerms(after)]);
 }
-/** 文档的结论换掉后，只有旧结论用过的候选用语一并删去，返回删去的叫法。别的用语写明包含它的也算在用 */
+/** 文档的结论换掉后，只有旧结论用过的、由模型取名的用语一并删去，返回删去的叫法。别的用语写明包含它的也算在用 */
 export function dropReplacedTerms(library: Library, changes: Changes, ids: string[], cited: string[]): string[] {
   const included = [...library.vocabularies.values()].flatMap((v) => v.terms).flatMap((t) => narrowerTerms(t, [...library.vocabularies.values()].flatMap((v) => v.terms)).map((n) => n.id));
   return dropCandidates(library, changes, ids, patentsOf(library).map((p) => p.record), [...cited, ...included]);
@@ -71,7 +78,8 @@ function planMerge(library: Library, candidate: { packageId: string; term: Struc
   const part = [...callings, ...(term.short_name ? [term.short_name] : [])].find((c) => parts.has(normalizeSearch(c)));
   if (part) throw new UserError(`“${part}”是“${target.term.name}”所含的零件，范围更小，不能并入，请作为新用语`);
 
-  editTerms(library, changes, packageId, (list) => list.filter((t) => t.id !== term.id));
+  // 归并在它下面的名称，跟着归到目标下面
+  editTerms(library, changes, packageId, (list) => list.filter((t) => t.id !== term.id).map((t) => (t.same_as === term.id ? { ...t, same_as: into } : t)));
   // 简称不并入：同义叫法会拿去查原文，太短的词会带出不相干的专利
   editTerms(library, changes, target.packageId, (list) => list.map((t) => (t.id === into ? { ...t, synonyms: [...t.synonyms, ...new Set(callings)] } : t)));
   for (const patent of patentsOf(library)) {
@@ -87,6 +95,7 @@ const doubtsOn = (library: Library, id: string) =>
 /** 处理时所依据的定义。目标的同义叫法会随其他并入增加，不算 */
 const termBase = (term: StructureTerm, target: StructureTerm | undefined) => recordHash([term, target ? [target.id, target.kind, target.name, target.includes] : null]);
 
+/** 以前处理候选用语留下的改动，现在不再新增；还没有发布的仍可以发布或撤回 */
 export function applyTerm(library: Library, { target: id, payload: { into, doubts }, baseHash }: Omit<ChangeOf<'term'>, 'id'>): Changes {
   const candidate = findTerm(library, id);
   const target = into ? findTerm(library, into.id)?.term : undefined;
@@ -96,7 +105,7 @@ export function applyTerm(library: Library, { target: id, payload: { into, doubt
     if (patent.record.independent_claims.some((c) => c.elements.some((e) => e.term_doubts?.some((d) => d.term === id)))) editElements(library, changes, patent, (e) => dropDoubts(e, id));
   }
   if (into) planMerge(library, candidate, into.id, changes);
-  else editTerms(library, changes, candidate.packageId, (list) => list.map(({ candidate: is, ...t }) => (t.id === id || is === undefined ? t : { ...t, candidate: is })));
+  else editTerms(library, changes, candidate.packageId, (list) => list.map((t) => { if (t.id !== id) return t; const { candidate: _, same_as: __, ...rest } = t; return rest; }));
   if (termBase(candidate.term, target) !== baseHash) throw new UserError('处理以后，用语的定义又变了');
   // 处理后疑问就不再显示，没人看过的不能一起删掉
   const unseen = doubtsOn(library, id).filter((d) => !doubts.includes(d));
@@ -104,16 +113,36 @@ export function applyTerm(library: Library, { target: id, payload: { into, doubt
   return changes;
 }
 
+/** 从标准名称 id 下拆开几个名称，恢复为单独的用语；两边都记下，以后不再自动归并 */
+export function applyTermSplit(library: Library, { target: id, payload: { names } }: Pick<ChangeOf<'term_split'>, 'target' | 'payload'>): Changes {
+  const found = findTerm(library, id);
+  if (!found || found.term.same_as) throw new UserError('这条标准用语已经变了，请刷新页面');
+  const terms = library.vocabularies.get(found.packageId)!.terms;
+  const aliases = terms.filter((t) => t.same_as === id);
+  const leaving = new Set(aliases.filter((t) => names.includes(t.name)).map((t) => t.id));
+  const held = [found.term, ...aliases];
+  const gone = names.find((n) => !aliases.some((t) => t.name === n) && !held.some((t) => t.synonyms.includes(n)));
+  if (gone !== undefined) throw new UserError(`“${gone}”已经不在“${found.term.name}”下面，请刷新页面`);
+  const staying = held.filter((t) => !leaving.has(t.id)).map((t) => t.name);
+  const add = (t: StructureTerm, more: string[]) => ({ ...t, apart: [...new Set([...(t.apart ?? []), ...more])] });
+  const changes: Changes = new Map();
+  editTerms(library, changes, found.packageId, (list) => list.map((t) => {
+    if (!held.some((h) => h.id === t.id)) return t;
+    const own = { ...t, synonyms: t.synonyms.filter((n) => !names.includes(n)) };
+    if (!leaving.has(t.id)) return add(own, names);
+    const { same_as: _, ...rest } = own;
+    return add(rest, staying);
+  }));
+  return changes;
+}
+
 /** 存为待发布的改动 */
-export const resolveTerm = ({ db, root }: { db: Db; root: string }, id: string, { into }: TermDecision, handler: Handler): Promise<void> =>
+export const splitTerm = ({ db, root }: { db: Db; root: string }, id: string, { names }: TermSplit, handler: Handler): Promise<void> =>
   withRecords(db, async () => {
     const library = await loadGood({ db, root });
     const term = findTerm(library, id)?.term;
-    if (!term?.candidate) throw new UserError('这条候选用语已经处理过，请刷新页面');
-    if ((await pendingChanges(db)).some((c) => c.kind === 'term' && c.target === id)) throw new UserError(`“${term.name}”已经处理过，正等着发布，请刷新页面`);
-    const target = into === null ? undefined : findTerm(library, into)?.term;
-    if (into !== null && !target) throw new UserError('要并入的用语已不存在，请刷新后重试');
-    const change = { kind: 'term' as const, target: id, title: term.name, payload: { into: target ? { id: target.id, name: target.name } : null, doubts: doubtsOn(library, id) }, baseHash: termBase(term, target), ...handler };
+    if (!term) throw new UserError('这条标准用语已经变了，请刷新页面');
+    const change = { kind: 'term_split' as const, target: id, title: term.name, payload: { names }, baseHash: recordHash([id, names]), ...handler };
     mustApply(library, [change]);
     await saveTermChange(db, change);
   });

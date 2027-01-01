@@ -11,12 +11,12 @@ export class Model {
   readonly fetch = (async (_: unknown, init: RequestInit) => {
     const { model, messages } = JSON.parse(String(init.body)) as { model: string; messages: { content: string }[] };
     const [system, prompt] = [messages[0]!.content, messages[1]!.content];
-    const step = /"reviews"/.test(system) ? 'knowledge_review' : /"arounds"/.test(system) ? 'arounds' : /"conclusions"/.test(system) ? 'knowledge' : /"claims"|"fixes"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
+    const step = /"groups"/.test(system) ? 'part_merge' : /"pairs"/.test(system) ? 'part_review' : /"reviews"/.test(system) ? 'knowledge_review' : /"arounds"/.test(system) ? 'arounds' : /"conclusions"/.test(system) ? 'knowledge' : /"claims"|"fixes"/.test(system) ? 'split' : /"slots"/.test(system) ? 'slots' : 'review';
     this.asked.push({ step, model, prompt });
     if (this.asked.length >= this.downFrom) return new Response('', { status: 500 });
     const special = this.special?.(step, prompt);
     if (special) return special;
-    const answer = step === 'knowledge' ? { conclusions: [] } : step === 'knowledge_review' ? { reviews: [...prompt.matchAll(/"id": "(K\d+)"/g)].map((m) => ({ id: m[1], supported: true, problem: '' })) }
+    const answer = step === 'part_merge' ? { groups: [] } : step === 'part_review' ? { pairs: [] } : step === 'knowledge' ? { conclusions: [] } : step === 'knowledge_review' ? { reviews: [...prompt.matchAll(/"id": "(K\d+)"/g)].map((m) => ({ id: m[1], supported: true, problem: '' })) }
       : step === 'arounds' ? { arounds: [...prompt.matchAll(/"id": "(T\d+)"/g)].map((m) => ({ id: m[1], skip: true })) }
       : step === 'slots' ? { slots: this.slots }
       // 只改退回的几个要件：引文照抄提问里给出的

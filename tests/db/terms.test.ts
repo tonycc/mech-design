@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { parse } from 'yaml';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { type Api, buildApp, collectionSchema, connect, type Db, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
-import { publishChanges, resolveTerm } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
+import { MODEL_STEPS, type StructureTerm } from '@mech-design/shared';
+import { dropUnusedTerms, type JobOptions, loadLibrary, patentHash, publishChanges, runBackground, runNext, splitTerm } from '@mech-design/wiki-compiler';
+import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
+import { Model } from '../model.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -15,7 +17,8 @@ url.pathname = `/${name}`;
 const search = await hasPgroonga(admin.db);
 const US = `${FAMILY}/US90000001.yaml`;
 const SCHEMA = `${DOMAIN}/domain_schema.yaml`;
-const COMMON_TERMS = 'common/structure_terms.yaml';
+const KR = `${FAMILY}/KR1020900000002.yaml`;
+const STRUCTURES = `${DOMAIN}/records/knowledge/structures.yaml`;
 let db: Db;
 let close: () => Promise<void>;
 let copy: Copy;
@@ -32,31 +35,51 @@ afterAll(async () => {
   await admin.close();
 });
 
-const text = (file: string) => readFileSync(copy.path(file), 'utf8');
-const data = (file: string) => parse(text(file));
-const swap = (file: string, from: string, to: string) => {
-  const before = text(file);
-  expect(before.split(from).length).toBe(2);
-  copy.write(file, before.replace(from, to));
-};
-const CANDIDATE = '  - {id: conical_pin_tip, kind: "零件", name: "圆锥销尖", key: true, candidate: true}\n';
-const US_TERMS = '[pin_joins_leaves, tapered_pin_end]';
+/** 美国一件叫“圆锥销尖”，韩国一件叫“锥形销尖”，都由模型取名 */
+const TIP = { id: 'conical_pin_tip', kind: '零件', name: '圆锥销尖', key: true, candidate: true };
+const CONE = { id: 'pin_cone', kind: '零件', name: '锥形销尖', key: true, candidate: true };
+let model: Model;
+const data = (file: string) => parse(readFileSync(copy.path(file), 'utf8'));
+const element = (d: any, n = 0) => d.independent_claims[0].elements[n];
 
 beforeEach(async () => {
+  await db.execute(sql`truncate record_changes, releases, ingest_jobs, job_logs, background_problems, term_verdicts, scanned_terms, model_settings, model_steps restart identity cascade`);
   copy = new Copy(db);
-  await db.delete(collectionSchema.recordChanges);
-  // 录入：新叫法登记为候选，技术特征引用它。直接改文字，好核对其余排版不变
-  swap(SCHEMA, 'symptom_tags:\n', `${CANDIDATE}symptom_tags:\n`);
-  swap(US, US_TERMS, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释');
+  copy.edit(SCHEMA, (d) => { d.structure_terms.push(TIP, CONE); }).edit(US, (d) => { element(d, 1).structure_terms = ['pin_joins_leaves', 'conical_pin_tip']; }).edit(KR, (d) => { element(d).structure_terms.push('pin_cone'); });
   await copy.save();
+  model = new Model();
+  model.special = answering();
   const { root } = copy;
-  app = signedIn(buildApp({ db, collection: true, resolveTerm: (id, decision, handler) => resolveTerm({ db, root }, id, decision, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} }), db);
+  const refuse = () => Promise.reject(new Error('不应调用'));
+  app = signedIn(buildApp({ db, collection: true, splitTerm: (id, split, handler) => splitTerm({ db, root }, id, split, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: refuse, registerCoverage: refuse, registerCheck: refuse } }), db);
 });
 afterEach(async () => {
   await app.close();
   copy.dispose();
 });
 
+const reply = (answer: object) => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }] });
+/** 找疑似时把所有名称算一组；复核时按 judge 回答，默认各个销尖相同，它看得到这一对的全文 */
+const answering = (judge: (pair: string) => string = (pair) => (pair.includes('“两片页板”') ? 'different' : 'same')) => (step: string, prompt: string) => {
+  if (step === 'part_merge') return reply({ groups: [[...prompt.matchAll(/^N\d+/gm)].map((m) => m[0])] });
+  if (step === 'part_review') return reply({ pairs: prompt.split(/^第 /m).slice(1).map((pair, i) => ({ id: i + 1, verdict: judge(pair), reason: '示例' })) });
+  return undefined;
+};
+async function useModels() {
+  const [row] = await db.insert(c.modelSettings).values({ name: '甲', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-a' }).returning();
+  await db.insert(c.modelSteps).values(MODEL_STEPS.map((step) => ({ step, modelId: row!.id })));
+}
+const options = (): JobOptions => ({ db, root: copy.root, split: { secret: undefined, call: { fetch: model.fetch } }, waitMs: 0 });
+const jobs = () => db.select({ kind: c.ingestJobs.kind, request: c.ingestJobs.request, state: c.ingestJobs.state }).from(c.ingestJobs).orderBy(c.ingestJobs.id);
+/** 后台检查一次，排上的都做完 */
+async function runMerge() {
+  await runBackground(options(), 'terms');
+  const results = [];
+  for (let r = await runNext(options()); r; r = await runNext(options())) results.push({ kind: r.job.kind, state: r.state, problem: r.problem });
+  return results;
+}
+const MERGED = [{ kind: 'merge', state: 'done', problem: undefined }];
+const sameAs = () => Object.fromEntries((data(SCHEMA).structure_terms as StructureTerm[]).filter((t) => t.same_as).map((t) => [t.id, t.same_as]));
 const get = async <K extends keyof Api>(_kind: K, path: string, query: Record<string, string> = {}): Promise<Api[K]> => {
   const r = await app.inject({ url: `/api/${path}`, query });
   expect([r.statusCode, r.json().message]).toEqual([200, undefined]);
@@ -66,178 +89,157 @@ const send = async (method: 'PUT' | 'POST', path: string, payload: object) => {
   const r = await app.inject({ method, url: `/api/${path}`, payload });
   return { status: r.statusCode, message: r.json().message as string | undefined };
 };
-const propose = (id: string, into: string | null, sameScope = true) => send('PUT', `terms/${id}`, { into, sameScope });
+const split = (id: string, ...list: string[]) => send('PUT', `terms/${id}/split`, { names: list });
 const publish = async () => send('POST', 'changes/publish', { checksum: (await get('changes', 'changes')).checksum });
-/** 处理并发布 */
-const decide = async (id: string, into: string | null, sameScope = true) => {
-  const proposed = await propose(id, into, sameScope);
-  return proposed.status === 200 ? publish() : proposed;
-};
-const shown = async () => (await get('patent', 'patents/US90000001')).claims.flatMap((c) => c.elements ?? []).flatMap((e) => e.terms);
-const files = () => [SCHEMA, COMMON_TERMS, US].map(text);
-/** 不成功时，文件、门户和待发布的改动都不变 */
-const refused = async (id: string, into: string | null, message: string, sameScope = true) => {
-  const before = [files(), await get('terms', 'terms'), await get('changes', 'changes')];
-  const result = await propose(id, into, sameScope);
-  expect(result.status).toBe(400);
-  expect(result.message).toContain(message);
-  expect([files(), await get('terms', 'terms'), await get('changes', 'changes')]).toEqual(before);
-};
+const shown = async (docId: string) => (await get('patent', `patents/${docId}`)).claims.flatMap((x) => x.elements ?? []).flatMap((e) => e.terms);
+const own = async () => (await get('terms', 'terms')).filter((t) => t.domainId === 'demo-hinge').map((t) => [t.name, t.names, t.patents.map((p) => p.docId)]);
 
-it('处理后、发布前写明有几个等着发布', async () => {
-  expect((await get('terms', 'terms')).pending).toBe(0);
-  await propose('conical_pin_tip', null);
-  expect(await get('terms', 'terms')).toMatchObject({ pending: 1, candidates: [] });
-  await publish();
-  expect((await get('terms', 'terms')).pending).toBe(0);
-});
-
-it('候选用语直接发布：专利照常可查，列表里有它和来源，名称标明候选', async () => {
-  const { candidates, domains } = await get('terms', 'terms');
-  expect(candidates).toEqual([{
-    id: 'conical_pin_tip', name: '圆锥销尖', kind: '零件', domainId: 'demo-hinge', domain: '合页（虚构示例）',
-    sources: [{ docId: 'US90000001', claimNo: 1, publication: 'US9000001B2', familyId: 'FAM-DEMO', title: expect.any(String), doubts: [] }],
-    documents: [],
-    targets: ['two_leaves', 'pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end'].map((id) => ({ id, name: expect.any(String) })),
-  }]);
-  expect(domains.flatMap((d) => d.terms).map((t) => t.id)).not.toContain('conical_pin_tip');
-  expect(await shown()).toContain('圆锥销尖（候选）');
-  const { families } = await get('patents', 'patents', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
-  const family = families.find((f) => f.familyId === 'FAM-DEMO')!;
-  expect(family.candidates).toEqual(['圆锥销尖']);
-  expect(family.terms).toContain('两片页板');
-  expect(family.terms.join()).not.toContain('圆锥销尖');
+it('自动归并：页面都用标准名称，专利记录和核对用的校验值不变', async () => {
+  await useModels();
+  const before = [data(US), data(KR)];
+  const hashes = async () => (await loadLibrary({ db, root: copy.root })).families[0]!.patents.map((p) => patentHash(p));
+  const was = await hashes();
+  expect(await own()).toEqual([['两片页板', ['两片合页板'], ['KR1020900000002', 'US90000001']]]);
+  expect(await runMerge()).toEqual(MERGED);
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
+  expect([data(US), data(KR)]).toEqual(before);
+  expect(await hashes()).toEqual(was);
+  expect(await own()).toContainEqual(['圆锥销尖', ['锥形销尖'], ['KR1020900000002', 'US90000001']]);
+  expect([await shown('KR1020900000002'), await shown('US90000001')]).toEqual([expect.arrayContaining(['圆锥销尖']), expect.arrayContaining(['圆锥销尖'])]);
+  const family = (await get('patents', 'patents', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' })).families.find((f) => f.familyId === 'FAM-DEMO')!;
+  expect(family.terms).toEqual(['两片页板', '销轴连接页板', '销轴压入一片页板', '圆锥销尖']);
+  // 归并不算确认
   const slot = await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
-  // 原来写明没有“带锥度的销轴端部”的结构，在候选处理完之前不能说缺少技术特征
   const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
-  expect(pressed.comparison!.claims.flatMap((c) => c.terms)).toEqual(['conical_pin_tip']);
-  expect(pressed.comparison!.verdict).toBe('depends');
+  expect(pressed.comparison).toMatchObject({ verdict: 'depends' });
+  // 找过的不再找
+  model.asked = [];
+  expect(await runMerge()).toEqual([]);
+  expect(model.asked).toEqual([]);
 });
 
-const PIN_CAP = '  - {id: pin_cap, kind: "零件", name: "销帽", key: true, candidate: true}\n';
-const DOUBT = (term: string, problem: string) => `          - term: ${term}\n            problem: ${problem}\n`;
-/** 同一技术特征用了两条候选用语 */
-async function doubted(...doubts: string[]) {
-  swap(SCHEMA, CANDIDATE, CANDIDATE + PIN_CAP);
-  swap(US, '[pin_joins_leaves, conical_pin_tip]   # 对齐的注释\n', `[pin_joins_leaves, conical_pin_tip, pin_cap]   # 对齐的注释\n        term_doubts:\n${doubts.join('')}`);
-  await copy.save();
-}
-const doubtsOf = async (id: string) => (await get('terms', 'terms')).candidates.find((c) => c.id === id)?.sources.flatMap((s) => s.doubts);
-
-it.each([['转为正式用语', null], ['并入', 'tapered_pin_end']] as const)('疑问只在所指的用语下显示，%s后删去，别的用语的疑问保留', async (_, into) => {
-  await doubted(DOUBT('conical_pin_tip', '引文没有限定圆锥'), DOUBT('pin_cap', '名称不够准确'));
-  expect([await doubtsOf('conical_pin_tip'), await doubtsOf('pin_cap')]).toEqual([['引文没有限定圆锥'], ['名称不够准确']]);
-  const before = text(US);
-  expect((await decide('conical_pin_tip', into)).status).toBe(200);
-  expect(await doubtsOf('pin_cap')).toEqual(['名称不够准确']);
-  expect(data(US)).toEqual(parse(before.replace(DOUBT('conical_pin_tip', '引文没有限定圆锥'), '').replace('conical_pin_tip', into ?? 'conical_pin_tip')));
-});
-
-it('只有这一条疑问的，处理后整项删去', async () => {
-  await doubted(DOUBT('conical_pin_tip', '引文没有限定圆锥'));
-  expect(await doubtsOf('pin_cap')).toEqual([]);
-  const before = text(US);
-  expect((await decide('conical_pin_tip', null)).status).toBe(200);
-  expect(data(US)).toEqual(parse(before.replace(`        term_doubts:\n${DOUBT('conical_pin_tip', '引文没有限定圆锥')}`, '')));
-});
-
-it('并入后门户显示正式用语，技术特征改用它，其余不变', async () => {
-  const before = text(US);
-  expect(await decide('conical_pin_tip', 'tapered_pin_end')).toEqual({ status: 200, message: undefined });
-  expect((await get('terms', 'terms')).candidates).toEqual([]);
-  expect(await shown()).toContain('带锥度的销轴端部');
-  expect((await shown()).join()).not.toContain('圆锥销尖');
-  expect(data(US)).toEqual(parse(before.replace('conical_pin_tip', 'tapered_pin_end')));
-  expect(text(SCHEMA)).not.toContain('conical_pin_tip');
-  expect(copy.library().vocabularies.get('common')!.terms[0]!.synonyms).toEqual(['锥形销端', '圆锥销尖']);
-});
-
-it.runIf(search)('并入后，用候选的叫法能查到写着正式用语的专利', async () => {
-  await decide('conical_pin_tip', 'tapered_pin_end');
-  const found = await get('search', 'search', { q: '圆锥销尖' });
+it.runIf(search)('归并后，用其他名称能查到写着标准名称的专利', async () => {
+  await useModels();
+  await runMerge();
+  const found = await get('search', 'search', { q: '锥形销尖' });
   expect(found.families.map((f) => f.familyId)).toEqual(['FAM-DEMO']);
-  expect(found.terms.map((t) => t.name)).toEqual(['带锥度的销轴端部']);
+  expect(found.terms.map((t) => t.name)).toEqual(['圆锥销尖']);
 });
 
-it('技术特征里已有正式用语时不重复；没有同义叫法一栏的也能并入', async () => {
-  expect((await decide('conical_pin_tip', 'pin_joins_leaves')).status).toBe(200);
-  const library = copy.library();
-  const us = library.families[0]!.patents.find((p) => p.record.doc_id === 'US90000001')!;
-  expect(us.record.independent_claims[0]!.elements[1]!.structure_terms).toEqual(['pin_joins_leaves']);
-  expect(library.vocabularies.get('demo-hinge')!.terms.find((t) => t.id === 'pin_joins_leaves')!.synonyms).toEqual(['圆锥销尖']);
-});
-
-it('并入时带上候选的同义叫法，不带简称', async () => {
-  swap(SCHEMA, 'name: "圆锥销尖", ', 'name: "圆锥销尖", short_name: "销尖", synonyms: ["圆锥形销尖"], ');
-  expect((await decide('conical_pin_tip', 'tapered_pin_end')).status).toBe(200);
-  expect(copy.library().vocabularies.get('common')!.terms[0]!.synonyms).toEqual(['锥形销端', '圆锥销尖', '圆锥形销尖']);
-});
-
-it('隔着几层包含也算对方所含的零件，不能并入；跨到别的品类才连上的也算', async () => {
-  const middle = '  - {id: pin_tip, kind: "零件", name: "销尖部", includes: ["圆锥销尖"], key: true}\n';
-  swap(SCHEMA, CANDIDATE, `${CANDIDATE}${middle}  - {id: pin_whole, kind: "零件", name: "整销", includes: ["销尖部"], key: true}\n`);
-  await copy.save();
-  await refused('conical_pin_tip', 'pin_whole', '“圆锥销尖”是“整销”所含的零件');
-  swap(COMMON_TERMS, 'synonyms: ["锥形销端"]', 'synonyms: ["锥形销端"], includes: ["销尖部"]');
-  await copy.save();
-  await refused('conical_pin_tip', 'tapered_pin_end', '所含的零件');
-});
-
-it('发布失败时记录、门户和待发布的处理都不变；再发布一次就成功', async () => {
-  const before = files();
-  expect((await propose('conical_pin_tip', 'tapered_pin_end')).status).toBe(200);
-  await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
-    create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
-  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    expect((await publish()).message).toContain('没有发布成功，记录和待发布的改动都没有变');
-  } finally {
-    quiet.mockRestore();
-    await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
-  }
-  expect([files(), await shown()]).toEqual([before, expect.arrayContaining(['圆锥销尖（候选）'])]);
+it('拆开：发布后各用各的名称，有了新名称再归并时也不并回', async () => {
+  await useModels();
+  await runMerge();
+  expect(await split('conical_pin_tip', '锥形销尖')).toEqual({ status: 200, message: undefined });
+  expect((await get('terms', 'terms')).find((t) => t.id === 'conical_pin_tip')).toMatchObject({ splitting: true, names: ['锥形销尖'] });
+  expect((await split('conical_pin_tip', '锥形销尖')).message).toContain('已经处理过');
   expect(await publish()).toEqual({ status: 200, message: undefined });
-  expect(await shown()).toContain('带锥度的销轴端部');
-  await refused('conical_pin_tip', 'tapered_pin_end', '已经处理过');
-});
-
-it('作为新用语：编号不变，专利记录不改，不再标候选', async () => {
-  const before = text(US);
-  expect((await decide('conical_pin_tip', null, false)).status).toBe(200);
-  expect(data(US)).toEqual(parse(before));
-  expect(await shown()).toContain('圆锥销尖');
-  const { candidates, domains } = await get('terms', 'terms');
-  expect(candidates).toEqual([]);
-  expect(domains.flatMap((d) => d.terms).map((t) => t.id)).toContain('conical_pin_tip');
-  await refused('conical_pin_tip', null, '已经处理过');
-});
-
-it('没确认范围相同、目标不对时不保存', async () => {
-  await refused('conical_pin_tip', 'tapered_pin_end', '含义和范围完全相同才能并入', false);
-  await refused('conical_pin_tip', 'no_such', '已不存在');
-  await refused('no_such', null, '已经处理过');
-  await refused('two_leaves', 'tapered_pin_end', '已经处理过');
-});
-
-it('是对方所含的零件、对方也是候选、对方属于另一品类时不能并入', async () => {
-  swap(SCHEMA, 'includes: ["光轴销", ', 'includes: ["光轴销", "圆锥销尖", ');
-  swap(SCHEMA, CANDIDATE, `${CANDIDATE}  - {id: pin_cap, kind: "零件", name: "销帽", key: true, candidate: true}\n`);
-  swap(COMMON_TERMS, 'structure_terms:\n', 'structure_terms:\n  - {id: washer, kind: "零件", name: "垫圈", key: true, candidate: true}\n');
+  expect(sameAs()).toEqual({});
+  expect(data(SCHEMA).structure_terms.slice(-2)).toMatchObject([{ id: 'conical_pin_tip', apart: ['锥形销尖'] }, { id: 'pin_cone', apart: ['圆锥销尖'] }]);
+  expect(await shown('KR1020900000002')).toContain('锥形销尖');
+  expect(await own()).toHaveLength(1);
+  expect(await runMerge()).toEqual([]);
+  copy.edit(SCHEMA, (d) => { d.structure_terms.push({ ...TIP, id: 'pin_point', name: '销的尖端' }); }).edit(KR, (d) => { element(d).structure_terms.push('pin_point'); });
   await copy.save();
-  await refused('conical_pin_tip', 'pin_joins_leaves', '所含的零件');
-  await refused('conical_pin_tip', 'pin_cap', '也是候选用语');
-  await refused('washer', 'two_leaves', '属于另一品类');
+  expect(await runMerge()).toEqual(MERGED);
+  // 新名称与两边都判为相同，只能归到一边
+  expect(Object.keys(sameAs())).toHaveLength(1);
+  expect(sameAs()).not.toHaveProperty('pin_cone', 'conical_pin_tip');
 });
 
-it('现有记录不合格，或正在抓取时，不保存', async () => {
-  await withFetchLock(db, () => refused('conical_pin_tip', null, '正在抓取或改动记录'));
-  swap(US, 'total_claims_count: 5', 'total_claims_count: 4');
-  await refused('conical_pin_tip', null, '权利要求总数应为 5');
+it('人写的同义叫法也能拆开；名称不在下面、没有选名称的不保存', async () => {
+  expect((await split('two_leaves', '两片合页板')).status).toBe(200);
+  await publish();
+  expect(data(SCHEMA).structure_terms[0]).toMatchObject({ id: 'two_leaves', apart: ['两片合页板'] });
+  expect(data(SCHEMA).structure_terms[0].synonyms ?? []).toEqual([]);
+  expect((await split('two_leaves', '两片合页板')).message).toContain('已经不在“两片页板”下面');
+  expect((await split('two_leaves')).message).toContain('请选择名称');
+  expect((await split('no_such', '甲')).message).toContain('已经变了');
+  expect((await get('changes', 'changes')).changes).toEqual([]);
 });
 
-it('没有采集功能时没有这些接口', async () => {
-  const customer = signedIn(buildApp({ db, resolveTerm: () => Promise.reject(new Error('不应调用')) }), db);
+it('两次判断不一致、判为不同的都不归并', async () => {
+  await useModels();
+  let n = 0;
+  model.special = answering(() => (n++ ? 'different' : 'same'));
+  expect(await runMerge()).toEqual(MERGED);
+  expect(sameAs()).toEqual({});
+  expect(await db.select().from(c.termVerdicts)).toEqual(expect.arrayContaining([expect.objectContaining({ verdict: 'unsure' })]));
+});
+
+it('同一对判断两次，先后相反；同一家族的不写“不同家族”', async () => {
+  await useModels();
+  await runMerge();
+  const prompts = model.asked.filter((x) => x.step === 'part_review' && x.prompt.startsWith('第 ')).map((x) => x.prompt);
+  const pairs = prompts.flatMap((p) => p.split(/^第 /m));
+  const order = pairs.filter((p) => p.includes('“圆锥销尖”') && p.includes('“锥形销尖”')).map((p) => p.indexOf('“圆锥销尖”') < p.indexOf('“锥形销尖”'));
+  expect([...order].sort()).toEqual([false, true]);
+  expect(prompts.join()).not.toContain('不同家族');
+});
+
+it('结构方案选用的算已确认，作标准名称；选用其他名称的，确认的是标准名称', async () => {
+  await useModels();
+  copy.edit(STRUCTURES, (d) => { d.knowledge[2].structure_terms.pin_cone = 'no'; });
+  await copy.save();
+  await runMerge();
+  expect(sameAs()).toMatchObject({ conical_pin_tip: 'pin_cone' });
+  const slot = await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
+  const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
+  expect(pressed.comparison!.verdict).toBe('missing');
+  // 复核有疑问的，确认以后仍不能据以判为缺少
+  copy.edit(US, (d) => { d.independent_claims = d.independent_claims.slice(0, 1); element(d, 1).term_doubts = [{ term: 'conical_pin_tip', problem: '引文没有限定圆锥' }]; d.independent_claim_numbers = [1]; });
+  const library = copy.library();
+  expect(library.vocabularies.get('demo-hinge')!.terms.find((t) => t.id === 'pin_cone')!.candidate).toBe(true);
+});
+
+it('模型答不了的，任务失败，名称照常使用；没有新名称时不再自动重来，重试时不重问已判断过的', async () => {
+  await useModels();
+  model.downFrom = 1;
+  expect(await runMerge()).toMatchObject([{ kind: 'merge', state: 'failed' }]);
+  expect(await shown('KR1020900000002')).toContain('锥形销尖');
+  expect(await runMerge()).toEqual([]);
+  model.downFrom = Infinity;
+  copy.edit(SCHEMA, (d) => { d.structure_terms.push({ ...TIP, id: 'pin_point', name: '销的尖端' }); }).edit(KR, (d) => { element(d).structure_terms.push('pin_point'); });
+  await copy.save();
+  expect(await runMerge()).toEqual(MERGED);
+  expect(Object.keys(sameAs())).toHaveLength(2);
+});
+
+it('没有设置模型、还有专利在抓取或拆解时，先不排', async () => {
+  expect(await runMerge()).toEqual([]);
+  await useModels();
+  await db.insert(c.ingestJobs).values({ kind: 'split', request: 'US90000001', familyId: 'FAM-DEMO', place: {}, step: 'split', targets: [], state: 'running' } as any);
+  await runBackground(options(), 'terms');
+  expect((await jobs()).map((j) => j.kind)).toEqual(['split']);
+});
+
+it('标准名称自己没有专利用到了，还有其他名称时不删；都没有用到的一并删去', async () => {
+  await useModels();
+  await runMerge();
+  const library = await loadLibrary({ db, root: copy.root });
+  const patent = (id: string) => library.families[0]!.patents.find((p) => p.record.doc_id === id)!.record;
+  const left = (gone: string[], cited: string[]) => {
+    const changes = new Map();
+    const before = { ...patent('US90000001'), independent_claims: gone.map((t) => ({ claim_no: 1, elements: [{ id: 'X', source_clause_quote: 'x', feature: 'x', structure_terms: [t] }] })) };
+    const others = { ...library, families: [{ ...library.families[0]!, patents: library.families[0]!.patents.filter((p) => cited.includes(p.record.doc_id)) }] };
+    dropUnusedTerms(others, changes, before as any, [], []);
+    const now = (changes.get('domain/demo-hinge')?.content ?? library.records.get('domain/demo-hinge')!.content) as { structure_terms: StructureTerm[] };
+    return now.structure_terms.map((t) => t.id).filter((t) => t === 'conical_pin_tip' || t === 'pin_cone');
+  };
+  expect(left(['conical_pin_tip'], ['KR1020900000002'])).toEqual(['conical_pin_tip', 'pin_cone']);
+  expect(left(['pin_cone'], [])).toEqual([]);
+});
+
+it('正在抓取时不保存；没有采集功能时没有这些接口', async () => {
+  await withFetchLock(db, async () => { expect((await split('two_leaves', '两片合页板')).message).toContain('正在抓取或改动记录'); });
+  const customer = signedIn(buildApp({ db, splitTerm: () => Promise.reject(new Error('不应调用')) }), db);
   expect((await customer.inject({ url: '/api/terms' })).statusCode).toBe(404);
-  expect((await customer.inject({ method: 'PUT', url: '/api/terms/conical_pin_tip', payload: { into: null, sameScope: false } })).statusCode).toBe(404);
+  expect((await customer.inject({ method: 'PUT', url: '/api/terms/two_leaves/split', payload: { names: ['两片合页板'] } })).statusCode).toBe(404);
   await customer.close();
+});
+
+it('升级时，两个新步骤沿用拆解和复核的模型', async () => {
+  const rows = await db.insert(c.modelSettings).values(['甲', '乙'].map((name) => ({ name, api: 'openai' as const, url: 'https://llm.example.test/v1', model: name }))).returning();
+  await db.insert(c.modelSteps).values([{ step: 'split', modelId: rows[0]!.id }, { step: 'review', modelId: rows[1]!.id }]);
+  await db.execute(sql.raw(readFileSync(`${REPO}/packages/server/migrations/collection/0026_merge-terms.sql`, 'utf8').split('--> statement-breakpoint').at(-1)!));
+  expect(await db.select().from(c.modelSteps)).toEqual(expect.arrayContaining([{ step: 'part_merge', modelId: rows[0]!.id }, { step: 'part_review', modelId: rows[1]!.id }]));
 });

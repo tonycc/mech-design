@@ -76,7 +76,9 @@ export function compareStructure(
     const choices = choicesIn(all);
     const required = [...new Set(all.flatMap((e) => e.structure_terms))];
     // 原文写“甲或乙”的，没有甲仍可能符合；别的技术特征另外要求甲的才算缺少
-    const must = new Set(all.filter((e) => !choices.has(e)).flatMap((e) => e.structure_terms));
+    // 复核对用语有疑问的，也不能据此判为缺少
+    const certain = (e: ClaimElement) => (choices.has(e) ? [] : e.structure_terms.filter((t) => !e.term_doubts?.some((d) => d.term === t)));
+    const must = new Set(all.flatMap(certain));
     const lacks = (t: string) => presences[t] === 'no';
     // 没有甲，也就没有甲的各种具体零件
     const kinds = (t: string) => [t, ...(allNarrower(terms).get(t) ?? [])];
@@ -90,7 +92,7 @@ export function compareStructure(
       ...decided,
       claimNo,
       elements: all
-        .filter((e) => (decided.verdict === 'missing' ? !choices.has(e) && decided.terms.some((t) => kinds(t).some((k) => e.structure_terms.includes(k))) : e.structure_terms.some((t) => decided.terms.includes(t))))
+        .filter((e) => (decided.verdict === 'missing' ? decided.terms.some((t) => kinds(t).some((k) => certain(e).includes(k))) : e.structure_terms.some((t) => decided.terms.includes(t))))
         .map((e) => ({ id: e.id, feature: e.feature, quote: e.source_clause_quote, choice: choices.has(e) })),
     };
   });

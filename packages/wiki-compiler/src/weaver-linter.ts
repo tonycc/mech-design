@@ -9,6 +9,7 @@ import {
 import { expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
+import { mergedLibrary } from './merged-library.ts';
 import { sourceState } from './source-basis.ts';
 import { expectedPages, type PageRef, slugOf } from './wiki-pages.ts';
 
@@ -118,7 +119,7 @@ class Page {
   term(id: string): string {
     const term = this.view.terms.get(id);
     if (!term) return id;
-    this.cite(`term/${id}`, { name: term.name, short: term.short_name, candidate: term.candidate, includes: term.includes });
+    this.cite(`term/${id}`, { name: term.name, short: term.short_name, confirmed: !term.candidate, includes: term.includes });
     return inline(termLabel(term));
   }
   domain(id: string): string {
@@ -382,7 +383,8 @@ export interface WikiPage {
   citations: { record: string; hash: string }[];
 }
 /** 按现在的记录写出全部页面 */
-export function renderPages(library: Library): WikiPage[] {
+export function renderPages(records: Library): WikiPage[] {
+  const library = mergedLibrary(records);
   const view = viewOf(library);
   return expectedPages(library).map((ref) => {
     const page = new Page(view, ref);

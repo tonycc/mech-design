@@ -630,12 +630,12 @@ describe('随来源更新', () => {
     expect((await held()).filter((h) => !h.action)).toEqual([]);
   });
 
-  it('标准用语变更后随之更新；候选用语不能得出缺少', async () => {
+  it('标准用语变更后随之更新；没有人确认过的名称不能得出缺少', async () => {
     await extract();
     copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => d.structure_terms.push({ id: 'odd_end', kind: '零件', name: '异形端部', key: true, candidate: true }));
     copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms.push('odd_end'); });
     expect(await update()).toMatchObject({ state: 'done' });
-    expect(find('不采用带锥度的销轴端部').literal_check).toMatch(/韩国权利要求 1 用到的候选用语还没有确定含义，不能判断/);
+    expect(find('不采用带锥度的销轴端部').literal_check).toMatch(/韩国权利要求 1 用到的名称还没有人确认过，不能判断/);
   });
 
   it('从记录里删掉的不再写回去，编号也不给别的用', async () => {

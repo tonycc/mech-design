@@ -19,6 +19,7 @@ export * from './page.ts';
 export * from './patent.ts';
 export * from './record-history.ts';
 export * from './review.ts';
+export * from './same-term.ts';
 export * from './units.ts';
 export * from './light.ts';
 export * from './report.ts';
