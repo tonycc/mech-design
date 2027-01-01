@@ -10,7 +10,7 @@ export interface MethodStep {
 }
 
 const step = (name: string, by: '程序', checks: string, otherwise: string, open = false): MethodStep => ({ name, by, checks, otherwise, open });
-const byModel = (model: ModelStep, checks: string, otherwise: string, open = false): MethodStep => ({ name: MODEL_STEP_NAME[model], by: { model }, checks, otherwise, open });
+const byModel = (model: ModelStep, checks: string, otherwise: string, open = false, name: string = MODEL_STEP_NAME[model]): MethodStep => ({ name, by: { model }, checks, otherwise, open });
 
 /** 两条处理流程。检查规则由程序固定，不能在页面上关闭 */
 export const METHODS: Record<'patent' | 'document', { name: string; steps: MethodStep[] }> = {
@@ -18,7 +18,7 @@ export const METHODS: Record<'patent' | 'document', { name: string; steps: Metho
     name: '专利',
     steps: [
       step('查找家族', '程序', '沿同族、母案和分案查找，与已入库的逐件对账', '输入的这一件取不到就停止，不写入', true),
-      step('抓取原文', '程序', '语种与该国一致，不收机器翻译', '按数据源的设置重试；仍取不到的标黄灯“未取到原文”，说明书不全的照常使用权利要求；都会稍后自动再取，其余继续；未取到原文的列入待处理，可以立即再取', true),
+      step('抓取原文', '程序', '语种与该国一致，不收机器翻译', '按数据源的设置重试；仍取不到的标黄灯“未取到原文”，说明书不全的照常使用权利要求；都会稍后自动再取，其余继续；未取到原文的在专利页标明，可以立即重试或上传原件', true),
       step('解析权利要求', '程序', '条数、编号、独立项和引用关系', '标黄灯“解析失败”，稍后自动再取；类型判断不了的进入待处理，由人确认', true),
       byModel('split', '每条独立权利要求都拆，没有现成用语的列为候选', '自动重拆，最多拆 3 次', true),
       step('核对引文', '程序', '逐字出自该条原文，拼起来覆盖全文', '只重拆对不上的那一段，漏拆整条的整件重拆，仍不通过的标为未拆解，进入待处理', true),
@@ -28,6 +28,7 @@ export const METHODS: Record<'patent' | 'document', { name: string; steps: Metho
       byModel('knowledge', '专利发布后另成一个任务。机理、失效模式、材料和公差取自一件的说明书；规避参考写明去掉哪个技术特征，各国各条独立权利要求缺不缺由程序比对', '专利照常使用，任务可以单独重试；没有的不写，未取到原文、未拆解或解析失败的国家，以及原文写“甲或乙”的技术特征，写“不能判断”；始终处理不了的段落列在任务里', true),
       step('核对出处', '程序', '引文逐字出自原文，数值和单位也在引文里；规避参考所说的国家和技术特征与比对结果相符，不写是否侵权', '自动重新提炼，合计最多 3 次，仍不通过的进入待处理；原文没有写明对应措施的失效模式直接进入待处理，不补', true),
       byModel('knowledge_review', '原文能支持结论；用的是提炼设计知识的同一个模型时，标注“同模型复核”', '带着理由重新提炼，与前面合计最多 3 次，仍不通过或没有给出复核结果的进入待处理', true),
+      byModel('knowledge_review', '取自说明书的结论，与同族其他国家的说明书说法一致；没有写到的不算不一致，没有说明书原文的国家不对照', '与某一国不一致，或没有对照成的，进入待处理，由人选以哪国的原文为准', true, '对照各国原文'),
       step('发布设计知识', '程序', '重新读取记录，再核对一遍，全部通过；与已有的完全相同的只补充出处', '不合格的，以及复核认为与已有的意思相同的，进入待处理；来源以后变了的自动重新提炼，人改过的，以及别的出处仍支持原来说法的，不覆盖，进入待处理', true),
     ],
   },
