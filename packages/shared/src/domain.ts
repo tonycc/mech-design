@@ -19,20 +19,23 @@ export const StructureTerm = z.strictObject({
   /** 该用语包含的具体零件，范围比用语本身小 */
   includes: z.array(nonEmpty).default([]),
   key: z.boolean(),
-  /** 候选用语：还没有确定是新用语，还是已有用语的另一种叫法。可以用于专利技术特征，不能用于结构方案 */
+  /** 拆解时由模型取的名称，没有人确认过，比对只得出“看具体结构”。页面上不标；结构方案选用它就算确认，见 wiki-compiler 的 merged-library.ts */
   candidate: z.literal(true).optional(),
+  /** 与哪条用语是同一个零件，写那一条的编号；那一条的名称是标准名称，这一条是其他名称。由程序归并，见 same-term.ts */
+  same_as: id.optional(),
+  /** 人拆开过的名称，以后不再自动归并。两边都写 */
+  apart: z.array(nonEmpty).min(1).optional(),
 }).superRefine((t, ctx) => {
-  if (t.candidate && t.includes.length) ctx.addIssue({ code: 'custom', path: ['includes'], message: '候选用语先不写所含零件，转为正式用语后再写' });
+  if (t.candidate && t.includes.length) ctx.addIssue({ code: 'custom', path: ['includes'], message: '模型取的名称不写所含零件，确认以后再写' });
+  if (t.same_as && (t.kind !== '零件' || !t.candidate)) ctx.addIssue({ code: 'custom', path: ['same_as'], message: '只有模型取的零件名称才归并到别的用语' });
 });
 export type StructureTerm = z.infer<typeof StructureTerm>;
-/** 页面上显示的名称，候选用语要能一眼认出 */
-export const termLabel = (t: StructureTerm, short = false) => `${(short && t.short_name) || t.name}${t.candidate ? '（候选）' : ''}`;
+/** 页面上显示的名称 */
+export const termLabel = (t: StructureTerm, short = false) => (short && t.short_name) || t.name;
 
-/** 对候选用语的处理：into 为 null 时转为正式用语，否则并入该用语 */
-export const TermDecision = z
-  .strictObject({ into: id.nullable(), sameScope: z.boolean() })
-  .refine((d) => d.into === null || d.sameScope, '含义和范围完全相同才能并入，请先确认');
-export type TermDecision = z.infer<typeof TermDecision>;
+/** 从标准名称下拆开几个名称 */
+export const TermSplit = z.strictObject({ names: z.array(nonEmpty, '请选择名称').min(1, '请选择名称').transform((list) => [...new Set(list)]) });
+export type TermSplit = z.infer<typeof TermSplit>;
 export const StructureTermsFile = z.strictObject({ structure_terms: z.array(StructureTerm) });
 
 export const ComponentSlot = z.strictObject({ id, name: nonEmpty });

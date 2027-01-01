@@ -80,7 +80,7 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   }
   expect(record('JP2019000001').independent_claims[0].elements).toEqual([{ id: 'JP-C1-F1', source_clause_quote: '二枚の羽根と軸とを備える蝶番。', feature: '铰链有两片页板和油杯', structure_terms: ['two_leaves', 'cup'] }]);
   expect(errors()).toEqual([]);
-  // 六件都用到，只新增一条候选用语
+  // 六件都用到，只新增一条
   const schema = readFileSync(copy.path(`${DOMAIN}/domain_schema.yaml`), 'utf8');
   expect(schema.match(/candidate: true/g)).toHaveLength(1);
   expect(parse(schema).structure_terms).toContainEqual(expect.objectContaining({ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }));
@@ -94,7 +94,7 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   expect(model.asked.filter((a) => a.step === 'split').map((a) => a.prompt).join('\n')).not.toMatch(/two_leaves｜.*原文例/);
 
   const page = await get<'patent'>('patents/US16000001');
-  expect(page.claims[0]!.elements).toMatchObject([{ quote: 'A hinge comprising two leaves and a pin.', terms: ['两片页板', '油杯（候选）'] }]);
+  expect(page.claims[0]!.elements).toMatchObject([{ quote: 'A hinge comprising two leaves and a pin.', terms: ['两片页板', '油杯'] }]);
   expect(page.rights).toMatchObject([{ light: 'RED', reason: '已授权有效' }]);
   const list = await get<'patents'>('patents?domain=demo-hinge&slot=pin_joint&countries=US,JP');
   expect(list.families.map((f) => f.familyId)).toContain(FAM);

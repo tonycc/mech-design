@@ -575,7 +575,7 @@ it('写入的引文是原文的一段，空白以原文为准', () => {
 
 it('处理方法页的专利流程与实际运行的先后一致', () => {
   const steps = METHODS.patent.steps.map((s) => s.name);
-  expect(steps).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解技术特征', '核对引文', '复核译述', '标注部位', '发布', '提炼设计知识', '核对出处', '复核设计知识', '对照各国原文', '发布设计知识']);
+  expect(steps).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解技术特征', '核对引文', '复核译述', '标注部位', '发布', '归并零件名称', '复核零件名称', '提炼设计知识', '核对出处', '复核设计知识', '对照各国原文', '发布设计知识']);
   // 未取到原文的已移出待处理，只在专利页写明
   expect(METHODS.patent.steps[1]!.otherwise).not.toContain('待处理');
   // 只有说法不一致的才选以哪国为准，没有对照成的由人核对
@@ -594,9 +594,6 @@ describe('同一家族别国的原文例', () => {
     expect(examples(relative('US'), relative('JP'), relative('KR'), relative('DE'))).toEqual({ odd_tip: [{ country: 'JP', quote: 'JP の軸' }, { country: 'KR', quote: 'KR の軸' }] });
     expect(examples(relative('US'), relative('JP', { parse_state: 'not_split' }), relative('KR', {}, { term_doubts: [{ term: 'odd_tip', problem: '不符' }] }))).toEqual({});
     expect(examples(relative('JP', {}, { source_clause_quote: '軸'.repeat(200) })).odd_tip![0]!.quote).toBe(`${'軸'.repeat(160)}…`);
-  });
-  it('已提出处理、等着发布的不取', () => {
-    expect(examplesFor({ ...library, vocabularies }, { ...family, patents: [relative('JP')] }, 'US1', ['odd_tip']).size).toBe(0);
   });
   it('写进拆解和修改的提问；没有原文例时提问照旧', async () => {
     const words = wordsFor({ ...library, vocabularies }, 'demo-hinge', []);

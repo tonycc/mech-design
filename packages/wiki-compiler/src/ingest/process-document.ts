@@ -363,7 +363,7 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
     const part = waiting.slice(i, i + TERMS_AT_ONCE);
     const words = wordsFor(await loadLibrary({ db, root }), file.domainId, []);
     const known = new Set(words.ids);
-    // 前面几批新增的候选还没有写入用语表
+    // 前面几批新增的还没有写入用语表
     for (const t of added.values()) if (!words.ids.has(t.id)) {
       words.terms.push({ ...t, synonyms: [], includes: [], key: true, candidate: true });
       words.ids.add(t.id);
@@ -383,7 +383,7 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
     await progress();
     const used = [...new Map(found.flat().map((t) => [t.id, t])).values()];
     const fresh = used.filter((t) => !known.has(t.id));
-    log('ok', `${part.length} 条结论对应到 ${used.length} 个标准用语${fresh.length ? `，候选用语：${fresh.map((t) => t.name).join('、')}` : ''}`);
+    log('ok', `${part.length} 条结论对应到 ${used.length} 个标准用语${fresh.length ? `，新增：${fresh.map((t) => t.name).join('、')}` : ''}`);
   }
 }
 
@@ -486,7 +486,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
       else if (dropped.length) cleanup = false;
       else if (withTerms && terms.length) {
         withTerms = false;
-        log('warn', `候选用语没有写入：${errors.map((e) => e.message).join('；')}`);
+        log('warn', `新增的用语没有写入：${errors.map((e) => e.message).join('；')}`);
       } else {
         throw new UserError(`改动后有 ${errors.length} 处不合格，没有保存：\n${listErrors(errors)}`);
       }
@@ -521,7 +521,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
     if (done === null) return;
     log('ok', chosen.length ? `已发布 ${chosen.length} 条结论${replaced.length ? `，其中 ${replaced.length} 条换掉以前的` : ''}` : '没有可以发布的结论');
     if (repeated.length) log('ok', `${repeated.length} 条与以前的完全相同，没有重复收录`);
-    if (dropped.length) log('ok', `候选用语 ${dropped.join('、')} 已没有内容用到，从用语表删去`);
+    if (dropped.length) log('ok', `用语 ${dropped.join('、')} 已没有内容用到，从用语表删去`);
     const wrong = held.filter((h) => h.reason).length;
     if (wrong) log('warn', `${wrong} 条没有通过检查，已进入待处理`);
     if (held.length > wrong) log('warn', `${held.length - wrong} 条可能与以前的结论是同一件事，已进入待处理`);
@@ -530,7 +530,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
 
 /** 要写入的一条；replaces 表示换掉已有的一条，oldTerms 是那一条的用语 */
 interface Chosen<R> { row: R; recordId: string; record: KnowledgeRecord; replaces?: true; oldTerms?: FoundTerm[] | null }
-/** 写入哪些记录。新增的候选用语以现在的用语表为准，叫法相同的用已有的 */
+/** 写入哪些记录。新增的用语以现在的用语表为准，叫法相同的用已有的 */
 function plan(library: Library, file: File, chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
   const changes: Changes = new Map();
   for (const { recordId, record } of chosen) {
@@ -538,7 +538,8 @@ function plan(library: Library, file: File, chosen: Chosen<{ id: number; terms: 
     change(changes, library, { kind: 'knowledge', id: recordId, domainId, content: record });
   }
   const words = wordsFor(library, file.domainId, []);
-  const present = new Map(words.terms.map((t) => [t.id, t]));
+  // 已有的照原来的编号写，归并过的也不换成标准名称，拆开时才能恢复
+  const present = new Map([file.domainId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []).map((t) => [t.id, t]));
   const named = (ids: (string | undefined)[], all: Map<string, FoundTerm>) => ids.flatMap((id) => { const now = all.get(id ?? ''); return now ? [{ id: now.id, kind: now.kind, name: now.name }] : []; });
   // 对应用语没有做成的，沿用换掉的那一条的；用语表里已经没有的不写回去。两条都没有对应过的仍空着
   const inherited = chosen.flatMap(({ row, oldTerms }) => (!row.terms && oldTerms ? [{ id: row.id, terms: named(oldTerms.map((t) => t.id), present) }] : []));
@@ -546,9 +547,9 @@ function plan(library: Library, file: File, chosen: Chosen<{ id: number; terms: 
   const wanted = [...new Map(chosen.flatMap((c) => c.row.terms ?? []).map((t) => [t.id, t])).values()];
   const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(t.id)?.name !== t.name) }, words);
   if (added.length) addTerms(library, changes, file.domainId, added);
-  const all = new Map([...words.terms, ...added].map((t) => [t.id, t]));
+  const all = new Map([...present.values(), ...added].map((t) => [t.id, t]));
   return {
     changes,
-    terms: [...inherited, ...chosen.flatMap(({ row }) => (row.terms ? [{ id: row.id, terms: named(row.terms.map((t) => resolved.get(t.id)), all) }] : []))],
+    terms: [...inherited, ...chosen.flatMap(({ row }) => (row.terms ? [{ id: row.id, terms: named(row.terms.map((t) => present.get(t.id)?.name === t.name ? t.id : resolved.get(t.id)), all) }] : []))],
   };
 }

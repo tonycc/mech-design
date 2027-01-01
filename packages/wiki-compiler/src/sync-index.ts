@@ -9,6 +9,7 @@ import { expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { awaited } from './family-records.ts';
 import type { Library } from './library.ts';
+import { mergedLibrary } from './merged-library.ts';
 import { sourceState } from './source-basis.ts';
 import { uncheckedSlots } from './unchecked-slots.ts';
 import { renderPages } from './weaver-linter.ts';
@@ -47,9 +48,10 @@ async function put<T extends PgTable>(tx: Tx, table: T, keys: PgColumn[], rows: 
 }
 
 /** 把整套知识整理进查询用的表，须与写入记录在同一事务里。整理后与 library 完全一致，多余的行删去 */
-export async function deriveTables(tx: Tx, library: Library) {
-  const errors = errorsIn(library);
+export async function deriveTables(tx: Tx, records: Library) {
+  const errors = errorsIn(records);
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${listErrors(errors)}`);
+  const library = mergedLibrary(records);
   const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
 
   const symptomNames = new Map([...library.vocabularies.values()].flatMap((v) => v.symptoms).map((s) => [s.id, s.name]));
@@ -139,8 +141,9 @@ export async function deriveTables(tx: Tx, library: Library) {
     checkedBy: r.checked_by,
     validUntil: r.valid_until,
   }));
-  const knowledge = library.knowledge.map(({ packageId, record: r }) => {
-    const contentHash = knowledgeHash(library, r);
+  const knowledge = library.knowledge.map(({ packageId, record: r }, i) => {
+    // 归并不算改过内容
+    const contentHash = knowledgeHash(library, records.knowledge[i]!.record);
     return {
       recordId: r.record_id,
       domainId: packageId,

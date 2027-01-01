@@ -55,7 +55,7 @@ export async function saveCorrection(tx: Tx, change: NewChange<'correction'>, co
   const reports = replaced.flatMap((c) => (c.kind === 'correction' ? c.payload.reports : []));
   await insertChange({ ...change, payload: { ...change.payload, reports: [...reports, ...change.payload.reports] } }, tx);
 }
-export const saveTermChange = (db: Db, change: NewChange<'term'>) =>
+export const saveTermChange = (db: Db, change: NewChange<'term_split'>) =>
   db.transaction(async (tx) => {
     await lockChanges(tx);
     await insertChange(change, tx);

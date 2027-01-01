@@ -5,9 +5,10 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, documentTermIds, getJob, hasPgroonga, listChanges, listReview, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
-import { correctKnowledge, dropUnusedTerms, type JobOptions, publishChanges, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { correctKnowledge, dropUnusedTerms, type JobOptions, publishChanges, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
-import { Copy, REPO } from '../library.ts';
+import { Copy, DOMAIN, REPO } from '../library.ts';
+import { oldTermChange } from '../old-term.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf, scanned } from '../pdf.ts';
 
@@ -73,7 +74,9 @@ it('普通 PDF：不设识别模型也能处理，结论带引文和页码发布
   expect(await held()).toEqual([]);
   // 已处理的不能再开始
   await expect(processUpload(db, id, 'failed', '示例负责人')).rejects.toThrow('已经处理过');
-  // 候选用语写进用语表，来源能查到
+  // 新增的写进用语表；归并以后，标准用语页列出这份文档
+  copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => { d.structure_terms.push({ id: 'oil_can', kind: '零件', name: '油壶', key: true, candidate: true, same_as: 'cup' }); });
+  await copy.save();
   const terms = await listTerms(db);
   expect(JSON.stringify(terms)).toContain(`${refId} 第 1 页`);
 });
@@ -606,7 +609,7 @@ describe('与待发布的改动', () => {
   it('候选用语待并入时文档又用到它：发布后都换成并入的那一条', async () => {
     await first();
     const target = formal();
-    await resolveTerm({ db, root: copy.root }, 'cup', { into: target.id, sameScope: true }, by);
+    await oldTermChange({ db, root: copy.root }, 'cup', target.id, by);
     await upload(buildTestPdf([page('Load limit is 35 N')]), 'b.pdf', '乙册');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     // 还没有发布，仍是候选
@@ -625,7 +628,7 @@ describe('与待发布的改动', () => {
 
   it('候选用语待转正时文档又用到它：发布后成为正式用语，没有留下重复的', async () => {
     await first();
-    await resolveTerm({ db, root: copy.root }, 'cup', { into: null, sameScope: false }, by);
+    await oldTermChange({ db, root: copy.root }, 'cup', null, by);
     await upload(buildTestPdf([page('Load limit is 35 N')]), 'b.pdf', '乙册');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
     await publishAll();

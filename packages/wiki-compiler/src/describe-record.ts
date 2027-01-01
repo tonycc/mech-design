@@ -67,7 +67,7 @@ function rightText(r: RightRecord): string {
   const checked = r.official_register_verified ? `官方查册${r.status_light === 'WHITE' ? '失效' : '有效'}，${[r.register_name, r.query_ref, r.checked_by, r.checked_on].filter(Boolean).join(' ')}` : '';
   return [sourceReason(r.public_source_status), checked, r.est_expiry ? `预计 ${r.est_expiry} 到期` : '', r.note ?? ''].filter(Boolean).join('；');
 }
-const termText = (t: StructureTerm) => [t.name, t.kind, t.candidate ? '候选' : '', t.short_name ? `简称 ${t.short_name}` : '', t.synonyms.length ? `同义 ${t.synonyms.join('、')}` : '', t.includes.length ? `包含 ${t.includes.join('、')}` : ''].filter(Boolean).join('；');
+const termText = (t: StructureTerm) => [t.name, t.kind, t.candidate ? '模型取名' : '', t.same_as ? `归并到 ${t.same_as}` : '', t.apart?.length ? `已拆开 ${t.apart.join('、')}` : '', t.short_name ? `简称 ${t.short_name}` : '', t.synonyms.length ? `同义 ${t.synonyms.join('、')}` : '', t.includes.length ? `包含 ${t.includes.join('、')}` : ''].filter(Boolean).join('；');
 
 /** 一条记录的各项内容，写成文字；internal 是不列出的几项的校验值 */
 function flatten({ kind, content, domainId }: StoredRecord, names: Names): { items: Map<string, string>; internal: string } {

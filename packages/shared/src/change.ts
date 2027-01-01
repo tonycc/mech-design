@@ -3,8 +3,8 @@ import { Jurisdiction } from './countries.ts';
 import { COVERAGE_VALID_DAYS, type CoverageRecord, OFFICIAL_CHECK_RESULTS } from './patent.ts';
 import type { Severity } from './upload.ts';
 
-/** 先攒着、由平台负责人确认后一起发布的改动：更正设计知识、处理候选用语、登记采集记录、登记官方查册、恢复到以前的一版。以后加的种类，在 publish-changes.ts 写明怎样改记录。approval 是以前的审定，已经取消，不再新增；还没有发布的仍可以发布或撤回 */
-export const CHANGE_KINDS = ['correction', 'approval', 'term', 'coverage', 'register', 'restore'] as const;
+/** 先攒着、由平台负责人确认后一起发布的改动：更正设计知识、拆开归并错的名称、登记采集记录、登记官方查册、恢复到以前的一版。以后加的种类，在 publish-changes.ts 写明怎样改记录。approval 是以前的审定，term 是以前处理候选用语，都已经取消，不再新增；还没有发布的仍可以发布或撤回 */
+export const CHANGE_KINDS = ['correction', 'approval', 'term', 'term_split', 'coverage', 'register', 'restore'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 
 /** 各种改动改成什么。只存操作，发布时在当时的记录上重做 */
@@ -15,6 +15,8 @@ export interface ChangePayload {
   approval: { severity?: Severity };
   /** into 为 null 时转为正式用语；doubts 是处理时看到的复核疑问 */
   term: { into: { id: string; name: string } | null; doubts: string[] };
+  /** 从标准名称下拆开哪几个名称 */
+  term_split: { names: string[] };
   /** 一个国家的一个部位；没有与官方库核对的 result 为 null */
   coverage: { domain: string; country: string; slot: string; query: string; dataSource: string; result: (typeof OFFICIAL_CHECK_RESULTS)[number] | null; note: string | null };
   /** bases 是登记时各国所依据内容的校验值 */

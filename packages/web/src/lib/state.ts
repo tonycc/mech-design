@@ -110,7 +110,8 @@ export const slotsOf = (domain: string) => allDomains.value.find((d) => d.id ===
 export const slotName = (domain: string, slot: string) => catalog.value?.domains.find((d) => d.id === domain)?.slots.find((s) => s.id === slot)?.name ?? slot;
 const termOf = (id: string) => catalog.value?.domains.flatMap((d) => d.terms).find((t) => t.id === id);
 export const shortTerm = (id: string) => termOf(id)?.shortName ?? id;
-export const isCandidate = (id: string) => termOf(id)?.candidate ?? false;
+/** 有人确认过，不只是模型取的名称 */
+export const isConfirmed = (id: string) => termOf(id)?.confirmed ?? true;
 
 /** 内容决定的顶栏标题；换页时清空 */
 export const pageTitle = ref('');

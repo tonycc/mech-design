@@ -6,11 +6,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, getJob, hasPgroonga, holdConclusion, listChanges, listReview, migrateAll, processUpload, reservedRecordIds, retryJob, schema, setKnowledgeEnabled, withdrawChange, withFetchLock } from '@mech-design/server';
 import { textHash, type UploadProcess } from '@mech-design/shared';
-import { correctKnowledge, type JobOptions, knowledgeHash, publishChanges, resolveTerm, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
+import { correctKnowledge, type JobOptions, knowledgeHash, publishChanges, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { sourceText } from '../../packages/wiki-compiler/src/source-basis.ts';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
 import { signKnowledge } from '../signed.ts';
 import { Copy } from '../library.ts';
+import { oldTermChange } from '../old-term.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf, scanned } from '../pdf.ts';
 
@@ -433,7 +434,7 @@ describe('认定是不是同一件事', () => {
     await again(id);
     expect(published(refId)).toMatchObject([{ statement: 'Wear 不宜超过 0.2 mm' }, load]);
     expect(words()).toEqual(before);
-    await resolveTerm({ db, root: copy.root }, 'cup', { into: null, sameScope: false }, by);
+    await oldTermChange({ db, root: copy.root }, 'cup', null, by);
     change('最多为');
     await again(id);
     expect(words()).toEqual(before);

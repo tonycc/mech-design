@@ -2,8 +2,8 @@
 
 import type { Comparison } from './structure.ts';
 
-/** 以前把“技术特征”写作“要件”。已经存下的比对结果、原因和日志不改写，显示时换成现在的叫法；专利原文不能用它 */
-export const currentWording = (text: string) => text.replaceAll('要件', '技术特征');
+/** 以前把“技术特征”写作“要件”，把模型取的名称叫“候选用语”。已经存下的比对结果、原因和日志不改写，显示时换成现在的叫法；专利原文不能用它 */
+export const currentWording = (text: string) => text.replaceAll('要件', '技术特征').replaceAll('用到的候选用语还没有确定含义', '用到的名称还没有人确认过').replaceAll('候选用语', '模型取的名称');
 
 export const LIGHT_NAME = { RED: '红灯', YELLOW: '黄灯', WHITE: '白灯' };
 export const VERDICT_NAME = { complete: '技术特征齐全', counsel: '代理人判断', depends: '看具体结构', missing: '缺少技术特征', see_text: '看原文' };

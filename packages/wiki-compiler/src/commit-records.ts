@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BusyError, type Db, describeError, schema, UserError, withFetchLock } from '@mech-design/server';
+import { BusyError, type Db, describeError, forgetScannedTerms, schema, UserError, withFetchLock } from '@mech-design/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { applyChanges, buildLibrary, errorsIn, listErrors } from './build-library.ts';
 import type { Library } from './library.ts';
@@ -80,6 +80,14 @@ async function writeRows(tx: Tx, now: ReadonlyMap<string, StoredRecord>, changes
     await tx.insert(libraryRecords).values(written.slice(i, i + CHUNK)).onConflictDoUpdate({
       target: [libraryRecords.kind, libraryRecords.id], set: { domainId: sql`excluded.domain_id`, content: sql`excluded.content`, updatedAt: sql`now()` },
     });
+  }
+  for (const [key, next] of changed) {
+    const before = now.get(key);
+    if (before?.kind !== 'domain') continue;
+    const names = (r: StoredRecord | null) => ((r?.content as { structure_terms?: { name: string }[] } | undefined)?.structure_terms ?? []).map((t) => t.name);
+    const left = new Set(names(next));
+    // 删去的用语以后再出现，要重新找有没有相同的
+    await forgetScannedTerms(tx, before.id, names(before).filter((n) => !left.has(n)));
   }
   const history = changed.map(([key, next]) => {
     const { kind, id, domainId } = next ?? now.get(key)!;

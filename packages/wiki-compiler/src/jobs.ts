@@ -15,6 +15,7 @@ import { ingestUploadedPatent, registerUploads } from './ingest/upload-file.ts';
 import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
 import { familiesToLabel, labelNewSlots } from './label-slots.ts';
 import type { Library } from './library.ts';
+import { enqueueMerges, mergeParts } from './merge-terms.ts';
 import { cleanNumber } from './patent-number.ts';
 import { awaitingPdf, type PdfResult, savePdfs } from './sources/pdf-saver.ts';
 import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
@@ -249,7 +250,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   return { job, ...result };
 }
 
-/** 处理一份文档、从一个家族提炼设计知识，或补抓一个家族的 PDF。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
+/** 处理一份文档、从一个家族提炼设计知识、归并一个品类的零件名称，或补抓一个家族的 PDF。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
 async function runDocument(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
   const { db, root } = options;
   let step = job.step;
@@ -272,7 +273,7 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
       progress: () => updateJob(db, job.id, { interruptions: 0 }),
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     };
-    const note = job.kind === 'knowledge' ? await extractKnowledge(work, job.request)
+    const note = job.kind === 'merge' ? await mergeParts(work, job.request).then(() => undefined) : job.kind === 'knowledge' ? await extractKnowledge(work, job.request)
       : job.kind === 'pdf' ? await fillPdfs(options, job, alive, log) : await processDocument({ ...work, pdf: options.pdf }, job);
     await writes;
     result = { state: 'done', ...(note ? { problem: note } : {}) };
@@ -372,6 +373,7 @@ const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknow
   schedule: ({ db, root }) => enqueueScheduled(db, root),
   library: ({ db, root }) => auditTables({ db, root }),
   knowledge: ({ db, root }) => enqueueChanged(db, root),
+  terms: ({ db, root, split }) => enqueueMerges({ db, root, split }),
   backup: async ({ db, root, backup }) => { if (backup) await backupIfDue({ db, root, place: backup }); },
   backup_disk: async ({ root, backup }) => { if (backup) checkBackupDisk(root, backup); },
 };
@@ -394,7 +396,7 @@ export async function runNext(options: JobOptions): Promise<JobResult | undefine
   if (!(await hasOpenJobs(options.db))) return undefined;
   const claimed = await withRecords(options.db, async (alive) => {
     const job = await claimJob(options.db);
-    if (job?.kind !== 'document' && job?.kind !== 'knowledge' && job?.kind !== 'pdf') return { result: job && await runJob(options, job, alive) };
+    if (!job || !['document', 'knowledge', 'pdf', 'merge'].includes(job.kind)) return { result: job && await runJob(options, job, alive) };
     // 让出抓取锁以前先占住这个任务，免得被当作中断
     return { job, held: await holdJob(options.db, job.id) };
   });

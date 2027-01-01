@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, type ReviewHints, type Wording, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermDecision, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, type ReviewHints, type Wording, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermSplit, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -93,16 +93,16 @@ export interface RecordKeeper {
   import: (input: ImportInput, handler: Handler) => Promise<{ imported: number }>;
 }
 
-/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；resolveTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, root, webRoot, collection = false, runsJobs = false, resolveTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
+/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；splitTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, root, webRoot, collection = false, runsJobs = false, splitTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
   runsJobs?: boolean;
   /** 原件所在的目录；没有指明时不能查看原件 */
   root?: string | undefined;
-  /** 处理候选用语，存为待发布的改动 */
-  resolveTerm?: (termId: string, decision: TermDecision, handler: Handler) => Promise<void>;
+  /** 拆开归并错的名称，存为待发布的改动 */
+  splitTerm?: (termId: string, split: TermSplit, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
   uploadFile?: (input: UploadCreate, handler: Handler) => Promise<{ upload: UploadedFile; jobId: number | null }>;
   importPatentList?: (input: PatentListImport, handler: Handler) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
@@ -330,9 +330,9 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
       return runScheduleNow(db, parse(Schedule, id(r.params)), handler(r).by);
     });
     app.get('/api/terms', manage, () => listTerms(db));
-    if (resolveTerm) {
-      app.put('/api/terms/:id', manage, async (r) => {
-        await resolveTerm(id(r.params), parse(TermDecision, r.body), handler(r));
+    if (splitTerm) {
+      app.put('/api/terms/:id/split', manage, async (r) => {
+        await splitTerm(id(r.params), parse(TermSplit, r.body), handler(r));
         return {};
       });
     }

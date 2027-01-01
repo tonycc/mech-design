@@ -42,7 +42,7 @@ export async function getCatalog(db: Db) {
         id: v.domainId,
         name: v.name,
         slots: v.componentSlots.map((id) => ({ id, name: v.slotNames[id] ?? id })),
-        terms: v.structureTerms.map((t) => ({ id: t.id, name: t.name, shortName: termLabel(t, true), candidate: Boolean(t.candidate) })),
+        terms: v.structureTerms.map((t) => ({ id: t.id, name: t.name, shortName: termLabel(t, true), confirmed: !t.candidate })),
         symptoms: v.symptomTags,
         // 一个家族可以属于多个品类，各处都列
         families: [...new Map(documents.filter((d) => d.domainSlots[v.domainId]?.length).map(({ familyId, title, assigneeOrAuthor }) => [familyId, { familyId, title, assigneeOrAuthor }])).values()],
@@ -222,8 +222,8 @@ async function groupByFamily(tx: Tx, rows: FamilyRow[]) {
       familyId,
       title: own[0]!.patent.title,
       assigneeOrAuthor: own[0]!.patent.assigneeOrAuthor,
-      terms: [...terms].filter((t) => !vocabulary.get(t)?.candidate).map((t) => vocabulary.get(t)?.name ?? t),
-      candidates: [...terms].flatMap((t) => (vocabulary.get(t)?.candidate ? [vocabulary.get(t)!.name] : [])),
+      // 人确认过的在前
+      terms: [...terms].sort((a, b) => Number(Boolean(vocabulary.get(a)?.candidate)) - Number(Boolean(vocabulary.get(b)?.candidate))).map((t) => vocabulary.get(t)?.name ?? t),
       designs: new Set(own.filter((r) => r.patent.patentRightType === 'design').map((r) => r.patent.docId)).size,
       patents: own
         .filter((r) => r.patent.patentRightType !== 'design')

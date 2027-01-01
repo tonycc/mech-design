@@ -11,7 +11,7 @@ import type { Changes } from './records.ts';
 import { applyRestore } from './record-history.ts';
 import { applyRegister } from './register-check.ts';
 import { applyCoverage } from './register-coverage.ts';
-import { applyTerm } from './resolve-term.ts';
+import { applyTerm, applyTermSplit } from './resolve-term.ts';
 
 type Proposed<K extends ChangeKind = ChangeKind> = { [X in K]: Omit<ChangeOf<X>, 'id'> }[K];
 /** 各种改动怎样改记录。所依据的内容变了的抛出 UserError，不硬套 */
@@ -19,6 +19,7 @@ const APPLY: { [K in ChangeKind]: { name: string; apply: (library: Library, chan
   correction: { name: '更正', apply: applyCorrection },
   approval: { name: '审定', apply: applyApproval },
   term: { name: '用语', apply: applyTerm },
+  term_split: { name: '拆开名称', apply: applyTermSplit },
   coverage: { name: '采集记录', apply: applyCoverage },
   register: { name: '官方查册', apply: applyRegister },
   restore: { name: '恢复', apply: applyRestore },

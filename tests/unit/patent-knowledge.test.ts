@@ -82,13 +82,15 @@ describe('去掉一个要件后各国的结果', () => {
     expect(compared('tapered_pin_end').quotes.map((q) => q.text)).not.toContain('the pin is tapered or pressed');
   });
 
-  it('候选用语不写成规避参考；没有一条权利要求要求的也不写', () => {
+  it('没有人确认过的名称不写成规避参考，结构方案选用了就算确认；没有一条权利要求要求的也不写', () => {
+    const written = () => { const library = readLibrary(copy.root); return differencesOf(library, library.families[0]!).map((c) => c.term.id).sort(); };
     copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => {
       d.structure_terms.find((t: any) => t.id === 'pin_pressed_into_leaf').candidate = true;
       d.structure_terms.push({ id: 'unused', kind: '零件', name: '没有用到的', key: true });
     });
-    const library = readLibrary(copy.root);
-    expect(differencesOf(library, library.families[0]!).map((c) => c.term.id).sort()).toEqual(['pin_joins_leaves', 'tapered_pin_end', 'two_leaves']);
+    expect(written()).toEqual(['pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end', 'two_leaves']);
+    copy.edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const k of d.knowledge) delete k.structure_terms.pin_pressed_into_leaf; });
+    expect(written()).toEqual(['pin_joins_leaves', 'tapered_pin_end', 'two_leaves']);
   });
 
   it('只改要件编号和译述，结果的校验值不变；改了对应的用语就变', () => {

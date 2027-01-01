@@ -183,6 +183,13 @@
       "when": 1798732222218,
       "tag": "0025_pending-wordings",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798811676952,
+      "tag": "0026_merge-terms",
+      "breakpoints": true
     }
   ]
 }

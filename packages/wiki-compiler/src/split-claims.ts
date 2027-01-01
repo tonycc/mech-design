@@ -19,14 +19,14 @@ export interface Words {
   terms: StructureTerm[];
   /** 全部品类已用的用语编号 */
   ids: Set<string>;
-  /** 候选用语在同一家族其他专利里的原文，供判断说的是不是同一个零件或关系 */
+  /** 模型取名的用语在同一家族其他专利里的原文，供判断说的是不是同一个零件或关系 */
   examples?: ReadonlyMap<string, readonly { country: string; quote: string }[]>;
 }
 export interface Outcome {
   /** 没有通过时为 undefined，原因在 problem；两者都没有表示这次不拆 */
   claims?: PatentRecord['independent_claims'] | undefined;
   problem?: string | undefined;
-  /** 新增的候选用语 */
+  /** 新增的用语 */
   terms: StructureTerm[];
   /** 这次标出的部位，空的表示确实标不出；没有标或没有完成时为 undefined */
   slots?: string[] | undefined;
@@ -145,7 +145,7 @@ function read<S extends z.ZodType>(schema: S, answer: string): z.output<S> {
 export { read as readAnswer, termsOf };
 
 /** 回答不能用时带着原因再问一次；check 返回问题 */
-async function askTwice<S extends z.ZodType>(ask: Ask, step: ModelStep, system: string, prompt: string, schema: S, check: (answer: z.output<S>) => string | undefined): Promise<z.output<S>> {
+export async function askTwice<S extends z.ZodType>(ask: Ask, step: ModelStep, system: string, prompt: string, schema: S, check: (answer: z.output<S>) => string | undefined): Promise<z.output<S>> {
   let last = '';
   for (let n = 0; n < 2; n++) {
     try {
@@ -165,7 +165,7 @@ const describeTerm = (t: StructureTerm, withKind = true) => [t.id, withKind ? t.
 const callings = (t: StructureTerm) => [t.name, ...t.synonyms, ...(t.short_name ? [t.short_name] : [])].map(normalizeSearch);
 const claimTexts = (text: PatentText, kinds: readonly string[]) => text.claims.filter((c) => kinds.includes(c.kind)).map((c) => `【权利要求 ${c.claim_no}】\n${c.text}`).join('\n\n');
 
-/** 把回答里的用语对到现有用语；没有的作为候选用语新增 */
+/** 把回答里的用语对到现有用语；没有的新增，用模型取的名称 */
 function termsOf(answer: Pick<SplitAnswer, 'new_terms'>, words: Pick<Words, 'terms' | 'ids'>) {
   const added: StructureTerm[] = [];
   const ids = new Set(words.ids);
@@ -449,7 +449,7 @@ async function conclude(fresh: ClaimElement[], { ask, onStep }: SplitTask, nameO
 
 /**
  * 复核 fresh 里的要件，返回须修改的要件和原因，halves 是其中引文只有半句、要与相邻的合并的。译述有错、缺少用语的，以及复核始终没有定论的须修改；用语不符的，只有会影响比对结论的才须修改：
- * 正式用语对错了，会把“有风险”显示成“缺少要件”；候选用语在人工处理前只会得出“看具体结构”，把疑问记下来供处理时参考。
+ * 正式用语对错了，会把“有风险”显示成“缺少要件”；模型取的名称只会得出“看具体结构”，把疑问记下来供归并时参考。
  * cutting 是只差切得粗细的：混写或半句，译述和用语都没有问题
  */
 async function review(fresh: ClaimElement[], added: StructureTerm[], memory: Memory, task: SplitTask): Promise<{ rejected: Map<string, string>; halves: Halves; cutting: Set<string> }> {
@@ -599,7 +599,7 @@ async function split(task: SplitTask): Promise<Pick<Outcome, 'claims' | 'problem
         problems = [...rejected].map(([id, why]) => `要件 ${id}：${why}`);
         const doubts = checked.fresh.filter((e) => e.term_doubts && !rejected.has(e.id));
         const failed = problems.slice(returned.length);
-        if (checked.fresh.length) say(`复核译述：${failed.length ? `没有通过。${failed.join('；')}` : '通过'}${doubts.length ? `。${doubts.length} 个要件的候选用语有疑问，处理候选用语时可以看到` : ''}`);
+        if (checked.fresh.length) say(`复核译述：${failed.length ? `没有通过。${failed.join('；')}` : '通过'}${doubts.length ? `。${doubts.length} 个要件的用语有疑问，归并零件名称时参考` : ''}`);
         if (!problems.length) return { claims: draft.claims, terms: draft.added };
         const onlyCutting = [...rejected.keys()].every((id) => found?.cutting.has(id));
         let alone = false;

@@ -1,5 +1,5 @@
 import {
-  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type JobOrigin, type OtherVersion, type Wording, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
+  BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type JobOrigin, type OtherVersion, type Wording, TERM_VERDICTS, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
@@ -35,7 +35,7 @@ export const ingestJobs = pgTable(
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     kind: text('kind', { enum: JOB_KINDS }).notNull(),
-    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，补标部位的为品类编号，其余为家族编号 */
+    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，补标部位和归并名称的为品类编号，其余为家族编号 */
     request: text('request').notNull(),
     /** 抓取或上传时指明的品类、部位、上传记录与检索式，重试时照用 */
     place: jsonb('place').$type<{ domain?: string; slots?: string[]; uploadId?: number; query?: string }>().notNull().default({}),
@@ -43,7 +43,7 @@ export const ingestJobs = pgTable(
     /** 正在做或停在哪一步 */
     step: text('step', { enum: JOB_STEPS }).notNull(),
     familyId: text('family_id'),
-    /** 要拆解哪些：家族编号或专利编号，抓取完成时确定 */
+    /** 要拆解哪些：家族编号或专利编号，抓取完成时确定；归并名称的是这一次的新名称 */
     targets: jsonb('targets').$type<string[]>().notNull().default([]),
     /** 失败原因 */
     problem: text('problem'),
@@ -311,6 +311,23 @@ export const modelSteps = pgTable(
   },
   (t) => [oneOf('model_step_valid', t.step, MODEL_STEPS)],
 );
+
+/** 归并零件名称时，两个名称是不是同一个零件。a、b 按字符先后 */
+export const termVerdicts = pgTable(
+  'term_verdicts',
+  {
+    domainId: text('domain_id').notNull(),
+    a: text('a').notNull(),
+    b: text('b').notNull(),
+    verdict: text('verdict', { enum: TERM_VERDICTS }).notNull(),
+    reason: text('reason').notNull(),
+    /** 判断时用到它们的家族和文档；后来又有别的用到，就重新判断 */
+    families: jsonb('families').$type<string[]>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.domainId, t.a, t.b] }), oneOf('term_verdict_valid', t.verdict, TERM_VERDICTS)],
+);
+/** 已经找过有没有相同名称的零件名称 */
+export const scannedTerms = pgTable('scanned_terms', { domainId: text('domain_id').notNull(), name: text('name').notNull() }, (t) => [primaryKey({ columns: [t.domainId, t.name] })]);
 
 /** 通过页面上传的文件或登记的外部出处。原件存在 raw/，不进 Git */
 export const uploadedFiles = pgTable(
