@@ -3,7 +3,7 @@ import { Jurisdiction } from './countries.ts';
 import { COVERAGE_VALID_DAYS, type CoverageRecord, OFFICIAL_CHECK_RESULTS } from './patent.ts';
 import type { Severity } from './upload.ts';
 
-/** 先攒着、由平台负责人确认后一起发布的改动：更正设计知识、拆开归并错的名称、登记采集记录、登记官方查册、恢复到以前的一版。以后加的种类，在 publish-changes.ts 写明怎样改记录。approval 是以前的审定，term 是以前处理候选用语，都已经取消，不再新增；还没有发布的仍可以发布或撤回 */
+/** 先攒着、由平台负责人确认后一起发布的改动：更正设计知识、登记采集记录、登记官方查册、恢复到以前的一版。以后加的种类，在 publish-changes.ts 写明怎样改记录。approval 是以前的审定，term 是以前处理候选用语，term_split 是以前拆开名称，都不再新增；还没有发布的仍可以发布或撤回 */
 export const CHANGE_KINDS = ['correction', 'approval', 'term', 'term_split', 'coverage', 'register', 'restore'] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 

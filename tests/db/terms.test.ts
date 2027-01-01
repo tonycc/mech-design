@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { parse } from 'yaml';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, closeReport, connect, createReport, type Db, domainInUse, forgetLabels, hasPgroonga, migrateAll, openReports, schema, withFetchLock } from '@mech-design/server';
@@ -127,14 +127,14 @@ it.runIf(search)('归并后，用其他名称能查到写着标准名称的专�
   expect(found.terms.map((t) => t.name)).toEqual(['圆锥销尖']);
 });
 
-it('拆开：发布后各用各的名称，有了新名称再归并时也不并回', async () => {
+it('拆开：立即生效，各用各的名称，有了新名称再归并时也不并回', async () => {
   await useModels();
   await runMerge();
   expect(await split('conical_pin_tip', '锥形销尖')).toEqual({ status: 200, message: undefined });
-  expect((await get('terms', 'terms')).find((t) => t.id === 'conical_pin_tip')).toMatchObject({ splitting: true, names: ['锥形销尖'] });
-  expect((await split('conical_pin_tip', '锥形销尖')).message).toContain('已经处理过');
-  expect(await publish()).toEqual({ status: 200, message: undefined });
+  expect((await get('changes', 'changes')).changes).toEqual([]);
+  expect((await db.select().from(schema.libraryHistory).orderBy(desc(schema.libraryHistory.id)).limit(1))[0]).toMatchObject({ kind: 'domain', recordId: 'demo-hinge', action: '拆开名称', by: expect.any(String), version: null });
   expect(sameAs()).toEqual({});
+  expect((await split('conical_pin_tip', '锥形销尖')).message).toContain('已经不在“圆锥销尖”下面');
   expect(data(SCHEMA).structure_terms.slice(-2)).toMatchObject([{ id: 'conical_pin_tip', apart: ['锥形销尖'] }, { id: 'pin_cone', apart: ['圆锥销尖'] }]);
   expect(await shown('KR1020900000002')).toContain('锥形销尖');
   expect(await own()).toHaveLength(1);
@@ -149,7 +149,6 @@ it('拆开：发布后各用各的名称，有了新名称再归并时也不并�
 
 it('人写的同义叫法也能拆开；名称不在下面、没有选名称的不保存', async () => {
   expect((await split('two_leaves', '两片合页板')).status).toBe(200);
-  await publish();
   expect(data(SCHEMA).structure_terms[0]).toMatchObject({ id: 'two_leaves', apart: ['两片合页板'] });
   expect(data(SCHEMA).structure_terms[0].synonyms ?? []).toEqual([]);
   expect((await split('two_leaves', '两片合页板')).message).toContain('已经不在“两片页板”下面');
@@ -270,7 +269,6 @@ it('已有规避参考的用语，别的名称并进来、拆开、或不再有�
   expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
   expect(issues()).toEqual([STALE]);
   expect((await split('conical_pin_tip', '锥形销尖')).status).toBe(200);
-  expect((await publish()).status).toBe(200);
   expect(issues()).toEqual([]);
   copy.edit(STRUCTURES, (d) => { delete d.knowledge[2].structure_terms.conical_pin_tip; });
   expect(issues()).toEqual([STALE]);
@@ -412,4 +410,15 @@ it('结构方案选用其他名称的，归并后 Wiki 页面仍认得人的核�
     return renderPages(copy.library()).flatMap((p) => p.citations).find((x) => x.record === 'ST-DEMO-003')!.hash;
   };
   expect(cited(hash)).not.toBe(cited('0'.repeat(hash.length)));
+});
+
+it('以前提出、还没有发布的拆开，仍能发布；已经拆开了的，指明是哪一项', async () => {
+  await useModels();
+  await runMerge();
+  const old = () => db.insert(c.recordChanges).values({ kind: 'term_split', target: 'conical_pin_tip', title: '圆锥销尖', payload: { names: ['锥形销尖'] }, baseHash: 'x', proposedBy: BY.by, proposedOn: BY.on });
+  await old();
+  expect(await publish()).toEqual({ status: 200, message: undefined });
+  expect(sameAs()).toEqual({});
+  await old();
+  expect((await publish()).message).toContain('拆开名称“圆锥销尖”');
 });
