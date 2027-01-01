@@ -15,6 +15,8 @@ describe('归并以后的用语表', () => {
     const { terms } = mergeTerms([term('cap', '销帽'), term('lid', '销盖', { same_as: 'cap' }), term('ring', '销盖圈'), term('x', '销盖圈抵住销盖', { kind: '连接' })], [term('seat', '销盖座')]);
     expect(names(terms)).toEqual(['销帽/销盖', '销盖圈', '销盖圈抵住销帽/销盖圈抵住销盖']);
     expect(names(mergeTerms([term('cap', '销帽'), term('lid', '销盖', { same_as: 'cap' }), term('y', '销盖座固定', { kind: '连接' })], [term('seat', '销盖座')]).terms)[1]).toBe('销盖座固定');
+    // 更长的零件名没有登记
+    expect(names(mergeTerms([term('cap', '销帽'), term('lid', '销盖', { same_as: 'cap' }), term('z', '销盖板固定在页板上', { kind: '连接' })]).terms)[1]).toBe('销盖板固定在页板上');
   });
   it('人确认过的描述不改名；两条都确认过的不合', () => {
     const { terms } = mergeTerms([term('cap', '销帽'), term('lid', '销盖', { same_as: 'cap' }), term('a', '销帽套住销轴', { kind: '连接', candidate: undefined }), term('b', '销盖套住销轴', { kind: '连接', candidate: undefined })]);

@@ -71,13 +71,15 @@ type PatentView = ReturnType<typeof patentView>;
 type Knowledge = { id: string; hash: string; packageId: string; record: KnowledgeRecord; review: ReturnType<typeof validReview>; /** 所引的原文或各国比对结果变了，等着重新提炼 */ changed?: true; references: ReturnType<typeof citedBy> };
 
 /** 全部记录整理成页面用的样子，各页共用 */
-function viewOf(library: Library) {
+function viewOf(library: Library, records: Library) {
   const families = library.families.map((family) => ({ family, patents: sortBy(family.patents.map(patentView), (p) => p.country, (p) => p.id) }));
+  // 归并不算改过内容，按原来的记录算
+  const hashes = new Map(records.knowledge.map(({ record }) => [record.record_id, knowledgeHash(records, record)]));
   const knowledge = sortBy(library.knowledge.map(({ packageId, record }): Knowledge => {
     // source_basis 只用来看来源变没变，不算内容
     const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, source_basis: _basis, ...content } = record;
     const changed = sourceState(library, record)?.changed ? { changed: true as const } : {};
-    const review = validReview(record, knowledgeHash(library, record));
+    const review = validReview(record, hashes.get(record.record_id)!);
     return { id: record.record_id, hash: hashOf({ content, review, ...changed }), packageId, record, review, ...changed, references: citedBy(library, record) };
   }), (k) => k.id);
   return {
@@ -385,7 +387,7 @@ export interface WikiPage {
 /** 按现在的记录写出全部页面 */
 export function renderPages(records: Library): WikiPage[] {
   const library = mergedLibrary(records);
-  const view = viewOf(library);
+  const view = viewOf(library, records);
   return expectedPages(library).map((ref) => {
     const page = new Page(view, ref);
     RENDER[ref.kind](page);

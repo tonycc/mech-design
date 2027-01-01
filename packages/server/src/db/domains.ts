@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
-import { ingestJobs, labelFailures, recordChanges, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
+import { ingestJobs, labelFailures, recordChanges, reviewItems, scannedTerms, termVerdicts, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
 import { vocabulariesOf } from './portal.ts';
 import { designKnowledge, patentCoverage, patentDocuments } from './schema.ts';
 import { snapshot } from './snapshot.ts';
@@ -45,7 +45,7 @@ export async function domainInUse(tx: Tx, domain: string, slot: string | null): 
   const jobs = await tx.select({ kind: ingestJobs.kind, request: ingestJobs.request, place: ingestJobs.place, state: ingestJobs.state }).from(ingestJobs).where(inArray(ingestJobs.state, ['queued', 'running', 'failed']));
   // 正在做的可能随时写入，不逐个分辨与它有没有关系。排队补抓 PDF 的不写记录，数据源停用时会一直排着，不算
   if (jobs.some((j) => j.state === 'running' || (j.state === 'queued' && j.kind !== 'pdf'))) return '还有任务没有做完，请等它们结束后再删除';
-  if (jobs.some((j) => (j.place.domain === domain && (slot === null || j.place.slots?.includes(slot))) || (slot === null && j.kind === 'label' && j.request === domain))) return '有失败的任务指定了它，请先重试或关闭它，待办里列着';
+  if (jobs.some((j) => (j.place.domain === domain && (slot === null || j.place.slots?.includes(slot))) || (slot === null && (j.kind === 'label' || j.kind === 'merge') && j.request === domain))) return '有失败的任务指定了它，请先重试或关闭它，待办里列着';
   const drafts = await tx.select({ draft: reviewItems.draft }).from(reviewItems).where(isNull(reviewItems.action));
   if (drafts.some(({ draft }) => draft && (slot === null ? draft.domain === domain : [domain, COMMON].includes(draft.domain) && draft.record.applies_to?.component_slots?.includes(slot)))) return '有待处理的结论写着它，请先在“待处理”页处理';
   const coverage = await tx.select({ target: recordChanges.target }).from(recordChanges).where(and(eq(recordChanges.kind, 'coverage'), isNull(recordChanges.version)));
@@ -56,8 +56,9 @@ export async function domainInUse(tx: Tx, domain: string, slot: string | null): 
   return undefined;
 }
 
-/** 删除以后，不再留着没有标成的原因 */
+/** 删除以后，不再留着没有标成的原因，和归并零件名称时判断过的结果 */
 export async function forgetLabels(tx: Tx, domain: string, slot: string | null): Promise<void> {
+  if (slot === null) for (const table of [termVerdicts, scannedTerms]) await tx.delete(table).where(eq(table.domainId, domain));
   const rows = await tx.select().from(labelFailures).where(eq(labelFailures.domainId, domain));
   for (const { familyId, slots } of rows) {
     const left = slot === null ? [] : slots.filter((s) => s !== slot);

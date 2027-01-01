@@ -1,7 +1,7 @@
 // 归并零件名称时判断过的结果，避免同样的两个名称反复花钱
 
 import type { TermVerdict } from '@mech-design/shared';
-import { and, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from './client.ts';
 import { documentConclusions, ingestJobs, scannedTerms, termVerdicts, uploadedFiles } from './collection-schema.ts';
 
@@ -22,6 +22,13 @@ export const listScannedTerms = async (db: Db, domainId: string): Promise<string
   (await db.select({ name: scannedTerms.name }).from(scannedTerms).where(eq(scannedTerms.domainId, domainId))).map((r) => r.name);
 export async function saveScannedTerms(db: Db, domainId: string, names: string[]): Promise<void> {
   if (names.length) await db.insert(scannedTerms).values(names.map((name) => ({ domainId, name }))).onConflictDoNothing();
+}
+
+/** 用语删去的、或要再找一次的，不再算找过。只建了知识库的没有这张表 */
+export async function forgetScannedTerms(db: Pick<Db, 'delete' | 'execute'>, domainId: string, names: string[]): Promise<void> {
+  if (!names.length) return;
+  const { rows } = await db.execute(sql`select to_regclass('scanned_terms') is not null as present`);
+  if (rows[0]!.present) await db.delete(scannedTerms).where(and(eq(scannedTerms.domainId, domainId), inArray(scannedTerms.name, names)));
 }
 
 /** 已收录的文档结论用到哪些用语，连同引文 */

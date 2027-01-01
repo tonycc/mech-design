@@ -1,9 +1,10 @@
 // 报告错误：任何人都能报，平台负责人处理
 
-import { recordHash, type ReportCreate, type ReportStatus, type ReportTarget } from '@mech-design/shared';
+import { type PatentRecord, recordHash, type ReportCreate, type ReportStatus, type ReportTarget } from '@mech-design/shared';
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { pendingChanges } from './changes.ts';
 import { type Db, UserError } from './client.ts';
+import { libraryRecords } from './library-schema.ts';
 import { type Handler, isDisabled } from './overrides.ts';
 import { findRenamed } from './renamed.ts';
 import { designKnowledge, errorReports, patentClaims, patentDocuments, patentRights } from './schema.ts';
@@ -62,6 +63,9 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
     .where(inArray(patentClaims.docId, docIds))
     .orderBy(asc(patentClaims.docId), asc(patentClaims.claimNo));
   const members = await tx.select({ familyId: patentDocuments.familyId, slots: patentDocuments.domainSlots }).from(patentDocuments).where(inArray(patentDocuments.familyId, patents.map((p) => p.familyId)));
+  // 报告以后才自动归并的用语不算改过，照记录里原来的编号算
+  const records = await tx.select({ id: libraryRecords.id, content: libraryRecords.content }).from(libraryRecords).where(and(eq(libraryRecords.kind, 'patent'), inArray(libraryRecords.id, docIds)));
+  const written = new Map(records.flatMap((r) => (r.content as PatentRecord).independent_claims.map((c) => [`${r.id}#${c.claim_no}`, c.elements.map((e) => e.structure_terms)] as const)));
   const domains = (slots: Record<string, string[]>) => Object.keys(slots).filter((d) => slots[d]!.length).sort();
   for (const p of patents) {
     const target: Target = {
@@ -75,7 +79,7 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
         p.title, p.publication, p.content,
         rights.filter((r) => r.docId === p.docId).map((r) => [r.country, r.publicSourceStatus, r.officialRegisterVerified, r.statusLight, r.estExpiry, r.note]),
         // 权利要求的校验值不含标准用语，用语标错正是要报告的
-        claims.filter((c) => c.docId === p.docId).map((c) => [c.no, c.kind, c.hash, c.note, c.elements?.map((e) => e.structure_terms) ?? null]),
+        claims.filter((c) => c.docId === p.docId).map((c) => [c.no, c.kind, c.hash, c.note, c.elements && (written.get(`${c.docId}#${c.no}`) ?? c.elements.map((e) => e.structure_terms))]),
       ]),
       knowledge: null,
     };

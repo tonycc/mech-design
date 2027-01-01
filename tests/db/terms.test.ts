@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { parse } from 'yaml';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, closeReport, connect, createReport, type Db, domainInUse, forgetLabels, hasPgroonga, migrateAll, openReports, schema, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS, type StructureTerm } from '@mech-design/shared';
-import { aroundRecord, checkLibrary, differencesOf, dropUnusedTerms, type JobOptions, loadLibrary, patentHash, publishChanges, runBackground, runNext, splitTerm } from '@mech-design/wiki-compiler';
+import { aroundRecord, checkLibrary, differencesOf, dropUnusedTerms, type JobOptions, knowledgeHash, loadLibrary, patentHash, publishChanges, renderPages, runBackground, runNext, splitTerm } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { Model } from '../model.ts';
@@ -274,4 +274,142 @@ it('已有规避参考的用语，别的名称并进来、拆开、或不再有�
   expect(issues()).toEqual([]);
   copy.edit(STRUCTURES, (d) => { delete d.knowledge[2].structure_terms.conical_pin_tip; });
   expect(issues()).toEqual([STALE]);
+});
+
+const POINT = { ...TIP, id: 'pin_point', name: '销的尖端' };
+async function addPoint() {
+  copy.edit(SCHEMA, (d) => { d.structure_terms.push(POINT); }).edit(KR, (d) => { element(d).structure_terms.push('pin_point'); });
+  await copy.save();
+}
+async function addDocument(refId: string, domainId: string, terms: { id: string; kind: '零件'; name: string }[]) {
+  const [file] = await db.insert(c.uploadedFiles).values({ refId, domainId, kind: 'paper', title: '示例' } as any).returning();
+  await db.insert(c.documentConclusions).values({ uploadId: file!.id, batch: 1, record: { statement: '示例' }, quotes: [{ page: 1, where: '第 1 页', text: '锥形销尖' }], attempts: 1, settled: true, recordId: `X-${refId}`, terms } as any);
+}
+const scanned = async () => (await db.select().from(c.scannedTerms)).map((x) => x.name);
+
+it('自动归并不算改过内容：已转去修改、还没有改的报告照样列着；真的改了用语才算改过', async () => {
+  await useModels();
+  const report = await createReport(db, { targetId: 'KR1020900000002', description: '用语标错' } as any, BY);
+  await closeReport(db, report!.id, 'transferred', '改记录', BY);
+  const open = () => db.transaction(async (tx) => [...(await openReports(tx)).keys()]);
+  expect(await open()).toEqual(['KR1020900000002']);
+  await runMerge();
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
+  expect(await open()).toEqual(['KR1020900000002']);
+  copy.edit(KR, (d) => { element(d).structure_terms = element(d).structure_terms.filter((t: string) => t !== 'pin_cone'); });
+  await copy.save();
+  expect(await open()).toEqual([]);
+  await db.delete(schema.errorReports);
+});
+
+it('写明是所含零件的，模型判为相同也不归并', async () => {
+  await useModels();
+  copy.edit(SCHEMA, (d) => { const t = d.structure_terms.find((x: StructureTerm) => x.id === 'conical_pin_tip'); delete t.candidate; t.includes = ['锥形销尖']; });
+  await copy.save();
+  expect(await runMerge()).toEqual(MERGED);
+  expect(sameAs()).toEqual({});
+});
+
+it('删去的名称以后再出现，重新找有没有相同的', async () => {
+  await useModels();
+  await runMerge();
+  copy.edit(SCHEMA, (d) => { d.structure_terms = d.structure_terms.filter((t: StructureTerm) => t.id !== 'pin_cone'); }).edit(KR, (d) => { element(d).structure_terms = element(d).structure_terms.filter((t: string) => t !== 'pin_cone'); });
+  await copy.save();
+  expect(await scanned()).not.toContain('锥形销尖');
+  copy.edit(SCHEMA, (d) => { d.structure_terms.push(CONE); }).edit(KR, (d) => { element(d).structure_terms.push('pin_cone'); });
+  await copy.save();
+  expect(await runMerge()).toEqual(MERGED);
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
+});
+
+it('补判断时出错，重试后把没有判断的一对补上，三个名称归在一起', async () => {
+  await useModels();
+  await addPoint();
+  let judged = 0;
+  let fail = true;
+  model.special = (step, prompt) => {
+    if (!prompt.startsWith('第 ')) {
+      const no = (n: string) => prompt.split('\n').find((l) => l.split('｜')[2] === n)!.split('｜')[0]!;
+      return reply({ groups: [[no('圆锥销尖'), no('锥形销尖')], [no('锥形销尖'), no('销的尖端')]] });
+    }
+    return fail && ++judged > 2 ? new Response('', { status: 500 }) : answering()(step, prompt);
+  };
+  expect(await runMerge()).toMatchObject([{ state: 'failed' }]);
+  expect(await db.$count(c.termVerdicts)).toBe(2);
+  fail = false;
+  await db.update(c.ingestJobs).set({ state: 'queued' });
+  expect((await runNext(options()))?.state).toBe('done');
+  expect(await db.$count(c.termVerdicts)).toBe(3);
+  expect(Object.keys(sameAs())).toHaveLength(2);
+});
+
+it('判断期间名称有了新用处，结论不用，下次再找', async () => {
+  await useModels();
+  let added = false;
+  const fetch = (async (...x: Parameters<typeof model.fetch>) => {
+    const r = await model.fetch(...x);
+    if (!added && String(x[1]!.body).includes('pairs')) { added = true; await addDocument('REF-902', 'demo-hinge', [{ id: 'pin_cone', kind: '零件', name: '锥形销尖' }]); }
+    return r;
+  }) as typeof model.fetch;
+  await runBackground(options(), 'terms');
+  expect((await runNext({ ...options(), split: { secret: undefined, call: { fetch } } }))?.state).toBe('done');
+  expect(sameAs()).toEqual({});
+  expect(await scanned()).not.toContain('锥形销尖');
+  expect(await runMerge()).toEqual(MERGED);
+  expect(Object.keys(sameAs())).toHaveLength(1);
+  expect(await runMerge()).toEqual([]);
+  await db.delete(c.documentConclusions);
+  await db.delete(c.uploadedFiles);
+});
+
+it('标准用语只列对应到它的文档，别的品类的同名零件不算', async () => {
+  await useModels();
+  await runMerge();
+  await addDocument('REF-901', 'demo-other', [{ id: 'other_cone', kind: '零件', name: '锥形销尖' }]);
+  await addDocument('REF-902', 'demo-hinge', [{ id: 'pin_cone', kind: '零件', name: '锥形销尖' }]);
+  expect((await get('terms', 'terms')).find((t) => t.id === 'conical_pin_tip')!.documents.map((d) => d.recordId)).toEqual(['X-REF-902']);
+  await db.delete(c.documentConclusions);
+  await db.delete(c.uploadedFiles);
+});
+
+it('标准名称自己没有内容用到时，拿其他名称的原文来对照新名称', async () => {
+  await useModels();
+  await runMerge();
+  copy.edit(US, (d) => { element(d, 1).structure_terms = ['pin_joins_leaves']; });
+  await addPoint();
+  model.asked = [];
+  await runMerge();
+  const pairs = model.asked.flatMap((x) => x.prompt.split(/^第 /m)).filter((p) => p.includes('对') && p.includes('“圆锥销尖”') && p.includes('“销的尖端”'));
+  expect(pairs.length).toBeGreaterThan(0);
+  for (const p of pairs) expect(p).toMatch(/“圆锥销尖”\n {2}KR/);
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip', pin_point: 'conical_pin_tip' });
+});
+
+it('数据源停用时，等着抓取的任务不挡归并', async () => {
+  await useModels();
+  const sources = await db.select().from(c.dataSources);
+  await db.update(c.dataSources).set({ state: 'disabled' });
+  await db.insert(c.ingestJobs).values({ kind: 'members', request: 'FAM-DEMO', familyId: 'FAM-DEMO', place: {}, step: 'fetch', targets: [], state: 'queued' } as any);
+  expect(await runMerge()).toEqual(MERGED);
+  for (const { id, state } of sources) await db.update(c.dataSources).set({ state }).where(eq(c.dataSources.id, id));
+});
+
+it('归并失败的品类先不能删；删除后不留判断过的结果', async () => {
+  await db.insert(c.ingestJobs).values({ kind: 'merge', request: 'demo-empty', place: {}, step: 'merge', targets: [], state: 'failed' } as any);
+  expect(await db.transaction((tx) => domainInUse(tx, 'demo-empty', null))).toContain('有失败的任务');
+  await db.insert(c.scannedTerms).values([{ domainId: 'demo-empty', name: '甲' }, { domainId: 'demo-hinge', name: '乙' }]);
+  await db.transaction((tx) => forgetLabels(tx, 'demo-empty', null));
+  expect(await scanned()).toEqual(['乙']);
+});
+
+it('结构方案选用其他名称的，归并后 Wiki 页面仍认得人的核对', () => {
+  copy.edit(SCHEMA, (d) => { d.structure_terms.find((t: StructureTerm) => t.id === 'pin_cone').same_as = 'conical_pin_tip'; }).edit(STRUCTURES, (d) => { d.knowledge[2].structure_terms.pin_cone = 'no'; });
+  const library = copy.library();
+  const hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === 'ST-DEMO-003')!.record);
+  // 核对仍有效的，引用它的校验值与核对后改过的不同
+  const cited = (reviewed_hash: string) => {
+    copy.edit(STRUCTURES, (d) => { Object.assign(d.knowledge[2], { reviewed_by: '核对甲', reviewed_on: '2026-12-20', reviewed_hash }); });
+    return renderPages(copy.library()).flatMap((p) => p.citations).find((x) => x.record === 'ST-DEMO-003')!.hash;
+  };
+  expect(cited(hash)).not.toBe(cited('0'.repeat(hash.length)));
 });

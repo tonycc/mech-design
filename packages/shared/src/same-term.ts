@@ -9,6 +9,8 @@ export interface MergedTerms {
   idOf: (id: string) => string;
 }
 
+/** 零件名后面紧跟这些字的，多半是另一个没有登记的零件，如“销盖”后面是“板”，不换；少换一处只是少合并一条。“套”“环”“盖”等也作动词的不列 */
+const LONGER = /^(?:[板件座孔槽圈块体壳杆柱筒轮齿钉栓簧]|轴(?![向线]))/;
 /** 把描述里的零件名换成标准名称。从长到短对照全部零件名，免得换到另一个零件名的中间 */
 function renamer(parts: StructureTerm[], nameOf: (t: StructureTerm) => string): (text: string) => string {
   const names = new Map(parts.flatMap((t) => [t.name, ...t.synonyms].map((n) => [n, t.same_as ? nameOf(t) : n] as const)));
@@ -18,7 +20,7 @@ function renamer(parts: StructureTerm[], nameOf: (t: StructureTerm) => string): 
     let result = '';
     for (let i = 0; i < text.length;) {
       const found = sorted.find((n) => text.startsWith(n, i));
-      result += found ? names.get(found) : text[i];
+      result += found ? (LONGER.test(text.slice(i + found.length)) ? found : names.get(found)) : text[i];
       i += found?.length ?? 1;
     }
     return result;

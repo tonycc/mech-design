@@ -1,13 +1,13 @@
 // 归并零件名称：同一品类里，由一个模型找出疑似相同的，另一个模型对照各自的原文逐对判断两次，都相同才归并。怎样分组见 shared 的 same-term.ts
 
 import {
-  callModel, countOpen, type Db, documentTermUses, enqueueJobs, lastMerge, listModels, listScannedTerms, listTermVerdicts, requireStepModel, saveScannedTerms, saveTermVerdicts, type StoredVerdict, updateJob, UserError,
+  callModel, type Db, documentTermUses, enqueueJobs, forgetScannedTerms, hasStartable, lastMerge, listModels, listScannedTerms, listTermVerdicts, requireStepModel, saveScannedTerms, saveTermVerdicts, type StoredVerdict, updateJob, UserError,
 } from '@mech-design/server';
-import { AUTO, groupParts, type JobKind, type JobStep, type LogLevel, type ModelStep, type PartName, type StructureTerm, TERM_VERDICTS, type TermVerdict } from '@mech-design/shared';
+import { AUTO, groupParts, type JobKind, type JobStep, type LogLevel, type ModelStep, narrowerTerms, type PartName, type StructureTerm, TERM_VERDICTS, type TermVerdict } from '@mech-design/shared';
 import { z } from 'zod';
 import { listErrors, tryChanges } from './build-library.ts';
 import { loadLibrary, withRecords, writeRecords } from './commit-records.ts';
-import type { Library } from './library.ts';
+import { COMMON, type Library } from './library.ts';
 import { citedTerms } from './merged-library.ts';
 import type { Changes } from './records.ts';
 import { editTerms } from './resolve-term.ts';
@@ -16,7 +16,7 @@ import type { SplitTools } from './split-family.ts';
 
 /** 一个名称在原文里的用法 */
 interface Use { source: string; /** 权利要求号或页码：同一条里前后提到的是不是同一个零件，要靠它看出来 */ place: string; family: string; text: string; feature: string; doubt: string | undefined }
-interface Part extends PartName { term: StructureTerm; uses: Use[] }
+interface Part extends PartName { term: StructureTerm; uses: Use[]; /** 写明是它所含零件的，范围更小 */ narrower: string[] }
 
 type DocumentUses = Awaited<ReturnType<typeof documentTermUses>>;
 /** 一个品类里有原文可以对照的零件名称，没有归并的样子。没有内容用到的不参加，除非别的名称归并在它下面 */
@@ -30,11 +30,12 @@ function partsOf(library: Library, domainId: string, documents: DocumentUses): P
   }
   for (const d of documents) for (const { id } of d.terms) uses.get(id)?.push({ source: d.refId, place: '', family: d.refId, text: d.quotes.map((q) => q.text).join(' '), feature: d.record.statement, doubt: undefined });
   const cited = citedTerms(library);
-  const standards = new Set(terms.flatMap((t) => (t.same_as && uses.get(t.id)!.length ? [t.same_as] : [])));
+  const all = [...library.vocabularies.get(domainId)?.terms ?? [], ...library.vocabularies.get(COMMON)?.terms ?? []];
   return terms.flatMap((term) => {
-    const own = uses.get(term.id)!;
-    if (!own.length && !standards.has(term.id)) return [];
-    return [{ term, uses: own, id: term.id, name: term.name, group: term.same_as ?? term.id, confirmed: !term.candidate || cited.has(term.id), patents: [...new Set(own.map((u) => u.source))], families: [...new Set(own.map((u) => u.family))] }];
+    // 标准名称自己没有内容用到的，拿归并在它下面的名称的原文来对照
+    const own = uses.get(term.id)!.length ? uses.get(term.id)! : terms.filter((t) => t.same_as === term.id).flatMap((t) => uses.get(t.id)!);
+    if (!own.length) return [];
+    return [{ term, uses: own, narrower: narrowerTerms(term, all).map((t) => t.id), id: term.id, name: term.name, group: term.same_as ?? term.id, confirmed: !term.candidate || cited.has(term.id), patents: [...new Set(own.map((u) => u.source))], families: [...new Set(own.map((u) => u.family))] }];
   });
 }
 
@@ -82,6 +83,7 @@ const stillHolds = (v: StoredVerdict | undefined, [a, b]: Pair): v is StoredVerd
 /** 不用问模型就能定的 */
 function settled([a, b]: Pair): TermVerdict | undefined {
   if (a.group === b.group) return 'same';
+  if (a.narrower.includes(b.id) || b.narrower.includes(a.id)) return 'different';
   if ((a.confirmed && b.confirmed) || a.term.apart?.includes(b.name) || b.term.apart?.includes(a.name)) return 'different';
   return undefined;
 }
@@ -162,6 +164,7 @@ export async function mergeParts(options: MergeOptions, domainId: string): Promi
   const fresh = parts.filter((p) => !scanned.has(p.name));
   // 做不成或被关闭的，没有新名称就不再自动重来
   await updateJob(db, options.jobId, { targets: fresh.map((p) => p.name) });
+  const asked = new Map<string, Pair>();
   if (fresh.length && parts.length > 1) {
     const models = { part_merge: await requireStepModel(db, 'part_merge', options.split.secret), part_review: await requireStepModel(db, 'part_review', options.split.secret) };
     const ask: Ask = (step, request) => { alive(); return callModel(models[step as keyof typeof models], request, options.split.call); };
@@ -173,7 +176,13 @@ export async function mergeParts(options: MergeOptions, domainId: string): Promi
     };
     const found = await findPairs(ask, parts, fresh);
     log('ok', `${fresh.length} 个新的零件名称，疑似相同的 ${found.length} 对`);
-    for (let todo = found.filter((pair) => verdicts.of(pair) === undefined); todo.length; todo = unjudged(parts, verdicts)) await judge(ask, todo, save);
+    for (const [a, b] of found) asked.set(pairKey(a.name, b.name), [a, b]);
+    // 上次中断时没有判断完的一并补上
+    const left = () => new Map([...found.filter((pair) => verdicts.of(pair) === undefined), ...unjudged(parts, verdicts)].map(([a, b]) => [pairKey(a.name, b.name), [a, b] as Pair]));
+    for (let todo = left(); todo.size; todo = left()) {
+      for (const [key, pair] of todo) asked.set(key, pair);
+      await judge(ask, [...todo.values()], save);
+    }
   }
   enter('publish');
   await withRecords(db, async (locked) => {
@@ -193,7 +202,11 @@ export async function mergeParts(options: MergeOptions, domainId: string): Promi
     }
     const names = [...moved].filter(([id, into]) => id !== into).map(([id, into]) => `${byId.get(id)!.name} → ${byId.get(into)?.name ?? into}`);
     log('ok', names.length ? `已归并 ${names.length} 个：${names.join('；')}` : '没有要归并的');
-    await saveScannedTerms(db, domainId, fresh.map((p) => p.name));
+    // 判断期间又有了新用处、结论不能用的，和已经删去的，下次再找
+    const byName = new Map(own.map((p) => [p.name, p]));
+    const again = new Set([...asked.values()].filter(([a, b]) => { const [x, y] = [byName.get(a.name), byName.get(b.name)]; return x && y && verdicts.of([x, y]) === undefined; }).flatMap(([a, b]) => [a.name, b.name]));
+    await saveScannedTerms(db, domainId, fresh.map((p) => p.name).filter((n) => byName.has(n) && !again.has(n)));
+    await forgetScannedTerms(db, domainId, [...again]);
   }, options.waitMs ?? 60_000);
 }
 
@@ -204,7 +217,7 @@ export async function enqueueMerges(options: Pick<MergeOptions, 'db' | 'root' | 
   const { db, root } = options;
   const { steps } = await listModels(db, options.split.secret);
   if (!steps.part_merge || !steps.part_review) return;
-  for (const kind of WRITING) if (await countOpen(db, kind)) return;
+  if (await hasStartable(db, WRITING)) return;
   const library = await loadLibrary({ db, root });
   const documents = await documentTermUses(db);
   for (const domainId of library.vocabularies.keys()) {
