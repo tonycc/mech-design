@@ -5,10 +5,11 @@ import { parse } from 'yaml';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS, type StructureTerm } from '@mech-design/shared';
-import { dropUnusedTerms, type JobOptions, loadLibrary, patentHash, publishChanges, runBackground, runNext, splitTerm } from '@mech-design/wiki-compiler';
+import { aroundRecord, checkLibrary, differencesOf, dropUnusedTerms, type JobOptions, loadLibrary, patentHash, publishChanges, runBackground, runNext, splitTerm } from '@mech-design/wiki-compiler';
 import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { Model } from '../model.ts';
+import { oldTermChange } from '../old-term.ts';
 
 const admin = connect();
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
@@ -92,6 +93,8 @@ const send = async (method: 'PUT' | 'POST', path: string, payload: object) => {
 const split = (id: string, ...list: string[]) => send('PUT', `terms/${id}/split`, { names: list });
 const publish = async () => send('POST', 'changes/publish', { checksum: (await get('changes', 'changes')).checksum });
 const shown = async (docId: string) => (await get('patent', `patents/${docId}`)).claims.flatMap((x) => x.elements ?? []).flatMap((e) => e.terms);
+/** ST-DEMO-003 与美国一件的比对 */
+const compared = async () => (await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' })).risks!.structures.find((x) => x.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!.comparison!;
 const own = async () => (await get('terms', 'terms')).filter((t) => t.domainId === 'demo-hinge').map((t) => [t.name, t.names, t.patents.map((p) => p.docId)]);
 
 it('自动归并：页面都用标准名称，专利记录和核对用的校验值不变', async () => {
@@ -109,9 +112,7 @@ it('自动归并：页面都用标准名称，专利记录和核对用的校验�
   const family = (await get('patents', 'patents', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' })).families.find((f) => f.familyId === 'FAM-DEMO')!;
   expect(family.terms).toEqual(['两片页板', '销轴连接页板', '销轴压入一片页板', '圆锥销尖']);
   // 归并不算确认
-  const slot = await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
-  const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
-  expect(pressed.comparison).toMatchObject({ verdict: 'depends' });
+  expect((await compared()).verdict).toBe('depends');
   // 找过的不再找
   model.asked = [];
   expect(await runMerge()).toEqual([]);
@@ -174,6 +175,7 @@ it('同一对判断两次，先后相反；同一家族的不写“不同家族�
   const order = pairs.filter((p) => p.includes('“圆锥销尖”') && p.includes('“锥形销尖”')).map((p) => p.indexOf('“圆锥销尖”') < p.indexOf('“锥形销尖”'));
   expect([...order].sort()).toEqual([false, true]);
   expect(prompts.join()).not.toContain('不同家族');
+  expect(prompts.join()).toContain('US9000001B2 权利要求 1：');
 });
 
 it('结构方案选用的算已确认，作标准名称；选用其他名称的，确认的是标准名称', async () => {
@@ -182,13 +184,11 @@ it('结构方案选用的算已确认，作标准名称；选用其他名称的�
   await copy.save();
   await runMerge();
   expect(sameAs()).toMatchObject({ conical_pin_tip: 'pin_cone' });
-  const slot = await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' });
-  const pressed = slot.risks!.structures.find((s) => s.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!;
-  expect(pressed.comparison!.verdict).toBe('missing');
+  expect((await compared()).verdict).toBe('missing');
   // 复核有疑问的，确认以后仍不能据以判为缺少
-  copy.edit(US, (d) => { d.independent_claims = d.independent_claims.slice(0, 1); element(d, 1).term_doubts = [{ term: 'conical_pin_tip', problem: '引文没有限定圆锥' }]; d.independent_claim_numbers = [1]; });
-  const library = copy.library();
-  expect(library.vocabularies.get('demo-hinge')!.terms.find((t) => t.id === 'pin_cone')!.candidate).toBe(true);
+  copy.edit(US, (d) => { element(d, 1).term_doubts = [{ term: 'conical_pin_tip', problem: '引文没有限定圆锥' }]; });
+  await copy.save();
+  expect((await compared()).verdict).not.toBe('missing');
 });
 
 it('模型答不了的，任务失败，名称照常使用；没有新名称时不再自动重来，重试时不重问已判断过的', async () => {
@@ -242,4 +242,36 @@ it('升级时，两个新步骤沿用拆解和复核的模型', async () => {
   await db.insert(c.modelSteps).values([{ step: 'split', modelId: rows[0]!.id }, { step: 'review', modelId: rows[1]!.id }]);
   await db.execute(sql.raw(readFileSync(`${REPO}/packages/server/migrations/collection/0026_merge-terms.sql`, 'utf8').split('--> statement-breakpoint').at(-1)!));
   expect(await db.select().from(c.modelSteps)).toEqual(expect.arrayContaining([{ step: 'part_merge', modelId: rows[0]!.id }, { step: 'part_review', modelId: rows[1]!.id }]));
+});
+
+const STALE = 'warning DK-DEMO-AROUND 的来源已变，等待重新提炼';
+const BY = { by: '示例', on: '2026-12-25' };
+it.each([['作为新用语', null], ['并入通用用语', 'tapered_pin_end'], ['并入归并在它下面的名称', 'two_leaves']] as const)('以前提出、还没有发布的处理，归并以后仍能发布：%s', async (_, into) => {
+  await useModels();
+  await oldTermChange({ db, root: copy.root }, 'conical_pin_tip', into, BY);
+  await runMerge();
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
+  expect(await publish()).toEqual({ status: 200, message: undefined });
+  expect(sameAs()).toEqual(into === null ? { pin_cone: 'conical_pin_tip' } : into === 'two_leaves' ? { pin_cone: 'two_leaves' } : {});
+});
+
+it('已有规避参考的用语，别的名称并进来、拆开、或不再有结构方案选用时，都能写入，只标为来源已变', async () => {
+  await useModels();
+  // 结构方案选用了才算确认
+  copy.edit(STRUCTURES, (d) => { d.knowledge[2].structure_terms.conical_pin_tip = 'no'; });
+  const comparison = differencesOf(copy.library(), copy.library().families[0]!).find((x) => x.term.id === 'conical_pin_tip')!;
+  copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => {
+    d.knowledge.push({ ...aroundRecord(comparison, '不采用圆锥销尖，改用平头销轴'), record_id: 'DK-DEMO-AROUND', reviewed_by: null, sources: [...new Set(comparison.quotes.map((q) => q.source))], source_quotes: comparison.quotes, source_basis: { comparison: { family_id: 'FAM-DEMO', term: 'conical_pin_tip', hash: comparison.hash } } });
+  });
+  await copy.save();
+  const issues = () => { const library = copy.library(); return [...library.issues, ...checkLibrary(library)].map((x) => `${x.level} ${x.message}`); };
+  expect(issues()).toEqual([]);
+  expect(await runMerge()).toContainEqual(MERGED[0]);
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
+  expect(issues()).toEqual([STALE]);
+  expect((await split('conical_pin_tip', '锥形销尖')).status).toBe(200);
+  expect((await publish()).status).toBe(200);
+  expect(issues()).toEqual([]);
+  copy.edit(STRUCTURES, (d) => { delete d.knowledge[2].structure_terms.conical_pin_tip; });
+  expect(issues()).toEqual([STALE]);
 });

@@ -14,7 +14,6 @@ import { commitRecords, loadGood, loadLibrary, withRecords } from '../commit-rec
 import { knowledgeHash, seenOf, validReview } from '../content-hash.ts';
 import { COMMON, type Library } from '../library.ts';
 import { change, type Changes } from '../records.ts';
-import { mergedId } from '../merged-library.ts';
 import { addTerms, dropReplacedTerms } from '../resolve-term.ts';
 import { type Ask, termsOf } from '../split-claims.ts';
 import { type SplitTools, wordsFor } from '../split-family.ts';
@@ -539,19 +538,18 @@ function plan(library: Library, file: File, chosen: Chosen<{ id: number; terms: 
     change(changes, library, { kind: 'knowledge', id: recordId, domainId, content: record });
   }
   const words = wordsFor(library, file.domainId, []);
-  const present = new Map(words.terms.map((t) => [t.id, t]));
+  // 已有的照原来的编号写，归并过的也不换成标准名称，拆开时才能恢复
+  const present = new Map([file.domainId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []).map((t) => [t.id, t]));
   const named = (ids: (string | undefined)[], all: Map<string, FoundTerm>) => ids.flatMap((id) => { const now = all.get(id ?? ''); return now ? [{ id: now.id, kind: now.kind, name: now.name }] : []; });
   // 对应用语没有做成的，沿用换掉的那一条的；用语表里已经没有的不写回去。两条都没有对应过的仍空着
-  const inherited = chosen.flatMap(({ row, oldTerms }) => (!row.terms && oldTerms ? [{ id: row.id, terms: named(oldTerms.map((t) => mergedId(library, t.id)), present) }] : []));
+  const inherited = chosen.flatMap(({ row, oldTerms }) => (!row.terms && oldTerms ? [{ id: row.id, terms: named(oldTerms.map((t) => t.id), present) }] : []));
   if (!withTerms) return { changes, terms: inherited };
   const wanted = [...new Map(chosen.flatMap((c) => c.row.terms ?? []).map((t) => [t.id, t])).values()];
-  // 对应以后才归并的，改用标准名称
-  const now = (id: string) => mergedId(library, id);
-  const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(now(t.id))?.name !== t.name && now(t.id) === t.id) }, words);
+  const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(t.id)?.name !== t.name) }, words);
   if (added.length) addTerms(library, changes, file.domainId, added);
-  const all = new Map([...words.terms, ...added].map((t) => [t.id, t]));
+  const all = new Map([...present.values(), ...added].map((t) => [t.id, t]));
   return {
     changes,
-    terms: [...inherited, ...chosen.flatMap(({ row }) => (row.terms ? [{ id: row.id, terms: named(row.terms.map((t) => resolved.get(t.id) ?? resolved.get(now(t.id))), all) }] : []))],
+    terms: [...inherited, ...chosen.flatMap(({ row }) => (row.terms ? [{ id: row.id, terms: named(row.terms.map((t) => present.get(t.id)?.name === t.name ? t.id : resolved.get(t.id)), all) }] : []))],
   };
 }

@@ -78,8 +78,13 @@ function planMerge(library: Library, candidate: { packageId: string; term: Struc
   const part = [...callings, ...(term.short_name ? [term.short_name] : [])].find((c) => parts.has(normalizeSearch(c)));
   if (part) throw new UserError(`“${part}”是“${target.term.name}”所含的零件，范围更小，不能并入，请作为新用语`);
 
-  // 归并在它下面的名称，跟着归到目标下面
-  editTerms(library, changes, packageId, (list) => list.filter((t) => t.id !== term.id).map((t) => (t.same_as === term.id ? { ...t, same_as: into } : t)));
+  // 归并在它下面的名称，跟着归到目标下面；目标在通用用语表里或不是零件的，不能归并，恢复为单独的名称。目标自己归并在它下面的，也恢复
+  const follows = target.packageId === packageId && target.term.kind === '零件';
+  editTerms(library, changes, packageId, (list) => list.filter((t) => t.id !== term.id).map((t) => {
+    if (t.same_as !== term.id) return t;
+    const { same_as: _, ...rest } = t;
+    return follows && t.id !== into ? { ...rest, same_as: into } : rest;
+  }));
   // 简称不并入：同义叫法会拿去查原文，太短的词会带出不相干的专利
   editTerms(library, changes, target.packageId, (list) => list.map((t) => (t.id === into ? { ...t, synonyms: [...t.synonyms, ...new Set(callings)] } : t)));
   for (const patent of patentsOf(library)) {
@@ -92,8 +97,8 @@ const patentsOf = (library: Library) => library.families.flatMap((f) => f.patent
 /** 复核对这条用语的疑问，各写明是哪个技术特征 */
 const doubtsOn = (library: Library, id: string) =>
   patentsOf(library).flatMap(({ record }) => record.independent_claims.flatMap((c) => c.elements.flatMap((e) => (e.term_doubts ?? []).filter((d) => d.term === id).map((d) => `${record.doc_id} ${e.id} ${d.problem}`))));
-/** 处理时所依据的定义。目标的同义叫法会随其他并入增加，不算 */
-const termBase = (term: StructureTerm, target: StructureTerm | undefined) => recordHash([term, target ? [target.id, target.kind, target.name, target.includes] : null]);
+/** 处理时所依据的定义。目标的同义叫法会随其他并入增加，后来自动归并或拆开的也不改定义，都不算 */
+const termBase = ({ same_as: _, apart: __, ...term }: StructureTerm, target: StructureTerm | undefined) => recordHash([term, target ? [target.id, target.kind, target.name, target.includes] : null]);
 
 /** 以前处理候选用语留下的改动，现在不再新增；还没有发布的仍可以发布或撤回 */
 export function applyTerm(library: Library, { target: id, payload: { into, doubts }, baseHash }: Omit<ChangeOf<'term'>, 'id'>): Changes {
