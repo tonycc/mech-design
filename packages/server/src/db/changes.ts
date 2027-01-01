@@ -55,11 +55,6 @@ export async function saveCorrection(tx: Tx, change: NewChange<'correction'>, co
   const reports = replaced.flatMap((c) => (c.kind === 'correction' ? c.payload.reports : []));
   await insertChange({ ...change, payload: { ...change.payload, reports: [...reports, ...change.payload.reports] } }, tx);
 }
-export const saveTermChange = (db: Db, change: NewChange<'term_split'>) =>
-  db.transaction(async (tx) => {
-    await lockChanges(tx);
-    await insertChange(change, tx);
-  });
 /** 存下采集记录，替换同一国家和部位还没有发布的 */
 export const saveCoverageChange = (db: Db, change: NewChange<'coverage'>) =>
   db.transaction(async (tx) => {

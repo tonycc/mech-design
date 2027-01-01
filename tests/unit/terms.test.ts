@@ -64,7 +64,7 @@ describe('分组', () => {
 });
 
 it('标准用语页按名称、专利号和文档查找，按品类筛选', () => {
-  const row = (id: string, more: Partial<Term>): Term => ({ id, name: id, names: [], domainId: 'demo-hinge', domain: '合页', splitting: false, patents: [], documents: [], ...more });
+  const row = (id: string, more: Partial<Term>): Term => ({ id, name: id, names: [], domainId: 'demo-hinge', domain: '合页', patents: [], documents: [], ...more });
   const list = [row('销帽', { names: ['销盖'], patents: [{ docId: 'KR1020900000002', claimNo: 1, publication: 'KR900000002B1' }] }), row('油杯', { domainId: 'demo-latch', documents: [{ recordId: 'DK-1', label: 'REF-1 第 1 页' }] })];
   const found = (x: Parameters<typeof findTerms>[1]) => findTerms(list, x).map((t) => t.name);
   expect([found({}), found({ q: '销盖' }), found({ q: 'kr9000' }), found({ q: 'ref-1' }), found({ domain: 'demo-latch' }), found({ q: '查不到' })]).toEqual([['销帽', '油杯'], ['销帽'], ['销帽'], ['油杯'], ['油杯'], []]);

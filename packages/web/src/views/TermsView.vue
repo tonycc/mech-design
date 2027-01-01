@@ -3,10 +3,10 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ListPages from '../components/ListPages.vue';
 import PageState from '../components/PageState.vue';
-import StatusTag from '../components/StatusTag.vue';
 import TermDialog from '../components/TermDialog.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { usePages } from '../lib/pages.ts';
+import { loadCatalog } from '../lib/state.ts';
 import { findTerms, type Term } from '../lib/terms.ts';
 
 const { data, error, loading, reload } = useApi<Api['terms']>(() => ({ path: 'terms' }));
@@ -28,10 +28,11 @@ const sourcesOf = (t: Term) => [
   ...t.documents.map((d) => ({ key: d.recordId, text: d.label, mono: false, to: { path: '/knowledge', query: { at: d.recordId } } })),
 ];
 const splitting = ref<Term | null>(null);
-/** 没保存也重新读取：可能已在别处处理 */
+/** 没保存也重新读取：可能已在别处处理。别的页面用的名称来自目录 */
 const closed = () => {
   splitting.value = null;
   void reload();
+  void loadCatalog();
 };
 </script>
 
@@ -57,7 +58,7 @@ const closed = () => {
               </component>
             </template>
           </ElTableColumn>
-          <ElTableColumn label="操作" width="90" fixed="right"><template #default="{ row }: { row: Term }"><RouterLink v-if="row.splitting" to="/publish"><StatusTag tone="info">待发布</StatusTag></RouterLink><button v-else class="text-link" :aria-label="`拆开 ${row.name}`" @click="splitting = row">拆开</button></template></ElTableColumn>
+          <ElTableColumn label="操作" width="90" fixed="right"><template #default="{ row }: { row: Term }"><button class="text-link" :aria-label="`拆开 ${row.name}`" @click="splitting = row">拆开</button></template></ElTableColumn>
         </ElTable>
         <ListPages :pages="paged" />
       </section>
