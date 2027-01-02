@@ -1,13 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { BusyError, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, holdLock, isNewer, migrateAll, schema } from '@mech-design/server';
-import { auditTables, type BackupPlace, backupIfDue, checkBackup, hashFile, isOpened, listBackups, listFiles, openLibrary, poolPath, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, DOMAIN } from '../library.ts';
+import { BusyError, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, holdLock, isNewer, isTooOld, migrateAll, schema } from '@mech-design/server';
+import { auditTables, type BackupPlace, backupIfDue, checkBackup, hashFile, listBackups, listFiles, openLibrary, poolPath, readManifest, restoreBackup, runBackground, takeBackup } from '@mech-design/wiki-compiler';
+import { Copy, REPO } from '../library.ts';
 
 // 本机没有装 pg_dump 时跳过；CI 里必须有
 const tools = spawnSync('pg_dump', ['--version']).status === 0 || Boolean(process.env.REQUIRE_PGROONGA);
@@ -15,7 +15,7 @@ const admin = connect();
 const search = await hasPgroonga(admin.db);
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
 const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${name}` }).href;
-const OVERLAY = `${DOMAIN}/overlay.md`;
+const PAGE = `originals/patents/US9000001B2.txt`;
 const RAW = `originals/uploads/paper.txt`;
 let db: Db;
 let close: () => Promise<void>;
@@ -38,7 +38,7 @@ const restore = async (at: string) => {
 };
 /** 当作几天以前的 */
 const age = (at: string, to: string) => { renameSync(join(place.dir, at), join(place.dir, to)); return to; };
-const problems = async () => Object.fromEntries((await getTodo(db, '2026-12-28')).background.map((b) => [b.kind, b.message]));
+const problems = async () => Object.fromEntries((await getTodo(db)).background.map((b) => [b.kind, b.message]));
 
 beforeAll(async () => {
   await admin.db.execute(sql`create database ${sql.identifier(name)}`);
@@ -54,7 +54,7 @@ beforeEach(async () => {
   mkdirSync(copy.path(`originals/uploads`), { recursive: true });
   writeFileSync(copy.path(RAW), '原件');
   await db.delete(c.uploadedFiles);
-  await db.insert(c.uploadedFiles).values({ refId: 'REF-900', domainId: 'demo-hinge', kind: 'paper', path: RAW, sha256: (await hashFile(copy.path(RAW))).sha256, title: '示例' });
+  await db.insert(c.uploadedFiles).values({ refId: 'REF-900', kind: 'paper', path: RAW, sha256: (await hashFile(copy.path(RAW))).sha256, title: '示例' });
   await db.delete(schema.errorReports);
   await db.insert(schema.errorReports).values({ targetType: 'knowledge', targetId: 'DK-DEMO-001', description: '数值不对', reportedBy: '甲', reportedOn: '2026-12-27', status: 'open' });
   await copy.save();
@@ -103,7 +103,7 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(readFileSync(join(place.dir, at, 'settings.env'), 'utf8')).toBe("MODEL_KEY_SECRET='secret'\n");
     expect(statSync(join(place.dir, at)).mode & 0o777).toBe(0o700);
 
-    appendFileSync(copy.path(OVERLAY), '\n改过');
+    appendFileSync(copy.path(PAGE), '\n改过');
     await db.delete(schema.libraryRecords).where(eq(schema.libraryRecords.id, 'DK-DEMO-001'));
     await db.delete(schema.libraryHistory);
     writeFileSync(copy.path(`originals/uploads/later.txt`), '后来的原件');
@@ -139,30 +139,13 @@ describe.skipIf(!tools)('备份与恢复', () => {
     await auditTables({ db, root: copy.root });
   });
 
-  it('以前版本的备份：知识在文件里，恢复后第一次启动时导入', async () => {
-    const before = (await stored()).records.map(({ updatedAt: _, ...r }) => r);
-    // 以前的版本没有这几张表，知识写在 records/ 里
-    for (const t of ['library_records', 'library_history', 'library_state']) await db.execute(sql`truncate ${sql.identifier(t)}`);
-    cpSync(DEMO, copy.root, { recursive: true });
-    const at = await take();
-    for (const f of ['vocabulary.yaml', `vocabulary.yaml`, `records`]) rmSync(join(copy.root, f), { recursive: true });
-    const result = await restore(at);
-    expect(result.notes).toEqual([]);
-    expect(result.patents).toBeGreaterThan(0);
-    expect(await isOpened(db)).toBe(false);
-    await migrateAll(db, { withoutSearch: !search, collection: true });
-    expect(await openLibrary({ db, root: copy.root })).toMatchObject({ changed: before.length });
-    expect((await stored()).records.map(({ updatedAt: _, ...r }) => r)).toEqual(before);
-    await auditTables({ db, root: copy.root });
-  });
-
   it('备份缺少或损坏时不恢复，原来的内容不变；下次备份会补好', async () => {
     const at = await take();
     const { sha256 } = readManifest(place.dir, at).files.find((f) => f.path.endsWith(RAW))!;
     writeFileSync(poolPath(place.dir, sha256), '坏了');
-    appendFileSync(copy.path(OVERLAY), '\n改过');
+    appendFileSync(copy.path(PAGE), '\n改过');
     await expect(restore(at)).rejects.toThrow(`不完整，缺少或损坏：library/${RAW}`);
-    expect(text(OVERLAY)).toContain('改过');
+    expect(text(PAGE)).toContain('改过');
     renameSync(join(place.dir, at), join(place.dir, '20200101-020000'));
     await take({ keepDays: 100_000 });
     await expect(checkBackup(place.dir, '20200101-020000')).resolves.toBeTruthy();
@@ -178,6 +161,33 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(isNewer(manifest.migrations)).toBe(false);
     writeFileSync(path, JSON.stringify({ ...manifest, migrations: { ...manifest.migrations, tables: Date.now() * 2 } }));
     await expect(checkBackup(place.dir, at)).rejects.toThrow('来自更新的版本 v9.9.9');
+  });
+
+  it('来自 v0.2.0 或更早版本的备份不恢复，写明原因，原来的内容不变', async () => {
+    const before = await stored();
+    const at = await take();
+    const manifest = readManifest(place.dir, at);
+    expect(isTooOld(manifest.migrations)).toBe(false);
+    writeFileSync(join(place.dir, at, 'manifest.json'), JSON.stringify({ ...manifest, version: 'v0.2.0', migrations: { ...manifest.migrations, tables: 1 } }));
+    await expect(restore(at)).rejects.toThrow('来自 v0.2.0，知识的格式已不支持');
+    expect(await stored()).toEqual(before);
+  });
+
+  it('现有数据来自旧版本：升级前的检查和门户启动都不通过，提示重新安装，什么也没有改', async () => {
+    const before = await stored();
+    const { rows } = await db.execute<{ id: number; created_at: string }>(sql`select id, created_at from drizzle.migrations_tables`);
+    await db.execute(sql`update drizzle.migrations_tables set created_at = 1`);
+    try {
+      for (const args of [['scripts/backup.ts', '--check'], ['scripts/serve.ts']]) {
+        const r = spawnSync(process.execPath, args, { cwd: REPO, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url, LIBRARY_ROOT: copy.root, BACKUP_STORE: place.dir, PORT: '0' } });
+        expect([args[0], r.status]).toEqual([args[0], 1]);
+        // 没有构建过页面的机器上，门户在这以前就退出了
+        if (!r.stderr.includes('没有页面文件')) expect(r.stderr).toMatch(/v0\.2\.0 或更早的版本[^]*请重新安装/);
+      }
+    } finally {
+      for (const r of rows) await db.execute(sql`update drizzle.migrations_tables set created_at = ${r.created_at} where id = ${r.id}`);
+    }
+    expect(await stored()).toEqual(before);
   });
 
   it('只删超过保留天数的，别的备份还要用的文件留着', async () => {

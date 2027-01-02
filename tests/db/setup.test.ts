@@ -130,6 +130,6 @@ describe('首次配置', () => {
   });
 
   it('没有配的大模型列在待办', async () => {
-    expect((await getTodo(db, '2026-12-27')).models).toEqual({ none: true, steps: [...MODEL_STEPS] });
+    expect((await getTodo(db)).models).toEqual({ none: true, steps: [...MODEL_STEPS] });
   });
 });

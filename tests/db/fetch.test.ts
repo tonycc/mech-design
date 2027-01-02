@@ -197,7 +197,7 @@ it('作废后没有重新查册的一直列入待查册，换用授权文本后�
   copy.edit(`${DIR}/EP20000001.1.yaml`, (d) => { d.rights.unshift({ ...d.rights[0], ...lapsed, countries: ['DE'] }); });
   const due = async () => {
     await copy.save();
-    return (await getTodo(db, '2026-12-28')).rechecks.map((r) => [r.docId, r.countries]);
+    return (await getTodo(db)).rechecks.map((r) => [r.docId, r.countries]);
   };
   const refetch = async () => {
     await db.delete(c.rawFiles);

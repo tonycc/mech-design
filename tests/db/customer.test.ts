@@ -62,9 +62,8 @@ const version = async (docId: string, country: string) => {
 /** 在专利页撤销，docId 是登记时的编号 */
 const drop = async (docId: string, country: string, seen?: { updatedAt: string }) => call('DELETE', `customer-checks/${docId}/${country}`, seen ?? await version(docId, country));
 const right = async (docId: string, country: string) => (await get('patent', `patents/${docId}`)).rights.find((r) => r.country === country)!;
-const expired = async () => (await get('expired', 'patents/expired')).flatMap((f) => f.patents.map((p) => [p.docId, p.country, p.reason]));
+const expired = async () => (await get('expired', 'patents/expired')).families.flatMap((f) => f.patents.map((p) => [p.docId, p.country, p.reason]));
 const KR = 'KR1020900000002';
-const slot = 'domain=demo-hinge&slot=pin_joint';
 /** 知识库已查册 KR 件失效 */
 const withVerified = async (use: () => Promise<void>) => {
   const copy = new Copy(db);
@@ -140,13 +139,13 @@ describe('灯号在各处一致', () => {
     expect(await expired()).toEqual([]);
     await put('US90000001', 'US');
     expect(await expired()).toEqual([['US90000001', 'US', '客户查册失效']]);
-    expect((await get('patents', `patents?${slot}&countries=US`)).families).toEqual([]);
-    const query = { countries: ['US'], on: '2026-12-23' };
-    expect((await findPatents(db, { ...query, slots: ['pin_joint'] })).patents).toEqual([]);
-    const { structures } = await findStructures(db, { ...query, slot: 'pin_joint' });
+    expect((await get('patents', `patents?countries=US`)).families).toEqual([]);
+    const query = { countries: ['US'] };
+    expect((await findPatents(db, query)).patents).toEqual([]);
+    const { structures } = await findStructures(db, query);
     expect(structures[0]!.results.map((r) => [r.reason, r.comparison])).toEqual([['客户查册失效', null]]);
-    const [group] = await get('status', 'status?countries=US');
-    expect(group!.patents.find((p) => p.docId === 'US90000001')!.lights.US).toEqual({ light: 'WHITE', reason: '客户查册失效' });
+    const list = await get('status', 'status?countries=US');
+    expect(list.find((p) => p.docId === 'US90000001')!.lights.US).toEqual({ light: 'WHITE', reason: '客户查册失效' });
     expect((await get('patent', 'patents/US90000001')).members.find((m) => m.country === 'US')!.light).toBe('WHITE');
   });
   it('客户查得有效：已授权且已拆解的显示红灯，没有拆解的仍是黄灯', async () => {
@@ -164,17 +163,17 @@ describe('灯号在各处一致', () => {
         product: { light: 'WHITE', reason: '已查册失效' }, checkedBy: '知识库', customers: [{ statusLight: 'RED', checkedBy: '示例查册人' }],
       });
       expect(await expired()).toEqual([]);
-      expect((await get('patents', `patents?${slot}&countries=KR`)).families.flatMap((f) => f.patents.map((p) => p.reason))).toEqual(['查册结论不一致']);
+      expect((await get('patents', `patents?countries=KR`)).families.flatMap((f) => f.patents.map((p) => p.reason))).toEqual(['查册结论不一致']);
       await put(KR, 'KR');
       expect(await expired()).toEqual([[KR, 'KR', '已查册失效']]);
     });
   });
   it('登记簿、编号、查册人和备注只在专利页给出', async () => {
     await put('US90000001', 'US', { statusLight: 'RED' });
-    const query = { countries: ['US'], on: '2026-12-23' };
+    const query = { countries: ['US'] };
     const others = [
-      await call('GET', `patents?${slot}&countries=US`), await call('GET', `slot?${slot}&countries=US`), await call('GET', 'status?countries=US'),
-      await findPatents(db, { ...query, slots: ['pin_joint'] }), await findStructures(db, { ...query, slot: 'pin_joint' }),
+      await call('GET', `patents?countries=US`), await call('GET', 'structures?countries=US'), await call('GET', 'status?countries=US'),
+      await findPatents(db, query), await findStructures(db, query),
       ...(search ? [await call('GET', 'search?q=leaves')] : []),
     ].map((x) => JSON.stringify(x));
     for (const text of others) {
@@ -246,13 +245,13 @@ describe('专利换编号后', () => {
   const alsoIn = (docId: string, publication: string) => db.update(schema.patentDocuments).set({ publications: sql`publications || ${JSON.stringify([publication])}::jsonb` }).where(eq(schema.patentDocuments.docId, docId));
   /** 所有用到灯号的地方 */
   const everywhere = async (from = '', to = '') => {
-    const query = { countries: ['US', 'KR', 'DE'], on: '2026-12-23' };
+    const query = { countries: ['US', 'KR', 'DE'] };
     const strip = ({ rights }: Api['patent']) => rights.map((r) => ({ ...r, customers: r.customers.map((c) => ({ ...c, docId: '' })) }));
     const id = (await db.$count(schema.patentDocuments, eq(schema.patentDocuments.docId, US))) ? US : OLD;
     const all = [
-      await get('patents', `patents?${slot}&countries=US,KR,DE`), await get('slot', `slot?${slot}&countries=US,KR,DE`), await get('expired', 'patents/expired'), await get('status', 'status?countries=US,KR,DE'),
+      await get('patents', `patents?countries=US,KR,DE`), await get('structures', 'structures?countries=US,KR,DE'), await get('expired', 'patents/expired'), await get('status', 'status?countries=US,KR,DE'),
       await get('structure', 'structures/ST-DEMO-001?countries=US,KR,DE'), strip(await get('patent', `patents/${id}`)), (await get('patent', `patents/${id}`)).members,
-      await findPatents(db, { ...query, slots: ['pin_joint'] }), await findStructures(db, { ...query, slot: 'pin_joint' }),
+      await findPatents(db, query), await findStructures(db, query),
       ...(search ? [(await get('search', 'search?q=leaves')).families.map((f) => f.patents.map((p) => [p.patent.docId, p.rights]))] : []),
     ];
     // 知识的来源写着专利编号，换编号时随之改变，与灯号无关
@@ -339,7 +338,7 @@ describe('专利换编号后', () => {
       await add(OLD, 'US', { statusLight: before, publications: TEXTS });
       expect(await lights(US, 'US')).toEqual(['YELLOW', '查册结论不一致', true]);
       expect(await expired()).toEqual([]);
-      expect((await get('patents', `patents?${slot}&countries=US`)).families.flatMap((f) => f.patents.map((p) => p.reason))).toEqual(['查册结论不一致']);
+      expect((await get('patents', `patents?countries=US`)).families.flatMap((f) => f.patents.map((p) => p.reason))).toEqual(['查册结论不一致']);
       expect(new Set(await unsettled())).toEqual(new Set([[US, 'US', now, 'disagree', [US]], [OLD, 'US', before, 'disagree', [US]]]));
       // 两人各撤一条，只有先到的成功，不会两条都没了
       expect((await Promise.all([revoke(US, 'US'), revoke(OLD, 'US')])).map((r) => r.status).sort()).toEqual([200, 409]);
@@ -408,8 +407,8 @@ describe('专利换编号后', () => {
   describe('登记后又有新的公开文本', () => {
     const A1 = 'US9000001A1';
     const OUTDATED = ['YELLOW', '客户查册后有新的公开文本，须重新核对', false];
-    const query = { countries: ['US'], on: '2026-12-23' };
-    const listed = async () => (await get('patents', `patents?${slot}&countries=US`)).families.flatMap((f) => f.patents.map((p) => p.reason));
+    const query = { countries: ['US'] };
+    const listed = async () => (await get('patents', `patents?countries=US`)).families.flatMap((f) => f.patents.map((p) => p.reason));
     const publish = (publications: string[], docId = US) => db.update(schema.patentDocuments).set({ publications }).where(eq(schema.patentDocuments.docId, docId));
     beforeEach(() => replaceLibrary(db, readLibrary(DEMO)).then(() => {}));
 
@@ -422,9 +421,9 @@ describe('专利换编号后', () => {
       expect(await lights(US, 'US')).toEqual(OUTDATED);
       expect(await right(US, 'US')).toMatchObject({ outdated: true, product: { light: 'RED', reason: '已授权有效' } });
       expect([await expired(), await listed()]).toEqual([[], [OUTDATED[1]]]);
-      expect((await findPatents(db, { ...query, slots: ['pin_joint'] })).patents).toHaveLength(1);
-      expect((await findStructures(db, { ...query, slot: 'pin_joint' })).structures[0]!.results[0]!.comparison).not.toBeNull();
-      expect((await get('status', 'status?countries=US'))[0]!.patents.find((p) => p.docId === US)!.lights.US!.reason).toBe(OUTDATED[1]);
+      expect((await findPatents(db, query)).patents).toHaveLength(1);
+      expect((await findStructures(db, query)).structures[0]!.results[0]!.comparison).not.toBeNull();
+      expect((await get('status', 'status?countries=US')).find((p) => p.docId === US)!.lights.US!.reason).toBe(OUTDATED[1]);
       if (search) expect(JSON.stringify(await get('search', 'search?q=leaves'))).toContain(OUTDATED[1]);
       expect(await unsettled()).toEqual([[stored, 'US', 'WHITE', 'outdated', [US]]]);
       await put(US, 'US');

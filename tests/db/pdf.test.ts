@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, domainInUse, enqueueJobs, familiesInProgress, hasPgroonga, migrateAll } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueJobs, familiesInProgress, hasPgroonga, migrateAll } from '@mech-design/server';
 import { enqueueRetries, enqueuePdfs, fetchNow, type JobOptions, pdfLinkOf, readPageFacts, runNext } from '@mech-design/wiki-compiler';
 import { Copy } from '../library.ts';
 import { signedIn } from '../login.ts';
@@ -30,7 +30,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate knowledge_extractions, review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate knowledge_extractions, review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 1, state: 'enabled' });
   copy = new Copy(db);
   site = new Site(sampleApps());
@@ -44,7 +44,7 @@ const pdf = () => new Response(new Uint8Array(bytes), { headers: { 'content-type
 const options = (): JobOptions => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async (ms) => void waits.push(ms) }, split: { secret: undefined } });
 /** 没有设置模型，任务停在拆解，正好看出 PDF 没有拦住它 */
 const fetchUs = async () => {
-  const result = await fetchNow(options(), 'US10000001B2', { slots: ['pin_joint'] });
+  const result = await fetchNow(options(), 'US10000001B2');
   expect(result).toMatchObject({ state: 'failed', problem: expect.stringContaining('还没有设置大模型') });
 };
 const notes = async () => (await db.select({ m: c.jobLogs.message }).from(c.jobLogs).where(eq(c.jobLogs.step, 'pdf')).orderBy(c.jobLogs.id)).map((l) => l.m);
@@ -244,7 +244,7 @@ it('在存 PDF 时一再中断的，跳过这一步接着拆解；每存下一�
   expect((await notes()).at(-1)).toContain('接连中断');
 });
 
-it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常提炼，也不妨碍删除品类', async () => {
+it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常提炼', async () => {
   await fetchUs();
   await db.update(c.ingestJobs).set({ state: 'closed' });
   const split = async () => (await ask('review')).json<Api['review']>().split.length;
@@ -253,10 +253,8 @@ it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常�
   await enqueueJobs(db, 'pdf', ['FAM-US16000001']);
   expect(await split()).toBe(before);
   expect(await familiesInProgress(db)).toEqual([]);
-  expect(await db.transaction((tx) => domainInUse(tx, 'no-such', null))).toBeUndefined();
   await db.update(c.ingestJobs).set({ state: 'running' }).where(eq(c.ingestJobs.kind, 'pdf'));
   expect(await familiesInProgress(db)).toEqual([]);
-  expect(await db.transaction((tx) => domainInUse(tx, 'no-such', null))).toContain('还有任务没有做完');
 });
 
 it('要补的家族再多，一次也只排 5 个', async () => {

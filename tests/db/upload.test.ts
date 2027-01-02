@@ -35,7 +35,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate document_pages, document_conclusions, review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy(db);
   site = new Site(sampleApps());
@@ -60,7 +60,7 @@ async function call<T = any>(
     collection: true,
     runsJobs,
     uploadFile: (input, handler) => uploadFile({ db, root: copy.root, runsJobs }, input, handler),
-    importPatentList: (input, handler) => importPatentList({ db, root: copy.root, runsJobs }, input, handler),
+    importPatentList: (input, handler) => importPatentList({ db, runsJobs }, input, handler),
     createManualKnowledge: (input, handler) => createManualKnowledge({ db, root: copy.root }, input, handler),
   }), db);
   try {
@@ -75,7 +75,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   const pdfBytes = buildTestPdf(['Pin length ratio <= 8']);
   const rPdf = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'hinge-guide.pdf',
       contentBase64: pdfBytes.toString('base64'),
@@ -91,7 +90,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
 
   const rHtml = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'paper',
       fileName: 'friction.html',
       contentBase64: Buffer.from('<html><body><p>Friction study</p></body></html>').toString('base64'),
@@ -105,7 +103,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
 
   const rTxt = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'common',
       kind: 'standard',
       fileName: 'iso-note.txt',
       contentBase64: Buffer.from('Standard tolerance rule').toString('base64'),
@@ -120,7 +117,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 厂商资料只登记链接不传文件
   const rLink = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'product_literature',
       title: '厂商样册',
       authorOrPublisher: '示例厂',
@@ -133,7 +129,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 同一链接不重复登记
   const dupLink = await call('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'product_literature',
       title: '重复样册',
       authorOrPublisher: '示例厂',
@@ -147,7 +142,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 同一文件改名重复上传：按 SHA-256 拦截，不重复保存
   const dupFile = await call('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'renamed-copy.pdf',
       contentBase64: pdfBytes.toString('base64'),
@@ -162,7 +156,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 不支持的扩展名报错
   const badExt = await call('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'photo.png',
       contentBase64: Buffer.from('not image').toString('base64'),
@@ -177,7 +170,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 伪造 PDF 扩展名（实际是纯文本）报错
   const fakePdf = await call('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'fake.pdf',
       contentBase64: Buffer.from('plain text masquerading as pdf').toString('base64'),
@@ -192,7 +184,6 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
   // 缺必填项报错
   const missingTitle = await call('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'another.txt',
       contentBase64: Buffer.from('unique text').toString('base64'),
@@ -212,7 +203,7 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
 it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能补上没取到的原文并拆解发布', async () => {
   await useModels();
   // 先抓家族，故意让 JP7000001B2 和 DE102020000001B4 取不到原文
-  const fetched = await fetchNow({ ...options(), pretendMissing: ['JP7000001B2', 'DE102020000001B4'] }, 'US10000001B2', { slots: ['pin_joint'] });
+  const fetched = await fetchNow({ ...options(), pretendMissing: ['JP7000001B2', 'DE102020000001B4'] }, 'US10000001B2');
   expect(fetched.state).toBe('done');
   const beforeJp = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'JP2019000001'`)).rows[0]?.s;
   const beforeDe = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'DE102020000001.2'`)).rows[0]?.s;
@@ -222,7 +213,6 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   const blockedDemo = await call('POST', 'uploads', {
     runsJobs: false,
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'JP7000001B2.txt',
       contentBase64: Buffer.from('test').toString('base64'),
@@ -244,7 +234,6 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   ].join('\n');
   const up = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'JP7000001B2.txt',
       contentBase64: Buffer.from(jpTxt, 'utf8').toString('base64'),
@@ -258,7 +247,6 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   // 同一专利原件不能重复上传
   const dup = await call('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'JP7000001B2-copy.txt',
       contentBase64: Buffer.from(jpTxt, 'utf8').toString('base64'),
@@ -276,13 +264,12 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   const pending = await db.select().from(c.pendingFetches).where(eq(c.pendingFetches.publication, 'JP7000001B2'));
   expect(pending).toEqual([]);
   const rec = parse(readFileSync(copy.path(`records/patents/FAM-US16000001/JP2019000001.yaml`), 'utf8'));
-  expect(rec.raw_file).toMatch(/^raw\/patents\/JP7000001B2\.upload\./);
+  expect(rec.raw_file).toMatch(/^originals\/patents\/JP7000001B2\.upload\./);
 
   // 再用 Google Patents 格式 HTML 补齐 DE102020000001B4
   const deHtml = site.page('DE102020000001B4', 'de')!;
   const upDe = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'DE102020000001B4.html',
       contentBase64: Buffer.from(deHtml, 'utf8').toString('base64'),
@@ -301,30 +288,24 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   ]);
   const upNew = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'US11999999B2.pdf',
       contentBase64: newPdf.toString('base64'),
       publication: 'US11999999B2',
-      slots: ['pin_joint'],
     },
   });
   expect(upNew.status).toBe(200);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   const newState = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'US11999999B2'`)).rows[0]?.s;
   expect(newState).toBe('elements_done');
-  // 指明了一处的，拆解时也按全部部位判断过，不会列为待补标
-  expect(copy.library().families.flatMap((f) => f.patents).find((p) => p.record.doc_id === 'US11999999B2')!.record.slots_checked).toEqual({ 'demo-hinge': ['pin_joint'] });
 
   // 上传坏专利原件（中国专利给英文机器翻译）：任务失败并明确写明原因
   const badPatent = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'CN199999999B.txt',
       contentBase64: Buffer.from('Claims\n1. A hinge with a pin.', 'utf8').toString('base64'),
       publication: 'CN199999999B',
-      slots: ['pin_joint'],
     },
   });
   expect(badPatent.status).toBe(200);
@@ -336,7 +317,7 @@ it('导入专利号清单批量排队抓取，非法号码和停用数据源时�
   await useModels();
   // 非法专利号整体报错不排队
   const bad = await call('POST', 'uploads/patent-list', {
-    payload: { numbers: 'US10000001B2\nBAD-NUM', query: 'USPTO: hinge' },
+    payload: { numbers: 'US10000001B2\nBAD-NUM' },
   });
   expect(bad.status).toBe(400);
   expect(bad.body.message).toContain('BAD-NUM');
@@ -345,28 +326,25 @@ it('导入专利号清单批量排队抓取，非法号码和停用数据源时�
   // 数据源停用时报错
   await db.update(c.dataSources).set({ state: 'disabled' });
   const disabled = await call('POST', 'uploads/patent-list', {
-    payload: { numbers: 'US10000001B2', query: 'USPTO: hinge' },
+    payload: { numbers: 'US10000001B2' },
   });
   expect(disabled.status).toBe(400);
   expect(disabled.body.message).toContain('没有启用的数据源');
 
-  // 启用后导入带重复项的清单：自动去重并排队执行，日志保留检索式
+  // 启用后导入带重复项的清单：自动去重并排队执行
   await db.update(c.dataSources).set({ state: 'enabled' });
   const imported = await call<Api['patentListImported']>('POST', 'uploads/patent-list', {
-    payload: { slots: ['pin_joint'], numbers: 'US10000001B2, us10000001b2', query: 'USPTO: hinge AND pin' },
+    payload: { numbers: 'US10000001B2, us10000001b2' },
   });
   expect(imported.status).toBe(200);
   expect(imported.body.jobs).toHaveLength(1);
   expect(await runNext(options())).toMatchObject({ state: 'done' });
-  const { body: job } = await call<Api['job']>('GET', `jobs/${imported.body.jobs[0]!.id}`);
-  expect(job.logs.some((l) => l.message.includes('检索式：USPTO: hinge AND pin'))).toBe(true);
 });
 
 it('手工录入设计知识：校验必填项和来源编号，通过后立即发布并在门户可见', async () => {
   // 先上传一份手册，取得 REF-001
   const up = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'guide.txt',
       contentBase64: Buffer.from('Pin ratio <= 8').toString('base64'),
@@ -380,7 +358,6 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   // 来源编号不存在 -> 拒绝保存
   const missingSource = await call('POST', 'knowledge/manual', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'mechanism',
       statement: '阻尼套减缓摆动',
       conditions: '带阻尼套',
@@ -394,7 +371,6 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   // 引用非专利文件没填页码 -> 拒绝保存
   const missingPage = await call('POST', 'knowledge/manual', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'baseline',
       statement: '长径比不大于 8',
       conditions: '常规铰链',
@@ -411,7 +387,6 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   const existingDoc = copy.library().families[0]!.patents[0]!.record.doc_id;
   const badClaim = await call('POST', 'knowledge/manual', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'mechanism',
       statement: '结论',
       conditions: '条件',
@@ -425,9 +400,7 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   // 正常录入：1) 引用上传文件的定量基线
   const okFile = await call<Api['manualKnowledgeCreated']>('POST', 'knowledge/manual', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'baseline',
-      slot: 'pin_joint',
       statement: '销轴长径比不大于 8',
       conditions: '钢制销轴',
       value: 8,
@@ -444,9 +417,7 @@ it('手工录入设计知识：校验必填项和来源编号，通过后立即�
   // 正常录入：2) 引用已入库专利说明书的失效模式（严重度留空）
   const okPatent = await call<Api['manualKnowledgeCreated']>('POST', 'knowledge/manual', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'failure_mode',
-      slot: 'pin_joint',
       statement: '销轴磨损导致摆动卡滞',
       conditions: '高频开合',
       requiredMeasure: '说明耐磨衬套材料与润滑方式',
@@ -475,12 +446,10 @@ it('并发重复上传专利原件不误删已入库原件；同公开号排队�
   await useModels();
   const textA = 'Claims\n1. A hinge with a hollow pin.\nDescription\nA hollow pin reduces weight.';
   const reqA = {
-    domain: 'demo-hinge',
     kind: 'patent' as const,
     fileName: 'US12000001B2.txt',
     contentBase64: Buffer.from(textA, 'utf8').toString('base64'),
     publication: 'US12000001B2',
-    slots: ['pin_joint'],
   };
   // 并发提交同一专利原件：一个成功，一个去重失败，且已保存的磁盘文件不被误删
   const [r1, r2] = await Promise.all([
@@ -508,12 +477,10 @@ it('并发重复上传专利原件不误删已入库原件；同公开号排队�
   // 第一次上传解析失败后，重新上传正确文件：旧失败任务标为 closed，新任务独立创建且日志不混杂
   const bad = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'CN188888888B-bad.txt',
       contentBase64: Buffer.from('Claims\n1. English translation only.', 'utf8').toString('base64'),
       publication: 'CN188888888B',
-      slots: ['pin_joint'],
     },
   });
   expect(bad.status).toBe(200);
@@ -521,12 +488,10 @@ it('并发重复上传专利原件不误删已入库原件；同公开号排队�
 
   const good = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'CN188888888B-good.txt',
       contentBase64: Buffer.from('权利要求书\n1. 一种铰链，包括两片页板和销轴。\n说明书\n销轴穿设于页板之间。', 'utf8').toString('base64'),
       publication: 'CN188888888B',
-      slots: ['pin_joint'],
     },
   });
   expect(good.status).toBe(200);
@@ -543,7 +508,7 @@ it('并发重复上传专利原件不误删已入库原件；同公开号排队�
 it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误报其他成员缺失', async () => {
   await useModels();
   // 先只抓美、中、日（模拟库里 DE 只有公开号 DE102020000001A1，尚不知道授权号 DE102020000001B4）
-  const fetched = await fetchNow({ ...options(), pretendMissing: ['DE102020000001B4'] }, 'US10000001B2', { slots: ['pin_joint'] });
+  const fetched = await fetchNow({ ...options(), pretendMissing: ['DE102020000001B4'] }, 'US10000001B2');
   expect(fetched.state).toBe('done');
   // 把库里 DE 记录的 publications 改成仅含公开号，模拟新授权号尚未入库
   const deYamlPath = copy.path(`records/patents/FAM-US16000001/DE102020000001.2.yaml`);
@@ -562,7 +527,6 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
   const deHtml = site.page('DE102020000001B4', 'de')!;
   const up = await call<Api['uploadCreated']>('POST', 'uploads', {
     payload: {
-      domain: 'demo-hinge',
       kind: 'patent',
       fileName: 'DE102020000001B4-offline.html',
       contentBase64: Buffer.from(deHtml, 'utf8').toString('base64'),
@@ -577,17 +541,16 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
 
 it('专利号清单拦截不认识的国家代码', async () => {
   const unknown = await call('POST', 'uploads/patent-list', {
-    payload: { numbers: 'ZZ123456A1', query: 'test' },
+    payload: { numbers: 'ZZ123456A1' },
   });
   expect(unknown.status).toBe(400);
   expect(unknown.body.message).toContain('不认识的国家或地区代码');
 });
 
 describe('抓取或拆解占用记录时上传', () => {
-  const file = (n: number, more: object = {}) => ({
-    domain: 'demo-hinge', kind: 'handbook' as const, slots: [], fileName: `guide-${n}.txt`, contentBase64: Buffer.from(`Guide ${n}`).toString('base64'), title: `手册 ${n}`, authorOrPublisher: '示例出版社', edition: '2025', ...more,
+  const file = (n: number, more: object = {}) => ({ kind: 'handbook' as const, fileName: `guide-${n}.txt`, contentBase64: Buffer.from(`Guide ${n}`).toString('base64'), title: `手册 ${n}`, authorOrPublisher: '示例出版社', edition: '2025', ...more,
   });
-  const link = { kind: 'product_literature' as const, slots: [], title: '样册', authorOrPublisher: '示例厂', edition: '2025', url: 'https://vendor.example.test/busy' };
+  const link = { kind: 'product_literature' as const, title: '样册', authorOrPublisher: '示例厂', edition: '2025', url: 'https://vendor.example.test/busy' };
   const upload = (input: Parameters<typeof uploadFile>[1], runsJobs = true) => uploadFile({ db, root: copy.root, runsJobs, waitMs: 0 }, input, { by: '测试账号', on: '2026-12-28' });
   const refs = () => copy.library().references.map((r) => r.record.ref_id);
 
@@ -648,8 +611,7 @@ describe('抓取或拆解占用记录时上传', () => {
     if (was !== null) writeFileSync(path, was);
   });
 
-  it('品类不存在的不存；记录不合格时留在队里并列入待办；不运行任务的门户请人稍后再试', async () => {
-    await withFetchLock(db, () => expect(upload(file(4, { domain: 'no-such' }))).rejects.toThrow('没有品类'));
+  it('记录不合格时留在队里并列入待办；不运行任务的门户请人稍后再试', async () => {
     await withFetchLock(db, () => expect(upload(file(4), false)).rejects.toThrow('正在抓取或改动记录'));
     expect(await db.$count(c.uploadedFiles)).toBe(0);
     await withFetchLock(db, () => upload(file(5)));

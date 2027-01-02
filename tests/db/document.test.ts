@@ -46,8 +46,8 @@ async function useModels(steps: Step[] = ['scan', ...SPLITTING]) {
   await db.insert(c.modelSteps).values(steps.map((step) => ({ step, modelId: row!.id }))).onConflictDoNothing();
 }
 const options = (more: Partial<JobOptions> = {}): JobOptions => ({ db, root: copy.root, tools: { fetch: new Site(sampleApps()).fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } }, ...more });
-const upload = (bytes: Buffer, fileName = 'guide.pdf', title = '示例铰链手册', runsJobs = true, domain = 'demo-hinge') =>
-  uploadFile({ db, root: copy.root, runsJobs }, { domain, kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' });
+const upload = (bytes: Buffer, fileName = 'guide.pdf', title = '示例铰链手册', runsJobs = true) =>
+  uploadFile({ db, root: copy.root, runsJobs }, { kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' });
 const job = async (id: number) => (await getJob(db, id))!;
 const result = async (id: number) => (await job(id)).document!;
 const file = (refId: string) => copy.path(`records/knowledge/${refId}.yaml`);
@@ -162,19 +162,15 @@ it('范围只在最后写一次单位的照常发布', async () => {
   expect(await held()).toEqual([]);
 });
 
-it('通用资料：还没有通用用语表时新建，再有新的接着加', async () => {
+it('知识库还是空的就上传资料：新建用语表，再有新的接着加', async () => {
   await useModels();
-  // 示例里唯一的通用用语改放到品类里
   const terms = copy.path('vocabulary.yaml');
-  const schema = copy.path('vocabulary.yaml');
-  const own = parse(readFileSync(schema, 'utf8'));
-  writeFileSync(schema, stringify({ ...own, structure_terms: [...own.structure_terms, ...parse(readFileSync(terms, 'utf8')).structure_terms] }));
-  rmSync(terms);
-  await upload(Buffer.from('Wear limit is 0.2 mm'), 'a.txt', '甲册', true, 'common');
+  await db.execute(sql`truncate library_records, library_history, library_state`);
+  await upload(Buffer.from('Wear limit is 0.2 mm'), 'a.txt', '甲册');
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   expect(parse(readFileSync(terms, 'utf8')).structure_terms).toMatchObject([{ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }]);
   model.special = (step) => (step === 'terms' ? reply({ items: [{ id: 'K1', terms: ['seal'] }], new_terms: [{ id: 'seal', kind: '零件', name: '油封' }] }) : undefined);
-  await upload(Buffer.from('Load limit is 35 N'), 'b.txt', '乙册', true, 'common');
+  await upload(Buffer.from('Load limit is 35 N'), 'b.txt', '乙册');
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   expect(parse(readFileSync(terms, 'utf8')).structure_terms.map((t: { id: string }) => t.id)).toEqual(['cup', 'seal']);
 });
@@ -188,15 +184,13 @@ it('重拆改对了的照常发布', async () => {
   expect(await held()).toEqual([]);
 });
 
-it('失效模式：不写严重度就发布；没有部位的进待处理，任务不报错', async () => {
+it('失效模式：不写严重度就发布；没有对应措施的进待处理，任务不报错', async () => {
   await useModels();
-  const failure = (said: Said, slots: string[]) => ({ ...said, kind: 'failure_mode', slots, required_measure: '更换销轴', measure_quote: said.quotes, severity: '高' });
-  const slot = copy.library().vocabularies.get('demo-hinge')!.componentSlots[0]!.id;
-  model.spoil = (said) => failure(said, said.quotes![0]!.text.startsWith('Wear') ? [slot] : []);
+  model.spoil = (said) => ({ ...said, kind: 'failure_mode', severity: '高', ...(said.quotes![0]!.text.startsWith('Wear') ? { required_measure: '更换销轴', measure_quote: said.quotes } : {}) });
   const { upload: { refId } } = await upload(buildTestPdf([page('Wear limit is 0.2 mm', 'Load limit is 35 N')]));
   expect(await runNext(options())).toMatchObject({ state: 'done' });
   expect(published(refId!)).toMatchObject([{ kind: 'failure_mode', severity: null, reviewed_by: null }]);
-  expect(await held()).toHaveLength(1);
+  expect(await held()).toMatchObject([{ reason: expect.stringContaining('没有写明对应措施') }]);
 });
 
 it('模型连续失败：停下可重试，已拆好的批次不重做，结论不重复', async () => {
@@ -602,40 +596,53 @@ describe('与待发布的改动', () => {
     await runNext(options());
     return refId!;
   };
+  /** 同一份资料整份重新拆解，结论换了说法 */
+  const again = async (words: string) => {
+    const [file] = await db.select().from(c.uploadedFiles);
+    model.spoil = (said) => ({ ...said, statement: `Wear ${words} 0.2 mm` });
+    model.same = (_, known) => known[0]?.id;
+    await processUpload(db, file!.id, 'all', by.by);
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+  };
+  const used = async () => [...new Set((await rows()).flatMap((x) => x.terms ?? []).map((t) => t.id))];
   const publishAll = async () => publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
-  const known = () => new Set([...copy.library().vocabularies.values()].flatMap((v) => v.terms.map((t) => t.id)));
+  const known = () => new Set(copy.library().vocabulary.structure_terms.map((t) => t.id));
   const formal = () => copy.library().vocabulary.structure_terms.find((t) => !t.candidate && t.kind === '零件')!;
 
-  it('候选用语待并入时文档又用到它：发布后都换成并入的那一条', async () => {
+  it('候选用语待并入时同一份资料又用到它：发布后都换成并入的那一条', async () => {
     await first();
     const target = formal();
     await oldTermChange({ db, root: copy.root }, 'cup', target.id, by);
-    await upload(buildTestPdf([page('Load limit is 35 N')]), 'b.pdf', '乙册');
-    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    await again('不宜超过');
     // 还没有发布，仍是候选
     expect(known()).toContain('cup');
-    expect((await rows()).map((x) => x.terms!.map((t) => t.id))).toEqual([['cup'], ['cup']]);
+    expect(await used()).toEqual(['cup']);
     // 模型还在答的时候发布
     model.special = async (step) => {
       if (step === 'terms') await publishAll();
       return undefined;
     };
-    await upload(buildTestPdf([page('Gap limit is 3 mm')]), 'c.pdf', '丙册');
-    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    await again('最多为');
     expect(known()).not.toContain('cup');
-    expect((await rows()).map((x) => x.terms!.map((t) => t.id))).toEqual([[target.id], [target.id], [target.id]]);
+    expect(await used()).toEqual([target.id]);
   });
 
-  it('候选用语待转正时文档又用到它：发布后成为正式用语，没有留下重复的', async () => {
+  it('候选用语待转正时同一份资料又用到它：发布后成为正式用语，没有留下重复的', async () => {
     await first();
     await oldTermChange({ db, root: copy.root }, 'cup', null, by);
-    await upload(buildTestPdf([page('Load limit is 35 N')]), 'b.pdf', '乙册');
-    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    await again('不宜超过');
     await publishAll();
-    const terms = [...copy.library().vocabularies.values()].flatMap((v) => v.terms).filter((t) => t.id === 'cup');
+    const terms = copy.library().vocabulary.structure_terms.filter((t) => t.id === 'cup');
     expect(terms).toHaveLength(1);
     expect(terms[0]!.candidate).toBeFalsy();
-    expect((await rows()).map((x) => x.terms!.map((t) => t.id))).toEqual([['cup'], ['cup']]);
+    expect(await used()).toEqual(['cup']);
+  });
+
+  it('另一份资料里同名的零件另立一条，不直接当作同一个', async () => {
+    await first();
+    await upload(buildTestPdf([page('Load limit is 35 N')]), 'b.pdf', '乙册');
+    expect(await runNext(options())).toMatchObject({ state: 'done' });
+    expect((await rows()).map((x) => x.terms!.map((t) => [t.id, t.name]))).toEqual([[['cup', '油杯']], [['cup_2', '油杯']]]);
   });
 
   it('专利重拆后不再用的候选用语，文档的结论还在用就不删', async () => {
@@ -694,7 +701,7 @@ describe('与待发布的改动', () => {
     // 只让子进程在写入以后、提交以前停住
     await db.execute(sql.raw(`create function hold_import() returns trigger language plpgsql as $$ begin
       if current_setting('application_name') = 'doomed' then perform pg_sleep(2); end if; return null; end $$;
-      create trigger hold_import before insert on domain_vocabularies execute function hold_import()`));
+      create trigger hold_import before insert on vocabulary execute function hold_import()`));
     const child = `
       import { connect } from '@mech-design/server';
       import { runNext } from '@mech-design/wiki-compiler';
@@ -703,7 +710,7 @@ describe('与待发布的改动', () => {
       const doomed = spawn(process.execPath, ['--input-type=module', '-e', child, copy.root], { cwd: REPO, env: { ...process.env, DATABASE_URL: url.href, PGAPPNAME: 'doomed' }, stdio: 'ignore' });
       const ended = new Promise((resolve) => { doomed.once('exit', (_code, signal) => resolve(signal)); });
       try {
-        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and datname = current_database() and query like 'insert into "domain_vocabularies"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
+        await vi.waitFor(async () => expect((await db.execute(sql`select 1 from pg_stat_activity where application_name = 'doomed' and datname = current_database() and query like 'insert into "vocabulary"%'`)).rowCount).toBe(1), { timeout: 15_000, interval: 20 });
       } finally {
         doomed.kill('SIGKILL');
       }
@@ -711,7 +718,7 @@ describe('与待发布的改动', () => {
       expect([await inDb(other!), (await job(jobId!)).state, await db.$count(c.reviewItems)]).toEqual([0, 'running', 0]);
       await vi.waitFor(async () => expect(await runNext(options())).toMatchObject({ job: { id: jobId }, state: 'done' }), { timeout: 15_000 });
     } finally {
-      await db.execute(sql.raw('drop trigger hold_import on domain_vocabularies; drop function hold_import()'));
+      await db.execute(sql.raw('drop trigger hold_import on vocabulary; drop function hold_import()'));
     }
     expect(model.asked.length).toBe(asked);
     expect([published(other!).length, await inDb(other!), await db.$count(c.reviewItems)]).toEqual([1, 1, 1]);

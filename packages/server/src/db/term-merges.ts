@@ -22,9 +22,11 @@ export const listScannedTerms = async (db: Db): Promise<Map<string, string>> => 
 export async function saveScannedTerms(db: Db, terms: { id: string; name: string }[]): Promise<void> {
   if (terms.length) await db.insert(scannedTerms).values(terms.map(({ id, name }) => ({ id, name }))).onConflictDoUpdate({ target: scannedTerms.id, set: { name: sql`excluded.name` } });
 }
-/** 要再找一次的 */
-export async function forgetScannedTerms(db: Db, ids: string[]): Promise<void> {
-  if (ids.length) await db.delete(scannedTerms).where(inArray(scannedTerms.id, ids));
+/** 用语删去的、或要再找一次的，不再算找过。只建了知识库的没有这张表 */
+export async function forgetScannedTerms(db: Pick<Db, 'delete' | 'execute'>, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const { rows } = await db.execute(sql`select to_regclass('scanned_terms') is not null as present`);
+  if (rows[0]!.present) await db.delete(scannedTerms).where(inArray(scannedTerms.id, ids));
 }
 
 /** 已收录的文档结论用到哪些用语，连同引文 */

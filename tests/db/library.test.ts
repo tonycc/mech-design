@@ -25,14 +25,14 @@ let close: () => Promise<void>;
 let copy: Copy;
 let extra: string;
 const place = () => ({ db, root: copy.root });
-const records = async () => (await db.select().from(libraryRecords).orderBy(libraryRecords.kind, libraryRecords.id)).map(({ kind, id, domainId, content }) => JSON.stringify([kind, id, domainId, content]));
+const records = async () => (await db.select().from(libraryRecords).orderBy(libraryRecords.kind, libraryRecords.id)).map(({ kind, id, content }) => JSON.stringify([kind, id, content]));
 const revision = async () => (await db.select().from(libraryState))[0]?.revision;
 const contentOf = async (id: string) => (await db.select().from(libraryRecords).where(eq(libraryRecords.id, id)))[0]?.content as any;
 /** 在数据库里改一条设计知识的适用条件，相当于在门户上更正 */
 const edit = (conditions: string, by = '甲') => withRecords(db, async (alive) => {
   const library = await loadLibrary(place());
   const found = library.knowledge.find((k) => k.record.record_id === RECORD)!;
-  await commitRecords({ ...place(), alive }, library, setKnowledge(library, found.packageId, { ...found.record, conditions }), { by, words: { action: '发布', untouched: '没有变' } });
+  await commitRecords({ ...place(), alive }, library, setKnowledge(library, { ...found.record, conditions }), { by, words: { action: '发布', untouched: '没有变' } });
 });
 const editFile = (conditions: string) => copy.edit(BASICS, (d) => { d.knowledge.find((k: any) => k.record_id === RECORD).conditions = conditions; });
 
@@ -44,7 +44,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   copy = new Copy();
   extra = mkdtempSync(join(tmpdir(), 'mech-export-'));
-  await db.execute(sql`truncate library_records, library_history, library_state, patent_documents, patent_coverage, design_knowledge, domain_vocabularies, wiki_pages, records_commits cascade`);
+  await db.execute(sql`truncate library_records, library_history, library_state, patent_documents, design_knowledge, wiki_pages cascade`);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -87,34 +87,6 @@ describe('启动', () => {
     copy.edit(US, (d) => { d.total_claims_count = 5; });
     expect(await openLibrary(place())).not.toBeNull();
   });
-  it('以前的版本升级上来：目录里却没有记录文件的，多半放错了，不导入', async () => {
-    await openLibrary(place());
-    await db.delete(libraryState);
-    await db.delete(libraryRecords);
-    rmSync(join(copy.root, 'domains'), { recursive: true });
-    rmSync(join(copy.root, 'common'), { recursive: true });
-    await expect(openLibrary(place())).rejects.toThrow('没有导入。请确认知识文件所在的目录没有放错');
-    expect(await db.$count(schema.patentDocuments)).toBe(5);
-  });
-  it('以前的版本写到一半停下的：换回原来的文件再导入；之后又有人改过的不猜，不导入', async () => {
-    const before = readFileSync(copy.path(BASICS), 'utf8');
-    const after = before.replace('statement:', 'statement: 写了一半的');
-    const added = `records/patents/FAM-NEW/family.yaml`;
-    const half = async (now: string) => {
-      await db.delete(collectionSchema.recordsCommits);
-      await db.insert(collectionSchema.recordsCommits).values({ files: [{ file: BASICS, before, after }, { file: added, before: null, after: 'x' }] });
-      copy.write(BASICS, now);
-      cpSync(copy.path(BASICS), copy.path(added), { recursive: true });
-      writeFileSync(copy.path(added), 'x');
-    };
-    await half(`${after}# 又改过\n`);
-    await expect(openLibrary(place())).rejects.toThrow('不知道以哪个为准，没有导入');
-    expect(await isOpened(db)).toBe(false);
-    await half(after);
-    await openLibrary(place());
-    expect([readFileSync(copy.path(BASICS), 'utf8'), existsSync(copy.path(`records/patents/FAM-NEW`)), await db.$count(collectionSchema.recordsCommits)]).toEqual([before, false, 0]);
-    expect((await loadLibrary(place())).records).toEqual(readLibrary(DEMO).records);
-  });
   it('程序的规则变了：启动时按记录重新整理查询用的内容，记录和历史不动', async () => {
     await openLibrary(place());
     const [before, history] = [await records(), await db.$count(libraryHistory)];
@@ -139,12 +111,12 @@ describe('修改历史', () => {
     await withRecords(db, async (alive) => {
       const library = await loadLibrary(place());
       const changes: Changes = new Map();
-      remove(changes, library, 'coverage', [...library.records.values()].find((r) => r.kind === 'coverage')!.id);
+      remove(changes, library, 'knowledge', 'ST-DEMO-003');
       await commitRecords({ ...place(), alive }, library, changes, { words: { action: '删除', untouched: '没有变' } });
     });
     const rows = await db.select().from(libraryHistory).orderBy(libraryHistory.id);
     expect(rows.map((r) => [r.kind, r.action, r.by, (r.content as any)?.conditions ?? null])).toEqual([
-      ['knowledge', '发布', '甲', '条件一'], ['knowledge', '发布', '乙', '条件二'], ['coverage', '删除', null, null],
+      ['knowledge', '发布', '甲', '条件一'], ['knowledge', '发布', '乙', '条件二'], ['knowledge', '删除', null, null],
     ]);
     expect(rows.map((r) => r.revision)).toEqual([2, 3, 4]);
     expect(rows[2]!.content).toBeNull();
@@ -157,7 +129,7 @@ describe('定期核对', () => {
   it('查询用的内容与记录不一致时列入待办，重新启动后整理好，待办随之去掉', async () => {
     await openLibrary(place());
     const options = { ...place(), split: { secret: undefined } };
-    const todo = async () => (await getTodo(db, '2026-12-28')).background.map((b) => b.message).join();
+    const todo = async () => (await getTodo(db)).background.map((b) => b.message).join();
     expect(await runBackground(options, 'library')).toBe(true);
     await db.update(designKnowledge).set({ conditions: '不对' }).where(eq(designKnowledge.recordId, RECORD));
     expect(await runBackground(options, 'library')).toBe(false);
@@ -173,10 +145,10 @@ describe('导入文件', () => {
   const from = () => copy.root;
   it('只有文件改过的更新，新的加上；文件里没有的不删', async () => {
     editFile('文件里改过');
-    copy.edit(BASICS, (d) => { d.knowledge.push({ ...d.knowledge[1], record_id: 'DK-DEMO-009' }); }).remove(`records/coverage.yaml`);
+    copy.edit(BASICS, (d) => { d.knowledge.push({ ...d.knowledge[1], record_id: 'DK-DEMO-009' }); }).remove(`records/knowledge/structures.yaml`);
     const found = await importFiles(place(), from(), { by: '甲' });
-    expect({ ...found, added: found.added.map((r) => r.id), updated: found.updated.map((r) => r.id) }).toMatchObject({ imported: true, added: ['DK-DEMO-009'], updated: [RECORD], conflicts: [], newer: 0, missing: 2 });
-    expect([(await contentOf(RECORD)).conditions, await db.$count(schema.patentCoverage)]).toEqual(['文件里改过', 2]);
+    expect({ ...found, added: found.added.map((r) => r.id), updated: found.updated.map((r) => r.id) }).toMatchObject({ imported: true, added: ['DK-DEMO-009'], updated: [RECORD], conflicts: [], newer: 0, missing: 3 });
+    expect([(await contentOf(RECORD)).conditions, Boolean(await contentOf('ST-DEMO-001'))]).toEqual(['文件里改过', true]);
     await auditTables(place());
   });
   it('文件没有变、数据库里改过的，留数据库里的', async () => {

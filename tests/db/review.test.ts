@@ -33,7 +33,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, unplaced_families, label_failures, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate review_items, uploaded_files, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
   copy = new Copy(db);
   site = new Site(sampleApps());
@@ -85,13 +85,13 @@ const ok = async (method: 'POST' | 'PUT', path: string, payload: object = {}) =>
 /** 运行期间导入都会失败 */
 const failing = async (run: () => Promise<unknown>) => {
   await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
-    create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
+    create trigger fail_import before insert on vocabulary execute function fail_import()`));
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     await run();
   } finally {
     quiet.mockRestore();
-    await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
+    await db.execute(sql.raw('drop trigger fail_import on vocabulary; drop function fail_import()'));
   }
 };
 const refused = async (method: 'POST' | 'PUT', path: string, payload: object, message: string, runsJobs = true) => {
@@ -240,7 +240,7 @@ describe('退回重拆', () => {
 
   it('只重拆点名的一件；拆成后任务中断再继续，不重复调用', async () => {
     await useModels();
-    await fetchNow(options(), 'US10000001B2', { slots: ['pin_joint'] });
+    await fetchNow(options(), 'US10000001B2');
     model.asked = [];
     await act('split', 'US16000001');
     expect(await runNext(options())).toMatchObject({ state: 'done' });
@@ -383,11 +383,10 @@ it('复查法律状态的任务没有做完时，还没拆解的照常列出', a
 });
 
 describe('重新抓取', () => {
-  const hinge = { slots: ['pin_joint'] };
   it('没到自动重试的时间也立即再取；取到后不再列出', async () => {
     await useModels();
     site.broken.set('JP7000001B2', () => new Response('', { status: 500 }));
-    await fetchNow(options(), 'US10000001B2', hinge);
+    await fetchNow(options(), 'US10000001B2');
     // 没有取到原文的不用人处理，写在专利页
     expect((await review()).missing).toEqual([]);
     expect((await call<Api['todo']>('GET', 'todo')).body.review.map((r) => r.key)).not.toContain('missing-JP2019000001');
@@ -411,7 +410,7 @@ describe('重新抓取', () => {
 
   it('失败的重试任务可以重新开始', async () => {
     site.broken.set('JP7000001B2', () => new Response('', { status: 500 }));
-    await fetchNow(options(), 'US10000001B2', hinge);
+    await fetchNow(options(), 'US10000001B2');
     await db.insert(c.ingestJobs).values({ kind: 'retry', request: FAM, familyId: FAM, state: 'failed', step: 'fetch', interruptions: 3 });
     await ok('POST', 'patents/JP2019000001/refetch');
     expect((await jobs()).find((j) => j.kind === 'retry')).toMatchObject({ state: 'queued', interruptions: 0 });
@@ -419,7 +418,7 @@ describe('重新抓取', () => {
 
   it('补取时，类型确认和核对跟着原文走：原文没变的保留，变了的失效并重新列出', async () => {
     await useModels();
-    await fetchNow(options(), 'US10000001B2', hinge);
+    await fetchNow(options(), 'US10000001B2');
     const JP = `${DIR}/JP2019000001`;
     // 只缺说明书，重取时会重新解析
     const incomplete = async (change: (d: any) => void = () => {}) => {
@@ -446,41 +445,6 @@ describe('重新抓取', () => {
   });
 });
 
-describe('选定部位', () => {
-  const place = (slots: string[]) => ({ slots });
-  it('抓取来的：只能选该品类的部位，选定后写入、发布并拆解', async () => {
-    await useModels();
-    model.slots = [];
-    expect((await fetchNow(options(), 'US10000001B2', {  })).state).toBe('needs_slots');
-    expect((await review()).slots).toMatchObject([{ familyId: FAM, request: 'US10000001B2', reason: '整个家族都标不出部位', claim: { text: expect.any(String), language: 'zh' }, slots: [{ id: 'pin_joint', name: '销轴连接' }] }]);
-    await refused('PUT', `unplaced/${FAM}/slots`, place(['no_slot']), '没有部位 no_slot');
-    await refused('PUT', `unplaced/${FAM}/slots`, place([]), '请选择部位');
-    const results = await Promise.all([1, 2].map(() => call('PUT', `unplaced/${FAM}/slots`, place(['pin_joint']))));
-    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
-    expect((await review()).slots).toEqual([]);
-    expect(await runNext(options())).toMatchObject({ state: 'done' });
-    expect(record(`${DIR}/US16000001.yaml`)).toMatchObject({ parse_state: 'elements_done' });
-    expect((await patent('US16000001')).patent.reviewedBy).toBeNull();
-    expect((await handledRows()).rows).toMatchObject([{ action: 'slots', target: FAM, detail: '销轴连接' }]);
-    await refused('PUT', `unplaced/${FAM}/slots`, place(['pin_joint']), '已经处理过');
-  });
-
-  it('上传来的：仍用上传的原件，不去网站上取', async () => {
-    await useModels();
-    model.slots = [];
-    const html = site.page('US10000001B2', 'en')!;
-    await uploadFile({ db, root: copy.root, runsJobs: true }, { kind: 'patent', fileName: 'US10000001B2.html', contentBase64: Buffer.from(html).toString('base64'), publication: 'US10000001B2', slots: [] }, { by: '测试账号', on: '2026-12-28' });
-    expect(await runNext(options())).toMatchObject({ state: 'needs_slots' });
-    const [held] = (await review()).slots;
-    const { jobId } = await ok('PUT', `unplaced/${held!.familyId}/slots`, place(['pin_joint']));
-    const asked = site.asked.filter((a) => a.startsWith('US10000001B2')).length;
-    expect(await runNext(options())).toMatchObject({ state: 'done', job: { id: jobId, kind: 'upload' } });
-    expect(site.asked.filter((a) => a.startsWith('US10000001B2'))).toHaveLength(asked);
-    expect((await db.select().from(c.uploadedFiles))[0]!.jobId).toBe(jobId);
-    expect((await patent('US16000001')).patent.parseState).toBe('elements_done');
-  });
-});
-
 describe('单条结论', () => {
   const draft: ConclusionDraft = { quote: { text: 'The pin is lubricated by an oil groove.', where: 'US9000001B2 说明书', language: 'en' }, record: { kind: 'mechanism', statement: '销轴须润滑', conditions: '虚构示例', credibility: '虚构示例', metric: 'groove_depth', value: 2, unit: '毫米', sources: ['US90000001#description'] } };
   const edit = { statement: '销轴须开油槽润滑', conditions: '虚构示例', metric: 'groove_depth', value: 2, unit: 'mm', sources: ['US90000001#description'] };
@@ -500,18 +464,18 @@ describe('单条结论', () => {
     await ok('PUT', `conclusions/${id}`, edit);
     const [written] = parse(text(MANUAL)).knowledge;
     expect(written).toMatchObject({ statement: '销轴须开油槽润滑', unit: 'mm', reviewed_by: null });
-    const found = (await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body.find((k) => k.recordId === written.record_id)!;
+    const found = (await call<Api['knowledge']>('GET', 'knowledge')).body.find((k) => k.recordId === written.record_id)!;
     expect(found).toMatchObject({ statement: '销轴须开油槽润滑', reviewedBy: null, reviewedOn: null });
     expect(await handled()).toEqual([['edited', written.record_id, BY, TODAY]]);
     await refused('PUT', `conclusions/${id}`, edit, '已经处理过');
     await refused('POST', `conclusions/${id}/drop`, {}, '已经处理过');
   });
-  const known = async () => (await call<Api['knowledge']>('GET', 'knowledge?domain=demo-hinge')).body;
+  const known = async () => (await call<Api['knowledge']>('GET', 'knowledge')).body;
   const manual = () => (existsSync(copy.path(MANUAL)) ? parse(text(MANUAL)).knowledge : []);
   const item = async (id: number) => (await db.select().from(c.reviewItems).where(eq(c.reviewItems.id, id)))[0]!;
 
   it('结论与数值不一致的不保存，指出是哪个数；失效模式的严重度一律留空', async () => {
-    const id = await holdConclusion(db, '示例', { record: { ...draft.record, kind: 'failure_mode', applies_to: { architectures: [] } } });
+    const id = await holdConclusion(db, '示例', { record: { ...draft.record, kind: 'failure_mode' } });
     await refused('PUT', `conclusions/${id}`, { ...edit, statement: '油槽深 3 mm', requiredMeasure: '开油槽' }, '结论里写的是 3 mm，与数值 2 mm 不一致');
     await refused('PUT', `conclusions/${id}`, edit, '失效模式必须写明');
     await ok('PUT', `conclusions/${id}`, { ...edit, statement: '油槽深 2 毫米，销径 8 mm', requiredMeasure: '开油槽' });
@@ -657,30 +621,6 @@ describe('按要做的事处理单条结论', () => {
     expect(hints.kinds.US90000001).toEqual({});
   });
 
-  it('没有写明部位的失效模式：选了部位按失效模式收录，须有对应措施；不针对部位的按机理收录', async () => {
-    const hold = () => holdConclusion(db, '这是失效模式，却没有写明部位', { record: record('缺油时销轴磨损') });
-    const id = await hold();
-    expect((await hint(id)).task).toBe('slot');
-    await refused('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { slots: ['no_such'], requiredMeasure: '开油槽' }), '没有部位 no_such');
-    await refused('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { slots: ['pin_joint'] }), '失效模式必须写明');
-    await ok('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { slots: ['pin_joint'], requiredMeasure: '开油槽' }));
-    expect(manual()).toMatchObject([{ kind: 'failure_mode', required_measure: '开油槽', severity: null }]);
-    expect((await handledRows()).rows[0]).toMatchObject({ action: 'edited', detail: '销轴连接' });
-    await ok('PUT', `conclusions/${await hold()}`, editOf('缺油时销轴磨损，与部位无关', { slots: [], requiredMeasure: '开油槽' }));
-    expect(manual()[1]).toMatchObject({ kind: 'mechanism' });
-    expect(manual()[1].required_measure).toBeUndefined();
-    const other = await holdConclusion(db, '示例', { record: record('别的') });
-    await refused('PUT', `conclusions/${other}`, editOf('别的', { slots: ['pin_joint'], requiredMeasure: '开油槽' }), '不用选部位');
-  });
-
-  it('没有写明部位、又有别的原因的也能选部位；没有选的按机理收录，不留对应措施', async () => {
-    const hold = () => holdConclusion(db, '没有写明来源；这是失效模式，却没有写明部位', { record: record('缺油时销轴磨损', { required_measure: '开油槽' }) });
-    const id = await hold();
-    expect((await hint(id)).task).toBe('check');
-    await ok('PUT', `conclusions/${id}`, editOf('缺油时销轴磨损', { requiredMeasure: '开油槽' }));
-    await ok('PUT', `conclusions/${await hold()}`, editOf('缺油时销轴磨损，须处理', { slots: ['pin_joint'], requiredMeasure: '开油槽' }));
-    expect(manual().map((k: { kind: string; required_measure?: string }) => [k.kind, k.required_measure])).toEqual([['mechanism', undefined], ['failure_mode', '开油槽']]);
-  });
   it('结论里写的单位与所选的不一致时不收录', async () => {
     const id = await holdConclusion(db, '示例', { record: record('槽宽 3 cm') });
     await refused('PUT', `conclusions/${id}`, editOf('槽宽 3 cm', { metric: '槽宽', value: 3, unit: 'mm' }), '与单位 mm 不一致');
@@ -754,7 +694,7 @@ describe('按要做的事处理单条结论', () => {
     const KR = 'KR1020900000002#description';
     const held = async () => {
       const id = await holdConclusion(db, '与韩国的原文不一致', {
-        domain: 'demo-hinge', quote: { text: 'The pin is lubricated by an oil groove.', where: '说明书', language: 'en' }, record: record('销轴由油槽润滑'),
+        quote: { text: 'The pin is lubricated by an oil groove.', where: '说明书', language: 'en' }, record: record('销轴由油槽润滑'),
         versions: { source: 'US90000001#description', others: [{ source: KR, country: 'KR', language: 'ko', result: 'different', quotes: ['상기 핀은 윤활 홈을 갖는다.'], problem: '韩国写的是销轴上有油槽', hash: textHash('상기 핀은 윤활 홈을 갖는다.') }] },
       });
       await extracted('销轴由油槽润滑', { reviewItemId: id, reason: '与韩国的原文不一致' });

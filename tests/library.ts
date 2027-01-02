@@ -170,6 +170,13 @@ export class Copy {
   }
 }
 
+/** 把另一份记录文件并进来，用语表合成一份 */
+export function addLibrary(copy: Copy, from: string): void {
+  cpSync(join(from, 'records'), copy.path('records'), { recursive: true });
+  const { structure_terms, symptom_tags } = read(join(from, VOCABULARY_FILE));
+  copy.edit(VOCABULARY_FILE, (d) => { d.structure_terms.push(...structure_terms); d.symptom_tags.push(...symptom_tags); });
+}
+
 /** 某一页 Wiki 的正文，没有这一页时为空字符串 */
 export const wikiBody = async (db: Db, slug: string): Promise<string> => (await db.select().from(schema.wikiPages)).find((p) => p.slug === slug)?.body ?? '';
 

@@ -103,10 +103,9 @@ it('从说明书和各国权利要求提炼，连同逐字引文自动发布，�
   const from = (kind: string) => shown!.extraction!.conclusions.filter((x) => x.recordId && records().find((r) => r.record_id === x.recordId)?.kind === kind);
   for (const x of from('failure_mode')) expect(x).toMatchObject({ quotes: [{ source: 'US90000001#description' }, { source: 'US90000001#description' }] });
   expect(from('design_around')[0]!.quotes[0]).toMatchObject({ source: 'US90000001#1' });
-  // 抓取这件专利的任务里也列出来；只补标部位的不列
-  const [fetchJob, labelJob] = await db.insert(c.ingestJobs).values((['fetch', 'label'] as const).map((kind) => ({ kind, request: FAM, familyId: FAM, state: 'done' as const, step: 'publish' as const }))).returning();
+  // 抓取这件专利的任务里也列出来
+  const [fetchJob] = await db.insert(c.ingestJobs).values({ kind: 'fetch', request: FAM, familyId: FAM, state: 'done', step: 'publish' }).returning();
   expect((await getJob(db, fetchJob!.id))!.extraction).toEqual(shown!.extraction);
-  expect((await getJob(db, labelJob!.id))!.extraction).toBeNull();
   expect([...new Set(shown!.logs.map((l) => l.step))]).toEqual(['knowledge', 'compare', 'review', 'publish']);
   const listed = await listKnowledge(db, {} as Parameters<typeof listKnowledge>[1]);
   expect(listed.find((k) => k.statement.startsWith('pin 的磨损'))).toMatchObject({ sourceChanged: false, quotes: [{ text: WEAR, language: 'en', link: { docId: 'US90000001', claimNo: null } }] });
@@ -982,7 +981,6 @@ describe('Wiki 页面', () => {
     expect(around.literal_check).toContain('不能判断');
     expect(await itemOf(around.record_id)).toContain(`字面：${around.literal_check}`);
     expect(await itemOf(around.record_id)).toContain('未经专利代理人审核');
-    expect(await page('slot/demo-hinge/pin_joint')).toContain('leaf 会失效');
     for (const x of [...Object.values(source_basis.texts), around.source_basis.comparison.hash]) expect(await page()).not.toContain(x);
     expect(await page()).not.toContain('source_basis');
     // 说明书换了，还没有重新提炼
@@ -1006,10 +1004,10 @@ describe('任务', () => {
   it('拆解发布后自动排上提炼；没有设模型时专利照常发布，设好后单独重试', async () => {
     await db.execute(sql`truncate model_settings, model_steps cascade`);
     const [row] = await db.insert(c.modelSettings).values({ name: '乙', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-b' }).returning();
-    await db.insert(c.modelSteps).values((['split', 'review', 'slots'] as const).map((step) => ({ step, modelId: row!.id })));
+    await db.insert(c.modelSteps).values((['split', 'review'] as const).map((step) => ({ step, modelId: row!.id })));
     await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
     const splitting = options({ split: { secret: undefined, call: { fetch: new Model().fetch } } });
-    const fetched = await fetchNow(splitting, 'US10000001B2', {  });
+    const fetched = await fetchNow(splitting, 'US10000001B2');
     expect(fetched.state).toBe('done');
     const failed = await run();
     expect(failed).toMatchObject({ job: { kind: 'knowledge', request: 'FAM-US16000001' }, state: 'failed', problem: expect.stringContaining('“提炼设计知识”还没有设置大模型') });
@@ -1068,9 +1066,9 @@ describe('任务', () => {
   });
 });
 
-it('失效模式没有严重度，不影响部位和专利的判定；以前审定过的，内容没有变就保留，随来源更新则去掉', async () => {
-  const judged = async () => { const { families, structures } = await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US'], on: '2026-12-20' }); return recordHash([families, structures]); };
-  const modes = async () => (await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US'], on: '2026-12-20' })).failureModes;
+it('失效模式没有严重度，不影响结构方案和专利的判定；以前审定过的，内容没有变就保留，随来源更新则去掉', async () => {
+  const judged = async () => { const { families, structures } = await findBySymptom(db, { symptom: 'leaf_sagging' }); return recordHash([families, structures]); };
+  const modes = async () => (await findBySymptom(db, { symptom: 'leaf_sagging' })).failureModes;
   const before = await judged();
   await extract();
   const { record_id: id } = find('leaf 会失效');

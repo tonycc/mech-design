@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
 import { uploadFile } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { buildTestPdf } from '../pdf.ts';
 
@@ -77,7 +77,7 @@ it('专利原件：能看知识库的都能看，HTML 不能运行脚本，PDF �
 
 it('没有记下原件、文件不在、路径指到原件目录以外的，都当作没有保存', async () => {
   put('secret.txt', '不是原件');
-  put(`${DOMAIN}/secret.txt`, '不是原件');
+  put('records/secret.txt', '不是原件');
   rmSync(join(copy.root, `originals/patents/link.txt`), { force: true });
   symlinkSync(join(copy.root, 'secret.txt'), join(copy.root, `originals/patents/link.txt`));
   put(`originals/patents/page.svg`, '<svg/>');
