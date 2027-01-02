@@ -3,21 +3,19 @@ import { type Api, fetchApi, saveApi, SignedOut } from './api.ts';
 import { ALL_COUNTRIES } from './labels.ts';
 import { enter, expire, expired, user } from './session.ts';
 
-/** 生产地、销售地和正在看的部位，记在这台电脑的浏览器里；没选过时为空，由使用者先选 */
+/** 生产地和销售地，记在这台电脑的浏览器里；没选过时为空，由使用者先选 */
 interface Scope {
   make: string[];
   sell: string[];
-  domain: string;
-  slot: string;
 }
 const KEY = 'mech-design:scope';
 const known = new Set<string>(ALL_COUNTRIES);
 function saved(): Scope {
-  const empty: Scope = { make: [], sell: [], domain: '', slot: '' };
+  const empty: Scope = { make: [], sell: [] };
   try {
     const value = { ...empty, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Scope>) };
     const valid = (list: unknown) => (Array.isArray(list) ? list.filter((c): c is string => known.has(c as string)) : []);
-    return { make: valid(value.make), sell: valid(value.sell), domain: String(value.domain), slot: String(value.slot) };
+    return { make: valid(value.make), sell: valid(value.sell) };
   } catch {
     return empty;
   }
@@ -100,15 +98,7 @@ watch(user, (now) => {
   if (now) void loadCatalog();
 });
 
-/** 有部位的品类；通用部分没有部位 */
-export const domains = computed(() => catalog.value?.domains.filter((d) => d.slots.length) ?? []);
-export const domainName = (id: string) => catalog.value?.domains.find((d) => d.id === id)?.name ?? id;
-/** 全部品类，含通用 */
-export const allDomains = computed(() => catalog.value?.domains ?? []);
-export const concreteDomains = computed(() => allDomains.value.filter((d) => d.id !== 'common'));
-export const slotsOf = (domain: string) => allDomains.value.find((d) => d.id === domain)?.slots ?? [];
-export const slotName = (domain: string, slot: string) => catalog.value?.domains.find((d) => d.id === domain)?.slots.find((s) => s.id === slot)?.name ?? slot;
-const termOf = (id: string) => catalog.value?.domains.flatMap((d) => d.terms).find((t) => t.id === id);
+const termOf = (id: string) => catalog.value?.terms.find((t) => t.id === id);
 export const shortTerm = (id: string) => termOf(id)?.shortName ?? id;
 /** 有人确认过，不只是模型取的名称 */
 export const isConfirmed = (id: string) => termOf(id)?.confirmed ?? true;

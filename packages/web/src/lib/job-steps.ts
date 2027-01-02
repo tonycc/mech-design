@@ -4,7 +4,7 @@ import { JOB_STATE } from './labels.ts';
 
 type Job = Api['job'];
 /** 一个任务走到哪里；steps 是有过记录的步骤 */
-export type Progress = Pick<Job, 'kind' | 'step' | 'state' | 'steps' | 'origin' | 'distil' | 'textless' | 'slotted' | 'registered' | 'apart' | 'hasSplit' | 'unsplit' | 'scanned'> & Partial<Pick<Job, 'distilledLater'>>;
+export type Progress = Pick<Job, 'kind' | 'step' | 'state' | 'steps' | 'origin' | 'distil' | 'textless' | 'registered' | 'apart' | 'hasSplit' | 'unsplit' | 'scanned'> & Partial<Pick<Job, 'distilledLater'>>;
 type StepState = 'ok' | 'skip' | 'later' | 'bad' | 'hold' | 'on';
 export interface Step { name: ShownStep; state: StepState; label: string }
 
@@ -13,7 +13,7 @@ export const isBusy = (state?: JobState | null) => state === 'queued' || state =
 export const stillGoing = (job: { state: JobState; related: { state: JobState }[] }) => isBusy(job.state) || job.related.some((r) => isBusy(r.state));
 
 /** 停在这一步时怎么显示 */
-const STOPPED: Record<JobState, StepState> = { queued: 'on', running: 'on', done: 'ok', needs_slots: 'hold', failed: 'bad', closed: 'hold' };
+const STOPPED: Record<JobState, StepState> = { queued: 'on', running: 'on', done: 'ok', failed: 'bad', closed: 'hold' };
 /** 列出全部步骤，编号不变。走过了却没有记录的，是这次用不到 */
 export function stepsOf({ kind, step, state, steps, textless, distilledLater }: Progress): Step[] {
   const all = STEPS_OF[kind];
@@ -31,10 +31,9 @@ export function stepsOf({ kind, step, state, steps, textless, distilledLater }: 
 
 const UNKNOWN = '没有记录';
 /** 为什么跳过。只写能从任务判断的；开始记录发起原因以前的任务，有的步骤当时还没有，判断不了 */
-export function skipReason({ kind, steps, origin, distil, textless, slotted, registered, apart, hasSplit, unsplit, scanned }: Progress, name: ShownStep): string {
+export function skipReason({ kind, steps, origin, distil, textless, registered, apart, hasSplit, unsplit, scanned }: Progress, name: ShownStep): string {
   const known = (reason: string) => (origin ? reason : UNKNOWN);
   switch (name) {
-    case 'place': return slotted ? '发起时已经指定部位' : known('沿用原来的部位');
     case 'publish': return known('没有新的内容');
     case 'pdf': return known('没有要补存的');
     case 'split': return textless ? '没有权利要求可拆' : known(unsplit ? '以前没有拆成的不自动重拆' : '没有等待拆解的专利');
@@ -67,7 +66,7 @@ type Shown = Pick<Job, 'kind' | 'state' | 'familyId'> & { related: Pick<Job['rel
 /** 没有内容的模块照样显示，写明为什么没有。同一件专利的其他任务也要看，不只看显示的这一次 */
 export function emptyReasons({ kind, state, familyId, related }: Shown): { patents: string; conclusions: string } {
   const last = related.filter((r) => r.kind === 'fetch' || r.kind === 'upload').sort((a, b) => Date.parse(String(b.startedAt)) - Date.parse(String(a.startedAt)))[0]?.state ?? state;
-  const patents = isBusy(last) ? '还没有取到专利' : last === 'needs_slots' ? '没有写入，等待选定部位' : familyId ? '这件专利不在库里' : '没有取到专利';
+  const patents = isBusy(last) ? '还没有取到专利' : familyId ? '这件专利不在库里' : '没有取到专利';
   if (kind === 'document') return { patents, conclusions: state === 'done' ? '没有拆出结论' : '还没有拆出结论' };
   const distils = related.flatMap((r) => (r.kind === 'knowledge' ? r.state : r.distil) ?? []);
   const conclusions = distils.some(isBusy) ? '还没有提炼完' : distils[0] === 'failed' ? '提炼没有做成' : distils.includes('done') ? '没有提炼出设计知识'

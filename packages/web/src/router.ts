@@ -2,8 +2,6 @@ import type { Permission } from '@mech-design/shared/account';
 import { createRouter, createWebHashHistory } from 'vue-router';
 import AccountsView from './views/AccountsView.vue';
 import CatalogView from './views/CatalogView.vue';
-import CoverageView from './views/CoverageView.vue';
-import DomainsView from './views/DomainsView.vue';
 import FailureView from './views/FailureView.vue';
 import FamilyView from './views/FamilyView.vue';
 import FetchView from './views/FetchView.vue';
@@ -21,8 +19,8 @@ import RegisterView from './views/RegisterView.vue';
 import ReviewView from './views/ReviewView.vue';
 import ReportsView from './views/ReportsView.vue';
 import SearchView from './views/SearchView.vue';
-import SlotView from './views/SlotView.vue';
 import StatusView from './views/StatusView.vue';
+import StructuresView from './views/StructuresView.vue';
 import StructureView from './views/StructureView.vue';
 import TermsView from './views/TermsView.vue';
 import TodoView from './views/TodoView.vue';
@@ -50,7 +48,7 @@ export const router = createRouter({
     // 首页因角色而不同，登录后由 App.vue 转过去
     { path: '/', component: { render: () => null }, meta: { nav: '' } },
     { path: '/kb', component: CatalogView, meta: { title: '目录', nav: 'kb' } },
-    { path: '/slot/:domain/:slot', component: SlotView, meta: { nav: 'kb' } },
+    { path: '/structures', component: StructuresView, meta: { title: '结构方案', nav: 'kb' } },
     { path: '/structure/:id/:country?', component: StructureView, meta: { nav: 'kb' } },
     { path: '/patents', component: PatentsView, meta: { title: '专利', nav: 'kb' } },
     { path: '/patents/expired', component: PatentsView, meta: { title: '专利', nav: 'kb' } },
@@ -71,8 +69,6 @@ export const router = createRouter({
     { path: '/mcp/:tab(calls)', component: McpView, meta: { title: 'MCP 接入', nav: 'mcp', allow: 'manage' } },
     { path: '/review/:tab(handled|jobs)?', component: ReviewView, meta: { title: '待处理', nav: 'review', allow: 'manage' } },
     { path: '/terms', component: TermsView, meta: { title: '标准用语', nav: 'terms', allow: 'manage' } },
-    { path: '/domains', component: DomainsView, meta: { title: '品类与部位', nav: 'domains', allow: 'manage' } },
-    { path: '/coverage', component: CoverageView, meta: { title: '采集记录', nav: 'coverage', allow: 'manage' } },
     { path: '/register/:tab(unknown|pending|active)?', component: RegisterView, meta: { title: '官方查册', nav: 'register', allow: 'manage' } },
     { path: '/reports', component: ReportsView, meta: { title: '处理报错', nav: 'reports', allow: 'manage' } },
     { path: '/publish', component: PublishView, meta: { title: '发布更新', nav: 'publish', allow: 'manage' } },

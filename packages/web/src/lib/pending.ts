@@ -9,23 +9,21 @@ export type Hint = Review['hints']['conclusions'][number];
 
 /** 按要做的事分组，依次列出 */
 export const PENDING_GROUPS = {
-  kinds: '确认权利要求类型', slots: '给专利家族选部位', versions: '选以哪国的原文为准', repeat: '判断是不是同一条', writing: '核对改好的写法', slot: '给失效模式选部位', unit: '补上单位', check: '核对结论', split: '重新拆解', missing: '重新抓取', labels: '补标部位',
-} as const satisfies Record<ConclusionTask | 'kinds' | 'slots' | 'split' | 'missing' | 'labels', string>;
+  kinds: '确认权利要求类型', versions: '选以哪国的原文为准', repeat: '判断是不是同一条', writing: '核对改好的写法', unit: '补上单位', check: '核对结论', split: '重新拆解', missing: '重新抓取',
+} as const satisfies Record<ConclusionTask | 'kinds' | 'split' | 'missing', string>;
 export type PendingGroup = keyof typeof PENDING_GROUPS;
 
 const patentOf = (p: { country: string; publication: string }) => `${countryName(p.country)} ${p.publication}`;
 const hintOf = ({ hints }: Review, c: PendingConclusion): Hint => hints.conclusions[c.id] ?? { task: 'check', statement: c.draft.record.statement, conditions: c.draft.record.conditions ?? '', changes: [] };
 
-/** 左侧的一条。at 是链接里用的编号，第一个用来写进地址；补标的另有各个家族的 */
+/** 左侧的一条。at 是链接里用的编号，写进地址 */
 export const pendingOf = (review: Review) => {
-  const { kinds, slots, conclusions, split, missing, labels } = review;
+  const { kinds, conclusions, split, missing } = review;
   const all = [
     ...kinds.map((k) => ({ type: 'kinds' as const, group: 'kinds' as PendingGroup, at: [`kinds-${k.docId}`], title: `${patentOf(k)} 权利要求 ${k.claims.map((c) => c.claimNo).join('、')}`, version: k.version, item: k })),
-    ...slots.map((u) => ({ type: 'slots' as const, group: 'slots' as PendingGroup, at: [`slots-${u.familyId}`], title: `${u.request} ${u.title}`, version: '', item: u })),
     ...conclusions.map((c) => { const hint = hintOf(review, c); return { type: 'conclusions' as const, group: hint.task as PendingGroup, at: [`conclusion-${c.id}`], title: c.title, version: c.version, item: c, hint }; }),
     ...split.map((p) => ({ type: 'split' as const, group: 'split' as PendingGroup, at: [`split-${p.docId}`], title: `${patentOf(p)} ${p.title}`, version: p.version, item: p })),
     ...missing.map((m) => ({ type: 'missing' as const, group: 'missing' as PendingGroup, at: [`missing-${m.docId}`], title: `${patentOf(m)} ${m.title}`, version: '', item: m })),
-    ...labels.map((l) => ({ type: 'labels' as const, group: 'labels' as PendingGroup, at: [`labels-${l.domain}`, ...l.families.map((f) => `label-${l.domain}-${f.familyId}`)], title: l.name, version: '', item: l })),
   ];
   return (Object.keys(PENDING_GROUPS) as PendingGroup[]).flatMap((g) => all.filter((p) => p.group === g));
 };

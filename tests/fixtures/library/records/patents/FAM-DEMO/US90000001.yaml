@@ -8,17 +8,8 @@ text_language: "en"
 parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
-domain_slots: {demo-hinge: ["pin_joint"]}
-slots_checked:
-  demo-hinge:
-    - pin_joint
-slots_checked_claims:
-  - 59d4785c6295
-  - 51a2a576a990
-  - e23d28e190c4
-  - d8853ec4d8dc
 source_url: "https://example.com/US9000001B2"
-raw_file: "raw/patents/US9000001B2.txt"
+raw_file: "originals/patents/US9000001B2.txt"
 rights:
   - {countries: ["US"], public_source_status: "GRANTED_ACTIVE", official_register_verified: false, status_light: "RED"}
 total_claims_count: 5

@@ -1,27 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import GapAlert from '../components/GapAlert.vue';
+import FamilySummary from '../components/FamilySummary.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
 import MarkedText from '../components/MarkedText.vue';
 import PageState from '../components/PageState.vue';
-import ScopeBar from '../components/ScopeBar.vue';
+import RangeNote from '../components/RangeNote.vue';
 import SearchBar from '../components/SearchBar.vue';
 import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName } from '../lib/labels.ts';
-import { places, startsEmpty } from '../lib/state.ts';
 import { GROUPS_PER_PAGE, usePages } from '../lib/pages.ts';
 
 const route = useRoute();
 const router = useRouter();
-const choosing = startsEmpty();
 const q = computed(() => String(route.query.q ?? '').trim());
 const search = (text: string) => { void router.push(text ? { path: '/search', query: { q: text } } : '/kb'); };
-const { data, error, loading, reload } = useApi<Api['search']>(() => (q.value ? { path: 'search', query: { q: q.value, countries: places.value } } : null));
+const { data, error, loading, reload } = useApi<Api['search']>(() => (q.value ? { path: 'search', query: { q: q.value } } : null));
 
-const paged = usePages(() => data.value?.families ?? [], { size: GROUPS_PER_PAGE, reset: () => places.value });
+const paged = usePages(() => data.value?.families ?? [], { size: GROUPS_PER_PAGE });
 const knowledge = usePages(() => data.value?.knowledge ?? [], { name: 'knowledge', size: GROUPS_PER_PAGE });
 
 type Patent = Api['search']['families'][number]['patents'][number];
@@ -46,8 +44,7 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
     <PageState v-if="error || (q && !data)" :loading="loading" :error="error" @retry="reload" />
     <template v-else-if="data">
       <p v-if="data.terms.length">同时查找：{{ data.terms.map((t) => t.name).join('、') }}</p>
-      <ScopeBar v-if="choosing" />
-      <GapAlert :gaps="data.uncovered" />
+      <RangeNote :stock="data.stock" />
       <section v-if="data.structures.length || data.symptoms.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">结构与现象</h2></div>
         <div v-for="s in data.structures" :key="s.recordId" class="panel-item"><RouterLink :to="`/structure/${s.recordId}`"><MarkedText :text="s.statement" :words="data.highlight" /></RouterLink></div>
@@ -60,6 +57,7 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
       </section>
       <section v-for="f in paged.rows" :key="f.familyId" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title"><MarkedText :text="f.title" :words="data.highlight" /></h2><span class="muted"><MarkedText :text="f.assigneeOrAuthor" :words="data.highlight" /></span></div>
+        <FamilySummary :summary="f.summary" :title="f.title" :words="data.highlight" />
         <ElTable :data="f.patents" class="data-table">
           <ElTableColumn label="专利" min-width="190"><template #default="{ row }: { row: Patent }"><div class="stack-cell"><span>{{ countryName(row.patent.country) }}</span><RouterLink class="mono" :to="`/patent/${encodeURIComponent(row.patent.docId)}${row.excerpt?.claimNo ? `/${row.excerpt.claimNo}` : ''}`">{{ row.patent.effectivePublication }}</RouterLink></div></template></ElTableColumn>
           <ElTableColumn label="状态" min-width="250">
@@ -68,7 +66,7 @@ const nothing = computed(() => data.value && !data.value.families.length && !dat
           <ElTableColumn label="命中内容" min-width="420">
             <template #default="{ row }: { row: Patent }">
               <template v-if="row.excerpt">{{ place(row.excerpt) }}　<MarkedText v-if="row.excerpt.text" :text="row.excerpt.text" :words="data.highlight" /></template>
-              <span v-else class="muted">{{ row.hits.length ? '名称或现象' : '同一家族' }}</span>
+              <span v-else class="muted">{{ row.hits.length ? row.hits.some((h) => h.in === 'summary') ? '摘要' : '名称或现象' : '同一家族' }}</span>
             </template>
           </ElTableColumn>
         </ElTable>

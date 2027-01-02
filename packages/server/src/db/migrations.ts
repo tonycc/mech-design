@@ -37,6 +37,8 @@ export async function appliedMigrations(db: Db): Promise<Applied> {
 const journal = (name: string) => (JSON.parse(readFileSync(`${folder(name)}/meta/_journal.json`, 'utf8')) as { entries: { when: number; tag: string }[] }).entries;
 /** 数据库来自删除品类和部位以前的版本：更新表结构会清空其中的知识，只有本机开发用的才这样做 */
 export const isTooOld = (applied: Applied): boolean => applied.tables !== undefined && applied.tables < journal('tables').find((e) => e.tag === '0020_remove-categories')!.when;
+/** 不能直接升级时怎么办 */
+export const TOO_OLD = '现有的数据来自 v0.2.0 或更早的版本，知识的格式已不支持，不能直接升级。请重新安装：停用并移走原来的，或用 --dir、--project 另装一套，再按专利号重新抓取';
 /** 数据库来自更新的版本，这一版程序不认识它的表结构 */
 export const isNewer = (applied: Applied): boolean =>
   Object.entries(applied).some(([name, at]) => at > Math.max(...journal(name).map((e) => e.when)));

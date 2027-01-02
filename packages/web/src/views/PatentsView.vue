@@ -1,30 +1,49 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import GapAlert from '../components/GapAlert.vue';
+import FamilySummary from '../components/FamilySummary.vue';
 import LightTag from '../components/LightTag.vue';
-import PageState from '../components/PageState.vue';
-import ScopeBar from '../components/ScopeBar.vue';
 import ListPages from '../components/ListPages.vue';
+import PageState from '../components/PageState.vue';
+import RangeNote from '../components/RangeNote.vue';
+import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
-import { countryName, RIGHT_TYPE } from '../lib/labels.ts';
-import { domains, places, scope } from '../lib/state.ts';
+import { countryName, type Light, LIGHT_NAME, RIGHT_TYPE } from '../lib/labels.ts';
 import { GROUPS_PER_PAGE, usePages } from '../lib/pages.ts';
+import { places } from '../lib/state.ts';
 
-/** 一个家族的用语多的有几十个，先列前几个 */
-const TERMS_SHOWN = 8;
-type Row = Api['expired'][number]['patents'][number];
+type Family = Api['patents']['families'][number];
+type Row = Family['patents'][number] & { countries: string[] };
 const route = useRoute();
 const expired = computed(() => route.path === '/patents/expired');
-/** 记住的部位可能已从知识库里去掉 */
-const chosen = computed(() => domains.value.some((d) => d.id === scope.domain && d.slots.some((s) => s.id === scope.slot)));
-const active = useApi<Api['patents']>(() => (!expired.value && chosen.value && places.value.length ? { path: 'patents', query: { domain: scope.domain, slot: scope.slot, countries: places.value } } : null));
-/** 还没选国家时列不出专利，仍要提示有多少家族没有标注 */
-const bare = useApi<Api['slot']>(() => (!expired.value && chosen.value && !places.value.length ? { path: 'slot', query: { domain: scope.domain, slot: scope.slot } } : null));
-const dead = useApi<Api['expired']>(() => (expired.value ? { path: 'patents/expired' } : null));
+
+const text = ref('');
+const asked = reactive({ q: '', light: '' as Light | '', owner: '' });
+/** 清空搜索框时立即恢复全部 */
+watch(text, (t) => { if (!t) asked.q = ''; });
+const active = useApi<Api['patents']>(() => (!expired.value && places.value.length ? { path: 'patents', query: { countries: places.value, q: asked.q } } : null));
+const dead = useApi<Api['expired']>(() => (expired.value ? { path: 'patents/expired', query: { q: asked.q } } : null));
 const state = computed(() => (expired.value ? dead : active));
-const families = computed(() => (expired.value ? dead.data.value : active.data.value?.families));
-const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, reset: () => [scope.domain, scope.slot, places.value] });
+const data = computed(() => state.value.data.value);
+const owners = computed(() => [...new Set((data.value?.families ?? []).map((f) => f.assigneeOrAuthor))].sort());
+const families = computed(() => (data.value?.families ?? []).filter((f) => (!asked.owner || f.assigneeOrAuthor === asked.owner) && (expired.value || !asked.light || f.patents.some((p) => p.light === asked.light))));
+const paged = usePages(() => families.value, { size: GROUPS_PER_PAGE, reset: () => [places.value, asked] });
+/** 同一件在各国的状态和到期日都相同的合成一行 */
+const rowsOf = (f: Family): Row[] => {
+  const rows = new Map<string, Row>();
+  for (const p of f.patents) {
+    const key = [p.docId, p.light, p.reason, p.estExpiry].join('|');
+    const same = rows.get(key);
+    if (same) same.countries.push(p.country);
+    else rows.set(key, { ...p, countries: [p.country] });
+  }
+  return [...rows.values()];
+};
+const empty = computed(() => {
+  if (data.value?.total) return '没有符合条件的专利';
+  if (expired.value) return '没有经过查册确认失效的专利';
+  return active.data.value?.stock.some((s) => s.patents) ? '所选地区的专利都已确认失效' : '库里没有所选地区的专利';
+});
 </script>
 
 <template>
@@ -33,23 +52,25 @@ const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, rese
       <RouterLink class="status-tab" :class="{ active: !expired }" to="/patents">有效和待查</RouterLink>
       <RouterLink class="status-tab" :class="{ active: expired }" to="/patents/expired">已确认失效</RouterLink>
     </div>
-    <ElAlert v-if="expired" type="warning" :closable="false" title="仅排除本件专利权利，仍须核对同部位其他有效专利。" />
+    <ElAlert v-if="expired" type="warning" :closable="false" title="仅排除本件专利权利，仍须核对其他有效专利。" />
     <template v-else>
-      <ScopeBar slots />
-      <ElAlert v-if="!chosen" type="warning" :closable="false" title="请先选择部位" />
-      <GapAlert v-if="!places.length" :unplaced="bare.data.value?.unplaced" :unchecked="bare.data.value?.unchecked" :domain="scope.domain" />
-      <GapAlert v-else-if="active.data.value" :countries="active.data.value.uncovered" :unplaced="active.data.value.unplaced" :unchecked="active.data.value.unchecked" :domain="scope.domain" />
+      <ScopeBar />
+      <RangeNote v-if="!places.length || active.data.value" :stock="places.length ? active.data.value!.stock : null" />
     </template>
+    <form v-if="expired || places.length" class="filter-bar" role="search" @submit.prevent="asked.q = text.trim()">
+      <ElInput v-model="text" type="search" clearable placeholder="关键词" aria-label="关键词" maxlength="200" class="search" />
+      <ElSelect v-if="!expired" v-model="asked.light" aria-label="灯号" class="pick"><ElOption value="" label="全部灯号" /><ElOption v-for="l in (['RED', 'YELLOW'] as const)" :key="l" :value="l" :label="LIGHT_NAME[l]" /></ElSelect>
+      <ElSelect v-model="asked.owner" filterable aria-label="专利权人" class="pick"><ElOption value="" label="全部专利权人" /><ElOption v-for="o in owners" :key="o" :value="o" :label="o" /></ElSelect>
+      <ElButton native-type="submit">筛选</ElButton>
+      <span v-if="data" class="muted tabular">{{ families.length === data.total ? `${data.total} 个家族` : `${data.total} 个家族中的 ${families.length} 个` }}</span>
+    </form>
     <PageState v-if="state.error.value || state.loading.value" :loading="state.loading.value" :error="state.error.value" @retry="state.reload" />
-    <template v-else-if="families">
+    <template v-else-if="data">
       <section v-for="f in paged.rows" :key="f.familyId" class="content-panel content-panel--flush">
-        <div class="panel-header"><h2 class="panel-title">{{ f.assigneeOrAuthor }}</h2><span>{{ f.title }}</span></div>
-        <div v-if="f.terms.length && !expired" class="terms">
-          <span v-for="t in f.terms.slice(0, TERMS_SHOWN)" :key="t" class="term-tag">{{ t }}</span>
-          <details v-if="f.terms.length > TERMS_SHOWN"><summary class="muted">另有 {{ f.terms.length - TERMS_SHOWN }} 个</summary><span v-for="t in f.terms.slice(TERMS_SHOWN)" :key="t" class="term-tag">{{ t }}</span></details>
-        </div>
-        <ElTable v-if="f.patents.length" :data="f.patents" class="data-table">
-          <ElTableColumn label="国家" min-width="90"><template #default="{ row }: { row: Row }">{{ countryName(row.country) }}</template></ElTableColumn>
+        <div class="panel-header"><h2 class="panel-title">{{ f.title }}</h2><span class="muted">{{ f.assigneeOrAuthor }}</span></div>
+        <FamilySummary :summary="f.summary" :title="f.title" />
+        <ElTable v-if="f.patents.length" :data="rowsOf(f)" class="data-table">
+          <ElTableColumn label="国家" min-width="120"><template #default="{ row }: { row: Row }">{{ row.countries.map(countryName).join('、') }}</template></ElTableColumn>
           <ElTableColumn label="专利" min-width="170"><template #default="{ row }: { row: Row }"><RouterLink class="mono" :to="`/patent/${encodeURIComponent(row.docId)}`">{{ row.effectivePublication }}</RouterLink></template></ElTableColumn>
           <ElTableColumn label="状态" min-width="220"><template #default="{ row }: { row: Row }"><LightTag :light="row.light" :reason="row.reason" /></template></ElTableColumn>
           <ElTableColumn label="类型" min-width="100"><template #default="{ row }: { row: Row }">{{ RIGHT_TYPE[row.patentRightType] }}</template></ElTableColumn>
@@ -58,13 +79,13 @@ const paged = usePages(() => families.value ?? [], { size: GROUPS_PER_PAGE, rese
         <div v-if="f.designs" class="panel-item muted">外观设计 {{ f.designs }} 件，未筛查</div>
       </section>
       <ListPages :pages="paged" />
-      <PageState v-if="!families.length" :empty="expired ? '没有经过查册确认失效的专利' : '所选部位和地区没有查到专利'" />
+      <PageState v-if="!families.length" :empty="empty" />
     </template>
     <p class="page-note">未经专利代理人审核，外观设计未筛查</p>
   </div>
 </template>
 
 <style scoped>
-.terms { padding: 6px 16px 12px; border-bottom: 1px solid var(--color-border); }
-.terms summary { width: fit-content; margin-top: 6px; cursor: pointer; }
+.search { width: 260px; }
+.pick { width: 180px; }
 </style>

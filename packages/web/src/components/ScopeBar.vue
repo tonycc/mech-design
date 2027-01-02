@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { ALL_COUNTRIES, COMMON_COUNTRIES, countryName } from '../lib/labels.ts';
-import { domains, scope } from '../lib/state.ts';
+import { scope } from '../lib/state.ts';
 
-defineProps<{ slots?: boolean }>();
 const rows = [{ key: 'make', name: '生产地' }, { key: 'sell', name: '销售地' }] as const;
 const adding = ref('');
 const shown = (key: 'make' | 'sell') => [...new Set([...COMMON_COUNTRIES, ...scope[key]])];
@@ -14,14 +13,6 @@ const add = (key: 'make' | 'sell', c: string) => { if (c) toggle(key, c); adding
 
 <template>
   <section class="content-panel scope">
-    <template v-if="slots">
-      <template v-for="d in domains" :key="d.id">
-        <span>{{ d.name }}</span>
-        <div class="chips">
-          <button v-for="s in d.slots" :key="s.id" class="chip" :aria-pressed="scope.domain === d.id && scope.slot === s.id" @click="Object.assign(scope, { domain: d.id, slot: s.id })">{{ s.name }}</button>
-        </div>
-      </template>
-    </template>
     <template v-for="r in rows" :key="r.key">
       <span>{{ r.name }}</span>
       <div class="chips">

@@ -18,7 +18,7 @@ const tell = (message: FromJobs, sent = () => {}) => (parent ? void parent(messa
 /** 运行排队的任务，并把到时间的自动重试和定期任务排上队 */
 async function runJobs(root: string) {
   let last = '';
-  const nextAt: Record<BackgroundKind, number> = { references: 0, retry: 0, schedule: 0, library: 0, knowledge: 0, terms: 0, backup: 0, backup_disk: 0 };
+  const nextAt: Record<BackgroundKind, number> = { references: 0, retry: 0, schedule: 0, library: 0, knowledge: 0, terms: 0, summaries: 0, backup: 0, backup_disk: 0 };
   const backup = backupPlace();
   while (!signal.aborted) {
     let ran = false;
@@ -35,8 +35,8 @@ async function runJobs(root: string) {
         const ok = await runBackground(options, kind);
         // 备份要读全部原件，核对要重新整理全部内容，都隔一小时再来
         if (kind === 'backup' || kind === 'library') nextAt[kind] = Date.now() + 3_600_000;
-        // 自动重试、重新提炼和归并名称要读全部记录，出错的也不会马上恢复，都不必太频繁
-        else if (!ok || kind === 'retry' || kind === 'knowledge' || kind === 'terms' || kind === 'backup_disk') nextAt[kind] = Date.now() + 60_000;
+        // 自动重试、重新提炼、归并名称和写摘要要读全部记录，出错的也不会马上恢复，都不必太频繁
+        else if (!ok || kind === 'retry' || kind === 'knowledge' || kind === 'terms' || kind === 'summaries' || kind === 'backup_disk') nextAt[kind] = Date.now() + 60_000;
       }
       if (!signal.aborted) ran = Boolean(await runNext(options));
       last = '';

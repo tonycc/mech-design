@@ -10,7 +10,6 @@ import PendingConclusion from '../components/PendingConclusion.vue';
 import PendingKinds from '../components/PendingKinds.vue';
 import PendingRepeat from '../components/PendingRepeat.vue';
 import PendingVersions from '../components/PendingVersions.vue';
-import PickList from '../components/PickList.vue';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { kindsOn, usePolling } from '../lib/jobs.ts';
 import { currentWording, REVIEW_ACTION } from '../lib/labels.ts';
@@ -19,14 +18,13 @@ import { nextOf, type Pending, PENDING_GROUPS, type PendingGroup, pendingOf } fr
 import { useAction } from '../lib/review.ts';
 
 type Review = Api['review'];
-type Label = Review['labels'][number];
 type Handled = Api['handled']['rows'][number];
 
 const route = useRoute();
 const router = useRouter();
 const tab = computed(() => String(route.params.tab ?? ''));
 const { data, error, loading, reload } = useApi<Review>(() => ({ path: 'review' }));
-usePolling(() => Boolean(data.value?.missing.some((m) => m.job) || data.value?.labels.some((l) => l.job)), () => loading.value, reload);
+usePolling(() => Boolean(data.value?.missing.some((m) => m.job)), () => loading.value, reload);
 const { wanted, show } = useWantedPage();
 const { data: handled, error: unread, loading: reading, reload: readHandled } = useApi<Api['handled']>(() => (tab.value === 'handled' ? { path: 'review/handled', query: { page: wanted.value } } : null));
 const { busy, failure, act } = useAction();
@@ -88,10 +86,6 @@ const save = (p: Of<'conclusions'>, edit: object, said: string) => run(p, () => 
 const drop = (p: Of<'conclusions'>, said = '没有收录') => run(p, () => saveApi('POST', `conclusions/${p.item.id}/drop`, { version: p.item.version }), said);
 const split = (p: Of<'split'>) => run(p, () => saveApi('POST', `${patentPath(p.item.docId)}/split`, { version: p.item.version }), QUEUED);
 const refetch = (p: Of<'missing'>) => run(p, () => saveApi('POST', `${patentPath(p.item.docId)}/refetch`, {}), QUEUED);
-const label = (p: Of<'labels'>) => run(p, () => saveApi('POST', `domains/${encodeURIComponent(p.item.domain)}/label`, {}), QUEUED);
-const slots = ref<string[]>([]);
-watch(() => current.value?.at[0], () => { slots.value = []; });
-const place = (p: Of<'slots'>) => run(p, () => saveApi('PUT', `unplaced/${encodeURIComponent(p.item.familyId)}/slots`, { slots: slots.value }), QUEUED);
 </script>
 
 <template>
@@ -101,7 +95,7 @@ const place = (p: Of<'slots'>) => run(p, () => saveApi('PUT', `unplaced/${encode
       <RouterLink class="status-tab" :class="{ active: tab === 'jobs' }" to="/review/jobs">处理任务</RouterLink>
       <RouterLink class="status-tab" :class="{ active: tab === 'handled' }" to="/review/handled">处理记录</RouterLink>
     </div>
-    <JobTable v-if="tab === 'jobs'" :kinds="kindsOn('review')" name="内容" empty="还没有重新拆解或补标过" />
+    <JobTable v-if="tab === 'jobs'" :kinds="kindsOn('review')" name="内容" empty="还没有处理过" />
     <PageState v-else-if="tab === 'handled' && (unread || !handled)" :loading="reading" :error="unread" @retry="readHandled" />
     <section v-else-if="tab === 'handled' && handled" class="content-panel content-panel--flush">
       <ElTable :data="handled.rows" row-key="id" class="data-table" empty-text="没有处理记录">
@@ -131,9 +125,7 @@ const place = (p: Of<'slots'>) => run(p, () => saveApi('PUT', `unplaced/${encode
           <section class="content-panel content-panel--flush" :aria-label="current.title">
             <div class="panel-header">
               <h2 class="panel-title">{{ current.title }}</h2>
-              <a v-if="current.type === 'slots'" class="panel-end" :href="`https://patents.google.com/patent/${encodeURIComponent(current.item.request)}`" target="_blank" rel="noopener noreferrer">查看来源</a>
-              <RouterLink v-else-if="current.type === 'labels' && current.item.job" class="panel-end" :to="`/jobs/${current.item.job}`">正在补标</RouterLink>
-              <RouterLink v-else-if="current.type === 'kinds' || current.type === 'split' || current.type === 'missing'" class="panel-end" :to="link(current.item.docId)" target="_blank" rel="noopener">查看专利</RouterLink>
+              <RouterLink v-if="current.type === 'kinds' || current.type === 'split' || current.type === 'missing'" class="panel-end" :to="link(current.item.docId)" target="_blank" rel="noopener">查看专利</RouterLink>
             </div>
             <PendingKinds v-if="current.type === 'kinds'" :key="`${current.at[0]} ${current.version}`" :item="current.item" :hints="data.hints.kinds[current.item.docId]" :busy="busy" :failure="failure" @save="(kinds) => saveKinds(current as Of<'kinds'>, kinds)" />
             <template v-else-if="current.type === 'conclusions'">
@@ -141,27 +133,13 @@ const place = (p: Of<'slots'>) => run(p, () => saveApi('PUT', `unplaced/${encode
               <PendingRepeat v-else-if="current.group === 'repeat'" :key="`${current.at[0]} ${current.version} ${current.item.twin?.hash}`" :item="current.item" :busy="busy" :failure="failure" @save="(edit, said) => save(current as Of<'conclusions'>, edit, said)" @drop="(said) => drop(current as Of<'conclusions'>, said)" />
               <PendingConclusion v-else :key="`${current.at[0]} ${current.version} ${current.group}`" :item="current.item" :hint="current.hint" :busy="busy" :failure="failure" @save="(edit, said) => save(current as Of<'conclusions'>, edit, said)" @drop="(said) => drop(current as Of<'conclusions'>, said)" />
             </template>
-            <template v-else-if="current.type === 'slots'">
-              <div class="panel-item muted">{{ currentWording(current.item.reason) }}</div>
-              <div v-if="current.item.claim" class="panel-item original" :lang="current.item.claim.language">{{ current.item.claim.text }}</div>
-              <PickList v-model="slots" :options="current.item.slots.map((s) => ({ value: s.id, name: s.name }))" label="部位" multiple />
-              <PendingBar :failure="failure"><ElButton type="primary" :disabled="busy || !slots.length" @click="place(current as Of<'slots'>)">保存并发布</ElButton></PendingBar>
-            </template>
             <template v-else-if="current.type === 'split'">
               <div class="panel-item">{{ currentWording(current.item.splitProblem ?? '还没有拆解') }}</div>
               <PendingBar :failure="failure"><ElButton type="primary" :disabled="busy" @click="split(current as Of<'split'>)">重新拆解</ElButton></PendingBar>
             </template>
-            <template v-else-if="current.type === 'missing'">
+            <template v-else>
               <div class="panel-item stack-cell"><span>{{ current.item.reason }}</span><span v-if="current.item.tried && current.item.tried !== current.item.reason" class="muted">{{ current.item.tried }}</span></div>
               <PendingBar :failure="failure"><RouterLink v-if="current.item.job" :to="`/jobs/${current.item.job}`">正在抓取</RouterLink><template v-else><ElButton type="primary" :disabled="busy" @click="refetch(current as Of<'missing'>)">重新抓取</ElButton><RouterLink to="/upload">上传原件</RouterLink></template></PendingBar>
-            </template>
-            <template v-else>
-              <ElTable :data="current.item.families" row-key="familyId" class="data-table">
-                <ElTableColumn label="专利家族" min-width="260"><template #default="{ row }: { row: Label['families'][number] }"><RouterLink :to="`/family/${encodeURIComponent(row.familyId)}`">{{ row.title }}</RouterLink></template></ElTableColumn>
-                <ElTableColumn label="部位" min-width="200"><template #default="{ row }: { row: Label['families'][number] }">{{ row.slots.join('、') }}</template></ElTableColumn>
-                <ElTableColumn v-if="current.item.families.some((f) => f.reason)" label="没有标成的原因" min-width="300" prop="reason" />
-              </ElTable>
-              <PendingBar v-if="!current.item.job" :failure="failure"><ElButton type="primary" :disabled="busy" @click="label(current as Of<'labels'>)">全部补标 {{ current.item.families.length }}</ElButton></PendingBar>
             </template>
           </section>
         </div>

@@ -1,23 +1,23 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import GapAlert from '../components/GapAlert.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import LightTag from '../components/LightTag.vue';
 import PageState from '../components/PageState.vue';
 import HistoryLink from '../components/HistoryLink.vue';
 import ReportError from '../components/ReportError.vue';
+import RangeNote from '../components/RangeNote.vue';
 import ScopeBar from '../components/ScopeBar.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { countryName, KNOWLEDGE_KIND, VERDICT_NAME } from '../lib/labels.ts';
-import { pageTitle, places, slotName, startsEmpty } from '../lib/state.ts';
+import { pageTitle, places, startsEmpty } from '../lib/state.ts';
 import { canReview } from '../lib/review.ts';
 import { decisiveTerms } from '../lib/verdict.ts';
 
 const route = useRoute();
 const id = computed(() => String(route.params.id ?? ''));
 const country = computed(() => String(route.params.country ?? ''));
-/** 链接里的国家可能不在已选地区里，也要一起查，否则会误显示没有查到专利 */
+/** 链接里的国家可能不在已选地区里，也要一起查，否则会误显示库里没有专利 */
 const asked = computed(() => [...new Set([...places.value, ...(country.value ? [country.value] : [])])]);
 const { data, answered, error, loading, reload } = useApi<Api['structure']>(() => (id.value ? { path: `structures/${encodeURIComponent(id.value)}`, query: { countries: asked.value } } : null));
 watch([data, country], () => { if (data.value) pageTitle.value = data.value.structure.statement; }, { flush: 'post' });
@@ -25,13 +25,9 @@ watch([data, country], () => { if (data.value) pageTitle.value = data.value.stru
 const tabs = computed(() => ['', ...asked.value]);
 const choosing = startsEmpty();
 const shown = computed(() => (country.value ? [country.value] : places.value));
-/** 涉及多个部位时，写明是哪些部位未覆盖 */
-const gap = (c: string) => {
-  const slots = data.value?.uncovered?.filter((g) => g.country === c).map((g) => slotName(g.domain, g.slot)) ?? [];
-  if (!slots.length) return '';
-  return `未覆盖${data.value!.structure.appliesTo!.component_slots.length > 1 ? `（${slots.join('、')}）` : ''}，可能还有其他专利`;
-};
-const results = (c: string) => data.value?.results?.filter((r) => r.country === c) ?? [];
+const results = (c: string) => data.value?.results?.filter((r) => r.country === c && r.related) ?? [];
+/** 与这种结构没有一个共同用语的家族，没有比对 */
+const others = (c: string) => data.value?.results?.filter((r) => r.country === c && !r.related) ?? [];
 const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'].filter((k) => !data.value?.related.some((r) => r.kind === k) && !data.value?.disabledKinds.some((d) => d === k)).map((k) => KNOWLEDGE_KIND[k]).join('、'));
 </script>
 
@@ -42,16 +38,14 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
       <ReportError :target-id="data.structure.recordId" :label="data.structure.statement"><HistoryLink kind="knowledge" :record-id="data.structure.recordId" :label="data.structure.statement" /></ReportError>
       <p v-for="i in data.includes" :key="i.name">{{ i.name }}包括：{{ i.parts.join('、') }}</p>
       <ScopeBar v-if="choosing" />
-      <GapAlert v-if="data.unplaced || data.unchecked" :countries="[]" :unplaced="data.unplaced" :unchecked="data.unchecked" :domain="data.structure.domainId" />
-      <GapAlert v-if="!data.results" />
-      <template v-else>
+      <RangeNote :stock="data.results && data.stock.filter((s) => shown.includes(s.country))" />
+      <template v-if="data.results">
         <div class="status-tabs">
           <RouterLink v-for="c in tabs" :key="c" class="status-tab" :class="{ active: country === c }" replace :to="`/structure/${encodeURIComponent(id)}${c ? `/${c}` : ''}`">{{ c ? countryName(c) : '全部' }}</RouterLink>
         </div>
         <section v-for="c in shown" :key="c" class="content-panel content-panel--flush">
           <div class="panel-header">
             <h2 class="panel-title">{{ countryName(c) }}</h2>
-            <span v-if="gap(c)" class="gap">{{ gap(c) }}</span>
           </div>
           <div v-for="r in results(c)" :key="r.docId" class="panel-item">
             <p class="line">
@@ -65,7 +59,13 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
             <p v-if="r.comparison?.notCompared.length" class="muted">没有参与比对：权利要求 {{ r.comparison.notCompared.join('、') }}</p>
           </div>
           <div v-if="!answered.includes(c)" class="panel-item muted">正在读取…</div>
-          <div v-else-if="!results(c).length" class="panel-item muted">没有查到专利</div>
+          <template v-else>
+            <details v-if="others(c).length" class="panel-item others">
+              <summary>{{ others(c).length }} 件没有共同用语</summary>
+              <p v-for="r in others(c)" :key="r.docId" class="line"><RouterLink :to="`/patent/${encodeURIComponent(r.docId)}`" class="mono">{{ r.effectivePublication }}</RouterLink><LightTag :light="r.light" :reason="r.reason" /><span>{{ r.title }}</span></p>
+            </details>
+            <div v-if="!results(c).length && !others(c).length" class="panel-item muted">库里没有专利</div>
+          </template>
         </section>
         <p class="muted">只比字面，缺少技术特征的仍要看等同侵权</p>
       </template>
@@ -83,5 +83,6 @@ const missing = computed(() => ['mechanism', 'baseline', 'material', 'tolerance'
 <style scoped>
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .quote { display: block; margin-top: 6px; color: var(--color-text-primary); }
-.gap { color: var(--color-warning-strong); font-size: var(--font-size-caption); }
+.others summary { width: fit-content; color: var(--color-primary); cursor: pointer; }
+.others .line { margin-top: 8px; }
 </style>

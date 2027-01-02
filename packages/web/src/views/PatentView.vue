@@ -4,6 +4,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ClaimKind from '../components/ClaimKind.vue';
 import CustomerCheckDialog, { type Target } from '../components/CustomerCheckDialog.vue';
+import FamilySummary from '../components/FamilySummary.vue';
 import HistoryLink from '../components/HistoryLink.vue';
 import OriginalFile from '../components/OriginalFile.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
@@ -126,7 +127,8 @@ async function revoke(g: Group, i: number) {
           <a :href="data.patent.sourceUrl" target="_blank" rel="noopener noreferrer">查看来源</a>
         </div>
       </div>
-      <section v-if="told.length || data.patent.scopeVsUs" class="content-panel content-panel--flush">
+      <section class="content-panel content-panel--flush">
+        <FamilySummary :summary="data.summary" :title="data.patent.title" />
         <div v-for="g in told" :key="g.countries.join()" class="panel-item facts">
           <p v-if="groups.length > 1" class="muted">{{ g.countries.length > 6 ? `${g.countries.length} 国` : g.countries.map(countryName).join('、') }}</p>
           <p v-if="g.estExpiry" class="tabular">预计 {{ g.estExpiry }} 到期</p>
@@ -144,7 +146,7 @@ async function revoke(g: Group, i: number) {
             </div>
             <p v-if="c.note" class="muted">{{ c.note }}</p>
           </template>
-          <p v-if="g.light === 'WHITE'" class="muted">仅排除本件专利权利，仍须核对同部位其他有效专利</p>
+          <p v-if="g.light === 'WHITE'" class="muted">仅排除本件专利权利，仍须核对其他有效专利</p>
         </div>
         <div v-if="data.patent.scopeVsUs" class="panel-item">与美国版相比：{{ data.patent.scopeVsUs }}</div>
       </section>

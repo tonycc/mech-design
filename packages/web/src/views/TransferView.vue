@@ -77,7 +77,7 @@ async function importAll() {
     <PageState v-if="error || !last" :loading="loading" :error="error" @retry="reload" />
     <section v-else class="content-panel content-panel--flush">
       <div class="panel-header"><h2 class="panel-title">导出</h2><span v-if="last.exportedAt" class="muted tabular">上次导出 {{ timeText(last.exportedAt) }} {{ last.exportedBy }}</span><ElButton class="right" :disabled="busy" @click="exportAll">导出全部记录</ElButton></div>
-      <div class="panel-item">品类与用语、专利、设计知识和采集记录，不含原件、账号和修改历史</div>
+      <div class="panel-item">标准用语、专利和设计知识，不含原件、账号和修改历史</div>
     </section>
     <section class="content-panel content-panel--flush">
       <div class="panel-header"><h2 class="panel-title">导入</h2><span v-if="picked" class="muted">{{ picked.name }}</span></div>

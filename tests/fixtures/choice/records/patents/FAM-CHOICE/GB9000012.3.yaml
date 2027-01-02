@@ -8,13 +8,8 @@ text_language: "en"
 parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
-domain_slots: {demo-hinge: ["pin_joint"]}
-slots_checked:
-  demo-hinge: ["pin_joint"]
-slots_checked_claims:
-  - "800510083777"
 source_url: "https://example.com/GB9000012B"
-raw_file: "raw/patents/GB9000012B.txt"
+raw_file: "originals/patents/GB9000012B.txt"
 rights:
   - {countries: ["GB"], public_source_status: "GRANTED_ACTIVE", official_register_verified: false, status_light: "RED"}
 total_claims_count: 1

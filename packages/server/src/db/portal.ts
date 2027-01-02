@@ -24,7 +24,12 @@ export async function getCatalog(db: Db) {
     const families = await tx.selectDistinctOn([patentDocuments.familyId], familyColumns).from(patentDocuments).orderBy(patentDocuments.familyId, patentDocuments.docId);
     const structures = await tx.select({ recordId: designKnowledge.recordId, statement: designKnowledge.statement }).from(designKnowledge).where(eq(designKnowledge.kind, 'structure')).orderBy(designKnowledge.recordId);
     const counts = await tx.select({ kind: designKnowledge.kind, n: sql<number>`(count(*) filter (where ${inUse}))::int` }).from(designKnowledge).where(ne(designKnowledge.kind, 'structure')).groupBy(designKnowledge.kind);
-    return { families, structures, symptoms: (await readVocabulary(tx)).symptomTags, knowledge: counts };
+    const { structureTerms, symptomTags } = await readVocabulary(tx);
+    return {
+      families, structures, symptoms: symptomTags, knowledge: counts,
+      /** 页面显示用语的名称；confirmed 表示有人确认过，不只是模型取的 */
+      terms: structureTerms.map((t) => ({ id: t.id, shortName: termLabel(t, true), confirmed: !t.candidate })),
+    };
   });
 }
 
