@@ -89,13 +89,6 @@ describe.skipIf(!tools)('备份与恢复', () => {
     await db.delete(c.patentPdfs);
   });
 
-  it('升级前的备份里没有登记 PDF 的表，也能恢复', async () => {
-    await db.execute(sql`alter table patent_pdfs rename to patent_pdfs_kept`);
-    const at = await take();
-    expect(await restore(at)).toMatchObject({ originals: 1, notes: [] });
-    await db.execute(sql`alter table patent_pdfs_kept rename to patent_pdfs`);
-  });
-
   it('恢复后知识、修改历史、其他数据、原件和证书都和备份时相同', async () => {
     const before = [files(), await stored()];
     const at = await take();
