@@ -25,7 +25,7 @@ export const KnowledgeRecord = z
     literal_check: z.string().optional(),
     sub_architecture: nonEmpty.optional(),
     applies_to: z
-      .strictObject({ component_slots: z.array(nonEmpty).min(1), architectures: z.array(nonEmpty).default([]) })
+      .strictObject({ architectures: z.array(nonEmpty).min(1) })
       .optional(),
     metric: nonEmpty.optional(),
     value: z.number().optional(),
@@ -64,12 +64,12 @@ export const KnowledgeRecord = z
     if (k.value !== undefined && (!k.unit || !k.metric)) {
       ctx.addIssue({ code: 'custom', message: '有数值就必须写明指标和单位' });
     }
-    if (k.kind === 'failure_mode' && (!k.applies_to || !k.required_measure || k.severity === undefined)) {
-      ctx.addIssue({ code: 'custom', message: '失效模式必须写明适用范围、严重度（未核对写 null）和对应措施' });
+    if (k.kind === 'failure_mode' && (!k.required_measure || k.severity === undefined)) {
+      ctx.addIssue({ code: 'custom', message: '失效模式必须写明严重度（未核对写 null）和对应措施' });
     }
     if (k.kind === 'structure') {
-      if (!k.applies_to || !Object.keys(k.structure_terms ?? {}).length) {
-        ctx.addIssue({ code: 'custom', message: '结构方案必须写明所属部位和所含的标准用语' });
+      if (!Object.keys(k.structure_terms ?? {}).length) {
+        ctx.addIssue({ code: 'custom', message: '结构方案必须写明所含的标准用语' });
       }
       if ([k.literal_check, k.severity, k.required_measure, k.metric, k.value, k.unit].some((v) => v !== undefined)) {
         ctx.addIssue({ code: 'custom', message: '结构方案只写结构本身，不写各国结论、严重度、对应措施和指标' });

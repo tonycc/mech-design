@@ -5,10 +5,10 @@ import { getTableName, sql } from 'drizzle-orm';
 import { loadLibrary, type Place, withRecords } from './commit-records.ts';
 import { deriveTables, type Tx } from './sync-index.ts';
 
-const { domainVocabularies, patentDocuments, patentRights, patentClaims, patentCoverage, designKnowledge, wikiPages, libraryState } = schema;
+const { vocabulary, patentDocuments, patentRights, patentClaims, designKnowledge, wikiPages, libraryState } = schema;
 const TABLES = [
-  ['品类与用语', domainVocabularies], ['专利', patentDocuments], ['法律状态', patentRights], ['权利要求', patentClaims],
-  ['采集记录', patentCoverage], ['设计知识', designKnowledge], ['Wiki 页面', wikiPages],
+  ['标准用语', vocabulary], ['专利', patentDocuments], ['法律状态', patentRights], ['权利要求', patentClaims],
+  ['设计知识', designKnowledge], ['Wiki 页面', wikiPages],
 ] as const;
 async function sums(tx: Tx): Promise<string[]> {
   const found: string[] = [];

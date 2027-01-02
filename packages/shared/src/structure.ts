@@ -1,7 +1,6 @@
 import { choicesIn } from './claim-choice.ts';
 import type { StructureTerm } from './domain.ts';
 import type { CLAIM_KINDS, ClaimElement, PARSE_STATES } from './patent.ts';
-import { normalizeSearch } from './search.ts';
 
 export const TERM_PRESENCE = ['yes', 'no', 'unclear'] as const;
 export type TermPresence = (typeof TERM_PRESENCE)[number];
@@ -26,19 +25,16 @@ interface Claim {
   elements: ClaimElement[] | null;
 }
 
-/** 这条用语所含零件中，本身也是标准用语的，逐层往下找全；不含自己 */
+/** 这条用语所含的零件，逐层往下找全；不含自己。只按编号找，同名的不算 */
 export function narrowerTerms(term: StructureTerm, terms: StructureTerm[]): StructureTerm[] {
   const found = new Set([term]);
   // 遍历 Set 时新加入的也会走到，已有的不会重复加入，所以互相包含也不会循环
-  for (const { includes } of found) {
-    const parts = new Set(includes.map(normalizeSearch));
-    for (const t of terms) if ([t.name, ...t.synonyms].some((n) => parts.has(normalizeSearch(n)))) found.add(t);
-  }
+  for (const { includes } of found) for (const t of terms) if (includes.includes(t.id)) found.add(t);
   found.delete(term);
   return [...found];
 }
 
-/** 同一份用语表只算一次：一个部位要拿每种结构对照几百件专利 */
+/** 同一份用语表只算一次：要拿每种结构对照几百件专利 */
 const narrowerOf = new WeakMap<StructureTerm[], Map<string, string[]>>();
 function allNarrower(terms: StructureTerm[]): Map<string, string[]> {
   const known = narrowerOf.get(terms) ?? new Map(terms.map((t) => [t.id, narrowerTerms(t, terms).map((n) => n.id)]));
@@ -57,7 +53,7 @@ function withBroaderTerms(structureTerms: Record<string, TermPresence>, terms: S
   return result;
 }
 
-/** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少技术特征”仍须看等同侵权。terms 是该品类和通用的全部标准用语 */
+/** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少技术特征”仍须看等同侵权。terms 是全部标准用语 */
 export function compareStructure(
   structure: { structureTerms: Record<string, TermPresence>; equivalenceRisk: string | null },
   patent: { parseState: (typeof PARSE_STATES)[number]; claims: Claim[] },

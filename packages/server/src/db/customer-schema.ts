@@ -74,7 +74,6 @@ export const errorReports = pgTable(
     targetId: text('target_id').notNull(),
     /** 报告时那条内容的校验值，用来判断后来是否已经改过 */
     targetHash: text('target_hash'),
-    domainId: text('domain_id'),
     description: text('description').notNull(),
     reportedBy: text('reported_by').notNull(),
     reportedOn: date('reported_on').notNull(),
@@ -130,7 +129,6 @@ export const domainOverrides = pgTable(
   {
     kind: text('kind', { enum: OVERRIDE_KINDS }).notNull(),
     targetId: text('target_id').notNull(),
-    domainId: text('domain_id').notNull(),
     setBy: text('set_by').notNull(),
     setOn: date('set_on').notNull(),
   },

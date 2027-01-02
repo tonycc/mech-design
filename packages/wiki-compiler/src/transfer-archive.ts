@@ -10,7 +10,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { listErrors, tryChanges } from './build-library.ts';
 import { commitRecords, loadGood, loadLibrary, type Place, withRecords } from './commit-records.ts';
 import { describeChange, namesOf, titleOf } from './describe-record.ts';
-import { type Library, readLibrary } from './library.ts';
+import { isOldEntry, type Library, readLibrary, TOP_ENTRIES } from './library.ts';
 import { type Changes, recordKey, type StoredRecord } from './records.ts';
 import { writeWhole } from './sources/page-fetcher.ts';
 import { classify, exportFiles, type FileState, IMPORT } from './transfer-files.ts';
@@ -49,7 +49,7 @@ export function unpack(data: Uint8Array): Map<string, Uint8Array> {
   }
   let entries = Object.entries(files);
   if (entries.some(([path]) => path.startsWith('/') || path.includes('\\') || path.split('/').some((part) => part === '..' || part === '.' || part === ''))) throw new UserError('文件里的路径不正确，请选择导出的 .zip 文件');
-  const known = (path: string) => /^(common|domains)\//.test(path);
+  const known = (path: string) => TOP_ENTRIES.includes(path.split('/')[0]!) || isOldEntry(path.split('/')[0]!);
   const top = entries[0]?.[0].split('/')[0];
   if (!entries.some(([path]) => known(path)) && entries.every(([path]) => path.startsWith(`${top}/`))) entries = entries.map(([path, content]) => [path.slice(top!.length + 1), content]);
   const other = entries.filter(([path]) => !known(path)).map(([path]) => path);
@@ -85,10 +85,10 @@ const checksumOf = (units: Unit[]) => recordHash(units.filter((u) => u.state !==
 const changesOf = (units: Unit[]): Changes => new Map(units.flatMap((u) => u.parts.map(({ file }) => [recordKey(file.kind, file.id), file] as const)));
 
 function describe({ key, parts }: Unit, library: Library, files: Library): ComparedRecord {
-  const names = namesOf({ vocabularies: new Map([...files.vocabularies, ...library.vocabularies]) });
+  const names = namesOf({ vocabulary: { structure_terms: [...library.vocabulary.structure_terms, ...files.vocabulary.structure_terms], symptom_tags: [...library.vocabulary.symptom_tags, ...files.vocabulary.symptom_tags] } });
   const main = parts.find((p) => p.file.kind !== 'text') ?? parts[0]!;
   const differences = parts.filter((p) => p === main || main.now).flatMap(({ now, file }) => describeChange(now, file, names).map((d) => (file.kind === 'text' && d.label === '内容' ? { ...d, label: '原文' } : d)));
-  return { key, kind: main.file.kind === 'text' ? 'patent' : main.file.kind, recordId: main.file.id, title: titleOf(main.file, names), differences };
+  return { key, kind: main.file.kind === 'text' ? 'patent' : main.file.kind, recordId: main.file.id, title: titleOf(main.file), differences };
 }
 
 /** 与知识库比较，不改动。文件有错的只列出错在哪里 */

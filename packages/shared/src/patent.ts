@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Jurisdiction, PatentOffice } from './countries.ts';
+import { PatentOffice } from './countries.ts';
 
 export const PATENT_RIGHT_TYPES = ['invention', 'utility_model', 'design'] as const;
 /** 查册作废后附在备注末尾，这一国列入待查册，重新查册后去掉 */
@@ -33,9 +33,16 @@ export const FamilyRecord = z.strictObject({
   priority_ref: nonEmpty.optional(),
   members: z.array(nonEmpty).min(1),
   members_checked_on: isoDate,
+  /** 程序写的摘要，只供挑选专利，比对和放行不读它。summary_basis 是所依据的成员、权利要求类型和原文的校验值，与现在的不同就不用，等着重写；summary_problem 是复核指出、重写后仍没有改好的问题 */
+  summary: nonEmpty.optional(),
+  summary_problem: nonEmpty.optional(),
+  summary_basis: z.string().regex(/^[0-9a-f]{12}$/).optional(),
   applicable_architectures: z.array(nonEmpty).default([]),
   design_layer: nonEmpty.optional(),
   symptom_tags: z.array(nonEmpty).default([]),
+}).superRefine((f, ctx) => {
+  if (Boolean(f.summary) !== Boolean(f.summary_basis)) ctx.addIssue({ code: 'custom', path: ['summary'], message: '摘要和它依据的校验值须同时填写' });
+  if (f.summary_problem && !f.summary) ctx.addIssue({ code: 'custom', path: ['summary_problem'], message: '没有摘要的不写复核问题' });
 });
 export type FamilyRecord = z.infer<typeof FamilyRecord>;
 
@@ -109,8 +116,6 @@ export const PatentRecord = z.strictObject({
   reviewed_hash: z.string().regex(/^[0-9a-f]{12}$/).optional(),
   /** 拆解与复核用的是同一个模型 */
   same_model_review: z.literal(true).optional(),
-  /** 标注部位没有完成，须再标一次；确实标不出的不写 */
-  slots_pending: z.literal(true).optional(),
   grant_state: z.enum(GRANT_STATES),
   relations: z.union([
     z.literal('UNKNOWN'),
@@ -123,13 +128,8 @@ export const PatentRecord = z.strictObject({
       }),
     ),
   ]),
-  domain_slots: z.record(nonEmpty, z.array(nonEmpty)),
-  /** 已由程序按哪些部位判断过，没有涉及的也在内 */
-  slots_checked: z.record(nonEmpty, z.array(nonEmpty)).optional(),
-  /** 判断时依据的各条权利要求的校验值；现在要看的有不在其中的，就算没有判断过 */
-  slots_checked_claims: z.array(z.string().regex(/^[0-9a-f]{12}$/)).min(1).optional(),
   source_url: z.url(),
-  /** 相对于所在品类；以 common/ 或 domains/ 开头的相对于仓库。没取到原文的不写 */
+  /** 相对于原件所在的目录，以 originals/ 开头。没取到原文的不写 */
   raw_file: nonEmpty.optional(),
   evidence_anchors: z
     .strictObject({
@@ -162,8 +162,6 @@ export const PatentRecord = z.strictObject({
 }).superRefine((p, ctx) => {
   if (!p.raw_file && p.parse_state !== 'not_fetched') ctx.addIssue({ code: 'custom', path: ['raw_file'], message: '没有写明原件' });
   if (p.split_problem && p.parse_state !== 'not_split') ctx.addIssue({ code: 'custom', path: ['split_problem'], message: '只有未拆解的才写没有通过的原因' });
-  if (p.slots_pending && (p.parse_state === 'not_fetched' || p.parse_state === 'failed')) ctx.addIssue({ code: 'custom', path: ['slots_pending'], message: '没有原文的不标部位待补' });
-  if (Boolean(p.slots_checked) !== Boolean(p.slots_checked_claims)) ctx.addIssue({ code: 'custom', path: ['slots_checked'], message: '判断过的部位和依据的权利要求须同时填写' });
   if (p.elements_outdated && (p.parse_state !== 'not_split' || !p.independent_claims.length)) ctx.addIssue({ code: 'custom', path: ['elements_outdated'], message: '只有未拆解、保留着上一次结果的才标 elements_outdated' });
   if ((p.reviewed_by || p.reviewed_on || p.reviewed_hash) && p.parse_state !== 'elements_done') ctx.addIssue({ code: 'custom', path: ['reviewed_by'], message: '只有已拆解的才写核对人和日期' });
   if (p.same_model_review && p.parse_state !== 'elements_done' && !p.elements_outdated) ctx.addIssue({ code: 'custom', path: ['same_model_review'], message: '只有已拆解的才标同模型复核' });
@@ -188,35 +186,3 @@ export const PatentText = z.strictObject({
   description_incomplete: z.literal(true).optional(),
 });
 export type PatentText = z.infer<typeof PatentText>;
-
-export const OFFICIAL_CHECK_RESULTS = ['一致', '不一致'] as const;
-/** 采集结果的最长有效期，超过后恢复为“未覆盖” */
-export const COVERAGE_VALID_DAYS = 90;
-
-export const CoverageRecord = z
-  .strictObject({
-    country: Jurisdiction,
-    component_slot: nonEmpty,
-    query: nonEmpty,
-    data_source: nonEmpty,
-    searched_on: isoDate,
-    /** 与官方库核对的结果，未核对写 null；只有“一致”才算已覆盖 */
-    official_check_result: z.enum(OFFICIAL_CHECK_RESULTS).nullable(),
-    official_check_note: nonEmpty.optional(),
-    checked_by: nonEmpty.nullable(),
-    valid_until: isoDate,
-  })
-  .superRefine((r, ctx) => {
-    if ((r.official_check_result === null) !== (r.checked_by === null)) {
-      ctx.addIssue({ code: 'custom', message: '核对结果和核对人须同时填写' });
-    }
-    if (r.official_check_result === '不一致' && !r.official_check_note) {
-      ctx.addIssue({ code: 'custom', message: '核对不一致的，须在 official_check_note 写明差异' });
-    }
-    const days = (Date.parse(r.valid_until) - Date.parse(r.searched_on)) / 86_400_000;
-    if (days < 0 || days > COVERAGE_VALID_DAYS) {
-      ctx.addIssue({ code: 'custom', path: ['valid_until'], message: `应在检索日之后 ${COVERAGE_VALID_DAYS} 天以内` });
-    }
-  });
-export type CoverageRecord = z.infer<typeof CoverageRecord>;
-export const CoverageFile = z.strictObject({ coverage: z.array(CoverageRecord) });

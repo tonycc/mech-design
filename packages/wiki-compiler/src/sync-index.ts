@@ -1,4 +1,4 @@
-// 由记录整理出查询用的 7 张表，见 server 的 schema.ts
+// 由记录整理出查询用的 6 张表，见 server 的 schema.ts
 
 import { claimContentHash, compactNumber, currentWording, searchText, withConfirmedKinds } from '@mech-design/shared';
 import { type Db, schema } from '@mech-design/server';
@@ -8,10 +8,10 @@ import { errorsIn, listErrors } from './build-library.ts';
 import { expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
 import { awaited } from './family-records.ts';
+import { currentSummary } from './family-summary.ts';
 import type { Library } from './library.ts';
 import { mergedLibrary } from './merged-library.ts';
 import { sourceState } from './source-basis.ts';
-import { uncheckedSlots } from './unchecked-slots.ts';
 import { renderPages } from './weaver-linter.ts';
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -52,12 +52,14 @@ export async function deriveTables(tx: Tx, records: Library) {
   const errors = errorsIn(records);
   if (errors.length) throw new Error(`有 ${errors.length} 处不合格，未导入：\n${listErrors(errors)}`);
   const library = mergedLibrary(records);
-  const patents = library.families.flatMap((f) => f.patents.map((p) => ({ family: f.record, ...p })));
+  const patents = library.families.flatMap((f) => {
+    const current = currentSummary(f);
+    return f.patents.map((p) => ({ family: f.record, summary: current?.summary ?? null, summaryProblem: current?.problem ?? null, ...p }));
+  });
 
-  const symptomNames = new Map([...library.vocabularies.values()].flatMap((v) => v.symptoms).map((s) => [s.id, s.name]));
+  const symptomNames = new Map(library.vocabulary.symptom_tags.map((s) => [s.id, s.name]));
   const namesOf = (tags: string[]) => tags.map((t) => symptomNames.get(t));
-  const unchecked = new Map(library.families.map((f) => [f.record.family_id, uncheckedSlots(library, f)]));
-  const documents = patents.map(({ family, record, text }) => ({
+  const documents = patents.map(({ family, summary, summaryProblem, record, text }) => ({
     docId: record.doc_id,
     familyId: record.family_id,
     title: family.title,
@@ -65,6 +67,8 @@ export async function deriveTables(tx: Tx, records: Library) {
     membersCheckedOn: family.members_checked_on,
     applicableArchitectures: family.applicable_architectures,
     symptomTags: family.symptom_tags,
+    summary,
+    summaryProblem,
     country: record.country,
     patentRightType: record.patent_right_type,
     publications: record.publications,
@@ -77,8 +81,6 @@ export async function deriveTables(tx: Tx, records: Library) {
     awaiting: awaited(record, text) ?? null,
     grantState: record.grant_state,
     relations: record.relations,
-    domainSlots: record.domain_slots,
-    slotsUnchecked: unchecked.get(record.family_id)!,
     sourceUrl: record.source_url,
     evidenceAnchors: record.evidence_anchors ?? null,
     scopeVsUs: record.scope_vs_us ?? null,
@@ -87,6 +89,7 @@ export async function deriveTables(tx: Tx, records: Library) {
     searchText: searchText([
       family.title,
       family.assignee_or_author,
+      summary,
       ...namesOf(family.symptom_tags),
       ...[record.doc_id, ...record.publications].flatMap((n) => [n, compactNumber(n)]),
       text.description,
@@ -129,24 +132,11 @@ export async function deriveTables(tx: Tx, records: Library) {
       };
     });
   });
-  const coverage = library.coverage.map(({ packageId, record: r }) => ({
-    domainId: packageId,
-    country: r.country,
-    componentSlot: r.component_slot,
-    query: r.query,
-    dataSource: r.data_source,
-    searchedOn: r.searched_on,
-    officialCheckResult: r.official_check_result,
-    officialCheckNote: r.official_check_note ?? null,
-    checkedBy: r.checked_by,
-    validUntil: r.valid_until,
-  }));
-  const knowledge = library.knowledge.map(({ packageId, record: r }, i) => {
+  const knowledge = library.knowledge.map(({ record: r }, i) => {
     // 归并不算改过内容
     const contentHash = knowledgeHash(library, records.knowledge[i]!.record);
     return {
       recordId: r.record_id,
-      domainId: packageId,
       kind: r.kind,
       statement: r.statement,
       literalCheck: r.literal_check === undefined ? null : currentWording(r.literal_check),
@@ -173,20 +163,15 @@ export async function deriveTables(tx: Tx, records: Library) {
     };
   });
 
-  const vocabularies = [...library.vocabularies].map(([domainId, v]) => ({
-    domainId, name: v.name, componentSlots: [...v.slots], slotNames: Object.fromEntries(v.componentSlots.map((s) => [s.id, s.name])),
-    structureTerms: v.terms, symptomTags: v.symptoms,
-  }));
-
+  const vocabulary = [{ id: 1, structureTerms: library.vocabulary.structure_terms, symptomTags: library.vocabulary.symptom_tags }];
   const pages = renderPages(library);
 
   const s = schema;
   const prune = {
-    vocabularies: await put(tx, s.domainVocabularies, [s.domainVocabularies.domainId], vocabularies),
+    vocabulary: await put(tx, s.vocabulary, [s.vocabulary.id], vocabulary),
     patents: await put(tx, s.patentDocuments, [s.patentDocuments.docId], documents),
     rights: await put(tx, s.patentRights, [s.patentRights.docId, s.patentRights.country], rights),
     claims: await put(tx, s.patentClaims, [s.patentClaims.docId, s.patentClaims.claimNo], claims),
-    coverage: await put(tx, s.patentCoverage, [s.patentCoverage.domainId, s.patentCoverage.country, s.patentCoverage.componentSlot], coverage),
     knowledge: await put(tx, s.designKnowledge, [s.designKnowledge.recordId], knowledge),
     pages: await put(tx, s.wikiPages, [s.wikiPages.slug], pages),
   };
@@ -195,11 +180,10 @@ export async function deriveTables(tx: Tx, records: Library) {
     rights: await prune.rights(),
     claims: await prune.claims(),
     patents: await prune.patents(),
-    coverage: await prune.coverage(),
     knowledge: await prune.knowledge(),
-    vocabularies: await prune.vocabularies(),
+    vocabulary: await prune.vocabulary(),
     pages: await prune.pages(),
   };
-  const written = { patents: documents.length, rights: rights.length, claims: claims.length, coverage: coverage.length, knowledge: knowledge.length, vocabularies: vocabularies.length, pages: pages.length };
+  const written = { patents: documents.length, rights: rights.length, claims: claims.length, knowledge: knowledge.length, vocabulary: vocabulary.length, pages: pages.length };
   return { written, deleted };
 }

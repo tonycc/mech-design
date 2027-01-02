@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BusyError, type Db, describeError, forgetScannedTerms, schema, UserError, withFetchLock } from '@mech-design/server';
+import { BusyError, type Db, describeError, schema, UserError, withFetchLock } from '@mech-design/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { applyChanges, buildLibrary, errorsIn, listErrors } from './build-library.ts';
 import type { Library } from './library.ts';
@@ -25,7 +25,7 @@ const LOCK = sql`select pg_advisory_xact_lock(hashtext('mech-design:import'))`;
 export async function loadLibrary({ db, root }: { db: Db | Tx; root: string }): Promise<Library> {
   const read = async (tx: Tx): Promise<Library> => {
     const [state] = await tx.select().from(libraryState);
-    const rows = await tx.select({ kind: libraryRecords.kind, id: libraryRecords.id, domainId: libraryRecords.domainId, content: libraryRecords.content }).from(libraryRecords);
+    const rows = await tx.select({ kind: libraryRecords.kind, id: libraryRecords.id, content: libraryRecords.content }).from(libraryRecords);
     return { ...buildLibrary(root, rows), revision: state?.revision ?? 0 };
   };
   // 两次查询须是同一时刻的；已在事务里的，由调用方占着 LOCK
@@ -78,20 +78,12 @@ async function writeRows(tx: Tx, now: ReadonlyMap<string, StoredRecord>, changes
   }
   for (let i = 0; i < written.length; i += CHUNK) {
     await tx.insert(libraryRecords).values(written.slice(i, i + CHUNK)).onConflictDoUpdate({
-      target: [libraryRecords.kind, libraryRecords.id], set: { domainId: sql`excluded.domain_id`, content: sql`excluded.content`, updatedAt: sql`now()` },
+      target: [libraryRecords.kind, libraryRecords.id], set: { content: sql`excluded.content`, updatedAt: sql`now()` },
     });
   }
-  for (const [key, next] of changed) {
-    const before = now.get(key);
-    if (before?.kind !== 'domain') continue;
-    const names = (r: StoredRecord | null) => ((r?.content as { structure_terms?: { name: string }[] } | undefined)?.structure_terms ?? []).map((t) => t.name);
-    const left = new Set(names(next));
-    // 删去的用语以后再出现，要重新找有没有相同的
-    await forgetScannedTerms(tx, before.id, names(before).filter((n) => !left.has(n)));
-  }
   const history = changed.map(([key, next]) => {
-    const { kind, id, domainId } = next ?? now.get(key)!;
-    return { revision, kind, recordId: id, domainId, content: next?.content ?? null, action: typeof action === 'string' ? action : action(key), by: by ?? null, jobId: jobId ?? null, version: version ?? null };
+    const { kind, id } = next ?? now.get(key)!;
+    return { revision, kind, recordId: id, content: next?.content ?? null, action: typeof action === 'string' ? action : action(key), by: by ?? null, jobId: jobId ?? null, version: version ?? null };
   });
   for (let i = 0; i < history.length; i += CHUNK) await tx.insert(libraryHistory).values(history.slice(i, i + CHUNK));
   return changed.length;
@@ -115,7 +107,7 @@ export const replaceLibrary = (db: Db | Tx, library: Library, origin: Origin = {
     const changes: Changes = new Map([...library.records]);
     for (const key of now.keys()) if (!library.records.has(key)) changes.set(key, null);
     // 多半是目录放错或丢失
-    const hasContent = (records: ReadonlyMap<string, StoredRecord>) => [...records.values()].some((r) => r.kind !== 'domain');
+    const hasContent = (records: ReadonlyMap<string, StoredRecord>) => [...records.values()].some((r) => r.kind !== 'vocabulary');
     if (hasContent(now) && !hasContent(library.records)) throw new Error('没有找到任何记录，未导入');
     return save(tx, now, library, changes, revision! + 1, origin);
   });

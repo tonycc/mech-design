@@ -2,8 +2,9 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { schema, UserError } from '@mech-design/server';
-import type { PatentRecord } from '@mech-design/shared';
+import type { PatentRecord, Vocabulary } from '@mech-design/shared';
 import { desc, eq } from 'drizzle-orm';
 import { stringify } from 'yaml';
 import { fileOf, listErrors, mustPass } from './build-library.ts';
@@ -29,14 +30,13 @@ export function exportFiles({ records }: Library): Map<string, string> {
     const path = fileOf(record);
     if (kind === 'knowledge') add(path, 'knowledge', content);
     else if (kind === 'reference') add(path, 'references', content);
-    else if (kind === 'coverage') add(path, 'coverage', content);
     else if (kind === 'family') files.set(`${path}/family.yaml`, yaml(content));
     else if (kind === 'text') {
       const patent = records.get(recordKey('patent', id));
       if (patent) files.set(`${dirname(fileOf(patent as StoredRecord & { content: PatentRecord }))}/${path}`, `${JSON.stringify(content, null, 1)}\n`);
     } else files.set(path, yaml(content));
   }
-  for (const [path, file] of lists) files.set(path, yaml(path.endsWith('coverage.yaml') ? file : { references: [], knowledge: [], ...file }));
+  for (const [path, file] of lists) files.set(path, yaml({ references: [], knowledge: [], ...file }));
   return files;
 }
 /** 写进一个空目录，返回写了几个文件 */
@@ -64,15 +64,34 @@ export const IMPORT = '导入';
 /** 每条上次导入的内容 */
 async function lastImported({ db }: Pick<Place, 'db'>): Promise<Map<string, StoredRecord>> {
   const { libraryHistory: h } = schema;
-  const rows = await db.selectDistinctOn([h.kind, h.recordId], { kind: h.kind, id: h.recordId, domainId: h.domainId, content: h.content }).from(h).where(eq(h.action, IMPORT)).orderBy(h.kind, h.recordId, desc(h.id));
+  const rows = await db.selectDistinctOn([h.kind, h.recordId], { kind: h.kind, id: h.recordId, content: h.content }).from(h).where(eq(h.action, IMPORT)).orderBy(h.kind, h.recordId, desc(h.id));
   return new Map(rows.flatMap((r) => (r.content ? [[recordKey(r.kind, r.id), { ...r, content: r.content }] as const] : [])));
 }
 /** 一条记录在文件和知识库里各是什么情况，含义见 FileComparison */
 export type FileState = 'added' | 'updated' | 'conflicts' | 'newer' | 'same';
+/** 全库的标准用语是一条记录，按其中的每条用语分别比：文件里没有的保留，只有同一编号两边都改过的才是冲突。返回合并后的样子 */
+function classifyVocabulary(now: StoredRecord, last: StoredRecord | undefined, file: StoredRecord): { state: FileState; file: StoredRecord } {
+  let conflict = false;
+  let kept = false;
+  const merge = <T extends { id: string }>(of: (v: Vocabulary) => T[]): T[] => {
+    const [ours, before, theirs] = [now, last, file].map((r) => new Map((r ? of(r.content as Vocabulary) : []).map((t) => [t.id, t]))) as [Map<string, T>, Map<string, T>, Map<string, T>];
+    for (const [id, t] of theirs) {
+      const own = ours.get(id);
+      if (own && isDeepStrictEqual(own, t)) continue;
+      if (own && isDeepStrictEqual(before.get(id), t)) { kept = true; continue; }
+      if (own && !isDeepStrictEqual(before.get(id), own)) conflict = true;
+      ours.set(id, t);
+    }
+    return [...ours.values()];
+  };
+  const merged: StoredRecord = { ...file, content: { structure_terms: merge((v) => v.structure_terms), symptom_tags: merge((v) => v.symptom_tags) } };
+  return { state: conflict ? 'conflicts' : !sameRecord(now, merged) ? 'updated' : kept ? 'newer' : 'same', file: merged };
+}
 export async function classify(place: Place, library: Library, files: Library): Promise<{ state: FileState; now: StoredRecord | undefined; file: StoredRecord }[]> {
   const base = await lastImported(place);
   return [...files.records].map(([key, file]) => {
     const [now, last] = [library.records.get(key), base.get(key)];
+    if (file.kind === 'vocabulary' && now) return { now, ...classifyVocabulary(now, last, file) };
     const state: FileState = sameRecord(now, file) ? 'same' : sameRecord(last, file) ? 'newer' : !now && !last ? 'added' : now && last && sameRecord(last, now) ? 'updated' : 'conflicts';
     return { state, now, file };
   });

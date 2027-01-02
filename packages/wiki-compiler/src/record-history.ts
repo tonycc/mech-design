@@ -1,17 +1,17 @@
 // 修改历史：每次改了什么，以及恢复到以前的一版。恢复先存为待发布的改动，发布时才改记录
 
 import { collectionSchema, type Db, type Handler, pendingChanges, saveRestore, schema, UserError } from '@mech-design/server';
-import { type ChangeOf, type CoverageRecord, type FamilyRecord, type HistoryEntry, type HistoryList, type HistoryQuery, type KnowledgeRecord, type PatentRecord, type PatentText, RECORD_NAME, type RecordHistory, type RecordVersion, recordHash } from '@mech-design/shared';
+import { type ChangeOf, type FamilyRecord, type HistoryEntry, type HistoryList, type HistoryQuery, type KnowledgeRecord, type PatentRecord, type PatentText, RECORD_NAME, type RecordHistory, type RecordVersion, recordHash, type Vocabulary } from '@mech-design/shared';
 import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { loadGood, loadLibrary, type Place, withRecords } from './commit-records.ts';
 import { changedLabels, describeChange, namesOf, titleOf } from './describe-record.ts';
-import { commonVocabulary, type Library, vocabularyOf } from './library.ts';
+import type { Library } from './library.ts';
 import { mustApply } from './publish-changes.ts';
-import { change as setRecord, type Changes, COMMON, recordKey, type RecordKind, type StoredRecord } from './records.ts';
+import { change as setRecord, type Changes, recordKey, type RecordKind, type StoredRecord } from './records.ts';
 
 type Restore = Omit<ChangeOf<'restore'>, 'id'>;
 type Restorable = Restore['payload']['record'];
-const RESTORABLE: readonly RecordKind[] = ['family', 'patent', 'knowledge', 'reference', 'coverage'] satisfies Restorable[];
+const RESTORABLE: readonly RecordKind[] = ['family', 'patent', 'knowledge', 'reference'] satisfies Restorable[];
 const canRestore = (kind: RecordKind): kind is Restorable => RESTORABLE.includes(kind);
 const { libraryHistory: h, libraryRecords } = schema;
 const { ingestJobs } = collectionSchema;
@@ -20,7 +20,7 @@ const PAGE = 100;
 const FIRST = 1;
 
 type Row = typeof h.$inferSelect;
-const stored = (row: Pick<Row, 'kind' | 'recordId' | 'domainId'>, content: object | null | undefined): StoredRecord | null => (content ? { kind: row.kind, id: row.recordId, domainId: row.domainId, content } : null);
+const stored = (row: Pick<Row, 'kind' | 'recordId'>, content: object | null | undefined): StoredRecord | null => (content ? { kind: row.kind, id: row.recordId, content } : null);
 
 /** 取自公开源或官方登记簿的事实。恢复以前的处理结果时保留现在的，免得把已经变了的法律状态带回来，或凭旧记录变成白灯 */
 const FACTS = ['family_id', 'country', 'patent_right_type', 'publications', 'effective_publication', 'text_language', 'grant_state', 'relations', 'source_url', 'raw_file', 'rights'] as const satisfies (keyof PatentRecord)[];
@@ -38,7 +38,6 @@ function restored(library: Library, { record: kind, content: text, text: basis }
   const old = JSON.parse(text) as object;
   const now = library.records.get(recordKey(kind, id))?.content;
   if (kind === 'knowledge') return { ...(omit(old, REVIEW) as KnowledgeRecord), reviewed_by: null };
-  if (kind === 'coverage') return { ...(omit(old, ['official_check_note']) as CoverageRecord), official_check_result: null, checked_by: null };
   if (kind === 'reference') return old;
   if (!now) throw new UserError(`这${kind === 'family' ? '个家族' : '件专利'}已经移除，不能恢复。请重新导入`);
   if (kind === 'family') return { ...old, members: (now as FamilyRecord).members, members_checked_on: (now as FamilyRecord).members_checked_on };
@@ -47,10 +46,10 @@ function restored(library: Library, { record: kind, content: text, text: basis }
 }
 
 export function applyRestore(library: Library, { target, payload, baseHash }: Restore): Changes {
-  const { record: kind, domainId } = payload;
+  const { record: kind } = payload;
   if (basisOf(library.records.get(recordKey(kind, target))) !== baseHash) throw new UserError('列入以后，这一条的内容又变了');
   const changes: Changes = new Map();
-  setRecord(changes, library, { kind, id: target, domainId, content: restored(library, payload, target) });
+  setRecord(changes, library, { kind, id: target, content: restored(library, payload, target) });
   return changes;
 }
 
@@ -73,26 +72,27 @@ export async function listHistory(db: Db, { q, who, before }: HistoryQuery): Pro
   if (before) where.push(sql`h.id < ${before}`);
   if (who) where.push(who === 'person' ? sql`h.by is not null` : sql`h.by is null`);
   // 删除的没有内容，按上一版的找
-  const fields = ['statement', 'title', 'effective_publication', 'name'].map((k) => sql`c.content->>${sql.raw(`'${k}'`)}`);
+  const fields = ['statement', 'title', 'effective_publication'].map((k) => sql`c.content->>${sql.raw(`'${k}'`)}`);
   if (q) where.push(sql`(strpos(lower(concat_ws(' ', h.record_id, h.by, case when h.job_id is not null then '任务 ' || h.job_id end)), lower(${q})) > 0 or (h.kind <> 'text' and exists (select 1 from (select coalesce(h.content, (select p.content from library_history p where ${same} and p.id < h.id order by p.id desc limit 1)) as content) c where strpos(lower(concat_ws(' ', ${sql.join(fields, sql`, `)})), lower(${q})) > 0)))`);
-  const { rows } = await db.execute<Omit<Row, 'at'> & { at: string; previous: object | null; previousDomain: string | null; textChanged: boolean }>(sql`
-    select h.id::int as id, h.revision, h.kind, h.record_id as "recordId", h.domain_id as "domainId", h.action, h.by, h.job_id as "jobId", h.version, h.at,
-      case when h.kind <> 'text' then h.content end as content, previous.content as previous, previous.domain_id as "previousDomain",
+  const { rows } = await db.execute<Omit<Row, 'at'> & { at: string; previous: object | null; textChanged: boolean }>(sql`
+    select h.id::int as id, h.revision, h.kind, h.record_id as "recordId", h.action, h.by, h.job_id as "jobId", h.version, h.at,
+      case when h.kind <> 'text' then h.content end as content, previous.content as previous,
       h.kind = 'text' or exists (select 1 from library_history p where p.kind = 'text' and p.record_id = h.record_id and p.revision = h.revision) as "textChanged"
     from (select h.* from library_history h where ${sql.join(where, sql` and `)} order by h.id desc limit ${PAGE + 1}) h
-    left join lateral (select p.content, p.domain_id from library_history p where ${same} and p.id < h.id and h.kind <> 'text' order by p.id desc limit 1) previous on true
+    left join lateral (select p.content from library_history p where ${same} and p.id < h.id and h.kind <> 'text' order by p.id desc limit 1) previous on true
     order by h.id desc`);
   const shown = rows.slice(0, PAGE);
   const jobs = await existingJobs(db, shown);
-  const names = namesOf({ vocabularies: new Map((await db.select().from(libraryRecords).where(eq(libraryRecords.kind, 'domain'))).map((r) => [r.id, r.id === COMMON ? commonVocabulary((r.content as { structure_terms: never[] }).structure_terms) : vocabularyOf(r.id, r.content as never)])) });
+  const [row] = await db.select({ content: libraryRecords.content }).from(libraryRecords).where(eq(libraryRecords.kind, 'vocabulary'));
+  const names = namesOf({ vocabulary: (row?.content as Vocabulary | undefined) ?? { structure_terms: [], symptom_tags: [] } });
   return {
     more: rows.length > PAGE,
     rows: shown.map((row) => {
       const at = new Date(row.at);
       if (row.kind === 'text') return { ...entryOf({ ...row, at }, row.recordId, jobs), changed: '原文' };
-      const [then, now] = [stored({ ...row, domainId: row.previousDomain ?? row.domainId }, row.previous), stored(row, row.content)];
+      const [then, now] = [stored(row, row.previous), stored(row, row.content)];
       const changed = changedLabels(describeChange(then, now, names));
-      return { ...entryOf({ ...row, at }, titleOf((now ?? then)!, names), jobs), changed: row.textChanged && then && now ? `${changed}、原文` : changed };
+      return { ...entryOf({ ...row, at }, titleOf((now ?? then)!), jobs), changed: row.textChanged && then && now ? `${changed}、原文` : changed };
     }),
   };
 }
@@ -118,7 +118,7 @@ export async function recordHistory(place: Pick<Place, 'db' | 'root'>, wanted: s
     const next: StoredRecord | null = mainRow ? stored(mainRow, mainRow.content) : main;
     const nextText: StoredRecord | null = textRow ? stored(textRow, textRow.content) : text;
     const differences = [...(mainRow ? describeChange(main, next, names) : []), ...(textRow && (!mainRow || (main && next)) ? describeChange(text, nextText, names).map((d) => (d.label === '内容' ? { ...d, label: '原文' } : d)) : [])];
-    const title = titleOf((next ?? main ?? nextText ?? text)!, names);
+    const title = titleOf((next ?? main ?? nextText ?? text)!);
     const version: RecordVersion = { ...entryOf(mainRow ?? textRow!, title, jobs), differences, state: null, reason: null, preview: [] };
     if (mainRow && next && canRestore(kind)) {
       if (pending?.payload.historyId === mainRow.id) version.state = 'pending';
@@ -140,7 +140,7 @@ export async function recordHistory(place: Pick<Place, 'db' | 'root'>, wanted: s
   versions.reverse();
   // 最新的一条就是现在的内容；删掉了的没有现在的内容
   if (now) Object.assign(versions[0]!, { state: 'now', reason: null, preview: [] });
-  return { kind, recordId: id, title: now ? titleOf(now, names) : versions[0]!.title, basis: basisOf(now), versions };
+  return { kind, recordId: id, title: now ? titleOf(now) : versions[0]!.title, basis: basisOf(now), versions };
 }
 
 /** 恢复到 historyId 那一版，存为待发布的改动；没有这一版时返回 null */
@@ -149,16 +149,16 @@ export const restoreRecord = (place: Pick<Place, 'db' | 'root'>, historyId: numb
     const { db } = place;
     const [row] = await db.select().from(h).where(eq(h.id, historyId));
     if (!row) return null;
-    const { kind, recordId: id, domainId, content } = row;
-    if (!canRestore(kind)) throw new UserError(kind === 'domain' ? '品类和用语请在“品类与部位”和“标准用语”页修改' : '原文由程序从原件提取，不能恢复');
+    const { kind, recordId: id, content } = row;
+    if (!canRestore(kind)) throw new UserError(kind === 'vocabulary' ? '标准用语请在“标准用语”页修改' : '原文由程序从原件提取，不能恢复');
     if (!content) throw new UserError('这一版是删除，没有内容可以恢复');
     const library = await loadGood(place);
     const now = library.records.get(recordKey(kind, id));
     if (basisOf(now) !== basis) throw new UserError('这一条刚刚又有改动，没有保存。请刷新页面，看过现在的内容再恢复');
     const [text] = kind === 'patent' ? await db.select({ content: h.content }).from(h).where(and(eq(h.kind, 'text'), eq(h.recordId, id), sql`${h.revision} <= ${row.revision}`)).orderBy(sql`${h.id} desc`).limit(1) : [];
     const change: Restore = {
-      kind: 'restore', target: id, title: titleOf(now ?? stored(row, content)!, namesOf(library)), baseHash: basis, ...handler,
-      payload: { record: kind, domainId, historyId, at: row.at.toISOString(), content: JSON.stringify(content), text: textBasis(text?.content) },
+      kind: 'restore', target: id, title: titleOf(now ?? stored(row, content)!), baseHash: basis, ...handler,
+      payload: { record: kind, historyId, at: row.at.toISOString(), content: JSON.stringify(content), text: textBasis(text?.content) },
     };
     if (!applyRestore(library, change).size) throw new UserError('与现在的内容相同，不用恢复');
     mustApply(library, [change]);

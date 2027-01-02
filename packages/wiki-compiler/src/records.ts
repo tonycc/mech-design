@@ -3,16 +3,15 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { RecordKind } from '@mech-design/server';
 
-/** 跨品类通用知识的 domain_id，也是它在文件里的目录名 */
-export const COMMON = 'common';
+/** 标准用语和故障现象全库只有一条记录，这是它的编号 */
+export const VOCABULARY = 'vocabulary';
 
 export type { RecordKind };
 /** 内容与导出的文件里写的相同。记录整条替换，不就地修改 */
 export interface StoredRecord {
   kind: RecordKind;
-  /** 同一类里不重复：品类、家族、专利、设计知识、出处的编号；原文用专利编号；采集记录用“品类/部位/国家” */
+  /** 同一类里不重复：家族、专利、设计知识、出处的编号；原文用专利编号；标准用语是 VOCABULARY */
   id: string;
-  domainId: string;
   content: object;
 }
 /** 键见 recordKey；null 表示删除 */
@@ -21,12 +20,12 @@ export type Changes = Map<string, StoredRecord | null>;
 export const recordKey = (kind: RecordKind, id: string) => `${kind}/${id}`;
 /** 去掉没有值的栏，与存进数据库再读出来的相同 */
 export const plain = <T extends object>(content: T): T => JSON.parse(JSON.stringify(content)) as T;
-export const sameRecord = (a: StoredRecord | undefined, b: StoredRecord) => a !== undefined && a.domainId === b.domainId && isDeepStrictEqual(a.content, b.content);
+export const sameRecord = (a: StoredRecord | undefined, b: StoredRecord) => a !== undefined && isDeepStrictEqual(a.content, b.content);
 
 type Known = { records: ReadonlyMap<string, StoredRecord> };
 /** 记下一条改动。与现在相同的不算；以前记下的同一条以这次为准 */
-export function change(changes: Changes, { records }: Known, { kind, id, domainId, content }: StoredRecord): void {
-  const next: StoredRecord = { kind, id, domainId, content: plain(content) };
+export function change(changes: Changes, { records }: Known, { kind, id, content }: StoredRecord): void {
+  const next: StoredRecord = { kind, id, content: plain(content) };
   if (sameRecord(records.get(recordKey(kind, id)), next)) changes.delete(recordKey(kind, id));
   else changes.set(recordKey(kind, id), next);
 }

@@ -13,7 +13,7 @@ export const isChoice = (c: Pick<Comparison, 'verdict' | 'claims'>) => c.verdict
 export const RIGHT_TYPE = { invention: '发明', utility_model: '实用新型', design: '外观设计' };
 export const CLAIM_KIND = { independent: '独立', dependent: '从属', cross_reference: '引用其他主题', to_confirm: '待人工确认', deleted: '已删除' };
 /** 记录的种类 */
-export const RECORD_NAME = { domain: '品类', family: '专利家族', patent: '专利', text: '专利原文', knowledge: '设计知识', reference: '出处', coverage: '采集记录' };
+export const RECORD_NAME = { vocabulary: '标准用语', family: '专利家族', patent: '专利', text: '专利原文', knowledge: '设计知识', reference: '出处' };
 export type RecordName = keyof typeof RECORD_NAME;
 export const KNOWLEDGE_KIND: Record<string, string> = {
   mechanism: '机理', baseline: '设计基线', material: '材料', tolerance: '公差', failure_mode: '失效模式', design_around: '规避参考', term: '术语',
