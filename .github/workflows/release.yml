@@ -64,12 +64,25 @@ jobs:
           grep -q '后台任务已启动' jobs.txt
           ! grep -q '任务没有运行' jobs.txt
           test "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' mech-design-server-jobs-1)" = 'true 0'
-      - name: 从第一个发布的版本升级，坏的新版要能退回，再从备份恢复
+      - name: 删除品类和部位以前的版本不能升级，原来的内容不变
         run: |
-          sudo docker compose -p mech-design-server down
-          sudo rm -rf /srv/mech-design /usr/local/bin/mech-design
-          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.1.0/install.sh" | sudo sh -s -- --yes --skip-net-check --host localhost --backup /srv/backup
-          sudo sh deploy/install.sh --yes --image "$BUILT"
+          remove() { sudo docker compose -p mech-design-server down; sudo rm -rf /srv/mech-design /srv/backup /usr/local/bin/mech-design; }
+          sql() { docker exec mech-design-server-db-1 psql -U postgres mech_design -Atc "$1"; }
+          remove
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.2.0/install.sh" | sudo sh -s -- --yes --skip-net-check --host localhost --backup /srv/backup
+          sql "insert into users (username, display_name, role, password_hash) values ('kept', 'kept', 'platform_lead', 'x')"
+          before=$(sql 'select count(*) from drizzle.migrations_tables')
+          ! sudo sh deploy/install.sh --yes --image "$BUILT" >refused.txt 2>&1 || { cat refused.txt; exit 1; }
+          cat refused.txt
+          grep -q '请重新安装' refused.txt
+          test "$(sql 'select username from users')" = kept
+          test "$(sql 'select count(*) from drizzle.migrations_tables')" = "$before"
+          curl -fsS http://localhost:8080/api/setup
+          remove
+      # 有了之后的版本，改从删除品类和部位以后的第一个版本升级
+      - name: 坏的新版要能退回，再从备份恢复
+        run: |
+          sudo sh deploy/install.sh --yes --skip-net-check --host localhost --backup /srv/backup --image "$BUILT"
           sql() { docker exec mech-design-server-db-1 psql -U postgres mech_design -Atc "$1"; }
           sql "insert into users (username, display_name, role, password_hash) values ('kept', 'kept', 'platform_lead', 'x')"
           printf 'FROM %s\nUSER root\nRUN echo "await db.execute(\\"delete from users\\"); process.exit(1);" >>scripts/serve.ts\nUSER node\n' "$BUILT" | docker build -q -t broken -

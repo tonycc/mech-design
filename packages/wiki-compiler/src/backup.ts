@@ -215,7 +215,7 @@ async function copyAll({ db, root, place }: Place, alive: () => void, waitMs: nu
       if (wanted(path)) files.push(await store(dir, join(base, file), path));
     }
   };
-  // 升级以前用新版程序备份时，记录还在文件里，须与数据库是同一时刻的，占着抓取锁一起取
+  // 原件以外的文件须与数据库是同一时刻的，占着抓取锁一起取
   const taken = await untilFree(waitMs, () => holdLock(db, 'fetch', async (held) => {
     const migrations = await appliedMigrations(db);
     const database = await dump(place.databaseUrl, join(part, DUMP));

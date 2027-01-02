@@ -185,7 +185,7 @@ flowchart TD
 
 ### 3.1 核心防失真与防漏判设计准则
 1. **以结构化记录为准，Wiki 负责综合和阅读**：
-   - 知识分三层，逐层生成：**原始资料（`raw/`）→ 结构化记录（存在数据库，唯一依据）→ Wiki 页面（存在数据库）**。每件专利、每条权利要求、每条设计结论各存一条记录，由程序核对原文；
+   - 知识分三层，逐层生成：**原始资料（`originals/`）→ 结构化记录（存在数据库，唯一依据）→ Wiki 页面（存在数据库）**。每件专利、每条权利要求、每条设计结论各存一条记录，由程序核对原文；
    - **专利比对、阻塞问题认定和放行只读取记录**，不读取 Wiki 文字；
    - Wiki 的每条结论都标注所依据的记录编号，Agent 的设计依据也引用记录编号；记录一变，引用它的页面在同一事务里更新，不会过期；
    - **每次改动都留历史**：记录、修改历史、查询用的表和 Wiki 页面在同一数据库事务里写入，要么全部生效，要么都不变；历史只增不改，记下改动后的内容、做了什么、由谁或哪个任务改、随哪一版发布。
@@ -206,15 +206,16 @@ flowchart TD
    - `🟡 YELLOW`：审查中申请（范围可变）、状态不明、解析失败、未取到原文，或公开源检测到疑似届满/断缴年费但**尚未经人工核查该国官方专利登记簿**。黄灯与红灯一样必须取出并比对；
    - `⚪ WHITE`：**仅经平台负责人核查官方登记簿并记录查册人与日期后确认**本件在该国已失效、驳回撤回或未申请（界面固定提示：“仅排除本件专利权利，仍须核对其他有效专利”）。**严禁爬虫不经人工查册自动转为白灯**。官方查册由平台负责人在“官方查册”页逐国登记失效或有效，写明登记簿与查询编号，查册人和日期取自登录的账号；结论以登记簿为准，不改公开源的状态。查得有效的，有授权文本的显示红灯，没有的仍是黄灯。查册以后才有第一份授权文本的，原来的查册不再有效，改回未查册，查过的国家列入待查册，重新查册后移出。客户自行查册由客户的研发负责人登记，写明登记簿与查询编号，结论单独存放，重新导入知识时不覆盖；与知识库的查册结论不一致时不显示白灯，显示黄灯“查册结论不一致”，并列出两份结论。专利换编号后，以前登记的查册按旧编号在公开与授权文本编号中对应到现在这一件，国家也须相同；对应到多件或对应不上的不生效，也不得因此显示白灯，同一件有几条而结论不同的显示黄灯，直到人撤销或改正其中一条。登记“失效”时记下该件当时的全部公开号，后来又有新的公开文本的（如公开后又授权）不再显示白灯，显示黄灯并写明须重新核对，研发负责人核对后重新保存即恢复。以上都在“目录”页列给研发负责人处理。EP 专利授权后按国生效，须逐国记录状态，白灯和红灯都要写明具体国家；没有查到某国状态的按状态不明显示黄灯，不能当作未生效。
 
-### 3.2 记录与 LLM Wiki 目录拓扑（以 `domains/fishing-reel-gear/` 为例）
+### 3.2 记录与 LLM Wiki 目录拓扑
 
 **记录存在数据库里**：`library_records` 每条一行，保存完整内容；`library_history` 保存全部修改历史；`library_state` 记当前修订号。启动时不读记录文件，改这些文件不影响系统；只有本机开发第一次启动时导入一次样板。查询用的各表由记录整理得出，程序的规则变了，下次启动时重新整理；每小时核对一次，不一致时列入“待办”。
 
 **文件写法只用于开发和测试**：真实专利样板放在本机的 `private/samples`，不进 Git，没有时从空的开始；自动测试用虚构品类，用到真实样板的只在有样板的电脑上运行。`pnpm records:import` 把文件导入数据库，只增改、不删除，两边都改过的列为冲突，不直接覆盖；`pnpm records:export` 把全部记录导出成文件。YAML 里的注释不进数据库。下图是文件写法和页面的组织：
 
 ```text
-domains/fishing-reel-gear/
-├── raw/                                    # [不可变原始铁证仓] 整簇抓取的各国授权/公开文本、PDF、OA论文、爆炸图
+private/samples/
+├── vocabulary.yaml                         # [标准用语和故障现象 · 全库一套]
+├── originals/                              # [不可变原始铁证仓] 整簇抓取的各国授权/公开文本、PDF、OA论文、爆炸图
 ├── records/                                # [结构化记录 · 只用于开发和测试，导入数据库后以数据库为准]
 │   ├── patents/PAT-SPIN-001/               # 一个专利家族一个目录：family.yaml + 每个申请两个文件 (.yaml 技术特征与状态，.text.json 程序提取的全文)
 │   └── knowledge/                          # 设计知识：机理、设计基线、材料、公差、失效模式 (DFMEA)、规避参考、多语种术语；以及结构方案
@@ -243,7 +244,7 @@ domains/fishing-reel-gear/
 
 **知识库的内容**：带技术特征拆解、权利要求原文、专利附图、机理摘要和来源链接；专利说明书全文一并保存，供判断权利要求用词时查阅；论文 PDF 和厂商爆炸图只给出处和链接。
 
-**知识不分品类和部位**：专利、设计知识和标准用语都放在同一个库里，抓取、上传和录入时不选品类和部位，程序也不标注。上图的 `domains/`、`common/` 只是开发和测试用的文件放在哪里，不表示归类。以前的知识和采集数据全部清空后重抓，见 7.1 节“删除品类与部位”。标准用语和故障现象的中文名也全库共用一套；不同产品的同名零件，须能从双方原文看出结构和作用都一致才算同一个用语，拿不准的分开。“所含零件”写用语编号，只按编号算上下位，不再按名称匹配，不同产品的同名零件不会被当成一回事；重名的不报错、不自动合并，显示时附上出自哪件专利以便区分，确认相同后再归并；故障现象重名的同样处理。
+**知识不分品类和部位**：专利、设计知识和标准用语都放在同一个库里，抓取、上传和录入时不选品类和部位，程序也不标注。以前的知识和采集数据全部清空后重抓，见 7.1 节“删除品类与部位”。标准用语和故障现象的中文名也全库共用一套；不同产品的同名零件，须能从双方原文看出结构和作用都一致才算同一个用语，拿不准的分开。“所含零件”写用语编号，只按编号算上下位，不再按名称匹配，不同产品的同名零件不会被当成一回事；重名的不报错、不自动合并，显示时附上出自哪件专利以便区分，确认相同后再归并；故障现象重名的同样处理。
 
 **浏览**：目录、搜索、设计知识和标准用语等页面直接列出全部内容，按国家、灯号、权利人和关键词筛选。
 
@@ -256,7 +257,7 @@ domains/fishing-reel-gear/
 以下样板基于 `US10278377B2` 及其真实 INPADOC 同族编写，含美、日、欧、韩、台、中六地全部独立权利要求（美国为 Claim 1 与 Claim 7，其余各 1 项），从属权利要求的附加特征不计入必要技术特征。记录按**件**存放，同一国家可以有多份。每个申请两个文件：
 
 - `{doc_id}.yaml`：基本信息、法律状态和独立权利要求的技术特征拆解；`reviewed_by`、`reviewed_on`、`reviewed_hash` 是以前标的核对人、日期和所核对内容的校验值（专利记录和设计知识都有），现在不再新增，页面和 Agent 也不再显示；三项齐全、校验值与现在的内容相符的，重新提炼时不自动换掉。如下方样板；
-- `{doc_id}.text.json`：由程序从 `raw/` 提取的全部权利要求（编号、类型、所引编号、原文、校验值）和说明书全文，不手工修改。说明书没有取全的另注 `description_incomplete: true`；未取到原文的没有此文件，解析失败的可以没有。
+- `{doc_id}.text.json`：由程序从原件提取的全部权利要求（编号、类型、所引编号、原文、校验值）和说明书全文，不手工修改。说明书没有取全的另注 `description_incomplete: true`；未取到原文的没有此文件，解析失败的可以没有。
 
 该格式另用一个结构更复杂的真实家族（SRAM 自行车链轮，`US9182027B2`）测试过：先写成记录文件，再由文件导入数据库核对。它也是采集与入库程序的固定回归样本：
 
@@ -302,7 +303,7 @@ parse_state: "elements_done"               # elements_done | not_split（已抓�
 grant_state: "granted"                     # granted | published_only（只公开、未见授权）| unknown
 relations: "UNKNOWN"                       # 母案、分案、继续申请；公开源没有给出时写 UNKNOWN，不能写“无”；母案未公开、为美国临时申请或国际申请的，另注 outside_family
 source_url: "https://patents.google.com/patent/US10278377B2/en"
-raw_file: "domains/fishing-reel-gear/raw/patents/US10278377B2.pdf"
+raw_file: "originals/patents/US10278377B2.pdf"
 evidence_anchors:
   key_figures: ["Fig.2", "Fig.3", "Fig.4"]
   cropped_views: ["domains/fishing-reel-gear/wiki/assets/PAT-SPIN-001_fig3_datum_crop.png"]
@@ -379,7 +380,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 source_url: "https://patents.google.com/patent/JP6688678B2/ja"
-raw_file: "domains/fishing-reel-gear/raw/patents/JP6688678B2.pdf"
+raw_file: "originals/patents/JP6688678B2.pdf"
 rights:
   - countries: ["JP"]
     public_source_status: "GRANTED_ACTIVE"
@@ -420,7 +421,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 source_url: "https://patents.google.com/patent/EP3245868B1/en"
-raw_file: "domains/fishing-reel-gear/raw/patents/EP3245868B1.pdf"
+raw_file: "originals/patents/EP3245868B1.pdf"
 rights:                                      # EP 授权后按国生效，入库时每个国家一条
   - countries: ["DE"]
     public_source_status: "INACTIVE_REPORTED"
@@ -482,7 +483,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 source_url: "https://patents.google.com/patent/KR102723803B1/ko"
-raw_file: "domains/fishing-reel-gear/raw/patents/KR102723803B1.pdf"
+raw_file: "originals/patents/KR102723803B1.pdf"
 rights:
   - countries: ["KR"]
     public_source_status: "GRANTED_ACTIVE"
@@ -527,7 +528,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 source_url: "https://patents.google.com/patent/TWI698175B/zh"
-raw_file: "domains/fishing-reel-gear/raw/patents/TWI698175B.pdf"
+raw_file: "originals/patents/TWI698175B.pdf"
 rights:
   - countries: ["TW"]
     public_source_status: "UNKNOWN"
@@ -577,7 +578,7 @@ parse_state: "elements_done"
 grant_state: "granted"
 relations: "UNKNOWN"
 source_url: "https://patents.google.com/patent/CN107410235B/zh"
-raw_file: "domains/fishing-reel-gear/raw/patents/CN107410235B.pdf"
+raw_file: "originals/patents/CN107410235B.pdf"
 rights:
   - countries: ["CN"]
     public_source_status: "INACTIVE_REPORTED"
@@ -723,7 +724,7 @@ structure_terms:
 | --- | --- |
 | **数据源** | 程序自动抓取用的网站，目前只有 Google Patents，由程序内置；页面可改抓取间隔、重试次数和启停状态，停用的不能抓取。其他网站的地址和页面格式各不相同，开发出对应的抓取程序后再加入；各国官方库由人工检索、核对和查册，不列为数据源 |
 | **获取方式** | ① **按编号抓取**：逐件取专利页，限速并重试；② **人工检索后导入清单**：在官方库检索并导出专利号，导入后逐件抓取；③ **上传文件**：论文、标准、手册和专利原件，支持 PDF、HTML、TXT。论文、标准和手册须填写类型、标题、作者或出版方、版次或年份；专利原件须填专利号，走专利流程，可以补上没取到的原文；④ **只登记链接**：不宜保存原件的厂商资料与爆炸图；⑤ **手工录入**：单条结论，来源须写成“编号#权利要求号或页码”，编号须已入库；有数值的写明指标和单位；失效模式还须写明对应措施，严重度未核对的留空。五种获取方式均已开放；第五种检查通过即发布 |
-| **原件保存** | 存入 `raw/` 并登记校验值，同一文件不重复处理；原件不进 Git。抓取时按网页上的链接另存一份专利 PDF，含附图；专利页优先显示 PDF，数据源没有或没有取到的显示保存的网页并说明。PDF 只供阅读，解析和拆解仍用网页，取不到不影响后面的步骤，也不算任务失败。每件专利按现用的公开文本找 PDF，换成授权文本后重新取；只从专利站自己的地址取，单个文件最多 100 MB。能看知识库的账号都能在专利页看保存的原件；论文、标准和手册有版权，只有平台负责人能看。网页来自外面，显示时不运行其中的脚本，也不请求别的地址 |
+| **原件保存** | 存入 `originals/` 并登记校验值，同一文件不重复处理；原件不进 Git。抓取时按网页上的链接另存一份专利 PDF，含附图；专利页优先显示 PDF，数据源没有或没有取到的显示保存的网页并说明。PDF 只供阅读，解析和拆解仍用网页，取不到不影响后面的步骤，也不算任务失败。每件专利按现用的公开文本找 PDF，换成授权文本后重新取；只从专利站自己的地址取，单个文件最多 100 MB。能看知识库的账号都能在专利页看保存的原件；论文、标准和手册有版权，只有平台负责人能看。网页来自外面，显示时不运行其中的脚本，也不请求别的地址 |
 | **任务** | 每次抓取或上传生成一个任务，从抓取一直到发布拆解结果，显示当前步骤、每步结果和失败原因，以及取到的专利或拆出的结论。不单设任务页：抓取专利的列在“专利抓取”，上传的列在“文件上传”，重新拆解的列在“待处理”；失败后从出错的步骤重试，已完成的不重做：取过的原件七天内直接用，拆好的不再拆；服务重启后自动继续，接连中断 3 次没有进展的停下，由人点“重试”，免得反复花钱（拆解时被跳过的件不算进展）；不再处理的可以关闭，已写入却没有发布的内容由后台补上。已入库的专利还没有 PDF 的，由后台自动补抓，每个家族一个任务，同时最多排 5 个，排在别的任务后面，与抓取专利页共用间隔和暂停；没有取到的隔一段时间再试，接连 6 次后不再自动试，连不上网站和对方要求放慢的不计次数，再抓取这个家族时仍会试。同一时间只运行一个任务，手动的排在自动的前面；处理文档的任务只在写入时占用记录，调用模型期间别的操作照常。拆了 3 次仍不通过的属于待处理的异常，不算任务失败 |
 | **定期任务** | 复查公开源法律状态（初始每 30 天）、查找家族新成员（初始每 90 天），间隔可设，也可以立即运行；每个家族一个任务，停机期间错过的只补一次，数据源停用或暂停时等恢复后再开始。新成员自动抓取、拆解并发布。法律状态与记录写明的公开源状态比，有变化的只列入待查册，不自动改记录和灯号，公开文本由 Pending 变为 Active 多半是已经授权，也列入；没有取到页面或页面没有写明状态的不算变化；变化之后逐国查过册的移出。按项目登记的检索记录（Phase 2）要人工检索，不设定期任务，每次打开待办时现算，到期前 14 天和已过期的都列出，提醒平台负责人重新检索 |
 | **发布** | 程序检查和模型复核都通过的，自动写入知识库并立即生效，相关页面同时更新；在“待处理”中处理完的、手工录入通过检查的，同样立即生效 |
@@ -826,7 +827,7 @@ structure_terms:
 
 *(另设七张辅助表，都归客户：`redline_proposals` 专存待研发负责人确认的红线新增/修改提议；`users` 保存账号、角色和密码的校验值；`user_sessions` 保存登录会话（只存令牌的校验值）、所属账号和过期时间，停用账号或重设密码时删除；`access_tokens` 保存第三方工具的接入令牌（只存校验值）、所属账号、停用时间和调用记录；`error_reports` 保存报告的错误（内容类型与编号、报告时的内容校验值、描述、报告人与日期、处理状态和说明）；`setup_state` 保存首次配置有没有完成和初始化码的校验值；`customer_register_checks` 保存客户自行查册的结论，每个“专利 × 国家”一条，记录结论、登记簿、查询编号、查册人、日期、备注和登记时该件的全部公开号。除 `redline_proposals` 外的六张和 `domain_overrides` 在 Phase 1 先建。`users`、`setup_state`、`error_reports`、`customer_register_checks` 和 `domain_overrides` 各自独立，`user_sessions` 只指向 `users`，表定义在 `customer-schema.ts`，不加指向知识表的外键，重新导入知识时不读也不写，专利换了编号的在查询时对应，知识库里已移除的专利，其查册结论仍保留。)*
 
-*(采集、处理和发布另有十九张表：`data_sources` 数据源、`raw_files` 抓取原件索引与校验值、`patent_pdfs` 另存的专利 PDF 与没有取到的原因、`uploaded_files` 上传原件与外部出处索引、`ingest_jobs` 采集与处理任务、`job_logs` 任务每一步的结果、`fetch_attempts` 每次请求的结果、`pending_fetches` 没取全的专利何时重试、`review_items` 待处理的单条结论、照各国原文写好的说法和处理记录、`model_settings` 大模型、`model_steps` 各步骤选用的模型、`schedules` 定期任务、`legal_status_checks` 公开源最近一次的法律状态、`background_problems` 后台没有做成的排队和发布、`document_pages` 论文、标准与手册逐页的文字、`document_conclusions` 从中拆出的单条结论和原文引文、`record_changes` 待发布和已发布的改动、`releases` 每个版本的发布人和时间、`records_commits` 只在从以前的版本升级时用来还原写了一半的文件。大模型密钥加密后存入 `model_settings`，加密用的主密钥 `MODEL_KEY_SECRET` 只放服务端环境变量，丢失后须重新填写各密钥。表定义在 `collection-schema.ts`，迁移单独放在 `migrations/collection`。它们只管理过程，知识以 `library_records` 为唯一依据。)*
+*(采集、处理和发布另有二十二张表：`data_sources` 数据源、`raw_files` 抓取原件索引与校验值、`patent_pdfs` 另存的专利 PDF 与没有取到的原因、`uploaded_files` 上传原件与外部出处索引、`ingest_jobs` 采集与处理任务、`job_logs` 任务每一步的结果、`fetch_attempts` 每次请求的结果、`pending_fetches` 没取全的专利何时重试、`review_items` 待处理的单条结论、照各国原文写好的说法和处理记录、`model_settings` 大模型、`model_steps` 各步骤选用的模型、`schedules` 定期任务、`legal_status_checks` 公开源最近一次的法律状态、`background_problems` 后台没有做成的排队和发布、`document_pages` 论文、标准与手册逐页的文字、`document_conclusions` 从中拆出的单条结论和原文引文、`record_changes` 待发布和已发布的改动、`releases` 每个版本的发布人和时间、`knowledge_extractions` 从哪些家族提炼设计知识和做到了哪里、`extracted_conclusions` 从专利提炼的单条结论和所依据的原文、`term_verdicts` 两个零件名称是不是同一个零件的判断、`scanned_terms` 已经找过有没有相同名称的零件。大模型密钥加密后存入 `model_settings`，加密用的主密钥 `MODEL_KEY_SECRET` 只放服务端环境变量，丢失后须重新填写各密钥。表定义在 `collection-schema.ts`，迁移单独放在 `migrations/collection`。它们只管理过程，知识以 `library_records` 为唯一依据。)*
 
 ---
 
@@ -1057,7 +1058,6 @@ mech-design/
 │       └── src/views/design-lifecycle/       # [Phase 2/3] 产品定义、多方案对比、ADR 审批、图纸核对、样机实测回填、红线模板导入与审批台
 ├── tests/                                    # 单元测试、数据库测试与虚构品类的测试数据
 ├── factory/                                  # 跨品类工艺红线与检测设备的条目定义和空白模板 (压铸/CNC/表面处理)
-├── common/                                   # 跨品类通用知识：records/ 与 structure_terms.yaml (轴承、材料、表面处理、公差等)
 └── domains/                                  # 可插拔领域包 (不含任何客户的真实值)
     └── fishing-reel-gear/
         ├── domain_schema.yaml                # 齿轮子构型、参数 JSONB 校验规范、功能部位枚举与工况谱结构
