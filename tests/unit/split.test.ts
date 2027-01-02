@@ -308,7 +308,7 @@ it('同样的半句在别的权利要求里没有被点名，也一起合并', a
 it('拆解、修改和复核写着同一条规则', async () => {
   const systems: string[] = [];
   const m = model({ split: [good(), fix([first])], review: [judge({ ok: false }), pass] });
-  await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); }, { needSlots: false });
+  await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); });
   expect(systems).toHaveLength(4);
   for (const s of systems) expect(s).toContain('具有与甲配合的至少一个乙');
 });
