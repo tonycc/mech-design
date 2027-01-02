@@ -4,7 +4,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["deploy/**", "scripts/**", "packages/server/migrations/**", "packages/wiki-compiler/src/backup.ts", "packages/wiki-compiler/src/restore.ts", ".dockerignore", ".github/workflows/release.yml"]
+    paths: ["deploy/**", "scripts/**", "packages/server/migrations/**", "packages/server/src/db/migrations.ts", "packages/wiki-compiler/src/backup.ts", "packages/wiki-compiler/src/restore.ts", ".dockerignore", ".github/workflows/release.yml"]
 permissions:
   contents: read
 concurrency:

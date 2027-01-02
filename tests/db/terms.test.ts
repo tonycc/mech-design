@@ -125,6 +125,16 @@ it.runIf(search)('归并后，用其他名称能查到写着标准名称的专�
   expect(found.terms.map((t) => t.name)).toEqual(['圆锥销尖']);
 });
 
+it('归并进来的与标准名称同名：照样列出，写明各出自哪件专利，可以拆开', async () => {
+  await useModels();
+  copy.edit(SCHEMA, (d) => { d.structure_terms.find((t: StructureTerm) => t.id === 'pin_cone').name = TIP.name; });
+  await runMerge();
+  expect(sameAs()).toEqual({ pin_cone: 'conical_pin_tip' });
+  expect((await get('terms', 'terms')).find((t) => t.id === 'conical_pin_tip')).toMatchObject({ names: [TIP.name], merged: [{ id: 'pin_cone', name: TIP.name, sources: ['KR900000002B1'] }] });
+  expect(await split('conical_pin_tip', 'pin_cone')).toEqual({ status: 200, message: undefined });
+  expect(sameAs()).toEqual({});
+});
+
 it('拆开：立即生效，各用各的名称，有了新名称再归并时也不并回', async () => {
   await useModels();
   await runMerge();

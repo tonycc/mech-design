@@ -124,10 +124,13 @@ it('上传的文件：任务里能看到是哪个文件，原件和提取的文�
 it('菜单旁的数字：失败的任务归到所属的页，关闭的不计', async () => {
   const badges = async () => (await ask('badges')).json<Api['badges']>();
   const before = await badges();
-  const failed = (kind: 'fetch' | 'status' | 'document' | 'split') => ({ kind, request: `X-${kind}`, state: 'failed' as const, step: 'fetch' as const });
+  const failed = (kind: 'fetch' | 'status' | 'document' | 'split' | 'upload' | 'summary') => ({ kind, request: `X-${kind}`, state: 'failed' as const, step: 'fetch' as const });
   const rows = await db.insert(c.ingestJobs).values([failed('fetch'), failed('status'), failed('document'), failed('split')]).returning();
   expect(await badges()).toEqual({ ...before, fetch: before.fetch + 2, upload: before.upload + 1, review: before.review + 1 });
   await db.update(c.ingestJobs).set({ state: 'closed' }).where(eq(c.ingestJobs.id, rows[0]!.id));
   expect((await badges()).fetch).toBe(before.fetch + 1);
+  // 只上传过、没有抓取过的，写摘要没有成功也要看得到
+  await db.insert(c.ingestJobs).values([{ ...failed('upload'), familyId: 'FAM-X', state: 'done' }, { ...failed('summary'), request: 'FAM-X', familyId: 'FAM-X', step: 'summary' }]);
+  expect((await badges()).fetch).toBe(before.fetch + 2);
   expect((await ask('badges', { role: 'engineer' })).statusCode).toBe(403);
 });

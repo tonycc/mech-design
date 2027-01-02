@@ -30,7 +30,8 @@ export async function appliedMigrations(db: Db): Promise<Applied> {
     const { rows: [found] } = await db.execute<{ found: boolean }>(sql`select to_regclass(${table}) is not null as found`);
     if (!found!.found) continue;
     const { rows: [last] } = await db.execute<{ at: string | null }>(sql`select max(created_at) as at from ${sql.raw(table)}`);
-    applied[name] = Number(last!.at ?? 0);
+    // 第一次建表中途断了，只有空的迁移记录表，按还没有建表处理
+    if (last!.at !== null) applied[name] = Number(last!.at);
   }
   return applied;
 }

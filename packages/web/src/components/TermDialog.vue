@@ -37,7 +37,7 @@ async function save() {
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <ElFormItem label="不是同一个零件的名称" :error="missing">
-        <ElCheckboxGroup v-model="ids" class="names" @change="missing = ''"><ElCheckbox v-for="t in term.merged" :key="t.id" :value="t.id">{{ t.name }}</ElCheckbox></ElCheckboxGroup>
+        <ElCheckboxGroup v-model="ids" class="names" @change="missing = ''"><ElCheckbox v-for="t in term.merged" :key="t.id" :value="t.id">{{ t.name }}<span v-if="t.sources.length" class="mono">{{ t.sources.join('、') }}</span></ElCheckbox></ElCheckboxGroup>
       </ElFormItem>
       <div class="actions">
         <ElButton :disabled="saving" @click="visible = false">取消</ElButton>
@@ -50,5 +50,6 @@ async function save() {
 <style scoped>
 .failure { margin-bottom: var(--spacing-card); white-space: pre-line; }
 .names { display: grid; }
+.names .mono { margin-left: 8px; color: var(--color-text-secondary); white-space: normal; }
 .actions { display: flex; justify-content: flex-end; }
 </style>

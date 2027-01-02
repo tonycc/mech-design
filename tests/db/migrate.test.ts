@@ -38,6 +38,15 @@ async function migrateBefore(set: 'tables' | 'collection', until: string) {
   }
 }
 
+it('第一次建表中途断了，只留下空的迁移记录表：不当作旧版本，接着建', async () => {
+  await db.execute(sql`create schema drizzle`);
+  await db.execute(sql`create table drizzle.migrations_tables (id serial primary key, hash text not null, created_at bigint)`);
+  const applied = await appliedMigrations(db);
+  expect([applied, isTooOld(applied)]).toEqual([{}, false]);
+  // 旧版本的记录仍认得出
+  expect(isTooOld({ tables: 1 })).toBe(true);
+});
+
 it('本机更新到不分品类和部位：知识和采集数据清空，账号、令牌、数据源、定期任务和大模型设置原样保留', async () => {
   await migrateBefore('tables', '0020_remove-categories');
   await migrateBefore('collection', '0027_remove-categories');

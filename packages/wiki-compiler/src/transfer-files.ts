@@ -65,7 +65,25 @@ export const IMPORT = '导入';
 async function lastImported({ db }: Pick<Place, 'db'>): Promise<Map<string, StoredRecord>> {
   const { libraryHistory: h } = schema;
   const rows = await db.selectDistinctOn([h.kind, h.recordId], { kind: h.kind, id: h.recordId, content: h.content }).from(h).where(eq(h.action, IMPORT)).orderBy(h.kind, h.recordId, desc(h.id));
-  return new Map(rows.flatMap((r) => (r.content ? [[recordKey(r.kind, r.id), { ...r, content: r.content }] as const] : [])));
+  const last = new Map(rows.flatMap((r) => (r.content ? [[recordKey(r.kind, r.id), { ...r, content: r.content }] as const] : [])));
+  // 用语表导入的是合并后的内容，带着知识库里改过的；文件里各条怎么写的，看最近一次由导入改动它是改成什么样
+  const revisions = await db.select({ kind: h.kind, id: h.recordId, content: h.content, action: h.action }).from(h).where(eq(h.kind, 'vocabulary')).orderBy(h.id);
+  for (const [key, record] of last) {
+    if (record.kind !== 'vocabulary') continue;
+    const lists = { structure_terms: new Map<string, { id: string }>(), symptom_tags: new Map<string, { id: string }>() };
+    let before: Partial<Vocabulary> = {};
+    for (const r of revisions.filter((x) => x.id === record.id)) {
+      const now = (r.content ?? {}) as Partial<Vocabulary>;
+      for (const name of ['structure_terms', 'symptom_tags'] as const) {
+        if (r.action !== IMPORT) continue;
+        const old = new Map((before[name] ?? []).map((t) => [t.id, t]));
+        for (const t of now[name] ?? []) if (!isDeepStrictEqual(old.get(t.id), t)) lists[name].set(t.id, t);
+      }
+      before = now;
+    }
+    last.set(key, { ...record, content: { structure_terms: [...lists.structure_terms.values()], symptom_tags: [...lists.symptom_tags.values()] } });
+  }
+  return last;
 }
 /** 一条记录在文件和知识库里各是什么情况，含义见 FileComparison */
 export type FileState = 'added' | 'updated' | 'conflicts' | 'newer' | 'same';

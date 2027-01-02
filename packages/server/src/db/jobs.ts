@@ -240,9 +240,9 @@ async function relatedTasks(db: Db, id: number): Promise<{ key: string; tasks: (
   return { key: rows[0]!.key, tasks: rows.map(({ origin, distil, steps, first, registered, apart, hasSplit, unsplit, scanned, ...r }) => ({ ...taskOf(r), origin, distil, steps, first, registered, apart, hasSplit, unsplit, scanned })) };
 }
 
-/** 专利抓取的列表：一件专利一行，各国的专利号合在一起。只上传过原件、没有抓取过的不列 */
+/** 专利抓取的列表：一件专利一行，各国的专利号合在一起。只上传过原件、没有抓取过的不列，除非写摘要没有成功 */
 const byPatent = (state?: PatentJobState) => sql`with ${keyed}, groups as (
-    select key, max(coalesce(finished_at, started_at)) filter (where kind <> 'upload') as at, bool_or(textless) as bare from keyed where kind not in ('document', 'merge') group by key having bool_or(kind not in ('upload', 'split', 'summary'))),
+    select key, max(coalesce(finished_at, started_at)) filter (where kind <> 'upload') as at, bool_or(textless) as bare from keyed where kind not in ('document', 'merge') group by key having bool_or(kind not in ('upload', 'split', 'summary') or (kind = 'summary' and state = 'failed'))),
   heads as (select distinct on (k.key) k.*, g.at, k.state = 'done' and g.bare as lacking from keyed k join groups g on g.key = k.key where k.kind <> 'upload' order by k.key, ${headFirst}),
   chosen as (select * from heads ${state === undefined ? sql`` : state === 'busy' ? sql`where state in ('queued', 'running')` : state === 'textless' ? sql`where lacking` : sql`where state = ${state} and not lacking`})`;
 export const listPatentJobs = (db: Db, state?: PatentJobState, page?: string) =>

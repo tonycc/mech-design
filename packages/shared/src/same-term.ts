@@ -32,6 +32,12 @@ function renamer(parts: StructureTerm[], standard: (t: StructureTerm) => Structu
         continue;
       }
       const near = owners.get(word)!.filter((p) => !own?.size || [...(families.get(p.id) ?? [])].some((f) => own.has(f)));
+      // 只有别的家族这样叫零件，在这里是普通文字；否则入库无关的专利，这一条就会变
+      if (!near.length) {
+        name += word;
+        i += word.length;
+        continue;
+      }
       const into = [...new Map(near.map((p) => [standard(p).id, { part: p, into: standard(p) }])).values()];
       if (into.length !== 1) return { name: t.name, parts: undefined };
       found.push(into[0]!.into.id);

@@ -30,6 +30,15 @@ describe('归并以后的用语表', () => {
     expect([idOf('a'), idOf('b')]).toEqual(['a', 'b']);
     expect(names(mergeTerms(list).terms)).toEqual(['销帽/盖', '盖', '盖套住销轴', '盖套住销轴']);
   });
+  it('入库无关的专利，别的家族登记的零件名不影响已有的归并', () => {
+    const list = [term('cap', '销帽'), term('lid', '销盖', { same_as: 'cap' }), term('a', '销帽与垫片固定', { kind: '连接' }), term('b', '销盖与垫片固定', { kind: '连接' })];
+    const families = new Map(['cap', 'lid', 'a', 'b'].map((id) => [id, new Set(['F1'])]));
+    const before = mergeTerms(list, families);
+    const after = mergeTerms([...list, term('shim', '垫片')], new Map([...families, ['shim', new Set(['F2'])]]));
+    expect(names(before.terms)).toEqual(['销帽/销盖', '销帽与垫片固定/销盖与垫片固定']);
+    expect(names(after.terms)).toEqual([...names(before.terms), '垫片']);
+    expect(after.idOf('b')).toBe('a');
+  });
   it('没有归并过的原样返回', () => {
     const list = [term('cap', '销帽')];
     expect(mergeTerms(list).terms).toBe(list);

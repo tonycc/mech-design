@@ -166,6 +166,37 @@ describe('导入文件', () => {
     expect((await importFiles(place(), from(), { overwrite: true })).imported).toBe(true);
     expect((await contentOf(RECORD)).conditions).toBe('文件里改过');
   });
+  describe('标准用语按条比较', () => {
+    const terms = async () => Object.fromEntries((await contentOf('vocabulary')).structure_terms.map((t: any) => [t.id, t]));
+    /** 在数据库里改用语，相当于归并等 */
+    const change = (id: string, more: object) => withRecords(db, async (alive) => {
+      const library = await loadLibrary(place());
+      const [key, record] = [...library.records].find(([, r]) => r.kind === 'vocabulary')!;
+      const content = structuredClone(record.content) as any;
+      Object.assign(content.structure_terms.find((t: any) => t.id === id), more);
+      await commitRecords({ ...place(), alive }, library, new Map([[key, { ...record, content }]]), { words: { action: '归并', untouched: '没有变' } });
+    });
+    const rename = (id: string, name: string) => copy.edit('vocabulary.yaml', (d) => { d.structure_terms.find((t: any) => t.id === id).name = name; });
+    beforeEach(async () => {
+      copy.edit('vocabulary.yaml', (d) => { d.structure_terms.push({ id: 'pin_rod', kind: '零件', name: '销杆', key: true, candidate: true }); });
+      await importFiles(place(), from());
+      await change('pin_rod', { same_as: 'plain_pin' });
+    });
+    it('文件里改一条后，同一份文件连续导入两次，不撤销数据库里做过的归并', async () => {
+      rename('two_leaves', '两片合页片');
+      for (let n = 0; n < 3; n++) {
+        expect(await importFiles(place(), from())).toMatchObject({ imported: true, conflicts: [], updated: n ? [] : [expect.anything()] });
+        expect(await terms()).toMatchObject({ two_leaves: { name: '两片合页片' }, pin_rod: { same_as: 'plain_pin' } });
+      }
+    });
+    it('导入过以后，同一条两边又都改过的仍列为冲突', async () => {
+      rename('two_leaves', '两片合页片');
+      await importFiles(place(), from());
+      rename('pin_rod', '销棒');
+      expect(await importFiles(place(), from())).toMatchObject({ imported: false });
+      expect((await terms()).pin_rod).toMatchObject({ name: '销杆', same_as: 'plain_pin' });
+    });
+  });
   it('故意写错的文件和空目录都不导入', async () => {
     const before = await records();
     copy.edit(US, (d) => { d.total_claims_count = 99; });

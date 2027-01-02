@@ -39,8 +39,8 @@ try {
     } catch (e) {
       if (!(e instanceof BusyError) || values.fail.length) throw e;
       const number = checkRequest(positionals[0]!);
-      if (!(await enqueueFetch(db, number))) throw new UserError(`${number} 已经在排队或处理`);
-      console.log('正在抓取或改动记录，已排队，前面的结束后自动开始（须开着 pnpm dev），可在门户的“专利抓取”页查看');
+      await enqueueFetch(db, number);
+      console.log(`正在抓取或改动记录，${number} 已在队列里，由 pnpm dev 依次处理，可在门户的“专利抓取”页查看`);
     }
   }
   for (const p of await listPending(db)) console.log(`待重试  ${p.publication}  已失败 ${p.failures} 次，${p.nextTryAt.toLocaleString('zh-CN', { hour12: false })} 之后自动重试（须开着 pnpm dev）：${p.reason}`);
