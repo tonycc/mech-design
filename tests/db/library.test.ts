@@ -9,13 +9,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { collectionSchema, connect, type Db, getTodo, hasPgroonga, migrateAll, schema } from '@mech-design/server';
 import { auditTables, commitRecords, importFiles, isOpened, loadLibrary, openLibrary, readLibrary, refreshTables, remove, runBackground, setKnowledge, withRecords, writeExport, type Changes } from '@mech-design/wiki-compiler';
 import { openAtStart } from '../../scripts/open-at-start.ts';
-import { Copy, DEMO, DOMAIN, FAMILY, noSamples, REPO, SAMPLES } from '../library.ts';
+import { Copy, DEMO, FAMILY, noSamples, REPO, SAMPLES } from '../library.ts';
 
 const admin = connect();
 const search = await hasPgroonga(admin.db);
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
 const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${name}` }).href;
-const BASICS = `${DOMAIN}/records/knowledge/basics.yaml`;
+const BASICS = `records/knowledge/basics.yaml`;
 const US = `${FAMILY}/US90000001.yaml`;
 const RECORD = 'DK-DEMO-001';
 const { libraryRecords, libraryHistory, libraryState, designKnowledge, wikiPages } = schema;
@@ -66,7 +66,7 @@ describe('启动', () => {
     said.mockClear();
     editFile('文件里改过');
     expect(await openAtStart(place())).toBe(true);
-    copy.remove(`${DOMAIN}/records`);
+    copy.remove(`records`);
     expect(await openAtStart(place())).toBe(true);
     expect([await records(), await revision(), said.mock.calls]).toEqual([before, 1, []]);
     await auditTables(place());
@@ -99,7 +99,7 @@ describe('启动', () => {
   it('以前的版本写到一半停下的：换回原来的文件再导入；之后又有人改过的不猜，不导入', async () => {
     const before = readFileSync(copy.path(BASICS), 'utf8');
     const after = before.replace('statement:', 'statement: 写了一半的');
-    const added = `${DOMAIN}/records/patents/FAM-NEW/family.yaml`;
+    const added = `records/patents/FAM-NEW/family.yaml`;
     const half = async (now: string) => {
       await db.delete(collectionSchema.recordsCommits);
       await db.insert(collectionSchema.recordsCommits).values({ files: [{ file: BASICS, before, after }, { file: added, before: null, after: 'x' }] });
@@ -112,7 +112,7 @@ describe('启动', () => {
     expect(await isOpened(db)).toBe(false);
     await half(after);
     await openLibrary(place());
-    expect([readFileSync(copy.path(BASICS), 'utf8'), existsSync(copy.path(`${DOMAIN}/records/patents/FAM-NEW`)), await db.$count(collectionSchema.recordsCommits)]).toEqual([before, false, 0]);
+    expect([readFileSync(copy.path(BASICS), 'utf8'), existsSync(copy.path(`records/patents/FAM-NEW`)), await db.$count(collectionSchema.recordsCommits)]).toEqual([before, false, 0]);
     expect((await loadLibrary(place())).records).toEqual(readLibrary(DEMO).records);
   });
   it('程序的规则变了：启动时按记录重新整理查询用的内容，记录和历史不动', async () => {
@@ -173,7 +173,7 @@ describe('导入文件', () => {
   const from = () => copy.root;
   it('只有文件改过的更新，新的加上；文件里没有的不删', async () => {
     editFile('文件里改过');
-    copy.edit(BASICS, (d) => { d.knowledge.push({ ...d.knowledge[1], record_id: 'DK-DEMO-009' }); }).remove(`${DOMAIN}/records/coverage.yaml`);
+    copy.edit(BASICS, (d) => { d.knowledge.push({ ...d.knowledge[1], record_id: 'DK-DEMO-009' }); }).remove(`records/coverage.yaml`);
     const found = await importFiles(place(), from(), { by: '甲' });
     expect({ ...found, added: found.added.map((r) => r.id), updated: found.updated.map((r) => r.id) }).toMatchObject({ imported: true, added: ['DK-DEMO-009'], updated: [RECORD], conflicts: [], newer: 0, missing: 2 });
     expect([(await contentOf(RECORD)).conditions, await db.$count(schema.patentCoverage)]).toEqual(['文件里改过', 2]);

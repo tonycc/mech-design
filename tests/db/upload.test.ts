@@ -8,7 +8,7 @@ import { MODEL_STEPS } from '@mech-design/shared';
 import {
   createManualKnowledge, fetchNow, importPatentList, type JobOptions, readLibrary, registerUploads, runBackground, runNext, uploadFile,
 } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN } from '../library.ts';
+import { Copy } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf } from '../pdf.ts';
@@ -212,7 +212,7 @@ it('上传 PDF、HTML、TXT 文件并按校验值去重，不支持的格式和�
 it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能补上没取到的原文并拆解发布', async () => {
   await useModels();
   // 先抓家族，故意让 JP7000001B2 和 DE102020000001B4 取不到原文
-  const fetched = await fetchNow({ ...options(), pretendMissing: ['JP7000001B2', 'DE102020000001B4'] }, 'US10000001B2', { domain: 'demo-hinge', slots: ['pin_joint'] });
+  const fetched = await fetchNow({ ...options(), pretendMissing: ['JP7000001B2', 'DE102020000001B4'] }, 'US10000001B2', { slots: ['pin_joint'] });
   expect(fetched.state).toBe('done');
   const beforeJp = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'JP2019000001'`)).rows[0]?.s;
   const beforeDe = (await db.execute<{ s: string }>(sql`select parse_state as s from patent_documents where doc_id = 'DE102020000001.2'`)).rows[0]?.s;
@@ -275,7 +275,7 @@ it('上传专利原件（TXT、HTML 与 PDF）按专利号走专利流程，能�
   expect(after).toBe('elements_done');
   const pending = await db.select().from(c.pendingFetches).where(eq(c.pendingFetches.publication, 'JP7000001B2'));
   expect(pending).toEqual([]);
-  const rec = parse(readFileSync(copy.path(`${DOMAIN}/records/patents/FAM-US16000001/JP2019000001.yaml`), 'utf8'));
+  const rec = parse(readFileSync(copy.path(`records/patents/FAM-US16000001/JP2019000001.yaml`), 'utf8'));
   expect(rec.raw_file).toMatch(/^raw\/patents\/JP7000001B2\.upload\./);
 
   // 再用 Google Patents 格式 HTML 补齐 DE102020000001B4
@@ -336,7 +336,7 @@ it('导入专利号清单批量排队抓取，非法号码和停用数据源时�
   await useModels();
   // 非法专利号整体报错不排队
   const bad = await call('POST', 'uploads/patent-list', {
-    payload: { domain: 'demo-hinge', numbers: 'US10000001B2\nBAD-NUM', query: 'USPTO: hinge' },
+    payload: { numbers: 'US10000001B2\nBAD-NUM', query: 'USPTO: hinge' },
   });
   expect(bad.status).toBe(400);
   expect(bad.body.message).toContain('BAD-NUM');
@@ -345,7 +345,7 @@ it('导入专利号清单批量排队抓取，非法号码和停用数据源时�
   // 数据源停用时报错
   await db.update(c.dataSources).set({ state: 'disabled' });
   const disabled = await call('POST', 'uploads/patent-list', {
-    payload: { domain: 'demo-hinge', numbers: 'US10000001B2', query: 'USPTO: hinge' },
+    payload: { numbers: 'US10000001B2', query: 'USPTO: hinge' },
   });
   expect(disabled.status).toBe(400);
   expect(disabled.body.message).toContain('没有启用的数据源');
@@ -353,7 +353,7 @@ it('导入专利号清单批量排队抓取，非法号码和停用数据源时�
   // 启用后导入带重复项的清单：自动去重并排队执行，日志保留检索式
   await db.update(c.dataSources).set({ state: 'enabled' });
   const imported = await call<Api['patentListImported']>('POST', 'uploads/patent-list', {
-    payload: { domain: 'demo-hinge', slots: ['pin_joint'], numbers: 'US10000001B2, us10000001b2', query: 'USPTO: hinge AND pin' },
+    payload: { slots: ['pin_joint'], numbers: 'US10000001B2, us10000001b2', query: 'USPTO: hinge AND pin' },
   });
   expect(imported.status).toBe(200);
   expect(imported.body.jobs).toHaveLength(1);
@@ -543,10 +543,10 @@ it('并发重复上传专利原件不误删已入库原件；同公开号排队�
 it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误报其他成员缺失', async () => {
   await useModels();
   // 先只抓美、中、日（模拟库里 DE 只有公开号 DE102020000001A1，尚不知道授权号 DE102020000001B4）
-  const fetched = await fetchNow({ ...options(), pretendMissing: ['DE102020000001B4'] }, 'US10000001B2', { domain: 'demo-hinge', slots: ['pin_joint'] });
+  const fetched = await fetchNow({ ...options(), pretendMissing: ['DE102020000001B4'] }, 'US10000001B2', { slots: ['pin_joint'] });
   expect(fetched.state).toBe('done');
   // 把库里 DE 记录的 publications 改成仅含公开号，模拟新授权号尚未入库
-  const deYamlPath = copy.path(`${DOMAIN}/records/patents/FAM-US16000001/DE102020000001.2.yaml`);
+  const deYamlPath = copy.path(`records/patents/FAM-US16000001/DE102020000001.2.yaml`);
   const deRec = parse(readFileSync(deYamlPath, 'utf8'));
   deRec.publications = ['DE102020000001A1'];
   deRec.effective_publication = 'DE102020000001A1';
@@ -577,7 +577,7 @@ it('离线上传已有家族新授权号 HTML 时按部分更新处理，不误�
 
 it('专利号清单拦截不认识的国家代码', async () => {
   const unknown = await call('POST', 'uploads/patent-list', {
-    payload: { domain: 'demo-hinge', numbers: 'ZZ123456A1', query: 'test' },
+    payload: { numbers: 'ZZ123456A1', query: 'test' },
   });
   expect(unknown.status).toBe(400);
   expect(unknown.body.message).toContain('不认识的国家或地区代码');
@@ -587,7 +587,7 @@ describe('抓取或拆解占用记录时上传', () => {
   const file = (n: number, more: object = {}) => ({
     domain: 'demo-hinge', kind: 'handbook' as const, slots: [], fileName: `guide-${n}.txt`, contentBase64: Buffer.from(`Guide ${n}`).toString('base64'), title: `手册 ${n}`, authorOrPublisher: '示例出版社', edition: '2025', ...more,
   });
-  const link = { domain: 'demo-hinge', kind: 'product_literature' as const, slots: [], title: '样册', authorOrPublisher: '示例厂', edition: '2025', url: 'https://vendor.example.test/busy' };
+  const link = { kind: 'product_literature' as const, slots: [], title: '样册', authorOrPublisher: '示例厂', edition: '2025', url: 'https://vendor.example.test/busy' };
   const upload = (input: Parameters<typeof uploadFile>[1], runsJobs = true) => uploadFile({ db, root: copy.root, runsJobs, waitMs: 0 }, input, { by: '测试账号', on: '2026-12-28' });
   const refs = () => copy.library().references.map((r) => r.record.ref_id);
 
@@ -638,7 +638,7 @@ describe('抓取或拆解占用记录时上传', () => {
 
   it('等着登记时，人另写了一条同编号的出处：不当作这一份', async () => {
     const { upload: held } = await withFetchLock(db, () => upload(file(9)));
-    const path = copy.path('domains/demo-hinge/records/knowledge/references.yaml');
+    const path = copy.path('records/knowledge/references.yaml');
     const was = existsSync(path) ? readFileSync(path, 'utf8') : null;
     await registerUploads({ db, root: copy.root });
     writeFileSync(path, readFileSync(path, 'utf8').replace('手册 9', '另一份资料'));

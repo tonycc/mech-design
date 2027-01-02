@@ -60,14 +60,11 @@ describe('要人做哪一件事', () => {
     ['复核认为与 DK-MAN-001 意思相同，没有自动合并：甲；乙', 'repeat'],
     ['结论里的“1/2 at^2”写法不清（是分数），小数用小数点，不分节，乘方写成 10^5；适用条件里的“1/2 at^2”写法不清（是分数），小数用小数点，不分节，乘方写成 10^5', 'writing'],
     ['单位 m/s/s、mph 不在允许的单位表内', 'writing'],
-    ['这是失效模式，却没有写明部位；处理时只能按机理收录', 'slot'],
-    ['这是失效模式，却没有写明部位', 'slot'],
     ['有数值没有单位：数值里的 5', 'unit'],
     // 有别的原因的，和认不出的，都核对整条
     ['没有与新加坡的原文对照：模型没有给出能用的结果', 'check'],
     ['与中国的原文不一致；没有与新加坡的原文对照：模型没有给出能用的结果', 'check'],
     ['原文的数值写法分不清：“2 221 191”分不清是一个数还是几个数', 'check'],
-    ['这是失效模式，却没有写明部位；原文没有写明对应措施，失效模式不能发布', 'check'],
     ['有数值没有单位：数值里的 5；与中国的原文不一致', 'check'],
     ['来源已变，DK-MAN-001 有人改过或有待发布的改动，没有自动更新', 'check'],
     ['可能与另一条结论重复，出自同一处原文：甲。相关的旧结论：不收录的一条，乙', 'check'],
@@ -82,7 +79,7 @@ describe('要人做哪一件事', () => {
 });
 
 const draft: ConclusionDraft = {
-  domain: 'demo-hinge', quote: { text: 'The slot 5 is 2 mm wide.', where: '说明书', language: 'en' },
+  quote: { text: 'The slot 5 is 2 mm wide.', where: '说明书', language: 'en' },
   record: { kind: 'mechanism', statement: '槽 5 宽 2 mm', conditions: 'UNKNOWN（原文没有写明适用条件）', credibility: '虚构示例', sources: ['US1#description'] },
   versions: { source: 'US1#description', others: [
     { source: 'JP1#description', country: 'JP', language: 'ja', result: 'different', quotes: ['溝５の幅は 3 mm である。'], problem: '日本写的是 3 mm' },
@@ -147,8 +144,8 @@ describe('以哪国的原文为准', () => {
 
 it('一次只能选一种处理方式', () => {
   const edit = { version: '000000000000', statement: '甲', conditions: '乙', value: null, sources: ['US1#1'] };
-  expect(ConclusionEdit.safeParse({ ...edit, slots: [] }).success).toBe(true);
-  expect(ConclusionEdit.safeParse({ ...edit, slots: [], into: { recordId: 'DK-1', hash: 'x' } }).success).toBe(false);
+  expect(ConclusionEdit.safeParse({ ...edit }).success).toBe(true);
+  expect(ConclusionEdit.safeParse({ ...edit, asNew: true, into: { recordId: 'DK-1', hash: 'x' } }).success).toBe(false);
 });
 
 it('处理完一条，接着是原来位置上的下一条；最后一条处理完回到前一条', () => {

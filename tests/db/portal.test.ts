@@ -58,7 +58,7 @@ const using = async (change: (c: Copy) => void, use: () => Promise<void>) => {
     await replaceLibrary(db, readLibrary(DEMO));
   }
 };
-const slot = { domain: 'demo-hinge', slot: 'pin_joint' };
+const slot = { slot: 'pin_joint' };
 const white = (c: Copy) => c.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { Object.assign(d.rights[0], { status_light: 'WHITE', official_register_verified: true, checked_by: '示例', checked_on: '2026-12-01' }); });
 
 describe('门户接口', () => {
@@ -82,30 +82,30 @@ describe('门户接口', () => {
     const after = await get('slot', 'slot', { ...slot, countries: 'US,JP' });
     expect(after.risks!.uncovered).toEqual(['JP']);
     expect(after.risks!.structures.length).toBeGreaterThan(0);
-    expect((await ask('slot', { domain: 'demo-hinge', slot: 'x' })).status).toBe(404);
+    expect((await ask('slot', { slot: 'x' })).status).toBe(404);
   });
   it('结构：没选地区时 results 和 uncovered 都是 null', async () => {
     const before = await get('structure', 'structures/ST-DEMO-001', {});
     expect([before.structure.statement.length > 0, before.results, before.uncovered]).toEqual([true, null, null]);
     const after = await get('structure', 'structures/ST-DEMO-001', { countries: 'US,JP' });
     expect(after.results!.map((r) => r.country)).toContain('US');
-    expect(after.uncovered).toEqual([{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }]);
+    expect(after.uncovered).toEqual([{ country: 'JP', slot: 'pin_joint' }]);
     expect((await ask('structures/DK-DEMO-002')).status).toBe(404);
   });
   it('结构涉及多个部位时，各部位的专利和未覆盖都列出', async () => {
     const two = (c: Copy) => c
-      .edit(`${DOMAIN}/domain_schema.yaml`, (d) => d.component_slots.unshift({ id: 'end_stop', name: '端部限位' }))
-      .edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { d.knowledge[0].applies_to.component_slots = ['end_stop', 'pin_joint']; });
+      .edit(`vocabulary.yaml`, (d) => d.component_slots.unshift({ id: 'end_stop', name: '端部限位' }))
+      .edit(`records/knowledge/structures.yaml`, (d) => { d.knowledge[0].applies_to.component_slots = ['end_stop', 'pin_joint']; });
     await using(two, async () => {
       const { results, uncovered } = await get('structure', 'structures/ST-DEMO-001', { countries: 'US' });
       expect(results!.map((r) => r.docId)).toEqual(['US90000001']);
-      expect(uncovered).toEqual([{ domain: 'demo-hinge', country: 'US', slot: 'end_stop' }]);
+      expect(uncovered).toEqual([{ country: 'US', slot: 'end_stop' }]);
     });
   });
   it('适用于该部位的通用失效模式也列出', async () => {
     const common = (c: Copy) => {
-      mkdirSync(c.path('common/records/knowledge'), { recursive: true });
-      renameSync(c.path(`${DOMAIN}/records/knowledge/basics.yaml`), c.path('common/records/knowledge/basics.yaml'));
+      mkdirSync(c.path('records/knowledge'), { recursive: true });
+      renameSync(c.path(`records/knowledge/basics.yaml`), c.path('records/knowledge/basics.yaml'));
     };
     await using(common, async () => {
       expect((await get('slot', 'slot', slot)).failureModes.map((k) => [k.recordId, k.domainId])).toEqual([['DK-DEMO-002', 'common']]);
@@ -163,7 +163,7 @@ describe('门户接口', () => {
     expect(hit.failureModes[0]!.structures.length).toBeGreaterThan(0);
     expect(hit.families.length).toBe(1);
     const miss = await get('failures', 'failures', { q: '不存在的现象', countries: 'US,JP' });
-    expect(miss).toEqual({ failureModes: [], families: [], uncovered: [{ domain: 'demo-hinge', country: 'JP', slot: 'pin_joint' }] });
+    expect(miss).toEqual({ failureModes: [], families: [], uncovered: [{ country: 'JP', slot: 'pin_joint' }] });
     expect((await get('failures', 'failures', { q: '不存在的现象' })).uncovered).toBeNull();
   });
   it('输入有误时说明原因；程序出错不把细节交给页面', async () => {

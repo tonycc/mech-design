@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, closeReport, connect, createReport, type Db, domainInUse, forgetLabels, hasPgroonga, migrateAll, openReports, schema, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS, type StructureTerm } from '@mech-design/shared';
 import { aroundRecord, checkLibrary, differencesOf, dropUnusedTerms, type JobOptions, knowledgeHash, loadLibrary, patentHash, publishChanges, renderPages, runBackground, runNext, splitTerm } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY, REPO } from '../library.ts';
+import { Copy, FAMILY, REPO } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { Model } from '../model.ts';
 import { oldTermChange } from '../old-term.ts';
@@ -17,9 +17,9 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = `/${name}`;
 const search = await hasPgroonga(admin.db);
 const US = `${FAMILY}/US90000001.yaml`;
-const SCHEMA = `${DOMAIN}/domain_schema.yaml`;
+const SCHEMA = `vocabulary.yaml`;
 const KR = `${FAMILY}/KR1020900000002.yaml`;
-const STRUCTURES = `${DOMAIN}/records/knowledge/structures.yaml`;
+const STRUCTURES = `records/knowledge/structures.yaml`;
 let db: Db;
 let close: () => Promise<void>;
 let copy: Copy;
@@ -94,7 +94,7 @@ const split = (id: string, ...list: string[]) => send('PUT', `terms/${id}/split`
 const publish = async () => send('POST', 'changes/publish', { checksum: (await get('changes', 'changes')).checksum });
 const shown = async (docId: string) => (await get('patent', `patents/${docId}`)).claims.flatMap((x) => x.elements ?? []).flatMap((e) => e.terms);
 /** ST-DEMO-003 与美国一件的比对 */
-const compared = async () => (await get('slot', 'slot', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' })).risks!.structures.find((x) => x.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!.comparison!;
+const compared = async () => (await get('slot', 'slot', { slot: 'pin_joint', countries: 'US' })).risks!.structures.find((x) => x.structure.recordId === 'ST-DEMO-003')!.results.find((r) => r.docId === 'US90000001')!.comparison!;
 const own = async () => (await get('terms', 'terms')).filter((t) => t.domainId === 'demo-hinge').map((t) => [t.name, t.names, t.patents.map((p) => p.docId)]);
 
 it('自动归并：页面都用标准名称，专利记录和核对用的校验值不变', async () => {
@@ -109,7 +109,7 @@ it('自动归并：页面都用标准名称，专利记录和核对用的校验�
   expect(await hashes()).toEqual(was);
   expect(await own()).toContainEqual(['圆锥销尖', ['锥形销尖'], ['KR1020900000002', 'US90000001']]);
   expect([await shown('KR1020900000002'), await shown('US90000001')]).toEqual([expect.arrayContaining(['圆锥销尖']), expect.arrayContaining(['圆锥销尖'])]);
-  const family = (await get('patents', 'patents', { domain: 'demo-hinge', slot: 'pin_joint', countries: 'US' })).families.find((f) => f.familyId === 'FAM-DEMO')!;
+  const family = (await get('patents', 'patents', { slot: 'pin_joint', countries: 'US' })).families.find((f) => f.familyId === 'FAM-DEMO')!;
   expect(family.terms).toEqual(['两片页板', '销轴连接页板', '销轴压入一片页板', '圆锥销尖']);
   // 归并不算确认
   expect((await compared()).verdict).toBe('depends');
@@ -259,7 +259,7 @@ it('已有规避参考的用语，别的名称并进来、拆开、或不再有�
   // 结构方案选用了才算确认
   copy.edit(STRUCTURES, (d) => { d.knowledge[2].structure_terms.conical_pin_tip = 'no'; });
   const comparison = differencesOf(copy.library(), copy.library().families[0]!).find((x) => x.term.id === 'conical_pin_tip')!;
-  copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => {
+  copy.edit(`records/knowledge/basics.yaml`, (d) => {
     d.knowledge.push({ ...aroundRecord(comparison, '不采用圆锥销尖，改用平头销轴'), record_id: 'DK-DEMO-AROUND', reviewed_by: null, sources: [...new Set(comparison.quotes.map((q) => q.source))], source_quotes: comparison.quotes, source_basis: { comparison: { family_id: 'FAM-DEMO', term: 'conical_pin_tip', hash: comparison.hash } } });
   });
   await copy.save();

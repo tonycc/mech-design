@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueExtraction, enqueueFetch, enqueueJobs, hasPgroonga, migrateAll, requestExtraction, schema, withFetchLock } from '@mech-design/server';
 import { MODEL_STEPS } from '@mech-design/shared';
 import { changedFrom, enqueueRetries, enqueueScheduled, fetchNow, type JobOptions, patentHash, retryNow, reviewer, runBackground, runNext, withRecords } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, REPO, whileFailing, wikiBody } from '../library.ts';
+import { Copy, REPO, whileFailing, wikiBody } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { signedIn } from '../login.ts';
@@ -49,10 +49,10 @@ async function useModels() {
   await db.insert(c.modelSteps).values(MODEL_STEPS.map((step) => ({ step, modelId: row!.id })));
 }
 const options = (): JobOptions => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async () => {} }, split: { secret: undefined, call: { fetch: model.fetch } } });
-const hinge = { domain: 'demo-hinge' };
+const hinge = {  };
 const placed = { ...hinge, slots: ['pin_joint'] };
 const FAM = 'FAM-US16000001';
-const DIR = `${DOMAIN}/records/patents/${FAM}`;
+const DIR = `records/patents/${FAM}`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
 const record0 = () => copy.library().families[0]!.patents[0]!.record;
 const down = () => new Response('', { status: 500 });
@@ -352,7 +352,7 @@ it('现有记录不合格时自动任务不排队，改好后照常', async () =
   await drain();
   await db.update(c.pendingFetches).set({ nextTryAt: sql`now()` });
   await scheduleNow('status');
-  const family = `${DOMAIN}/records/patents/FAM-DEMO/family.yaml`;
+  const family = `records/patents/FAM-DEMO/family.yaml`;
   copy.edit(family, (d) => d.members.push('JP1'));
   expect([await runBackground(options(), 'retry'), await runBackground(options(), 'schedule')]).toEqual([false, false]);
   await only();
@@ -444,7 +444,7 @@ it('查找家族新成员：自动抓取、发布并拆解', async () => {
 });
 
 it('记录文件写坏时抓取任务标为失败并说明，不停在运行中', async () => {
-  const file = `${DOMAIN}/records/knowledge/basics.yaml`;
+  const file = `records/knowledge/basics.yaml`;
   copy.write(file, 'knowledge: [');
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   expect(await fetchNow(options(), 'US10000001B2', placed).then((r) => r.state, (e: Error) => e.message)).toMatch(/failed|不合格|basics\.yaml/);

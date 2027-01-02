@@ -16,7 +16,7 @@ const search = await hasPgroonga(admin.db);
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
 const url = Object.assign(new URL(process.env.DATABASE_URL!), { pathname: `/${name}` }).href;
 const OVERLAY = `${DOMAIN}/overlay.md`;
-const RAW = `${DOMAIN}/raw/uploads/paper.txt`;
+const RAW = `originals/uploads/paper.txt`;
 let db: Db;
 let close: () => Promise<void>;
 let copy: Copy;
@@ -51,7 +51,7 @@ beforeEach(async () => {
   for (const d of ['store', 'certs']) mkdirSync(join(home, d));
   writeFileSync(join(home, 'certs/privkey.pem'), 'key');
   place = { dir: join(home, 'store'), certs: join(home, 'certs'), databaseUrl: url, keepDays: 30, owner: 'this', settings: { MODEL_KEY_SECRET: 'secret' }, version: 'v9.9.9' };
-  mkdirSync(copy.path(`${DOMAIN}/raw/uploads`), { recursive: true });
+  mkdirSync(copy.path(`originals/uploads`), { recursive: true });
   writeFileSync(copy.path(RAW), '原件');
   await db.delete(c.uploadedFiles);
   await db.insert(c.uploadedFiles).values({ refId: 'REF-900', domainId: 'demo-hinge', kind: 'paper', path: RAW, sha256: (await hashFile(copy.path(RAW))).sha256, title: '示例' });
@@ -71,8 +71,8 @@ afterAll(async () => {
 
 describe.skipIf(!tools)('备份与恢复', () => {
   it('另存的专利 PDF 随备份恢复；备份时就缺少或变了的列出来', async () => {
-    const names = ['kept', 'lost', 'changed'].map((n) => `${DOMAIN}/raw/patents/${n}.pdf`);
-    mkdirSync(copy.path(`${DOMAIN}/raw/patents`), { recursive: true });
+    const names = ['kept', 'lost', 'changed'].map((n) => `originals/patents/${n}.pdf`);
+    mkdirSync(copy.path(`originals/patents`), { recursive: true });
     for (const path of names) {
       writeFileSync(copy.path(path), `%PDF- ${path}`);
       await db.insert(c.patentPdfs).values({ publication: path, path, sha256: (await hashFile(copy.path(path))).sha256 });
@@ -106,7 +106,7 @@ describe.skipIf(!tools)('备份与恢复', () => {
     appendFileSync(copy.path(OVERLAY), '\n改过');
     await db.delete(schema.libraryRecords).where(eq(schema.libraryRecords.id, 'DK-DEMO-001'));
     await db.delete(schema.libraryHistory);
-    writeFileSync(copy.path(`${DOMAIN}/raw/uploads/later.txt`), '后来的原件');
+    writeFileSync(copy.path(`originals/uploads/later.txt`), '后来的原件');
     rmSync(copy.path(RAW));
     writeFileSync(join(home, 'certs/privkey.pem'), 'other');
     await db.delete(schema.errorReports);
@@ -119,7 +119,7 @@ describe.skipIf(!tools)('备份与恢复', () => {
     expect(result.patents).toBeGreaterThan(0);
     expect([files(), await stored()]).toEqual(before);
     await auditTables({ db, root: copy.root });
-    expect(text(`private/before-restore/${DOMAIN}/raw/uploads/later.txt`)).toBe('后来的原件');
+    expect(text(`private/before-restore/originals/uploads/later.txt`)).toBe('后来的原件');
     expect(readFileSync(join(home, 'certs/privkey.pem'), 'utf8')).toBe('key');
     expect(await db.$count(schema.errorReports)).toBe(1);
     expect(await db.$count(schema.wikiPages)).toBeGreaterThan(0);
@@ -145,7 +145,7 @@ describe.skipIf(!tools)('备份与恢复', () => {
     for (const t of ['library_records', 'library_history', 'library_state']) await db.execute(sql`truncate ${sql.identifier(t)}`);
     cpSync(DEMO, copy.root, { recursive: true });
     const at = await take();
-    for (const f of ['common/structure_terms.yaml', `${DOMAIN}/domain_schema.yaml`, `${DOMAIN}/records`]) rmSync(join(copy.root, f), { recursive: true });
+    for (const f of ['vocabulary.yaml', `vocabulary.yaml`, `records`]) rmSync(join(copy.root, f), { recursive: true });
     const result = await restore(at);
     expect(result.notes).toEqual([]);
     expect(result.patents).toBeGreaterThan(0);
@@ -181,10 +181,10 @@ describe.skipIf(!tools)('备份与恢复', () => {
   });
 
   it('只删超过保留天数的，别的备份还要用的文件留着', async () => {
-    writeFileSync(copy.path(`${DOMAIN}/raw/uploads/old.txt`), '只在旧备份里');
+    writeFileSync(copy.path(`originals/uploads/old.txt`), '只在旧备份里');
     const old = age(await take(), '20200101-020000');
     const only = readManifest(place.dir, old).files.find((f) => f.path.endsWith('old.txt'))!.sha256;
-    rmSync(copy.path(`${DOMAIN}/raw/uploads/old.txt`));
+    rmSync(copy.path(`originals/uploads/old.txt`));
     const at = await take();
     expect(listBackups(place.dir)).toEqual([at]);
     expect(existsSync(poolPath(place.dir, only))).toBe(false);

@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, getTodo, hasPgroonga, migrateAll, reserveFetch, withFetchLock } from '@mech-design/server';
 
 import { fetchFamily, retryMissing } from '../held.ts';
-import { Copy, DOMAIN } from '../library.ts';
+import { Copy } from '../library.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { signedIn } from '../login.ts';
 
@@ -43,8 +43,8 @@ beforeEach(async () => {
 afterEach(() => copy.disposeFresh());
 
 const options = () => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async (ms: number) => void waits.push(ms) } });
-const place = { domain: 'demo-hinge', slots: ['pin_joint'] };
-const DIR = `${DOMAIN}/records/patents/FAM-US16000001`;
+const place = { slots: ['pin_joint'] };
+const DIR = `records/patents/FAM-US16000001`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
 const portal = async (id: string) => {
   await copy.save();
@@ -112,7 +112,7 @@ it('新家族没有指明部位时只列出成员，不写入；再次运行不�
   // 原件先前放在 common，路径要对得上
   expect(existsSync(copy.path(record('US16000001').raw_file))).toBe(true);
   expect(copy.library().issues).toEqual([]);
-  await expect(fetchFamily('US10000001B2', options(), { domain: 'demo-hinge', slots: ['nope'] })).rejects.toThrow('没有部位 nope');
+  await expect(fetchFamily('US10000001B2', options(), { slots: ['nope'] })).rejects.toThrow('没有部位 nope');
 });
 
 it('法律状态只按公开源写，不写白灯；欧洲专利不把总状态当作各国状态', async () => {
@@ -272,9 +272,9 @@ it('按间隔排队；对方要求放慢时整个数据源暂停，不再请求'
 
 it('停用的数据源不抓取；同时只能有一个抓取；坏记录不会写入', async () => {
   await withFetchLock(db, () => expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('正在抓取或改动记录'));
-  copy.edit(`${DOMAIN}/records/patents/FAM-DEMO/family.yaml`, (d) => d.members.push('JP1'));
+  copy.edit(`records/patents/FAM-DEMO/family.yaml`, (d) => d.members.push('JP1'));
   await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('现有记录有');
-  copy.edit(`${DOMAIN}/records/patents/FAM-DEMO/family.yaml`, (d) => d.members.pop());
+  copy.edit(`records/patents/FAM-DEMO/family.yaml`, (d) => d.members.pop());
   await db.update(c.dataSources).set({ state: 'disabled' });
   await expect(fetchFamily('US10000001B2', options(), place)).rejects.toThrow('没有启用的数据源');
   expect(site.asked).toEqual([]);
@@ -282,7 +282,7 @@ it('停用的数据源不抓取；同时只能有一个抓取；坏记录不会�
 
 it('内容没变时原件不重复保存', async () => {
   await fetchFamily('US10000001B2', options(), place);
-  const files = () => readdirSync(copy.path(`${DOMAIN}/raw/patents`)).filter((f) => f.endsWith('.html')).length;
+  const files = () => readdirSync(copy.path(`originals/patents`)).filter((f) => f.endsWith('.html')).length;
   const count = files();
   await db.update(c.rawFiles).set({ checkedAt: sql`now() - interval '2 days'` });
   const asked = site.asked.length;
@@ -362,8 +362,8 @@ it('母案后来公开并成为成员时更新关系，没有查到的成员也�
 
 it('再次指明部位时与原有部位合并', async () => {
   await fetchFamily('US10000001B2', options(), place);
-  copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => { d.component_slots.push({ ...d.component_slots[0], id: 'other_slot', name: '另一部位' }); });
-  await fetchFamily('US10000001B2', options(), { domain: 'demo-hinge', slots: ['other_slot'] });
+  copy.edit(`vocabulary.yaml`, (d) => { d.component_slots.push({ ...d.component_slots[0], id: 'other_slot', name: '另一部位' }); });
+  await fetchFamily('US10000001B2', options(), { slots: ['other_slot'] });
   expect(record('US16000001').domain_slots).toEqual({ 'demo-hinge': ['pin_joint', 'other_slot'] });
 });
 
@@ -429,7 +429,7 @@ it.each([['别国的', 0, 'EP3000001A1', 'EP20000001.1'], ['同一国另一件�
   expect(notes.join()).toContain(wrong);
 });
 
-const cite = (source: string, on = true) => copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => {
+const cite = (source: string, on = true) => copy.edit(`records/knowledge/basics.yaml`, (d) => {
   d.knowledge[0].sources = [...d.knowledge[0].sources.filter((s: string) => s !== source), ...(on ? [source] : [])];
 });
 

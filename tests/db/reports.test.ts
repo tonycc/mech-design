@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { type Api, buildApp, collectionSchema, connect, createReport, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
 import { correctKnowledge, knowledgeHash, publishChanges, readLibrary, withRecords, replaceLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, DEMO, FAMILY } from '../library.ts';
 import { parse } from 'yaml';
 import { signedIn } from '../login.ts';
 
@@ -15,7 +15,7 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = `/${name}`;
 const search = await hasPgroonga(admin.db);
 const TODAY = '2026-12-23';
-const BASICS = `${DOMAIN}/records/knowledge/basics.yaml`;
+const BASICS = `records/knowledge/basics.yaml`;
 const [BASELINE, FAILURE, STRUCTURE, US] = ['DK-DEMO-001', 'DK-DEMO-002', 'ST-DEMO-001', 'US90000001'];
 const FAILURE_TEXT = '销轴磨损后页板下垂';
 let db: Db;
@@ -189,7 +189,7 @@ describe('处理', () => {
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
     // 只改技术特征对应的标准用语，权利要求的校验值不变，也要认得出来
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { d.independent_claims[0].elements[1].structure_terms.pop(); });
-    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; })
+    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; })
       .edit(`${FAMILY}/family.yaml`, (d) => { d.symptom_tags = []; });
     await copy.save();
     expect(await state()).toEqual({ [US]: true, [FAILURE]: null });
@@ -375,7 +375,7 @@ describe('停用设计知识', () => {
 
   it('停用后所有查询都不再返回，恢复后与原来一样', async () => {
     const all = () => Promise.all(paths.map((p) => call('engineer', 'GET', p)));
-    const place = { domain: 'demo-hinge', countries: ['US'], on: TODAY };
+    const place = { countries: ['US'], on: TODAY };
     const direct = async () => [await findBySymptom(db, { ...place, symptom: 'leaf_sagging' }), await findStructures(db, { ...place, slot: 'pin_joint' })];
     const before = await all();
     const directBefore = await direct();
@@ -418,7 +418,7 @@ describe('停用设计知识', () => {
     await state(BASELINE, false);
     const [structure] = await db.select().from(schema.designKnowledge).where(sql`record_id = ${STRUCTURE}`);
     const drop = (d: any) => { for (const s of d.knowledge) s.related_records = (s.related_records ?? []).filter((r: string) => r !== BASELINE); };
-    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => {
+    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(`records/knowledge/structures.yaml`, (d) => {
       drop(d);
       d.knowledge.push({ ...d.knowledge[0], record_id: BASELINE, related_records: [] });
     });
@@ -465,7 +465,7 @@ it('没有采集功能时能报告、回复和停用，没有更正；重新导�
     await copy.save();
     expect(await kept()).toEqual(before);
     // 知识库里去掉这一条后再导入，停用记录仍在，也仍能恢复
-    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; });
+    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; });
     await copy.save();
     expect(await kept()).toEqual(before);
     expect((await call('rd_lead', 'PUT', `knowledge/${FAILURE}/state`, { enabled: true }, customer)).status).toBe(200);

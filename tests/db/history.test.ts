@@ -8,7 +8,7 @@ import { type Api, collectionSchema, connect, type Db, hasPgroonga, migrateAll, 
 import type { Role } from '@mech-design/shared';
 import { auditTables, type Changes, commitRecords, loadLibrary, openLibrary, recordKey, remove, unpack, withRecords } from '@mech-design/wiki-compiler';
 import { portalApp } from '../../scripts/portal-app.ts';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -16,7 +16,7 @@ const search = await hasPgroonga(admin.db);
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
 const LEAD = 'platform_lead';
 const [KNOWN, STRUCTURE, PATENT] = ['DK-DEMO-001', 'ST-DEMO-001', 'US90000001'];
-const BASICS = `${DOMAIN}/records/knowledge/basics.yaml`;
+const BASICS = `records/knowledge/basics.yaml`;
 const US = `${FAMILY}/${PATENT}.yaml`;
 let db: Db;
 let close: () => Promise<void>;
@@ -277,7 +277,7 @@ describe('记录文件', () => {
     const files = await exported();
     expect((await compare(edited(files, US, (p) => { p.total_claims_count = 99; }))).errors).toEqual([{ where: US, message: expect.stringContaining('99') }]);
     expect((await compare({ ...files, [US]: 'a: [' })).errors!.map((e) => e.where)).toContain(US);
-    expect((await compare({ ...files, [`${DOMAIN}/records/多出来.yaml`]: 'a: 1' })).errors).toHaveLength(1);
+    expect((await compare({ ...files, [`records/多出来.yaml`]: 'a: 1' })).errors).toHaveLength(1);
     const refused = async (data: string) => (await call('POST', 'library/compare', { data })).body.message as string;
     expect(await refused(Buffer.from('不是压缩包').toString('base64'))).toContain('打不开');
     expect(await refused(pack({ 'a.txt': 'x' }))).toContain('没有记录文件');
@@ -286,7 +286,7 @@ describe('记录文件', () => {
     expect(await refused('')).toContain('请选择文件');
   });
   it('重新压缩时多套了一层文件夹、带着系统的隐藏文件，照样能读', async () => {
-    const files = { [`记录/${BASICS}`]: 'x', '记录/common/structure_terms.yaml': 'y', '__MACOSX/记录/._common': 'z', '记录/.DS_Store': 'z' };
-    expect([...unpack(Buffer.from(pack(files), 'base64')).keys()]).toEqual([BASICS, 'common/structure_terms.yaml']);
+    const files = { [`记录/${BASICS}`]: 'x', '记录/vocabulary.yaml': 'y', '__MACOSX/记录/._common': 'z', '记录/.DS_Store': 'z' };
+    expect([...unpack(Buffer.from(pack(files), 'base64')).keys()]).toEqual([BASICS, 'vocabulary.yaml']);
   });
 });

@@ -102,14 +102,12 @@ describe('第三轮评审的输入', () => {
   });
 
   it('换掉时留住的只有比当初拆出的多出来的', () => {
-    const own = { ...O, applies_to: { component_slots: ['a'], architectures: ['x'] }, symptom_tags: ['p'] };
-    const now = { ...own, sources: [...own.sources!, 'US90000001#1'], applies_to: { component_slots: ['a', 'b'], architectures: ['x', 'y'] }, symptom_tags: ['p', 'q'], sub_architecture: 'z' };
-    expect(addedTo(now, [own], {})).toEqual({ sources: ['US90000001#1'], component_slots: ['b'], architectures: ['y'], symptom_tags: ['q'], sub_architecture: 'z' });
+    const own = { ...O, applies_to: { architectures: ['x'] }, symptom_tags: ['p'] };
+    const now = { ...own, sources: [...own.sources!, 'US90000001#1'], applies_to: { architectures: ['x', 'y'] }, symptom_tags: ['p', 'q'], sub_architecture: 'z' };
+    expect(addedTo(now, [own])).toEqual({ sources: ['US90000001#1'], architectures: ['y'], symptom_tags: ['q'], sub_architecture: 'z' });
     // 核对时去掉过的、和核对后补上的都是模型写的
-    expect(addedTo(now, [own, now], {})).toEqual({ sources: [], component_slots: [], architectures: [], symptom_tags: [] });
-    // 只加了结构、换上的又没有部位：没有部位写不了结构，部位一并留住
-    expect(addedTo({ ...own, applies_to: { component_slots: ['a'], architectures: ['x', 'y'] } }, [own], {})).toMatchObject({ component_slots: ['a'], architectures: ['y'] });
-    expect(addedTo({ ...own, applies_to: { component_slots: ['a'], architectures: ['x', 'y'] } }, [own], own)).toMatchObject({ component_slots: [], architectures: ['y'] });
+    expect(addedTo(now, [own, now])).toEqual({ sources: [], architectures: [], symptom_tags: [] });
+    expect(addedTo({ ...own, applies_to: { architectures: ['x', 'y'] } }, [own])).toMatchObject({ architectures: ['y'] });
   });
 });
 

@@ -7,7 +7,7 @@ import { parse, stringify } from 'yaml';
 import { BusyError, collectionSchema as c, connect, createReport, type Db, documentTermIds, getJob, hasPgroonga, listChanges, listReview, listTerms, migrateAll, processUpload, reservedRecordIds, retryJob, schema, withFetchLock } from '@mech-design/server';
 import { correctKnowledge, dropUnusedTerms, type JobOptions, publishChanges, reviewer, runNext, uploadFile } from '@mech-design/wiki-compiler';
 import { DocumentModel, failWith, reply, type Said } from '../document-model.ts';
-import { Copy, DOMAIN, REPO } from '../library.ts';
+import { Copy, REPO } from '../library.ts';
 import { oldTermChange } from '../old-term.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf, scanned } from '../pdf.ts';
@@ -50,7 +50,7 @@ const upload = (bytes: Buffer, fileName = 'guide.pdf', title = '示例铰链手�
   uploadFile({ db, root: copy.root, runsJobs }, { domain, kind: 'handbook', fileName, contentBase64: bytes.toString('base64'), title, authorOrPublisher: '示例出版社', edition: '2025' } as Parameters<typeof uploadFile>[1], { by: '测试账号', on: '2026-12-28' });
 const job = async (id: number) => (await getJob(db, id))!;
 const result = async (id: number) => (await job(id)).document!;
-const file = (refId: string) => copy.path(`domains/demo-hinge/records/knowledge/${refId}.yaml`);
+const file = (refId: string) => copy.path(`records/knowledge/${refId}.yaml`);
 const published = (refId: string): any[] => (existsSync(file(refId)) ? parse(readFileSync(file(refId), 'utf8')).knowledge ?? [] : []);
 const inDb = async (refId: string) => (await db.execute<{ n: number }>(sql`select count(*)::int as n from design_knowledge where sources @> ${JSON.stringify([`${refId}#第 1 页`])}::jsonb`)).rows[0]!.n;
 const held = () => db.select().from(c.reviewItems);
@@ -75,7 +75,7 @@ it('普通 PDF：不设识别模型也能处理，结论带引文和页码发布
   // 已处理的不能再开始
   await expect(processUpload(db, id, 'failed', '示例负责人')).rejects.toThrow('已经处理过');
   // 新增的写进用语表；归并以后，标准用语页列出这份文档
-  copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => { d.structure_terms.push({ id: 'oil_can', kind: '零件', name: '油壶', key: true, candidate: true, same_as: 'cup' }); });
+  copy.edit(`vocabulary.yaml`, (d) => { d.structure_terms.push({ id: 'oil_can', kind: '零件', name: '油壶', key: true, candidate: true, same_as: 'cup' }); });
   await copy.save();
   const terms = await listTerms(db);
   expect(JSON.stringify(terms)).toContain(`${refId} 第 1 页`);
@@ -165,8 +165,8 @@ it('范围只在最后写一次单位的照常发布', async () => {
 it('通用资料：还没有通用用语表时新建，再有新的接着加', async () => {
   await useModels();
   // 示例里唯一的通用用语改放到品类里
-  const terms = copy.path('common/structure_terms.yaml');
-  const schema = copy.path('domains/demo-hinge/domain_schema.yaml');
+  const terms = copy.path('vocabulary.yaml');
+  const schema = copy.path('vocabulary.yaml');
   const own = parse(readFileSync(schema, 'utf8'));
   writeFileSync(schema, stringify({ ...own, structure_terms: [...own.structure_terms, ...parse(readFileSync(terms, 'utf8')).structure_terms] }));
   rmSync(terms);
@@ -318,7 +318,7 @@ it('写入前重新读取记录：其间同一指标换了单位的，进入待�
   const { upload: { refId } } = await upload(buildTestPdf([page('Wear limit is 0.2 mm', 'Load limit is 35 N')]));
   model.special = (step) => {
     if (step !== 'terms') return undefined;
-    const path = copy.path('domains/demo-hinge/records/knowledge/other.yaml');
+    const path = copy.path('records/knowledge/other.yaml');
     writeFileSync(path, stringify({ knowledge: [{ record_id: 'DK-BAS-900', kind: 'baseline', statement: '示例', conditions: '示例', metric: 'Wear限值', value: 5, unit: 'um', symptom_tags: [], related_records: [], sources: [`${refId}#第 1 页`], credibility: '示例', reviewed_by: null }] }));
     return undefined;
   };
@@ -604,7 +604,7 @@ describe('与待发布的改动', () => {
   };
   const publishAll = async () => publishChanges({ db, root: copy.root }, (await listChanges(db)).checksum, by);
   const known = () => new Set([...copy.library().vocabularies.values()].flatMap((v) => v.terms.map((t) => t.id)));
-  const formal = () => copy.library().vocabularies.get('demo-hinge')!.terms.find((t) => !t.candidate && t.kind === '零件')!;
+  const formal = () => copy.library().vocabulary.structure_terms.find((t) => !t.candidate && t.kind === '零件')!;
 
   it('候选用语待并入时文档又用到它：发布后都换成并入的那一条', async () => {
     await first();

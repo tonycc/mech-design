@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { type Api, buildApp, collectionSchema as c, connect, type Db, getWikiPage, hasPgroonga, listChanges, migrateAll, schema, setKnowledgeEnabled, withdrawChange, getTodo } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
 import { auditTables, correctKnowledge, type JobOptions, knowledgeHash, type Library, loadLibrary, publishChanges, registerCheck, registerCoverage, replaceLibrary, reviewer, runNext, setKnowledge, withdraw, withRecords, writeRecords } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY, REPO, whileFailing, wikiBody } from '../library.ts';
+import { Copy, FAMILY, REPO, whileFailing, wikiBody } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { oldTermChange } from '../old-term.ts';
 
@@ -15,10 +15,10 @@ const admin = connect();
 const search = await hasPgroonga(admin.db);
 const names: string[] = [];
 const TODAY = '2026-12-25';
-const BASICS = `${DOMAIN}/records/knowledge/basics.yaml`;
-const STRUCTURES = `${DOMAIN}/records/knowledge/structures.yaml`;
-const SCHEMA = `${DOMAIN}/domain_schema.yaml`;
-const TERMS = 'common/structure_terms.yaml';
+const BASICS = `records/knowledge/basics.yaml`;
+const STRUCTURES = `records/knowledge/structures.yaml`;
+const SCHEMA = `vocabulary.yaml`;
+const TERMS = 'vocabulary.yaml';
 const US = `${FAMILY}/US90000001.yaml`;
 const [BASELINE, FAILURE, STRUCTURE] = ['DK-DEMO-001', 'DK-DEMO-002', 'ST-DEMO-001'];
 const [OLD, NEW] = ['销轴磨损后页板下垂', '销轴磨损后，页板会下垂'];
@@ -507,9 +507,9 @@ describe('Wiki 页面', () => {
     expect(await wikiBody(db, SOURCE)).toContain('带锥度的销轴端部');
   });
   it('按品类、类型和编号读取页面', async () => {
-    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'slot', id: 'pin_joint' })).toMatchObject({ title: '销轴连接', body: await wikiBody(db, SLOT), citations: expect.arrayContaining([{ record: FAILURE, hash: expect.any(String) }]) });
-    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'status', id: 'demo-hinge' })).toMatchObject({ body: expect.stringContaining('法律状态') });
-    expect(await getWikiPage(db, { domain: 'demo-hinge', kind: 'source', id: 'NONE' })).toBeNull();
+    expect(await getWikiPage(db, { kind: 'slot', id: 'pin_joint' })).toMatchObject({ title: '销轴连接', body: await wikiBody(db, SLOT), citations: expect.arrayContaining([{ record: FAILURE, hash: expect.any(String) }]) });
+    expect(await getWikiPage(db, { kind: 'status', id: 'demo-hinge' })).toMatchObject({ body: expect.stringContaining('法律状态') });
+    expect(await getWikiPage(db, { kind: 'source', id: 'NONE' })).toBeNull();
   });
   it('本公司查册和本地停用不写进页面', async () => {
     const bodies = async () => new Map((await db.select().from(schema.wikiPages)).map((p) => [p.slug, p.body]));
@@ -596,7 +596,7 @@ it('没有采集用的表时，查看、报告、回复和停用照常；没有�
     expect(await ask(LEAD, 'GET', 'reports/handling')).toBe(200);
     expect(await ask(LEAD, 'PUT', 'reports/1', { result: 'transferred', note: '示例' })).toBe(200);
     expect(await ask(RD, 'PUT', `knowledge/${FAILURE}/state`, { enabled: false })).toBe(200);
-    expect(await getWikiPage(customer.db, { domain: 'demo-hinge', kind: 'slot', id: 'pin_joint' })).toMatchObject({ body: await wikiBody(db, PAGES[0]!) });
+    expect(await getWikiPage(customer.db, { kind: 'slot', id: 'pin_joint' })).toMatchObject({ body: await wikiBody(db, PAGES[0]!) });
     for (const path of ['changes']) expect(await ask(LEAD, 'GET', path)).toBe(404);
   } finally {
     await portal.close();
@@ -612,10 +612,10 @@ it.each([
   await expect(db.insert(c.recordChanges).values({ kind: 'term', target: 'conical_pin_tip', title: '示例', payload: { into: null, doubts: [] }, baseHash: 'x', proposedBy: '甲', proposedOn: TODAY, ...change })).rejects.toMatchObject({ cause: { constraint } });
 });
 
-const COVERAGE = `${DOMAIN}/records/coverage.yaml`;
+const COVERAGE = `records/coverage.yaml`;
 const EP = `${FAMILY}/EP90000003.1.yaml`;
 const KR = `${FAMILY}/KR1020900000002.yaml`;
-const CELL = { domain: 'demo-hinge', slot: 'pin_joint', country: 'DE', query: 'Scharnier AND Stift', dataSource: '示例官方库', result: '一致', note: null };
+const CELL = { slot: 'pin_joint', country: 'DE', query: 'Scharnier AND Stift', dataSource: '示例官方库', result: '一致', note: null };
 const cover = (change: object = {}) => call(LEAD, 'POST', 'coverage', { ...CELL, ...change });
 const cells = async () => (await get('coverage', 'coverage')).map((r) => [r.country, r.state, r.query]);
 const gaps = async (countries: string) => (await get('patents', `patents?domain=demo-hinge&slot=pin_joint&countries=${countries}`)).uncovered;

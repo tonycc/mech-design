@@ -86,7 +86,7 @@ const refused = async (tool: string, args: object = {}) => {
   }
 };
 const lastCall = async () => (await request('platform_lead', 'GET', 'mcp/calls')).body.rows[0] as Api['mcpCalls']['rows'][number];
-const SLOT = { domain: 'demo-hinge', component_slots: ['pin_joint'] };
+const SLOT = { component_slots: ['pin_joint'] };
 const US = 'US90000001';
 const SECRET = { registerName: '内部登记簿名', queryRef: 'Q-SECRET-1', checkedBy: '内部查册人', checkedOn: '2026-12-19', note: '内部备注' };
 const customerCheck = async (statusLight: string, docId = US, country = 'US') => {
@@ -188,8 +188,8 @@ describe('拒绝与记录', () => {
     expect(await lastCall()).toMatchObject({ arguments: null, outcome: 'refused' });
   });
   it('成功和出错的都有记录，只记参数', async () => {
-    await ask('navigate_domain_wiki', { domain: 'demo-hinge' });
-    expect(await lastCall()).toMatchObject({ tool: 'navigate_domain_wiki', arguments: { domain: 'demo-hinge' }, outcome: 'ok' });
+    await ask('navigate_domain_wiki', {  });
+    expect(await lastCall()).toMatchObject({ tool: 'navigate_domain_wiki', arguments: {  }, outcome: 'ok' });
     expect(await refused('navigate_domain_wiki', { domain: 'nothing' })).toBe('没有品类 nothing；可选：demo-hinge（合页（虚构示例））、common（通用）');
     expect(await lastCall()).toMatchObject({ outcome: 'failed' });
   });
@@ -227,7 +227,7 @@ describe('按国家和部位取专利', () => {
     const flat = (found.families as any[]).flatMap((f) => f.patents.flatMap((p: any) => p.legal_status.flatMap((s: any) => s.countries.map((c: string) => [p.doc_id, c, s.light, s.status]))));
     expect(flat.sort()).toEqual(portal.families.flatMap((f) => f.patents.map((p) => [p.docId, p.country, p.light, p.reason])).sort());
     expect(found.total).toBe(new Set(flat.map(([id]) => id)).size);
-    expect(found.uncovered).toEqual([{ domain: 'demo-hinge', component_slot: 'pin_joint', name: '销轴连接', countries: portal.uncovered }]);
+    expect(found.uncovered).toEqual([{ component_slot: 'pin_joint', name: '销轴连接', countries: portal.uncovered }]);
     expect(found.families[0].patents[0]).toMatchObject({ error_reported: false, error_reports: [] });
   });
   it('没有查到时写明没有记录和未覆盖', async () => {
@@ -237,8 +237,8 @@ describe('按国家和部位取专利', () => {
   it('没有国家、写了地区局、部位或品类写错的报错', async () => {
     expect(await refused('fetch_jurisdiction_fto_set', { ...SLOT, countries: [] })).toContain('至少填写一个国家');
     expect(await refused('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['EP'] })).toContain('地区局');
-    expect(await refused('fetch_jurisdiction_fto_set', { domain: 'demo-hinge', component_slots: ['wrong'], countries: ['US'] })).toContain('没有部位 wrong');
-    expect(await refused('fetch_jurisdiction_fto_set', { domain: 'common', countries: ['US'] })).toContain('没有部位');
+    expect(await refused('fetch_jurisdiction_fto_set', { component_slots: ['wrong'], countries: ['US'] })).toContain('没有部位 wrong');
+    expect(await refused('fetch_jurisdiction_fto_set', { countries: ['US'] })).toContain('没有部位');
   });
   it('还没有标注部位的家族注明件数', async () => {
     await db.insert(collectionSchema.unplacedFamilies).values({ familyId: 'FAM-X', domainId: 'demo-hinge', title: 'x', request: 'US1', publications: ['US1'], reason: 'x' });
@@ -254,9 +254,9 @@ describe('客户数据', () => {
   const everything = async () => [
     await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US', 'KR'] }),
     await ask('get_source_evidence_detail', { doc_ids: [US], record_ids: ['DK-DEMO-001', 'DK-DEMO-002'], include_dependent_claims: true, include_description: true, countries: ['US'] }),
-    await ask('query_domain_evidences', { domain: 'demo-hinge' }),
-    await ask('navigate_domain_wiki', { domain: 'demo-hinge' }),
-    ...(await Promise.all([['slot', 'pin_joint'], ['status', undefined], ['source', 'FAM-DEMO']].map(([entry_type, slug]) => ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type, slug, countries: ['US', 'KR'] })))),
+    await ask('query_domain_evidences', {  }),
+    await ask('navigate_domain_wiki', {  }),
+    ...(await Promise.all([['slot', 'pin_joint'], ['status', undefined], ['source', 'FAM-DEMO']].map(([entry_type, slug]) => ask('navigate_domain_wiki', { entry_type, slug, countries: ['US', 'KR'] })))),
   ];
   it('客户查册只反映在灯号和原因上，不带出登记人、日期、登记簿、编号和备注', async () => {
     const before = await everything();
@@ -274,7 +274,7 @@ describe('客户数据', () => {
     expect(pages[0].structures[0].results.find((r: any) => r.doc_id === US)).toMatchObject({ light: 'WHITE', result: '已查册失效，没有比对' });
   });
   it('没有客户查册时，正文不加说明', async () => {
-    expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'status' })).page).toMatchObject({ body_note: null, body: expect.stringContaining('# 各国法律状态') });
+    expect((await ask('navigate_domain_wiki', { entry_type: 'status' })).page).toMatchObject({ body_note: null, body: expect.stringContaining('# 各国法律状态') });
   });
   it('本地停用的知识在四个工具里都查不到，引用它的页面正文不给出', async () => {
     expect((await request('rd_lead', 'PUT', 'knowledge/DK-DEMO-002/state', { enabled: false })).status).toBe(200);
@@ -291,7 +291,7 @@ it('停用的知识后来从库里删掉，仍写着它的页面也不返回正�
   const [row] = await db.select().from(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-002'));
   await db.delete(schema.designKnowledge).where(eq(schema.designKnowledge.recordId, 'DK-DEMO-002'));
   try {
-    const { page } = await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint' });
+    const { page } = await ask('navigate_domain_wiki', { entry_type: 'slot', slug: 'pin_joint' });
     expect(page.body).toBeNull();
     expect(page.records).not.toContain('DK-DEMO-002');
   } finally {
@@ -299,14 +299,14 @@ it('停用的知识后来从库里删掉，仍写着它的页面也不返回正�
   }
 });
 it('没有部位可以核对时，不说成已覆盖', async () => {
-  for (const [tool, args] of [['get_source_evidence_detail', { doc_ids: ['US1'] }], ['query_domain_evidences', { domain: 'common' }], ['navigate_domain_wiki', { domain: 'common' }]] as const) {
+  for (const [tool, args] of [['get_source_evidence_detail', { doc_ids: ['US1'] }], ['query_domain_evidences', {  }], ['navigate_domain_wiki', {  }]] as const) {
     expect(await ask(tool, { ...args, countries: ['FR'] }), tool).toMatchObject({ uncovered: null, coverage_note: expect.stringContaining('无法判断') });
   }
 });
 it('外观设计写明类型', async () => {
   await db.update(schema.patentDocuments).set({ patentRightType: 'design' }).where(eq(schema.patentDocuments.docId, US));
   try {
-    const { patents } = await ask('navigate_domain_wiki', { domain: 'demo-hinge' });
+    const { patents } = await ask('navigate_domain_wiki', {  });
     expect(patents.find((p: any) => p.doc_id === US).right_type).toBe('design');
     expect(await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] })).toMatchObject({ total: 0, designs_not_screened: 1 });
   } finally {
@@ -316,7 +316,7 @@ it('外观设计写明类型', async () => {
 
 describe('查设计知识', () => {
   it('带来源、所引专利的法律状态、依据和提醒；没写国家时说明无法判断', async () => {
-    const found = await ask('query_domain_evidences', { domain: 'demo-hinge', kinds: ['failure_mode'] });
+    const found = await ask('query_domain_evidences', { kinds: ['failure_mode'] });
     expect(found).toMatchObject({
       total: 1, next_offset: null, uncovered: null, coverage_note: expect.stringContaining('没有指明国家'),
       records: [{ record_id: 'DK-DEMO-002', symptoms: ['页板下垂'], sources: [{ source: 'US90000001#2', label: 'US9000001B2 权利要求 2' }], origin: '人工录入', caution: '采用前请结合实际工况确认', error_reported: false, error_reports: [] }],
@@ -330,9 +330,9 @@ describe('查设计知识', () => {
     expect(await ids({ metric_ranges: [{ metric: 'pin_clearance', unit: 'mm', max: 0.05 }] })).toEqual(['DK-DEMO-001']);
     expect(await ids({ metric_ranges: [{ metric: 'pin_clearance', unit: 'mm', min: 0.06 }] })).toEqual([]);
     expect(await ids({ metric_ranges: [{ metric: 'pin_clearance', unit: 'um' }] })).toEqual([]);
-    expect(await ids({ domain: 'demo-hinge', component_slot: 'pin_joint', kinds: ['failure_mode'], sub_architecture: 'butt_hinge' })).toEqual(['DK-DEMO-002']);
+    expect(await ids({ component_slot: 'pin_joint', kinds: ['failure_mode'], sub_architecture: 'butt_hinge' })).toEqual(['DK-DEMO-002']);
     // 没有标注部位和子构型的一并返回，排在后面
-    const both = await ask('query_domain_evidences', { domain: 'demo-hinge', component_slot: 'pin_joint', sub_architecture: 'butt_hinge', kinds: ['failure_mode', 'baseline'] });
+    const both = await ask('query_domain_evidences', { component_slot: 'pin_joint', sub_architecture: 'butt_hinge', kinds: ['failure_mode', 'baseline'] });
     expect(both.records).toMatchObject([{ record_id: 'DK-DEMO-002', sub_architectures: ['butt_hinge'] }, { record_id: 'DK-DEMO-001', component_slots: [], sub_architectures: [] }]);
     expect(await refused('query_domain_evidences', { sub_architecture: 'butt' })).toBe('没有子构型 butt；可选：butt_hinge');
     expect(await refused('query_domain_evidences', { component_slot: 'pin_joint' })).toContain('domain');
@@ -363,7 +363,7 @@ describe('待处理的内容', () => {
   });
   it('与已发布的分开返回，写明状态、原因、原文和各国的不同；没有已发布的，不说成没有记录', async () => {
     const id = await holdConclusion(db, '与韩国的原文不一致', draft({}, { versions: { source: `${US}#description`, others: [{ source: 'KR1020160000001#description', country: 'KR', language: 'ko', quotes: ['홈'], result: 'different', problem: '韩国写的是更浅' }] } }));
-    const found = await ask('query_domain_evidences', { domain: 'demo-hinge', kinds: ['mechanism'] });
+    const found = await ask('query_domain_evidences', { kinds: ['mechanism'] });
     expect(found).toMatchObject({ total: 0, records: [], pending_total: 1, next_offset: null, message: '没有已发布的记录，另有 1 条待处理，见 pending_records', cited_patents: [{ doc_id: US }] });
     expect(found.pending_records).toMatchObject([{
       pending_id: id, status: expect.stringContaining('待处理'), reason: '与韩国的原文不一致', statement: '油槽越深越耐磨', quote: { text: 'The oil groove is 2 furlongs deep.', where: '说明书' },
@@ -372,20 +372,20 @@ describe('待处理的内容', () => {
     expect(found.pending_records[0]).not.toHaveProperty('record_id');
     // 读专利和页面时也能看到
     expect((await ask('get_source_evidence_detail', { doc_ids: [US] })).pending_records).toMatchObject([{ pending_id: id }]);
-    for (const args of [{}, { domain: 'demo-hinge' }, { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint' }, { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-DEMO' }]) expect((await ask('navigate_domain_wiki', args)).pending_total, JSON.stringify(args)).toBe(1);
+    for (const args of [{}, {  }, { entry_type: 'slot', slug: 'pin_joint' }, { entry_type: 'source', slug: 'FAM-DEMO' }]) expect((await ask('navigate_domain_wiki', args)).pending_total, JSON.stringify(args)).toBe(1);
     // 处理以后不再列出
     await db.update(collectionSchema.reviewItems).set({ action: 'dropped', handledBy: '示例', handledOn: '2026-12-23' });
-    expect(await ask('query_domain_evidences', { domain: 'demo-hinge', kinds: ['mechanism'] })).toMatchObject({ pending_total: 0, pending_records: [], message: expect.stringContaining('没有记录') });
+    expect(await ask('query_domain_evidences', { kinds: ['mechanism'] })).toMatchObject({ pending_total: 0, pending_records: [], message: expect.stringContaining('没有记录') });
   });
   it('按品类、种类、部位和数值范围筛选；单位认不出、不能判断在不在范围内的照样列出', async () => {
-    const slots = (s: string) => ({ applies_to: { component_slots: [s], architectures: [] } });
+    const slots = (s: string) => ({ applies_to: { architectures: [] } });
     const here = await holdConclusion(db, '单位 furlong 不在允许的单位表内', draft({ metric: 'groove_depth', value: 2, unit: 'furlong', ...slots('pin_joint') }));
     const known = await holdConclusion(db, '示例', draft({ metric: 'groove_depth', value: 2, unit: 'mm', ...slots('other') }));
     const ids = async (args: object) => (await ask('query_domain_evidences', args)).pending_records.map((p: any) => p.pending_id);
     expect(await ids({})).toEqual([here, known]);
-    expect(await ids({ domain: 'common' })).toEqual([]);
+    expect(await ids({  })).toEqual([]);
     expect(await ids({ kinds: ['baseline'] })).toEqual([]);
-    expect(await ids({ domain: 'demo-hinge', component_slot: 'pin_joint' })).toEqual([here]);
+    expect(await ids({ component_slot: 'pin_joint' })).toEqual([here]);
     expect(await ids({ metric_ranges: [{ metric: 'groove_depth', unit: 'mm', max: 1 }] })).toEqual([here]);
     expect(await ids({ metric_ranges: [{ metric: 'other', unit: 'mm' }] })).toEqual([]);
   });
@@ -407,7 +407,7 @@ describe('待处理的内容', () => {
   });
   it.runIf(search)('按文字查：结论和引文都算，须全部命中；要换掉已查到的那一条的一并列出', async () => {
     const id = await holdConclusion(db, '示例', draft());
-    const change = await holdConclusion(db, '来源变了', draft({ statement: '示例', kind: 'failure_mode', applies_to: { component_slots: ['pin_joint'], architectures: [] }, required_measure: '示例' }, { replaces: 'DK-DEMO-002', quote: { text: '示例', where: '说明书' } }));
+    const change = await holdConclusion(db, '来源变了', draft({ statement: '示例', kind: 'failure_mode', applies_to: { architectures: [] }, required_measure: '示例' }, { replaces: 'DK-DEMO-002', quote: { text: '示例', where: '说明书' } }));
     const ids = async (query: string) => (await ask('query_domain_evidences', { query })).pending_records.map((p: any) => p.pending_id);
     expect(await ids('油槽')).toEqual([id]);
     expect(await ids('oil groove')).toEqual([id]);
@@ -492,7 +492,7 @@ describe('待处理的内容', () => {
       const read = await ask('get_source_evidence_detail', { doc_ids: [US] });
       expect(read.pending_records).toMatchObject([{ pending_id: none, family_id: 'FAM-DEMO', statement: '油槽越深越耐磨', quote: null }, { pending_id: part, quote: { text: 'Real quote.', where: '说明书' } }]);
       expect(JSON.stringify(read)).not.toContain('Reworded');
-      expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-DEMO' })).pending_total).toBe(2);
+      expect((await ask('navigate_domain_wiki', { entry_type: 'source', slug: 'FAM-DEMO' })).pending_total).toBe(2);
       expect((await ask('query_domain_evidences', { kinds: ['mechanism'] })).cited_patents).toMatchObject([{ doc_id: US }]);
     } finally {
       await clear();
@@ -585,13 +585,13 @@ describe('按编号读原文', () => {
 describe('读目录和页面', () => {
   it('不填品类时列出所有品类和部位', async () => {
     const { domains } = await ask('navigate_domain_wiki');
-    expect(domains).toMatchObject([{ domain: 'demo-hinge', component_slots: [{ id: 'pin_joint', name: '销轴连接' }], family_count: 1 }, { domain: 'common' }]);
+    expect(domains).toMatchObject([{ component_slots: [{ id: 'pin_joint', name: '销轴连接' }], family_count: 1 }, {  }]);
     expect(domains[0]).not.toHaveProperty('families');
-    expect((await ask('navigate_domain_wiki', { domain: 'demo-hinge' })).domains[0].families).toMatchObject([{ family_id: 'FAM-DEMO' }]);
+    expect((await ask('navigate_domain_wiki', {  })).domains[0].families).toMatchObject([{ family_id: 'FAM-DEMO' }]);
   });
   it('部位页的比对结果与门户一致', async () => {
     const countries = ['US', 'KR', 'CN'];
-    const { structures, page } = await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint', countries });
+    const { structures, page } = await ask('navigate_domain_wiki', { entry_type: 'slot', slug: 'pin_joint', countries });
     const { risks }: Api['slot'] = (await request('engineer', 'GET', `slot?domain=demo-hinge&slot=pin_joint&countries=${countries.join(',')}`)).body;
     const names = { complete: '技术特征齐全', counsel: '代理人判断', depends: '看具体结构', missing: '缺少技术特征', see_text: '看原文' };
     expect(structures.flatMap((s: any) => s.results.flatMap((r: any) => r.countries.map((c: string) => [s.record_id, r.doc_id, c, r.light, r.status, r.result, r.not_compared.join()]))).sort())
@@ -600,7 +600,7 @@ describe('读目录和页面', () => {
     expect(structures[0].results.find((r: any) => r.doc_id === US).not_compared).toEqual([4, 5]);
     await db.update(schema.designKnowledge).set({ equivalenceRisk: '示例：等同侵权风险' }).where(eq(schema.designKnowledge.recordId, 'ST-DEMO-001'));
     try {
-      const again = await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint', countries });
+      const again = await ask('navigate_domain_wiki', { entry_type: 'slot', slug: 'pin_joint', countries });
       expect(again.structures.find((s: any) => s.record_id === 'ST-DEMO-001').results.find((r: any) => r.doc_id === US)).toMatchObject({ result: '代理人判断', note: '示例：等同侵权风险' });
     } finally {
       await db.update(schema.designKnowledge).set({ equivalenceRisk: null }).where(eq(schema.designKnowledge.recordId, 'ST-DEMO-001'));
@@ -609,7 +609,7 @@ describe('读目录和页面', () => {
   });
   it('参数不全或没有这一项的，说明原因', async () => {
     expect(await refused('navigate_domain_wiki', { entry_type: 'slot' })).toContain('须填写 domain');
-    expect(await refused('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'source', slug: 'FAM-NONE' })).toContain('没有专利家族');
+    expect(await refused('navigate_domain_wiki', { entry_type: 'source', slug: 'FAM-NONE' })).toContain('没有专利家族');
   });
 });
 
@@ -640,7 +640,7 @@ describe('报错', () => {
     const said = { error_reported: true, error_reports: [{ description: WRONG }] };
     const { families } = await ask('fetch_jurisdiction_fto_set', { ...SLOT, countries: ['US'] });
     expect(families.flatMap((f: any) => f.patents).find((p: any) => p.doc_id === US)).toMatchObject(said);
-    const page = await ask('navigate_domain_wiki', { domain: 'demo-hinge', entry_type: 'slot', slug: 'pin_joint', countries: ['US'] });
+    const page = await ask('navigate_domain_wiki', { entry_type: 'slot', slug: 'pin_joint', countries: ['US'] });
     expect(page.patents.find((p: any) => p.doc_id === US)).toMatchObject(said);
     expect(page.structures.find((s: any) => s.record_id === 'ST-DEMO-001')).toMatchObject(said);
     expect(page.records.find((k: any) => k.record_id === 'DK-DEMO-001')).toMatchObject({ ...said, caution: '采用前请结合实际工况确认' });

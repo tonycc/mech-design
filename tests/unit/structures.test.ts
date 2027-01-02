@@ -15,7 +15,7 @@ function computed(library: Library, name: string, docId: string) {
   const { record } = library.knowledge.find((k) => k.record.kind === 'structure' && k.record.statement === name)!;
   const { record: patent, text } = library.families.flatMap((f) => f.patents).find((p) => p.record.doc_id === docId)!;
   const split = new Map(patent.independent_claims.map((c) => [c.claim_no, c.elements]));
-  const terms = [...library.vocabularies.values()].flatMap((v) => v.terms);
+  const terms = library.vocabulary.structure_terms;
   const result = compareStructure(
     { structureTerms: record.structure_terms!, equivalenceRisk: record.equivalence_risk ?? null },
     { parseState: patent.parse_state, claims: text.claims.map((c) => ({ claimNo: c.claim_no, kind: c.kind, elements: split.get(c.claim_no) ?? null })) },
@@ -183,7 +183,7 @@ describe('对照规则', () => {
         expect(checkLibrary(library).filter((i) => i.level === 'error')).toEqual([]);
         expect(computed(library, '光轴销压入一片页板', 'US90000011')).toMatchObject({ verdict: 'depends', why: '锥度端部', quoted: true });
         expect(computed(library, '光轴销压入一片页板', 'GB9000012.3')).toMatchObject({ verdict: 'missing', why: '锥度端部', quoted: true });
-        const page = renderPages(library).find((p) => p.slug === 'slot/demo-hinge/pin_joint')!.body;
+        const page = renderPages(library).find((p) => p.slug === 'structure/ST-DEMO-002')!.body;
         expect(page.split('\n').filter((l) => l.includes('US9000011B2') && l.includes('看具体结构')).join()).toContain('原文是择一写法');
         expect(page.split('\n').filter((l) => l.includes('GB9000012B')).join()).not.toContain('原文是择一写法');
       } finally {

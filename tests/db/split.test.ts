@@ -7,7 +7,7 @@ import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroong
 import { MODEL_STEPS } from '@mech-design/shared';
 import { checkLibrary, splitWaiting } from '@mech-design/wiki-compiler';
 import { fetchFamily, retryMissing } from '../held.ts';
-import { Copy, DOMAIN } from '../library.ts';
+import { Copy } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { signedIn } from '../login.ts';
@@ -48,12 +48,12 @@ beforeEach(async () => {
 });
 afterEach(() => copy.disposeFresh());
 
-const DIR = `${DOMAIN}/records/patents/FAM-US16000001`;
+const DIR = `records/patents/FAM-US16000001`;
 const record = (id: string) => parse(readFileSync(copy.path(`${DIR}/${id}.yaml`), 'utf8'));
 const split = () => ({ secret: undefined, call: { fetch: model.fetch } });
 const options = () => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async () => {} }, split: split() });
 const waiting = (only: string[] = [], again = false, spoil?: { kind: 'missing' | 'dependent'; always: boolean }) => splitWaiting({ db, root: copy.root, ...split(), spoil }, only, again);
-const hinge = { domain: 'demo-hinge' };
+const hinge = {  };
 const placed = { ...hinge, slots: ['pin_joint'] };
 const FAM = 'FAM-US16000001';
 async function get<K extends keyof Api>(path: string, collection = true): Promise<Api[K]> {
@@ -75,13 +75,13 @@ it('新家族只指明品类：拆解、标注部位后写入，按部位能查�
   expect(model.asked.map((a) => a.step)).toEqual(['slots']);
   expect((await waiting([FAM])).done).toHaveLength(6);
   for (const id of ['US16000001', 'JP2019000001', 'DE102020000001.2', 'CN202010000001.5']) {
-    expect(record(id)).toMatchObject({ parse_state: 'elements_done', domain_slots: { 'demo-hinge': ['pin_joint'] } });
+    expect(record(id)).toMatchObject({ parse_state: 'elements_done' });
     expect(record(id).same_model_review).toBeUndefined();
   }
   expect(record('JP2019000001').independent_claims[0].elements).toEqual([{ id: 'JP-C1-F1', source_clause_quote: '二枚の羽根と軸とを備える蝶番。', feature: '铰链有两片页板和油杯', structure_terms: ['two_leaves', 'cup'] }]);
   expect(errors()).toEqual([]);
   // 六件都用到，只新增一条
-  const schema = readFileSync(copy.path(`${DOMAIN}/domain_schema.yaml`), 'utf8');
+  const schema = readFileSync(copy.path(`vocabulary.yaml`), 'utf8');
   expect(schema.match(/candidate: true/g)).toHaveLength(1);
   expect(parse(schema).structure_terms).toContainEqual(expect.objectContaining({ id: 'cup', kind: '零件', name: '油杯', key: true, candidate: true }));
 
@@ -118,7 +118,7 @@ it('整个家族都标不出部位的不写入，列入待处理；指明部位�
   model.slots = [];
   expect((await fetchFamily('US10000001B2', options(), hinge)).state).toBe('unplaced');
   expect(existsSync(copy.path(DIR))).toBe(false);
-  expect(readFileSync(copy.path(`${DOMAIN}/domain_schema.yaml`), 'utf8')).not.toContain('candidate');
+  expect(readFileSync(copy.path(`vocabulary.yaml`), 'utf8')).not.toContain('candidate');
   expect(await listUnplaced(db)).toMatchObject([{ familyId: FAM, domainId: 'demo-hinge', request: 'US10000001B2', title: '铰链', reason: '整个家族都标不出部位' }]);
   // 从另一件抓取仍是同一个家族，不重复列
   await fetchFamily('JP7000001B2', options(), hinge);
@@ -222,7 +222,7 @@ it.each([['连不上', () => refuse(500)()], ['答非所问', () => Response.jso
   model.asked = [];
   expect((await waiting(['JP2019000001'])).unlabelled).toEqual([]);
   expect(model.asked.map((a) => a.step)).toEqual(['slots']);
-  expect(record('JP2019000001')).toMatchObject({ parse_state: 'elements_done', domain_slots: { 'demo-hinge': ['pin_joint'] } });
+  expect(record('JP2019000001')).toMatchObject({ parse_state: 'elements_done' });
   expect(record('JP2019000001').slots_pending).toBeUndefined();
 });
 

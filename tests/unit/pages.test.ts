@@ -25,15 +25,12 @@ it('分页以后按原来的次序分组，一组分在两页时两页都有组�
   expect(groupRows(pickPage(rows, '2').rows, (r) => r).map((g) => [g.key, g.rows.length])).toEqual([['a', 1], ['b', 1]]);
 });
 
-it('待处理：按要做的事分组；补标的一个品类一条，从品类和家族的链接都能打开', () => {
-  const family = (familyId: string) => ({ familyId, title: '', slots: [], reason: null });
+it('待处理：按要做的事分组；程序没有给出要做什么的，也列出来核对', () => {
   const conclusion = (id: number) => ({ id, title: `${id}`, version: '', reason: '', draft: { record: { statement: '甲' } } });
   const review = {
-    kinds: [], slots: [], missing: [], conclusions: [conclusion(1), conclusion(2), conclusion(3)], hints: { kinds: {}, conclusions: { 1: { task: 'unit' }, 2: { task: 'versions' } } },
-    split: [{ docId: 'D1', country: 'US', publication: 'US1', title: '' }], labels: [{ domain: 'demo-a', name: '甲', families: [family('F1'), family('F2')] }],
+    kinds: [], missing: [], conclusions: [conclusion(1), conclusion(2), conclusion(3)], hints: { kinds: {}, conclusions: { 1: { task: 'unit' }, 2: { task: 'versions' } } },
+    split: [{ docId: 'D1', country: 'US', publication: 'US1', title: '' }],
   } as unknown as Parameters<typeof pendingOf>[0];
   const all = pendingOf(review);
-  // 程序没有给出要做什么的，也列出来核对
-  expect(all.map((p) => [p.group, p.at[0]])).toEqual([['versions', 'conclusion-2'], ['unit', 'conclusion-1'], ['check', 'conclusion-3'], ['split', 'split-D1'], ['labels', 'labels-demo-a']]);
-  expect(all.find((p) => p.at.includes('label-demo-a-F2'))?.at[0]).toBe('labels-demo-a');
+  expect(all.map((p) => [p.group, p.at[0]])).toEqual([['versions', 'conclusion-2'], ['unit', 'conclusion-1'], ['check', 'conclusion-3'], ['split', 'split-D1']]);
 });

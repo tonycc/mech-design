@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { parse } from 'yaml';
 import { type Api, buildApp, connect, type Db, findPatents, findStructures, hasPgroonga, migrateAll, schema } from '@mech-design/server';
 import { readLibrary, replaceLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, DEMO, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -141,7 +141,7 @@ describe('灯号在各处一致', () => {
     await put('US90000001', 'US');
     expect(await expired()).toEqual([['US90000001', 'US', '客户查册失效']]);
     expect((await get('patents', `patents?${slot}&countries=US`)).families).toEqual([]);
-    const query = { domain: 'demo-hinge', countries: ['US'], on: '2026-12-23' };
+    const query = { countries: ['US'], on: '2026-12-23' };
     expect((await findPatents(db, { ...query, slots: ['pin_joint'] })).patents).toEqual([]);
     const { structures } = await findStructures(db, { ...query, slot: 'pin_joint' });
     expect(structures[0]!.results.map((r) => [r.reason, r.comparison])).toEqual([['客户查册失效', null]]);
@@ -171,7 +171,7 @@ describe('灯号在各处一致', () => {
   });
   it('登记簿、编号、查册人和备注只在专利页给出', async () => {
     await put('US90000001', 'US', { statusLight: 'RED' });
-    const query = { domain: 'demo-hinge', countries: ['US'], on: '2026-12-23' };
+    const query = { countries: ['US'], on: '2026-12-23' };
     const others = [
       await call('GET', `patents?${slot}&countries=US`), await call('GET', `slot?${slot}&countries=US`), await call('GET', 'status?countries=US'),
       await findPatents(db, { ...query, slots: ['pin_joint'] }), await findStructures(db, { ...query, slot: 'pin_joint' }),
@@ -219,7 +219,7 @@ describe('专利换编号后', () => {
           copy.edit(`${FAMILY}/${from}${end}`, (d) => { d.doc_id = to; });
           renameSync(copy.path(`${FAMILY}/${from}${end}`), copy.path(`${FAMILY}/${to}${end}`));
         }
-        const knowledge = `${DOMAIN}/records/knowledge/basics.yaml`;
+        const knowledge = `records/knowledge/basics.yaml`;
         copy.write(knowledge, readFileSync(copy.path(knowledge), 'utf8').replaceAll(`${from}#`, `${to}#`));
         // 同族清单、母案和知识的来源都引用这个编号
         const { members } = parse(readFileSync(copy.path(`${FAMILY}/family.yaml`), 'utf8')) as { members: string[] };
@@ -246,7 +246,7 @@ describe('专利换编号后', () => {
   const alsoIn = (docId: string, publication: string) => db.update(schema.patentDocuments).set({ publications: sql`publications || ${JSON.stringify([publication])}::jsonb` }).where(eq(schema.patentDocuments.docId, docId));
   /** 所有用到灯号的地方 */
   const everywhere = async (from = '', to = '') => {
-    const query = { domain: 'demo-hinge', countries: ['US', 'KR', 'DE'], on: '2026-12-23' };
+    const query = { countries: ['US', 'KR', 'DE'], on: '2026-12-23' };
     const strip = ({ rights }: Api['patent']) => rights.map((r) => ({ ...r, customers: r.customers.map((c) => ({ ...c, docId: '' })) }));
     const id = (await db.$count(schema.patentDocuments, eq(schema.patentDocuments.docId, US))) ? US : OLD;
     const all = [
@@ -408,7 +408,7 @@ describe('专利换编号后', () => {
   describe('登记后又有新的公开文本', () => {
     const A1 = 'US9000001A1';
     const OUTDATED = ['YELLOW', '客户查册后有新的公开文本，须重新核对', false];
-    const query = { domain: 'demo-hinge', countries: ['US'], on: '2026-12-23' };
+    const query = { countries: ['US'], on: '2026-12-23' };
     const listed = async () => (await get('patents', `patents?${slot}&countries=US`)).families.flatMap((f) => f.patents.map((p) => p.reason));
     const publish = (publications: string[], docId = US) => db.update(schema.patentDocuments).set({ publications }).where(eq(schema.patentDocuments.docId, docId));
     beforeEach(() => replaceLibrary(db, readLibrary(DEMO)).then(() => {}));
