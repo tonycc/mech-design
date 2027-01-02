@@ -38,7 +38,7 @@ interface Place { db: Db; root: string; place: BackupPlace }
 
 const NAME = /^\d{8}-\d{6}$/;
 export const DUMP = 'database.dump';
-const RAW = /^library\/(common|domains\/[^/]+)\/raw\//;
+const RAW = /^library\/originals\//;
 /** 备份以后至少给硬盘留这么多，免得写满后数据库也停下 */
 const SPARE = 1024 ** 3;
 /** 每天从几点开始备份 */

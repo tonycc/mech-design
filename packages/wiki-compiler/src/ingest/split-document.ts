@@ -47,7 +47,7 @@ export async function recognize(ask: Ask, jpeg: Buffer): Promise<{ text: string;
   return { text: '', problem: `识别的回答不能用：${last}` };
 }
 
-const CONCLUSION_FORMAT = '{"kind":"…","statement":"…","conditions":"…","metric":"…","value":0.2,"unit":"…","slots":["…"],"symptoms":["…"],"required_measure":"…","measure_quote":[{"page":3,"text":"…"}],"quotes":[{"page":3,"text":"…"}]}';
+const CONCLUSION_FORMAT = '{"kind":"…","statement":"…","conditions":"…","metric":"…","value":0.2,"unit":"…","symptoms":["…"],"required_measure":"…","measure_quote":[{"page":3,"text":"…"}],"quotes":[{"page":3,"text":"…"}]}';
 const CONCLUSION_RULES = [
   `kind 是 ${CONCLUSION_KINDS.join('、')} 之一，依次为机理、设计基线（推荐或规定的取值与做法）、材料、公差、失效模式、术语。`,
   '一条只说一件事，能分开的就分开。只写原文里有的，不加入常识和推断。',
@@ -57,7 +57,7 @@ const CONCLUSION_RULES = [
   '原文在公制后面括注英制的，value 和 unit 填公制；statement 可以只写公制，要写英制就与原文一样成对括注，如“121 °C（250 °F）”。提到公式编号写成“式(53)”。公式里的符号照原文写，下标用 _，如 1.1 A sin ψ、2.25 m_n。',
   '硬度的标度就是单位，照原文写，不换算，也不把 HB 写成 HBW；原文写 HRC58 或 58 HRC 的，都写成“58 HRC”。标度后面有试验力等条件的照原文写全，如 600 HV30。没有写标度的算没有单位。',
   '原文有数值却没有写单位的，照样填 value，unit 留空，不要猜。数值是范围或有几个的，写进 statement，value、unit 和 metric 都不填。',
-  '失效模式须从部位清单里选 slots，并在 required_measure 里写原文给出的对应措施，在 measure_quote 里逐字摘抄写着这项措施的原文；原文没有写措施的，两项都留空，不要自己补。symptoms 从故障现象清单里选，没有相符的写空数组。其他类型的 slots 能确定时才写。',
+  '失效模式须在 required_measure 里写原文给出的对应措施，在 measure_quote 里逐字摘抄写着这项措施的原文；原文没有写措施的，两项都留空，不要自己补。symptoms 从故障现象清单里选，没有相符的写空数组。',
 ];
 /** 专利说明书是一整篇，没有页码；其余规则与文档相同 */
 const PATENT_FORMAT = CONCLUSION_FORMAT.replaceAll('"page":3,', '');
@@ -150,7 +150,6 @@ const HEAD = 800;
 const accepted = (c: Checked) => !c.problems.length && !c.final.length;
 
 const listsOf = (ctx: SplitContext) => [
-  `部位清单（编号｜名称）：\n${ctx.slots.map((s) => `${s.id}｜${s.name}`).join('\n') || '没有；不提炼失效模式'}`,
   `故障现象清单（编号｜名称）：\n${ctx.symptoms.map((s) => `${s.id}｜${s.name}`).join('\n') || '没有'}`,
   ...(ctx.metrics.size ? [`已有的指标（名称｜单位），意思相同时用同样的名称：\n${[...ctx.metrics].map(([m, u]) => `${m}｜${u}`).join('\n')}`] : []),
 ];
@@ -232,7 +231,7 @@ export async function reviseConclusions(ask: Ask, batch: Batch, ctx: SplitContex
   const given = ({ record: r, quotes }: (typeof list)[number]) => {
     const quoted = (measure: boolean) => quotes.filter((q) => Boolean(q.measure) === measure).map(({ page, text }) => (ctx.patent ? { text } : { page, text }));
     return {
-      kind: r.kind, statement: r.statement, conditions: r.conditions ?? '', metric: r.metric ?? '', value: r.value ?? null, unit: r.unit ?? '', slots: r.applies_to?.component_slots ?? [], symptoms: r.symptom_tags ?? [],
+      kind: r.kind, statement: r.statement, conditions: r.conditions ?? '', metric: r.metric ?? '', value: r.value ?? null, unit: r.unit ?? '', symptoms: r.symptom_tags ?? [],
       required_measure: r.required_measure ?? '', measure_quote: quoted(true), quotes: quoted(false),
     };
   };
@@ -281,13 +280,11 @@ export async function judge(ask: Ask, system: string, context: string, shown: { 
 /** 原文支持的为 null，不支持的为理由；问了两次仍没有给出结果的为 undefined。一条能用的结果都没有时抛出 ModelAnswerError。known 是可能重复的已有结论，说是同一件事的记进 repeats */
 export async function reviewConclusions(ask: Ask, pages: Passage[], ctx: SplitContext, list: Pick<Checked, 'record' | 'quotes'>[], known: Known = { list: [], repeats: new Map() }): Promise<(string | null | undefined)[]> {
   const say = (no: number) => (ctx.patent ? '说明书' : pageName(ctx.format, no));
-  const slotName = (id: string) => ctx.slots.find((s) => s.id === id)?.name ?? id;
   const symptomName = (id: string) => ctx.symptoms.find((s) => s.id === id)?.name ?? id;
   const quoted = (quotes: Checked['quotes'], measure: boolean) => quotes.filter((q) => Boolean(q.measure) === measure).map((q) => ({ where: say(q.page), text: q.text }));
   const shown = list.map(({ record: r, quotes }, i) => ({
     id: `K${i + 1}`, 结论: r.statement, 适用条件: r.conditions ?? '',
     ...(r.metric ? { 指标: r.metric, 数值: `${r.value}${r.unit === '1' ? '' : ` ${r.unit}`}` } : {}),
-    ...(r.applies_to?.component_slots?.length ? { 部位: r.applies_to.component_slots.map(slotName) } : {}),
     ...(r.symptom_tags?.length ? { 故障现象: r.symptom_tags.map(symptomName) } : {}),
     所引的原文: quoted(quotes, false),
     ...(r.required_measure ? { 对应措施: r.required_measure, 对应措施所引的原文: quoted(quotes, true) } : {}),

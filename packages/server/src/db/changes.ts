@@ -6,9 +6,10 @@ import { type Db, UserError } from './client.ts';
 import { recordChanges, releases } from './collection-schema.ts';
 import { replaceDocumentTerm } from './documents.ts';
 import type { Handler } from './overrides.ts';
-import { designKnowledge, domainVocabularies, errorReports } from './schema.ts';
+import { designKnowledge, errorReports } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 import { describeSources } from './sources.ts';
+import { readVocabulary } from './vocabulary.ts';
 
 const fields = {
   id: recordChanges.id, kind: recordChanges.kind, target: recordChanges.target, title: recordChanges.title, payload: recordChanges.payload, baseHash: recordChanges.baseHash,
@@ -55,13 +56,6 @@ export async function saveCorrection(tx: Tx, change: NewChange<'correction'>, co
   const reports = replaced.flatMap((c) => (c.kind === 'correction' ? c.payload.reports : []));
   await insertChange({ ...change, payload: { ...change.payload, reports: [...reports, ...change.payload.reports] } }, tx);
 }
-/** 存下采集记录，替换同一国家和部位还没有发布的 */
-export const saveCoverageChange = (db: Db, change: NewChange<'coverage'>) =>
-  db.transaction(async (tx) => {
-    await lockChanges(tx);
-    await tx.delete(recordChanges).where(and(isPending, eq(recordChanges.kind, 'coverage'), eq(recordChanges.target, change.target)));
-    await insertChange(change, tx);
-  });
 /** 存下官方查册；replaced 是被替换的几项，期间撤回的不存，免得把撤回的又带回来 */
 export const saveRegisterChange = (db: Db, changes: NewChange<'register'>[], replaced: number[]) =>
   db.transaction(async (tx) => {
@@ -111,7 +105,7 @@ export async function releaseChanges(tx: Tx, checksum: string, { by }: Handler):
   await tx.insert(releases).values({ version, publishedBy: by });
   await tx.update(recordChanges).set({ version }).where(inArray(recordChanges.id, ids));
   // 设计知识的记录里没有用语，文档的对应关系在采集库里，一起换
-  const terms = (await tx.select({ terms: domainVocabularies.structureTerms }).from(domainVocabularies)).flatMap((v) => v.terms);
+  const { structureTerms: terms } = await readVocabulary(tx);
   for (const c of changes) {
     const into = c.kind === 'term' && c.payload.into ? terms.find((t) => t.id === c.payload.into!.id) : undefined;
     if (into) await replaceDocumentTerm(tx, c.target, { id: into.id, kind: into.kind, name: into.name });

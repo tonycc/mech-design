@@ -1,14 +1,14 @@
-// 受控 Wiki 编译器：由记录直接渲染各国法律状态、形态学选型表和来源阅读页，随记录在同一事务里更新。
+// 受控 Wiki 编译器：由记录直接渲染各国法律状态、结构方案（形态学选型表）和来源阅读页，随记录在同一事务里更新。
 // 页面供人和智能体阅读，专利比对和放行只读记录，不读这里。
 // 内容只由记录决定：不写生成时间，不看当天日期，不用随 Node 版本变化的地区名称和排序
 
 import {
-  cautionOf, CHOICE_NOTE, CLAIM_KIND, compareStructure, type CoverageRecord, currentWording, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, RIGHT_TYPE, type StructureTerm, termLabel, textHash, VERDICT_NAME, VERDICTS,
+  cautionOf, CHOICE_NOTE, CLAIM_KIND, compareStructure, currentWording, explainLight, isChoice, KNOWLEDGE_KIND, type KnowledgeRecord, LIGHT_NAME, LIGHT_ORDER, OTHER_STATES, recordHash, relatedTerms, RIGHT_TYPE, termLabel, textHash, VERDICT_NAME, VERDICTS,
   withConfirmedKinds,
 } from '@mech-design/shared';
 import { expandRights } from './check.ts';
 import { citedBy, knowledgeHash, patentHash, validReview } from './content-hash.ts';
-import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
+import type { Family, Library, PatentFile } from './library.ts';
 import { mergedLibrary } from './merged-library.ts';
 import { sourceState } from './source-basis.ts';
 import { expectedPages, type PageRef, slugOf } from './wiki-pages.ts';
@@ -29,16 +29,16 @@ const inline = (text: string | number) => String(text).replace(/\s*\n\s*/g, ' ')
 /** 原文逐字照录 */
 const quote = (text: string, indent = '') => text.split('\n').map((line) => `${indent}> ${line}`).join('\n');
 const table = (head: string[], rows: string[][]) => [`| ${head.join(' | ')} |`, `|${' --- |'.repeat(head.length)}`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n');
-/** 国家在后面各列，第一行写明采集范围；连同采集范围各行都相同的国家才合成一列，未覆盖的不会与已采集的混在一起 */
-function byCountry(head: string[], { all: countries, scope }: Columns, rows: { cells: string[]; at: (country: string) => string }[]): string {
+/** 国家在后面各列，第一行写明库里有几件；各行都相同的国家合成一列 */
+function byCountry(head: string[], { all: countries, count }: Columns, rows: { cells: string[]; at: (country: string) => string }[]): string {
   const groups = new Map<string, { names: string[]; cells: string[] }>();
   for (const c of countries) {
-    const cells = [scope(c), ...rows.map((r) => r.at(c))];
+    const cells = [`${count(c)} 件`, ...rows.map((r) => r.at(c))];
     const key = JSON.stringify(cells);
     groups.set(key, { cells, names: [...(groups.get(key)?.names ?? []), columnName(c)] });
   }
   const columns = [...groups.values()];
-  return table([...head, ...columns.map((c) => c.names.join('、'))], [{ cells: ['采集范围', ...head.slice(1).map(() => '')] }, ...rows].map((r, i) => [...r.cells, ...columns.map((c) => c.cells[i]!)]));
+  return table([...head, ...columns.map((c) => c.names.join('、'))], [{ cells: ['库里的专利', ...head.slice(1).map(() => '')] }, ...rows].map((r, i) => [...r.cells, ...columns.map((c) => c.cells[i]!)]));
 }
 const bullet = (...items: (string | false | undefined)[]) => items.filter(Boolean).map((x) => `- ${x as string}`).join('\n');
 const FOOT = '查出 0 件只表示库里没有，不代表没有风险。灯号按知识库的记录得出，不含本公司自行查册，只比字面，缺少技术特征的仍要看等同侵权。未经专利代理人审核，外观设计未筛查。';
@@ -62,30 +62,30 @@ function patentView(patent: PatentFile) {
   });
   const content = {
     family: r.family_id, country: r.country, type: r.patent_right_type, publications: r.publications, publication: r.effective_publication, language: r.text_language,
-    parseState: r.parse_state, problem: r.split_problem, sameModel: r.same_model_review, review: validReview(r, patentHash(patent)), slots: r.domain_slots, url: r.source_url, scopeVsUs: r.scope_vs_us,
+    parseState: r.parse_state, problem: r.split_problem, sameModel: r.same_model_review, review: validReview(r, patentHash(patent)), url: r.source_url, scopeVsUs: r.scope_vs_us,
     description: patent.text.description && textHash(patent.text.description), incomplete: patent.text.description_incomplete, rights, claims,
   };
   return { id: r.doc_id, ...content, hash: hashOf(content), explicit: new Set(r.rights.flatMap((x) => x.countries).filter((c) => c !== OTHER_STATES)), elements: r.independent_claims };
 }
 type PatentView = ReturnType<typeof patentView>;
-type Knowledge = { id: string; hash: string; packageId: string; record: KnowledgeRecord; review: ReturnType<typeof validReview>; /** 所引的原文或各国比对结果变了，等着重新提炼 */ changed?: true; references: ReturnType<typeof citedBy> };
+type Knowledge = { id: string; hash: string; record: KnowledgeRecord; review: ReturnType<typeof validReview>; /** 所引的原文或各国比对结果变了，等着重新提炼 */ changed?: true; references: ReturnType<typeof citedBy> };
 
 /** 全部记录整理成页面用的样子，各页共用 */
 function viewOf(library: Library, records: Library) {
   const families = library.families.map((family) => ({ family, patents: sortBy(family.patents.map(patentView), (p) => p.country, (p) => p.id) }));
   // 归并不算改过内容，按原来的记录算
   const hashes = new Map(records.knowledge.map(({ record }) => [record.record_id, knowledgeHash(records, record)]));
-  const knowledge = sortBy(library.knowledge.map(({ packageId, record }): Knowledge => {
+  const knowledge = sortBy(library.knowledge.map(({ record }): Knowledge => {
     // source_basis 只用来看来源变没变，不算内容
     const { reviewed_by: _by, reviewed_on: _on, reviewed_hash: _hash, source_basis: _basis, ...content } = record;
     const changed = sourceState(library, record)?.changed ? { changed: true as const } : {};
     const review = validReview(record, hashes.get(record.record_id)!);
-    return { id: record.record_id, hash: hashOf({ content, review, ...changed }), packageId, record, review, ...changed, references: citedBy(library, record) };
+    return { id: record.record_id, hash: hashOf({ content, review, ...changed }), record, review, ...changed, references: citedBy(library, record) };
   }), (k) => k.id);
   return {
     library, families, knowledge,
     publications: new Map(families.flatMap((f) => f.patents).map((p) => [p.id, p.publication])),
-    terms: new Map([...library.vocabularies.values()].flatMap((v) => v.terms).map((t) => [t.id, t])),
+    terms: new Map(library.vocabulary.structure_terms.map((t) => [t.id, t])),
     slugs: new Set(expectedPages(library).map(slugOf)),
   };
 }
@@ -124,64 +124,25 @@ class Page {
     this.cite(`term/${id}`, { name: term.name, short: term.short_name, confirmed: !term.candidate, includes: term.includes });
     return inline(termLabel(term));
   }
-  domain(id: string): string {
-    const name = this.view.library.vocabularies.get(id)?.name ?? id;
-    this.cite(`domain/${id}`, { name });
-    return inline(name);
-  }
-  slot(domain: string, id: string): string {
-    const name = this.view.library.vocabularies.get(domain)?.componentSlots.find((s) => s.id === id)?.name ?? id;
-    this.cite(`slot/${domain}/${id}`, { name });
-    return inline(name);
-  }
   /** 链接写目标页面的编号，如 source/家族编号 */
   link(text: string, slug: string): string {
     return this.view.slugs.has(slug) ? `[${text}](<${slug}>)` : text;
   }
   row(): WikiPage {
-    return { slug: slugOf(this.ref), domainId: this.ref.packageId, title: this.ref.title, body: `${this.parts.join('\n\n')}\n`, citations: sortBy(this.cited, ([k]) => k).map(([record, hash]) => ({ record, hash })) };
+    return { slug: slugOf(this.ref), title: this.ref.title, body: `${this.parts.join('\n\n')}\n`, citations: sortBy(this.cited, ([k]) => k).map(([record, hash]) => ({ record, hash })) };
   }
 }
 
 const lightText = ({ light, reason }: { light: keyof typeof LIGHT_NAME; reason: string }) => `${LIGHT_NAME[light]} ${reason}`;
-/** 采集过并与官方库核对一致；有没有过有效期由看的人判断 */
-const isCovered = (r: CoverageRecord) => r.official_check_result === '一致' && Boolean(r.checked_by);
-interface Columns { named: string[]; all: string[]; scope: (country: string) => string }
-/** 页面上逐列写出的国家：专利记录里点名的，和这些部位有采集记录的。其余欧洲生效国合成一列 */
-function columnsOf(page: Page, domain: string, slots: string[], patents: PatentView[]): Columns {
-  const records = page.view.library.coverage.filter((c) => c.packageId === domain && slots.includes(c.record.component_slot)).map((c) => c.record);
-  const covered = records.map((r) => r.country);
-  const named = sortBy(new Set([...patents.flatMap((p) => [...p.explicit]), ...covered]), (c) => c);
+interface Columns { named: string[]; all: string[]; count: (country: string) => number }
+/** 页面上逐列写出的国家：专利记录里点名的。其余欧洲生效国合成一列 */
+function columnsOf(patents: PatentView[]): Columns {
+  const named = sortBy(new Set(patents.flatMap((p) => [...p.explicit])), (c) => c);
   const others = patents.some((p) => p.rights.some((r) => !named.includes(r.country)));
-  const scope = (country: string) => {
-    const found = slots.map((slot) => ({ slot, record: records.find((r) => r.component_slot === slot && r.country === country && isCovered(r)) }));
-    const texts = found.map(({ record }) => (record ? `有效期至 ${record.valid_until}` : '未覆盖'));
-    return new Set(texts).size === 1 ? texts[0]! : found.map(({ slot }, i) => `${page.slot(domain, slot)} ${texts[i]!}`).join('；');
-  };
-  return { named, all: [...named, ...(others ? [OTHER_STATES] : [])], scope };
+  return { named, all: [...named, ...(others ? [OTHER_STATES] : [])], count: (country) => patents.filter((p) => inColumn(p, country, named)).length };
 }
 const columnName = (c: string) => (c === OTHER_STATES ? '其他欧洲生效国' : c);
 const inColumn = (p: PatentView, column: string, named: string[]) => p.rights.find((r) => (column === OTHER_STATES ? !named.includes(r.country) : r.country === column));
-
-/** 各部位在各国有没有采集完。有效期只写日期，不判断今天有没有过 */
-function coverage(page: Page, domain: string, slots: string[], countries: string[], heading: string) {
-  page.add(`${heading} 采集范围`);
-  for (const slot of slots) {
-    const records = sortBy(page.view.library.coverage.filter((c) => c.packageId === domain && c.record.component_slot === slot).map((c) => c.record), (r) => r.country);
-    const none = countries.filter((c) => !records.some((r) => r.country === c));
-    if (slots.length > 1) page.add(`${heading}# ${page.slot(domain, slot)}`);
-    page.add(bullet(
-      ...records.map((r) => {
-        const id = page.cite(`coverage/${domain}/${slot}/${r.country}`, r);
-        const state = isCovered(r) ? `已采集，${inline(r.checked_by!)} 与官方库核对一致，有效期至 ${r.valid_until}，过期后为未覆盖`
-          : r.official_check_result ? `未覆盖，与官方库核对${r.official_check_result}${r.official_check_note ? `：${inline(r.official_check_note)}` : ''}` : '未覆盖，还没有与官方库核对';
-        return `${r.country}：${state}。检索式 ${inline(r.query)}，${inline(r.data_source)}，${r.searched_on} ${id}`;
-      }),
-      none.length > 0 && `${none.join('、')}：未覆盖，没有采集记录`,
-      '没有列出的国家都未覆盖',
-    ));
-  }
-}
 
 /** 一条设计知识，连同适用条件、可信程度和来源 */
 function knowledgeItem(page: Page, k: Knowledge): string {
@@ -217,7 +178,6 @@ function quotesOf({ source_quotes: quotes = [] }: KnowledgeRecord): string[] {
   ].join('\n'));
 }
 
-const inSlot = ({ family }: FamilyView, domain: string, slot?: string) => family.patents.some(({ record }) => (slot ? record.domain_slots[domain]?.includes(slot) : record.domain_slots[domain]?.length));
 const compared = (families: FamilyView[]) => families.flatMap((f) => f.patents.filter((p) => p.type !== 'design').map((patent) => ({ family: f, patent })));
 const designs = (families: FamilyView[]) => families.flatMap((f) => f.patents).filter((p) => p.type === 'design');
 
@@ -235,92 +195,77 @@ function lights(page: Page, families: FamilyView[], columns: Columns) {
 }
 
 function statusPage(page: Page) {
-  const { packageId: domain } = page.ref;
-  const slots = page.view.library.vocabularies.get(domain)!.componentSlots.map((s) => s.id);
-  const families = page.view.families.filter((f) => inSlot(f, domain));
-  const columns = columnsOf(page, domain, slots, families.flatMap((f) => f.patents));
-  page.add(`# 各国法律状态：${page.domain(domain)}`, FOOT);
-  coverage(page, domain, slots, columns.named, '##');
-  page.add('## 专利');
-  lights(page, families, columns);
+  const { families } = page.view;
+  page.add('# 各国法律状态', FOOT);
+  lights(page, families, columnsOf(compared(families).map((x) => x.patent)));
 }
 
-function slotPage(page: Page) {
-  const { packageId: domain, id: slot } = page.ref;
-  const families = page.view.families.filter((f) => inSlot(f, domain, slot));
-  const columns = columnsOf(page, domain, [slot], families.flatMap((f) => f.patents));
-  const applies = page.view.knowledge.filter((k) => k.record.applies_to?.component_slots.includes(slot));
-  const structures = applies.filter((k) => k.record.kind === 'structure' && k.packageId === domain);
-  const failures = applies.filter((k) => k.record.kind === 'failure_mode' && (k.packageId === domain || k.packageId === COMMON));
-  page.add(`# ${page.slot(domain, slot)}：${page.domain(domain)}`, FOOT);
-  coverage(page, domain, [slot], columns.named, '##');
-
-  page.add('## 结构选型');
-  const patents = compared(families).map((x) => x.patent);
-  const terms = termsFor(page.view, domain);
-  const results = structures.map((k) => ({
-    k,
-    rows: patents.map((p) => ({
-      p,
-      // 全部确认失效的不比对
-      result: p.rights.every((r) => r.light === 'WHITE') ? null : compareStructure(
-        { structureTerms: k.record.structure_terms!, equivalenceRisk: k.record.equivalence_risk ?? null },
-        { parseState: p.parseState, claims: p.claims.map((c) => ({ claimNo: c.no, kind: c.kind, elements: p.elements.find((x) => x.claim_no === c.no)?.elements ?? null })) }, terms),
-    })),
+/** 一种结构方案：各国结果、逐件依据、失效模式和相关专利。与它没有共同用语的家族不逐件列，只写件数，不能当作没有风险 */
+function structurePage(page: Page) {
+  const k = page.view.knowledge.find((x) => x.id === page.ref.id)!;
+  const { record: r } = k;
+  page.cited.set(k.id, k.hash);
+  const terms = page.view.library.vocabulary.structure_terms;
+  const own = relatedTerms(r.structure_terms!, terms);
+  const shares = (f: FamilyView) => f.patents.some((p) => p.elements.some((c) => c.elements.some((e) => e.structure_terms.some((t) => own.has(t)))));
+  const all = compared(page.view.families);
+  // 没有拆解的没有比对过，照样逐件列出
+  const near = all.filter(({ family, patent }) => patent.parseState !== 'elements_done' || shares(family));
+  const far = all.filter((x) => !near.includes(x));
+  const columns = columnsOf(all.map((x) => x.patent));
+  const rows = near.map(({ patent: p }) => ({
+    p,
+    // 全部确认失效的不比对
+    result: p.rights.every((x) => x.light === 'WHITE') ? null : compareStructure(
+      { structureTerms: r.structure_terms!, equivalenceRisk: r.equivalence_risk ?? null },
+      { parseState: p.parseState, claims: p.claims.map((c) => ({ claimNo: c.no, kind: c.kind, elements: p.elements.find((x) => x.claim_no === c.no)?.elements ?? null })) }, terms),
   }));
-  if (!structures.length) page.add('这个部位还没有录入结构方案。');
-  else {
-    page.add(byCountry(['结构'], columns, results.map(({ k, rows }) => {
-      page.cited.set(k.id, k.hash);
-      return { cells: [`${inline(k.record.statement)} [${k.id}]`], at: (c) => {
-        const own = rows.flatMap(({ p, result }) => { const right = inColumn(p, c, columns.named); return right ? [right.light === 'WHITE' ? 'white' : result!.verdict] : []; });
-        const count = (name: string, n: number) => (n ? [`${name} ${n} 件`] : []);
-        return [...VERDICTS.flatMap((v) => count(VERDICT_NAME[v], own.filter((x) => x === v).length)), ...count('已查册失效', own.filter((x) => x === 'white').length)].join('；') || '没有查到专利';
-      } };
-    })));
-  }
-  for (const { k, rows } of results) {
-    const { record: r } = k;
-    const having = (presence: string) => sortBy(Object.entries(r.structure_terms!).filter(([, p]) => p === presence), ([id]) => id).map(([id]) => page.term(id)).join('、');
-    const related = sortBy(r.related_records, (x) => x).flatMap((id) => page.view.knowledge.find((x) => x.id === id) ?? []);
-    page.add(`### ${inline(r.statement)} [${k.id}]`, bullet(
-      k.changed && '来源已变',
-      having('yes') && `有：${having('yes')}`,
-      having('no') && `没有：${having('no')}`,
-      having('unclear') && `是否算有，须由代理人判断：${having('unclear')}`,
-      r.equivalence_risk && `等同侵权风险：${inline(r.equivalence_risk)}`,
-      `适用条件：${inline(r.conditions)}`,
-      `可信程度：${inline(r.credibility)}`,
-      `来源：${r.sources.map((s) => `[${s}]`).join('、')}`,
-      ...related.map((x) => { page.cited.set(x.id, x.hash); return `${KNOWLEDGE_KIND[x.record.kind]}：${inline(x.record.statement)}${x.changed ? '（来源已变）' : ''}[${x.id}]`; }),
-      !related.some((x) => x.record.kind === 'failure_mode') && '容易出的问题：未录入',
-    ));
-    if (rows.length) {
-      page.add(table(['专利', '结果', '依据'], rows.map(({ p, result }) => [
-        `${inline(p.publication)} ${page.patent(p)}`,
-        result ? VERDICT_NAME[result.verdict] : '已查册失效，没有比对',
-        result ? [
-          ...result.claims.map((c) => `${c.terms.map((t) => page.term(t)).join('、')} [${p.id}#${c.claimNo}]`.trim()),
-          ...(result.verdict === 'see_text' ? [p.parseState === 'elements_done' ? '没有可以比对的技术特征' : PARSE_STATE[p.parseState]] : []),
-          ...(isChoice(result) ? [CHOICE_NOTE] : []),
-          ...(result.equivalenceRisk ? ['等同侵权风险'] : []),
-          ...(result.notCompared.length ? [`权利要求 ${result.notCompared.join('、')} 没有参与比对`] : []),
-        ].join('；') : '',
-      ])));
-    }
+  const having = (presence: string) => sortBy(Object.entries(r.structure_terms!).filter(([, p]) => p === presence), ([id]) => id).map(([id]) => page.term(id)).join('、');
+  page.add(`# ${inline(r.statement)} [${k.id}]`, FOOT, bullet(
+    k.changed && '来源已变',
+    having('yes') && `有：${having('yes')}`,
+    having('no') && `没有：${having('no')}`,
+    having('unclear') && `是否算有，须由代理人判断：${having('unclear')}`,
+    r.equivalence_risk && `等同侵权风险：${inline(r.equivalence_risk)}`,
+    `适用条件：${inline(r.conditions)}`,
+    `可信程度：${inline(r.credibility)}`,
+    `来源：${r.sources.map((s) => `[${s}]`).join('、')}`,
+  ));
+
+  page.add('## 各国结果');
+  if (all.length) {
+    const count = (name: string, n: number) => (n ? [`${name} ${n} 件`] : []);
+    page.add(byCountry(['结构'], columns, [{ cells: [inline(r.statement)], at: (c) => {
+      const found = rows.flatMap(({ p, result }) => { const right = inColumn(p, c, columns.named); return right ? [right.light === 'WHITE' ? 'white' : result!.verdict] : []; });
+      return [
+        ...VERDICTS.flatMap((v) => count(VERDICT_NAME[v], found.filter((x) => x === v).length)), ...count('已查册失效', found.filter((x) => x === 'white').length),
+        ...count('没有共同用语', far.filter(({ patent }) => inColumn(patent, c, columns.named)).length),
+      ].join('；');
+    } }]));
+  } else page.add('库里没有查到专利，不代表没有风险。');
+  if (rows.length) {
+    page.add(table(['专利', '结果', '依据'], rows.map(({ p, result }) => [
+      `${inline(p.publication)} ${page.patent(p)}`,
+      result ? VERDICT_NAME[result.verdict] : '已查册失效，没有比对',
+      result ? [
+        ...result.claims.map((c) => `${c.terms.map((t) => page.term(t)).join('、')} [${p.id}#${c.claimNo}]`.trim()),
+        ...(result.verdict === 'see_text' ? [p.parseState === 'elements_done' ? '没有可以比对的技术特征' : PARSE_STATE[p.parseState]] : []),
+        ...(isChoice(result) ? [CHOICE_NOTE] : []),
+        ...(result.equivalenceRisk ? ['等同侵权风险'] : []),
+        ...(result.notCompared.length ? [`权利要求 ${result.notCompared.join('、')} 没有参与比对`] : []),
+      ].join('；') : '',
+    ])));
   }
 
-  page.add('## 失效模式', failures.length ? failures.map((k) => knowledgeItem(page, k)).join('\n') : '未录入。');
+  const related = sortBy(r.related_records, (x) => x).flatMap((id) => page.view.knowledge.find((x) => x.id === id) ?? []);
+  const failures = related.filter((x) => x.record.kind === 'failure_mode');
+  const others = related.filter((x) => x.record.kind !== 'failure_mode');
+  page.add('## 失效模式', failures.length ? failures.map((x) => knowledgeItem(page, x)).join('\n') : '未录入。');
+  if (others.length) page.add('## 相关设计知识', others.map((x) => knowledgeItem(page, x)).join('\n'));
   page.add('## 相关专利');
-  lights(page, families, columns);
-}
-/** 该品类和通用的全部用语。同一份清单反复使用，免得每次重算上下位关系 */
-const termLists = new WeakMap<View, Map<string, StructureTerm[]>>();
-function termsFor(view: View, domain: string): StructureTerm[] {
-  const lists = termLists.get(view) ?? new Map<string, StructureTerm[]>();
-  termLists.set(view, lists);
-  if (!lists.has(domain)) lists.set(domain, [domain, COMMON].flatMap((d) => view.library.vocabularies.get(d)?.terms ?? []));
-  return lists.get(domain)!;
+  const families = page.view.families.filter((f) => near.some((x) => x.family === f));
+  if (families.length || !all.length) lights(page, families, columnsOf(compared(families).map((x) => x.patent)));
+  if (far.length) page.add(`另有 ${new Set(far.map((x) => x.family)).size} 个家族、${far.length} 件专利与这种结构没有共同用语，没有逐件列出，${page.link('各国法律状态', 'status')}里有全部专利。没有共同用语不代表没有风险。`);
 }
 
 const PARSE_STATE = { elements_done: '已拆解', not_split: '未拆解，没有参与比对', not_fetched: '未取到原文，不能判断是否落入', failed: '权利要求没有解析出来，不能判断是否落入' };
@@ -329,8 +274,7 @@ function sourcePage(page: Page) {
   const own = page.view.families.find((f) => f.family.record.family_id === page.ref.id)!;
   const { family, patents } = own;
   page.add(`# ${inline(family.record.title)} ${page.family(own)}`, FOOT);
-  const slots = [...page.view.library.vocabularies].flatMap(([domain, v]) => v.componentSlots.filter((s) => inSlot(own, domain, s.id)).map((s) => `${page.domain(domain)} ${page.link(page.slot(domain, s.id), `slot/${domain}/${s.id}`)}`));
-  page.add(bullet(`权利人：${inline(family.record.assignee_or_author)}`, `部位：${slots.join('、') || '没有标注'}`, `同族 ${patents.length} 件：${patents.map((p) => inline(p.publication)).join('、')}`));
+  page.add(bullet(`权利人：${inline(family.record.assignee_or_author)}`, `同族 ${patents.length} 件：${patents.map((p) => inline(p.publication)).join('、')}`));
 
   for (const p of patents) {
     const groups = new Map<string, { right: PatentView['rights'][number]; countries: string[] }>();
@@ -347,7 +291,7 @@ function sourcePage(page: Page) {
         right.expiry && `预计 ${right.expiry} 到期`,
         right.note && inline(right.note),
         right.checkedBy && `官方查册：${[right.registerName, right.queryRef, right.checkedBy, right.checkedOn].filter(Boolean).map((x) => inline(x!)).join(' ')}`,
-        right.light === 'WHITE' && '仅排除本件专利权利，仍须核对同部位其他有效专利',
+        right.light === 'WHITE' && '仅排除本件专利权利，仍须核对其他有效专利',
       ].filter(Boolean).join('；')),
       p.type === 'design' ? '外观设计，未筛查' : `${PARSE_STATE[p.parseState]}${p.problem ? `：${inline(currentWording(p.problem))}` : ''}`,
       p.sameModel && '同模型复核',
@@ -374,11 +318,10 @@ function sourcePage(page: Page) {
   const related = page.view.knowledge.filter((k) => k.record.kind !== 'structure' && k.record.sources.some((s) => ids.has(s.split('#')[0]!)));
   page.add('## 相关设计知识', related.length ? related.map((k) => knowledgeItem(page, k)).join('\n') : '未录入。');
 }
-const RENDER = { status: statusPage, slot: slotPage, source: sourcePage };
+const RENDER = { status: statusPage, structure: structurePage, source: sourcePage };
 
 export interface WikiPage {
   slug: string;
-  domainId: string;
   title: string;
   body: string;
   /** 所引记录的编号和写页面时的校验值 */

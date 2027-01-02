@@ -2,35 +2,30 @@ import { compactNumber, excerpt, LIGHT_ORDER, narrowerTerms, normalizeSearch, se
 import { and, eq, getTableColumns, inArray, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { type Db, UserError } from './client.ts';
-import { checkCountries, findGaps } from './coverage.ts';
 import { loadCustomerChecks } from './customer.ts';
 import { inUse } from './overrides.ts';
-import { designKnowledge, domainVocabularies, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { designKnowledge, patentClaims, patentDocuments, patentRights } from './schema.ts';
+import { type Stock, wholeStock } from './scope.ts';
 import { snapshot } from './snapshot.ts';
+import { familySummaries } from './summaries.ts';
+import { readVocabulary } from './vocabulary.ts';
 import { describeSources } from './sources.ts';
-
-export interface SearchQuery {
-  text: string;
-  /** 生产地和销售地。只用来列出未覆盖的部位，不筛掉其他国家的专利 */
-  countries: string[];
-  /** 判断采集记录是否过期的日期，格式 YYYY-MM-DD */
-  on: string;
-}
 
 export interface Hit {
   word: string;
-  in: 'number' | 'title' | 'symptom' | 'claim' | 'description';
+  in: 'number' | 'title' | 'summary' | 'symptom' | 'claim' | 'description';
   claimNo?: number;
   /** 原文或译述里就有这个词；否则是按标准用语找到的 */
   direct: boolean;
 }
 
-const names = (t: StructureTerm) => [t.name, ...t.synonyms, ...t.includes];
+const names = (t: StructureTerm) => [t.name, ...t.synonyms];
 
-/** 查询词出现在某条用语的任一叫法或所含零件里，就连同该用语的全部叫法一起查；所含零件本身也是用语的，逐层往下展开 */
+/** 查询词出现在某条用语的任一叫法或它直接所含零件的叫法里，就连同该用语和逐层往下所含零件的全部叫法一起查 */
 function expand({ word, same }: SearchWord, terms: StructureTerm[]) {
   // 简称只用来找到用语，不拿去查原文：“垫片”这样的短词会带出不相干的专利
-  const named = terms.filter((t) => [...names(t), ...(t.short_name ? [t.short_name] : [])].some((n) => normalizeSearch(n).includes(word)));
+  const parts = (t: StructureTerm) => !t.includes.length ? [] : terms.filter((x) => t.includes.includes(x.id)).flatMap(names);
+  const named = terms.filter((t) => [...names(t), ...parts(t), ...(t.short_name ? [t.short_name] : [])].some((n) => normalizeSearch(n).includes(word)));
   const matched = new Set(named.flatMap((t) => [t, ...narrowerTerms(t, terms)]));
   const own = [word, ...same];
   return { word, own, terms: [...matched], variants: [...new Set([...own, ...[...matched].flatMap(names).map(normalizeSearch)])] };
@@ -46,20 +41,17 @@ export function wordVariants(text: string, terms: StructureTerm[]): string[][] {
 export const matches = (column: PgColumn, variants: string[]): SQL<boolean> => sql`${column} &@| ${sql.param(variants)}::text[]`;
 
 /**
- * 在所有品类的专利和设计知识里搜索，多个词须全部命中（专利以家族为单位，可以分别命中不同国家的文本）。
+ * 在全库的专利和设计知识里搜索，多个词须全部命中（专利以家族为单位，可以分别命中不同国家的文本）。
  * 家族任一件命中就整个取出，hits 为空的是同族其他成员；按灯号排序，白灯也列出，排在最后。不截断。
- * uncovered 是所有品类未覆盖的“部位 × 国家”；没给国家时为 null，表示无法判断，不是没有缺口。
+ * 只查了库里已有的，查不到不代表没有风险；stock 是各受理局在库的件数。
  */
-export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery) {
+export async function searchLibrary(db: Db, { text }: { text: string }) {
   const words = searchWords(text);
   if (!words.length) throw new UserError('请输入要查找的词');
-  checkCountries(countries);
   return snapshot(db, async (tx) => {
-    const vocabularies = await tx.select().from(domainVocabularies).orderBy(domainVocabularies.domainId);
-    if (!vocabularies.length) throw new UserError('知识库还没有导入，请重新启动门户');
-    const expanded = words.map((w) => expand(w, vocabularies.flatMap((v) => v.structureTerms)));
+    const { structureTerms, symptomTags: symptoms } = await readVocabulary(tx);
+    const expanded = words.map((w) => expand(w, structureTerms));
 
-    const symptoms = vocabularies.flatMap((v) => v.symptomTags);
     const symptomName = new Map(symptoms.map((s) => [s.id, s.name]));
     const hits = new Map<string, Hit[]>();
     const add = (docId: string, hit: Hit) => hits.set(docId, [...(hits.get(docId) ?? []), hit]);
@@ -69,14 +61,14 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       const documents = await tx
         .select({
           docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title,
-          assignee: patentDocuments.assigneeOrAuthor, symptoms: patentDocuments.symptomTags, publications: patentDocuments.publications, direct: matches(patentDocuments.searchText, own),
+          assignee: patentDocuments.assigneeOrAuthor, summary: patentDocuments.summary, symptoms: patentDocuments.symptomTags, publications: patentDocuments.publications, direct: matches(patentDocuments.searchText, own),
         })
         .from(patentDocuments)
         .where(matches(patentDocuments.searchText, variants));
       for (const d of documents) {
         const within = (parts: string[]) => (d.direct ? own : variants).some((v) => searchText(parts).includes(v));
         const numbers = [d.docId, ...d.publications];
-        const place = within(numbers.flatMap((n) => [n, compactNumber(n)])) ? 'number' : within([d.title, d.assignee]) ? 'title' : within(d.symptoms.flatMap((id) => symptomName.get(id) ?? [])) ? 'symptom' : 'description';
+        const place = within(numbers.flatMap((n) => [n, compactNumber(n)])) ? 'number' : within([d.title, d.assignee]) ? 'title' : within([d.summary ?? '']) ? 'summary' : within(d.symptoms.flatMap((id) => symptomName.get(id) ?? [])) ? 'symptom' : 'description';
         add(d.docId, { word, in: place, direct: d.direct });
       }
       const claims = await tx
@@ -119,9 +111,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       /** 结构方案单列；所查用语写明有（yes）或须判断（unclear）的也算命中，是哪一种看 structureTerms */
       structures: records.filter((k) => k.kind === 'structure'),
       symptoms: symptoms.filter((s) => expanded.every((e) => e.own.some((w) => normalizeSearch(s.name).includes(w)))),
-      uncovered: countries.length
-        ? await findGaps(tx, vocabularies.map((v) => ({ domain: v.domainId, slots: v.componentSlots })), countries, on)
-        : null,
+      stock: await wholeStock(tx) satisfies Stock[],
     };
 
     /** 每件命中的专利取一处最能说明问题的原文：专利号、权利要求、说明书依次取；原文里截不出时只给位置 */
@@ -170,6 +160,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
       const checks = await loadCustomerChecks(tx);
       const rank = (rows: { light: keyof typeof LIGHT_ORDER }[]) => Math.min(...rows.map((r) => LIGHT_ORDER[r.light]));
       const excerpts = await findExcerpts(documents);
+      const summaries = await familySummaries(tx, familyIds);
       const members = documents.map((patent) => ({
         patent,
         excerpt: excerpts.get(patent.docId) ?? null,
@@ -183,7 +174,7 @@ export async function searchLibrary(db: Db, { text, countries, on }: SearchQuery
         .map((familyId) => {
           const own = members.filter((m) => m.patent.familyId === familyId).sort((a, b) => rank(a.rights) - rank(b.rights));
           const { title, assigneeOrAuthor } = own[0]!.patent;
-          return { familyId, title, assigneeOrAuthor, patents: own };
+          return { familyId, title, assigneeOrAuthor, summary: summaries.get(familyId)!, patents: own };
         })
         .sort((a, b) => {
           // 同一灯号内，每个词都直接出现的排在按标准用语找到的前面

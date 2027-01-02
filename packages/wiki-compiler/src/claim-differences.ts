@@ -1,7 +1,7 @@
 // 规避参考的依据：去掉某个标准用语以后，各国各条独立权利要求在字面上缺不缺技术特征。全部由程序对照技术特征的记录得出，不经过模型
 
 import { choicesIn, countryName, currentWording, narrowerTerms, type PatentRecord, recordHash, type SourceQuote, type StructureTerm } from '@mech-design/shared';
-import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
+import type { Family, Library, PatentFile } from './library.ts';
 import { mergedId, mergedLibrary } from './merged-library.ts';
 
 /** has 写了这个技术特征；absent 没有写；unknown 不能判断 */
@@ -22,12 +22,6 @@ export interface Comparison {
 export const isTemporary = ({ doc_id, publications }: Pick<PatentRecord, 'doc_id' | 'publications'>) => publications.includes(doc_id);
 
 const UNREAD: Partial<Record<PatentRecord['parse_state'], string>> = { not_fetched: '未取到原文', failed: '解析失败', not_split: '未拆解' };
-
-/** 一个家族可以用到的标准用语 */
-export function termsIn(library: Library, family: Family): StructureTerm[] {
-  const scopes = new Set([COMMON, family.packageId, ...family.patents.flatMap((p) => Object.keys(p.record.domain_slots))]);
-  return [...scopes].flatMap((s) => library.vocabularies.get(s)?.terms ?? []);
-}
 
 function compareClaim(claim: PatentRecord['independent_claims'][number], same: Set<string>, broader: StructureTerm[], known: Map<string, StructureTerm>): ClaimResult {
   const base = { claimNo: claim.claim_no, quotes: [] };
@@ -50,7 +44,7 @@ function compareClaim(claim: PatentRecord['independent_claims'][number], same: S
 
 /** 去掉一条用语，连同它所含的具体零件，逐国逐条对照。外观设计不参与。library 和 family 须是归并以后的 */
 export function compareWithout(library: Library, family: Family, term: StructureTerm): Comparison {
-  const terms = termsIn(library, family);
+  const terms = library.vocabulary.structure_terms;
   const known = new Map(terms.map((t) => [t.id, t]));
   const same = new Set([term, ...narrowerTerms(term, terms)].map((t) => t.id));
   const broader = terms.filter((t) => !same.has(t.id) && narrowerTerms(t, terms).some((x) => x.id === term.id));
@@ -111,8 +105,8 @@ export function differencesOf(given: Library, { record }: Pick<Family, 'record'>
   if (!family) return [];
   let known = found.get(family);
   if (!known) {
-    const terms = new Map(termsIn(library, family).filter((t) => !t.candidate).map((t) => [t.id, t]));
-    found.set(family, known = [...terms.values()].map((t) => compareWithout(library, family, t)).filter((c) => c.patents.some((p) => p.claims.some((x) => x.result === 'has'))));
+    const terms = library.vocabulary.structure_terms.filter((t) => !t.candidate);
+    found.set(family, known = terms.map((t) => compareWithout(library, family, t)).filter((c) => c.patents.some((p) => p.claims.some((x) => x.result === 'has'))));
   }
   return known;
 }

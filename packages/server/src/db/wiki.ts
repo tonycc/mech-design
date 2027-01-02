@@ -5,8 +5,8 @@ import { eq } from 'drizzle-orm';
 import type { Db } from './client.ts';
 import { wikiPages } from './schema.ts';
 
-/** 一个页面的正文和所引记录，没有这一页时返回 null。id 是部位或家族的编号，各国法律状态填品类编号 */
-export async function getWikiPage(db: Pick<Db, 'select'>, { domain, kind, id }: { domain: string; kind: WikiKind; id: string }) {
-  const [page] = await db.select().from(wikiPages).where(eq(wikiPages.slug, wikiSlug(kind, domain, id)));
+/** 一个页面的正文和所引记录，没有这一页时返回 null。id 是结构方案或家族的编号，各国法律状态只有一页，不填 */
+export async function getWikiPage(db: Pick<Db, 'select'>, { kind, id = '' }: { kind: WikiKind; id?: string }) {
+  const [page] = await db.select().from(wikiPages).where(eq(wikiPages.slug, wikiSlug(kind, id)));
   return page ?? null;
 }

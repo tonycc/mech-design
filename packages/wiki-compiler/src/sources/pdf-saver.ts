@@ -7,9 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   type Db, type FetchSource, logFetch, patentSources, pauseSource, pdfAbsent, pdfDue, pdfFailed, pdfPostponed, pdfSaved, readPdfs, requireFetchSource, reserveFetch, UserError,
 } from '@mech-design/server';
-import { COMMON, type Family } from '../library.ts';
+import type { Family } from '../library.ts';
 import { pdfLinkOf } from '../patent-page.ts';
-import { type FetchTools, USER_AGENT, writeWhole } from './page-fetcher.ts';
+import { type FetchTools, PATENT_ORIGINALS, USER_AGENT, writeWhole } from './page-fetcher.ts';
 
 /** 专利站把 PDF 放在这里。地址来自外面的网页，别处的一律不取，免得请求到内网 */
 const PDF_HOST = 'patentimages.storage.googleapis.com';
@@ -67,12 +67,11 @@ const allowed = (link: string, source: FetchSource): URL | null => {
 };
 
 /** 已取到原文、原件是网页而且还在的。上传的 PDF 和 TXT 本来就看原件 */
-const pagesOf = (root: string, { packageId, patents }: Family) =>
+const pagesOf = (root: string, { patents }: Family) =>
   patents.flatMap(({ record }) => {
     const raw = record.raw_file;
     if (record.parse_state === 'not_fetched' || !raw || !/\.html$/i.test(raw) || raw.split('/').includes('..')) return [];
-    const page = /^(?:common|domains)\//.test(raw) ? raw : `${packageId === COMMON ? COMMON : `domains/${packageId}`}/${raw}`;
-    return existsSync(join(root, page)) ? [{ publication: record.effective_publication, page, known: null as string | null }] : [];
+    return existsSync(join(root, raw)) ? [{ publication: record.effective_publication, page: raw, known: null as string | null }] : [];
   });
 
 /** 还要取 PDF 的。force 为假时不含已知没有的，和还没到时间再试的 */
@@ -97,7 +96,6 @@ export async function savePdfs(
 ): Promise<PdfResult> {
   const result: PdfResult = { saved: [], absent: [], failed: [], left: 0 };
   const waiting = await awaitingPdf(db, root, family, force);
-  const rawDir = `${family.packageId === COMMON ? COMMON : `domains/${family.packageId}`}/raw/patents`;
   const one = async ({ publication, page, known }: (typeof waiting)[number]): Promise<string | undefined> => {
     // 内容没变的网页不会再存，后来抓取时见到的地址更新
     const link = known ?? pdfLinkOf(readFileSync(join(root, page), 'utf8'));
@@ -130,7 +128,7 @@ export async function savePdfs(
       await logFetch(db, { jobId, sourceId: source!.id, publication, url: url.href, ok: Boolean(bytes), httpStatus: status ?? null, message: bytes ? null : reason });
       if (bytes) {
         const sha256 = createHash('sha256').update(bytes).digest('hex');
-        const path = `${rawDir}/${publication}.${sha256.slice(0, 8)}.pdf`;
+        const path = `${PATENT_ORIGINALS}/${publication}.${sha256.slice(0, 8)}.pdf`;
         try {
           writeWhole(join(root, path), bytes);
         } catch (e) {

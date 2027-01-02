@@ -15,7 +15,7 @@ export type NewConclusion = Pick<DocumentConclusion, 'pageNo' | 'batch' | 'recor
 
 /** 排上处理这份文件的任务，返回任务编号；失败的从头再来，已做完的页和批次不重做 */
 export async function enqueueDocument(tx: Tx, { id, refId }: { id: number; refId: string }, origin: JobOrigin): Promise<number> {
-  await enqueueJobs(tx, 'document', [refId], origin, { place: { uploadId: id } });
+  await enqueueJobs(tx, 'document', [refId], origin, { uploadId: id });
   const [job] = await tx.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'document'), eq(ingestJobs.request, refId), inArray(ingestJobs.state, ['queued', 'running', 'failed'])));
   await attachUploadJob(tx, id, job!.id);
   return job!.id;

@@ -13,12 +13,12 @@ import type { PdfLimits } from './ingest/pdf-reader.ts';
 import { processDocument } from './ingest/process-document.ts';
 import { ingestUploadedPatent, registerUploads } from './ingest/upload-file.ts';
 import { enqueueChanged, extractKnowledge } from './knowledge-extractor.ts';
-import { familiesToLabel, labelNewSlots } from './label-slots.ts';
 import type { Library } from './library.ts';
 import { enqueueMerges, mergeParts } from './merge-terms.ts';
 import { cleanNumber } from './patent-number.ts';
 import { awaitingPdf, type PdfResult, savePdfs } from './sources/pdf-saver.ts';
 import { splitHeld, type SplitTools, waitingIn } from './split-family.ts';
+import { enqueueSummaries, writeSummary } from './write-summary.ts';
 
 export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' | 'pretendMissing'> {
   split: Omit<SplitTools, 'onStep' | 'spoil'>;
@@ -34,7 +34,7 @@ export interface JobOptions extends Pick<FetchOptions, 'db' | 'root' | 'tools' |
   /** 读 PDF 的上限，测试时改小 */
   pdf?: PdfLimits;
 }
-export interface JobResult { job: Job; state: 'done' | 'needs_slots' | 'failed'; problem?: string }
+export interface JobResult { job: Job; state: 'done' | 'failed'; problem?: string }
 /** 已知原因的失败：写进任务，不当作程序出错 */
 class StepFailed extends Error {}
 
@@ -101,8 +101,6 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   const fetching: FetchOptions = {
     ...options, onWrite,
     onMember: (m) => log(m.outcome === 'complete' ? 'ok' : 'warn', `${m.effective}：${OUTCOME[m.outcome]}${m.outcome !== 'complete' && m.problems.length ? `。${m.problems.join('；')}` : ''}`),
-    onPlace: () => enter('place'),
-    split: { ...options.split, onStep: (docId, message) => log('ok', `${docId}：${message}`) },
   };
 
   const run = async (): Promise<Omit<JobResult, 'job'>> => {
@@ -112,40 +110,11 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       log('ok', `已复查 ${checked} 件`);
       return { state: 'done' };
     }
-    if (job.kind === 'label') {
-      let done = 0;
-      if (step === 'place') {
-        const result = await labelNewSlots({
-          db, root, jobId: job.id, ...options.split, onWrite,
-          onResult: (title, found, problem) => {
-            log(problem ? 'warn' : 'ok', `${title}：${[found, problem && `没有标成。${problem}`].filter(Boolean).join('；')}`);
-            // 没有标成的不算进展，否则一直中断也停不下来
-            if (!problem) save(() => updateJob(db, job.id, { interruptions: 0 }));
-          },
-        }, alive, job.request);
-        ({ done } = result);
-        if (result.error) {
-          // 标好的已经生效，重试时接着标其余的
-          if (written) await publish();
-          throw new StepFailed(result.error);
-        }
-        enter('publish');
-      }
-      if (written) await publish(done ? `已发布 ${done} 个家族` : undefined);
-      const left = familiesToLabel(await loadLibrary(options), job.request).length;
-      return { state: 'done', ...(left ? { problem: `${left} 个家族没有标成，还在待处理中` } : {}) };
-    }
-    if (step === 'fetch' || step === 'place') {
-      if (step === 'place') enter('fetch');
+    if (step === 'fetch') {
       if (job.kind === 'upload') {
-        const uploadId = job.place.uploadId;
-        if (!uploadId) throw new UserError('上传任务缺少原件记录');
-        const result = await ingestUploadedPatent(uploadId, fetching, job.place, held);
+        if (job.uploadId === null) throw new UserError('上传任务缺少原件记录');
+        const result = await ingestUploadedPatent(job.uploadId, fetching, held);
         for (const n of result.notes) log('warn', n);
-        if (result.state !== 'done') {
-          log('warn', '没有写入，等待选定部位');
-          return { state: 'needs_slots' };
-        }
         familyId = result.familyId;
         targets = result.fetched;
       } else if (job.kind === 'retry') {
@@ -153,16 +122,11 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
         for (const n of result.notes) log('warn', n);
         targets = result.fetched;
       } else {
-        if (job.kind === 'fetch' && job.place.query) log('ok', `检索式：${job.place.query}`);
         const input = job.kind === 'members' ? memberOf(await loadLibrary(options), familyId) : job.request;
         if (!input) return { state: 'done' };
         const known = new Set((await loadLibrary(options)).families.flatMap((f) => f.record.members));
-        const result = await fetchFamily(input, fetching, job.place, held);
+        const result = await fetchFamily(input, fetching, held);
         for (const n of result.notes) log('warn', n);
-        if (result.state !== 'done') {
-          log('warn', result.state === 'needs_slots' ? '新家族没有指明品类，没有写入' : '没有写入，等待选定部位');
-          return { state: 'needs_slots' };
-        }
         familyId = result.familyId;
         if (job.kind === 'members') {
           const added = (await loadLibrary(options)).families.find((f) => f.record.family_id === familyId)?.record.members.filter((id) => !known.has(id)) ?? [];
@@ -208,7 +172,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
     if (step === 'split') {
       await flush();
       const result = await splitHeld({
-        ...fetching.split!, db, root, jobId: job.id, onWrite,
+        ...options.split, onStep: (docId, message) => log('ok', `${docId}：${message}`), db, root, jobId: job.id, onWrite,
         onResult: (docId, stored, problem) => {
           log(problem ? 'warn' : 'ok', `${docId}：${problem ?? '已处理'}`);
           // 跳过的不算进展，否则一直中断也停不下来
@@ -217,7 +181,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
       }, alive, targets);
       alive();
       extracting ||= resumed || result.done.length > 0;
-      const unfinished = result.skipped.length + result.unlabelled.length + result.left.length;
+      const unfinished = result.skipped.length + result.left.length;
       if (result.error || unfinished) {
         const problem = `${unfinished ? `${unfinished} 件没有处理完` : '拆解没有完成'}${result.error ? `：${result.error}` : ''}`;
         // 拆好的已经生效，重试时接着拆其余的
@@ -250,7 +214,7 @@ async function runJob(options: JobOptions, job: Job, alive: () => void): Promise
   return { job, ...result };
 }
 
-/** 处理一份文档、从一个家族提炼设计知识、归并一个品类的零件名称，或补抓一个家族的 PDF。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
+/** 处理一份文档、写一个家族的摘要、从一个家族提炼设计知识、归并零件名称，或补抓一个家族的 PDF。不占抓取锁，只占着这个任务；写入时才等抓取锁，一直等不到的放回队列，抛出 BusyError */
 async function runDocument(options: JobOptions, job: Job, alive: () => void): Promise<JobResult> {
   const { db, root } = options;
   let step = job.step;
@@ -273,7 +237,7 @@ async function runDocument(options: JobOptions, job: Job, alive: () => void): Pr
       progress: () => updateJob(db, job.id, { interruptions: 0 }),
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     };
-    const note = job.kind === 'merge' ? await mergeParts(work, job.request).then(() => undefined) : job.kind === 'knowledge' ? await extractKnowledge(work, job.request)
+    const note = job.kind === 'merge' ? await mergeParts(work).then(() => undefined) : job.kind === 'summary' ? await writeSummary(work, job.request) : job.kind === 'knowledge' ? await extractKnowledge(work, job.request)
       : job.kind === 'pdf' ? await fillPdfs(options, job, alive, log) : await processDocument({ ...work, pdf: options.pdf }, job);
     await writes;
     result = { state: 'done', ...(note ? { problem: note } : {}) };
@@ -316,10 +280,10 @@ function memberOf(library: Library, familyId: string): string | undefined {
 }
 
 /** 立即抓取。抢不到锁时抛出 BusyError，不留下任务 */
-export async function fetchNow(options: JobOptions, input: string, place: { domain?: string; slots?: string[] }): Promise<JobResult> {
-  const number = checkRequest(await loadLibrary(options), input, place);
+export async function fetchNow(options: JobOptions, input: string): Promise<JobResult> {
+  const number = checkRequest(input);
   if (options.pretendMissing?.some((p) => (cleanNumber(p) ?? p) === number)) throw new UserError('输入的这一件取不到就列不出家族，请让其他成员取不到');
-  return withRecords(options.db, async (alive) => runJob(options, await beginJob(options.db, 'fetch', number, place), alive));
+  return withRecords(options.db, async (alive) => runJob(options, await beginJob(options.db, 'fetch', number), alive));
 }
 
 /** 立即重试全库没取全的，不管有没有到时间；一个家族出错不影响其他家族 */
@@ -374,6 +338,7 @@ const BACKGROUND: Record<BackgroundKind, (options: JobOptions) => Promise<unknow
   library: ({ db, root }) => auditTables({ db, root }),
   knowledge: ({ db, root }) => enqueueChanged(db, root),
   terms: ({ db, root, split }) => enqueueMerges({ db, root, split }),
+  summaries: ({ db, root, split }) => enqueueSummaries({ db, root, split }),
   backup: async ({ db, root, backup }) => { if (backup) await backupIfDue({ db, root, place: backup }); },
   backup_disk: async ({ root, backup }) => { if (backup) checkBackupDisk(root, backup); },
 };
@@ -396,7 +361,7 @@ export async function runNext(options: JobOptions): Promise<JobResult | undefine
   if (!(await hasOpenJobs(options.db))) return undefined;
   const claimed = await withRecords(options.db, async (alive) => {
     const job = await claimJob(options.db);
-    if (!job || !['document', 'knowledge', 'pdf', 'merge'].includes(job.kind)) return { result: job && await runJob(options, job, alive) };
+    if (!job || !['document', 'summary', 'knowledge', 'pdf', 'merge'].includes(job.kind)) return { result: job && await runJob(options, job, alive) };
     // 让出抓取锁以前先占住这个任务，免得被当作中断
     return { job, held: await holdJob(options.db, job.id) };
   });

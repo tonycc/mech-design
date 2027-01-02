@@ -53,6 +53,13 @@ function withBroaderTerms(structureTerms: Record<string, TermPresence>, terms: S
   return result;
 }
 
+/** 哪些用语算与这种结构有关：它写明有没有的，连同各自的上位用语和所含零件。技术特征里一条也没有用到的家族，与它没有共同用语 */
+export function relatedTerms(structureTerms: Record<string, TermPresence>, terms: StructureTerm[]): Set<string> {
+  const own = Object.keys(structureTerms);
+  const narrower = allNarrower(terms);
+  return new Set([...own, ...own.flatMap((t) => narrower.get(t) ?? []), ...[...narrower].filter(([, parts]) => parts.some((p) => p in structureTerms)).map(([id]) => id)]);
+}
+
 /** 拿结构所含的标准用语逐条对照一件专利的独立权利要求。只比字面，“缺少技术特征”仍须看等同侵权。terms 是全部标准用语 */
 export function compareStructure(
   structure: { structureTerms: Record<string, TermPresence>; equivalenceRisk: string | null },

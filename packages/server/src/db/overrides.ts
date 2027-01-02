@@ -30,7 +30,7 @@ export interface Handler {
 /** 停用或恢复一条设计知识；没有这条时返回 null。重复停用的，保留第一次的人和日期 */
 export async function setKnowledgeEnabled(db: Db, recordId: string, enabled: boolean, { by, on }: Handler) {
   return db.transaction(async (tx) => {
-    const [record] = await tx.select({ kind: designKnowledge.kind, domainId: designKnowledge.domainId }).from(designKnowledge).where(eq(designKnowledge.recordId, recordId));
+    const [record] = await tx.select({ kind: designKnowledge.kind }).from(designKnowledge).where(eq(designKnowledge.recordId, recordId));
     if (enabled) {
       // 知识库里已经没有的，也能恢复
       const { rowCount } = await tx.delete(domainOverrides).where(and(eq(domainOverrides.kind, 'knowledge_disabled'), eq(domainOverrides.targetId, recordId)));
@@ -40,9 +40,9 @@ export async function setKnowledgeEnabled(db: Db, recordId: string, enabled: boo
       if (await tx.$count(patentDocuments, eq(patentDocuments.docId, recordId))) throw new UserError('专利不能停用，有错误请报告');
       return null;
     }
-    // 停用后部位页会少一行风险对照，看不出还有哪些专利
+    // 停用后结构方案页会少一行风险对照，看不出还有哪些专利
     if (record.kind === 'structure') throw new UserError('结构方案不能停用，有错误请报告');
-    await tx.insert(domainOverrides).values({ kind: 'knowledge_disabled', targetId: recordId, domainId: record.domainId, setBy: by, setOn: on }).onConflictDoNothing();
+    await tx.insert(domainOverrides).values({ kind: 'knowledge_disabled', targetId: recordId, setBy: by, setOn: on }).onConflictDoNothing();
     return {};
   });
 }

@@ -17,7 +17,6 @@ export const listUploads = (db: Db, page?: string) =>
     const rows = await tx.select({
       id: uploadedFiles.id,
       refId: uploadedFiles.refId,
-      domainId: uploadedFiles.domainId,
       kind: uploadedFiles.kind,
       fileName: uploadedFiles.fileName,
       format: uploadedFiles.format,

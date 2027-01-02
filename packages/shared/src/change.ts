@@ -13,8 +13,8 @@ export interface ChangePayload {
   approval: { severity?: Severity };
   /** into 为 null 时转为正式用语；doubts 是处理时看到的复核疑问 */
   term: { into: { id: string; name: string } | null; doubts: string[] };
-  /** 从标准名称下拆开哪几个名称 */
-  term_split: { names: string[] };
+  /** 从标准名称下拆开哪几条用语 */
+  term_split: { ids: string[] };
   /** bases 是登记时各国所依据内容的校验值 */
   register: { docId: string; publication: string; result: RegisterResult; registerName: string; queryRef: string; bases: Record<string, string> };
   /** content 是那一版的内容，存成文字，各栏的先后不变；at 是那一版的时间；text 是专利当时所依据原文的校验值 */

@@ -5,7 +5,7 @@ import { type KnowledgeRecord, type ManualKnowledgeCreate, type Unit, withConfir
 import { listErrors, tryChanges } from '../build-library.ts';
 import { commitRecords, loadGood, withRecords } from '../commit-records.ts';
 import { setKnowledge } from '../correct-knowledge.ts';
-import { COMMON, type Library } from '../library.ts';
+import type { Library } from '../library.ts';
 import { cleanNumber } from '../patent-number.ts';
 
 /** reserved 是待处理的结论预定的编号 */
@@ -55,7 +55,7 @@ function resolveSource(library: Library, rawRef: string, rawAnchor: string | und
   return `${patent.record.doc_id}#${anchor}`;
 }
 
-/** 手工录入一条设计知识：校验必填项、品类部位、来源编号，检查通过后立即生效 */
+/** 手工录入一条设计知识：校验必填项和来源编号，检查通过后立即生效 */
 export async function createManualKnowledge(
   { db, root }: { db: Db; root: string },
   input: ManualKnowledgeCreate,
@@ -63,17 +63,6 @@ export async function createManualKnowledge(
 ): Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }> {
   return withRecords(db, async (alive) => {
     const library = await loadGood({ db, root });
-    const vocabulary = library.vocabularies.get(input.domain);
-    if (!vocabulary) throw new UserError(`没有品类 ${input.domain}`);
-
-    const slot = input.slot?.trim() || undefined;
-    if (slot) {
-      if (input.domain === COMMON) throw new UserError('通用知识不能指定具体品类的部位');
-      if (!vocabulary.slots.has(slot)) throw new UserError(`品类“${vocabulary.name}”没有部位 ${slot}`);
-    } else if (input.kind === 'failure_mode') {
-      throw new UserError('失效模式必须选择部位');
-    }
-
     const source = resolveSource(library, input.sourceRef, input.sourceAnchor);
     const recordId = nextRecordId(library, await reservedRecordIds(db));
     const hasValue = input.value !== undefined && input.value !== null;
@@ -82,7 +71,6 @@ export async function createManualKnowledge(
       record_id: recordId,
       kind: input.kind,
       statement: input.statement,
-      ...(slot ? { applies_to: { component_slots: [slot], architectures: [] } } : {}),
       ...(hasValue ? { metric: metricName(input.metric!, input.unit), value: input.value!, unit: input.unit! as zUnit } : {}),
       ...(input.kind === 'failure_mode' ? { severity: input.severity ?? null, required_measure: input.requiredMeasure! } : {}),
       symptom_tags: [],
@@ -93,7 +81,7 @@ export async function createManualKnowledge(
       reviewed_by: null,
     };
 
-    const changes = setKnowledge(library, input.domain, record);
+    const changes = setKnowledge(library, record);
     const errors = tryChanges(library, changes);
     if (errors.length) throw new UserError(`记录校验不通过，没有保存：\n${listErrors(errors)}`);
     await commitRecords({ db, root, alive }, library, changes, { action: '手工录入', by, words: { action: '保存', untouched: '记录没有改动' } });

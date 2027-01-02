@@ -10,7 +10,7 @@ import { mustApply } from './publish-changes.ts';
 import { change as setRecord, type Changes } from './records.ts';
 
 type Register = Omit<ChangeOf<'register'>, 'id'>;
-const patentOf = (library: Library, docId: string) => library.families.flatMap((f) => f.patents.map(({ record }) => ({ packageId: f.packageId, record }))).find((p) => p.record.doc_id === docId);
+const patentOf = (library: Library, docId: string) => library.families.flatMap((f) => f.patents.map((p) => p.record)).find((r) => r.doc_id === docId);
 
 /** 一国的登记所依据的内容；没有这一国的法律状态时返回 undefined。其他国家变了不影响 */
 function baseOf(record: PatentRecord, country: string): string | undefined {
@@ -34,13 +34,12 @@ function withCheck(record: PatentRecord, countries: string[], { payload: p, by, 
 
 export function applyRegister(library: Library, change: Register): Changes {
   const { docId, bases } = change.payload;
-  const patent = patentOf(library, docId);
-  if (!patent) throw new UserError(`${docId} 已经移除`);
-  const { packageId, record } = patent;
+  const record = patentOf(library, docId);
+  if (!record) throw new UserError(`${docId} 已经移除`);
   const changed = Object.entries(bases).filter(([country, base]) => baseOf(record, country) !== base).map(([country]) => countryName(country));
   if (changed.length) throw new UserError(`登记以后，这件专利在${changed.join('、')}的法律状态或公开文本又变了，请重新查册`);
   const changes: Changes = new Map();
-  setRecord(changes, library, { kind: 'patent', id: docId, domainId: packageId, content: { ...record, rights: withCheck(record, Object.keys(bases), change) } });
+  setRecord(changes, library, { kind: 'patent', id: docId, content: { ...record, rights: withCheck(record, Object.keys(bases), change) } });
   return changes;
 }
 
@@ -48,7 +47,7 @@ export function applyRegister(library: Library, change: Register): Changes {
 export const registerCheck = ({ db, root }: { db: Db; root: string }, docId: string, { countries, publications, ...input }: RegisterCheckInput, handler: Handler): Promise<object | null> =>
   withRecords(db, async () => {
     const library = await loadGood({ db, root });
-    const record = patentOf(library, docId)?.record;
+    const record = patentOf(library, docId);
     if (!record) return null;
     if (record.patent_right_type === 'design') throw new UserError('外观设计不在筛查范围，不用查册');
     if (recordHash([...record.publications].sort()) !== recordHash([...publications].sort())) throw new UserError('这件专利的公开文本有变化，请刷新页面，核对后再登记');

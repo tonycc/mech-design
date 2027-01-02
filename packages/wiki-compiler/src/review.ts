@@ -51,7 +51,7 @@ function findPatent(library: Library, docId: string): PatentFile | undefined {
 const titleOf = (library: Library, { record }: PatentFile) => `${record.effective_publication} ${library.families.find((f) => f.record.family_id === record.family_id)!.record.title}`;
 const patentChange = (library: Library, { record }: PatentFile, next: PatentRecord): Changes => {
   const changes: Changes = new Map();
-  setRecord(changes, library, { kind: 'patent', id: record.doc_id, domainId: library.families.find((f) => f.record.family_id === record.family_id)!.packageId, content: next });
+  setRecord(changes, library, { kind: 'patent', id: record.doc_id, content: next });
   return changes;
 };
 
@@ -135,20 +135,20 @@ export const confirmKinds = (options: ReviewOptions, docId: string, { version, k
   });
 
 /** 上次修改时已经写进记录的那一条。预定的编号被直接写进文件的另一条占用时，不能当成它 */
-const writtenOf = (library: Library, { draft: { domain, record, replaces }, recordId }: { draft: ConclusionDraft; recordId: string | null }) =>
+const writtenOf = (library: Library, { draft: { record, replaces }, recordId }: { draft: ConclusionDraft; recordId: string | null }) =>
   replaces ? library.knowledge.find((k) => k.record.record_id === replaces) :
-  library.knowledge.find((k) => k.record.record_id === recordId && k.packageId === domain && k.record.kind === record.kind && k.record.credibility === record.credibility);
+  library.knowledge.find((k) => k.record.record_id === recordId && k.record.kind === record.kind && k.record.credibility === record.credibility);
 
 /** 不换掉已有的、另存为一条时写进记录的那一条；预定的编号是已有那一条的，说明以前选的是换掉 */
 const separateOf = (library: Library, { draft: { replaces, ...draft }, recordId }: Parameters<typeof writtenOf>[1]) => writtenOf(library, { draft, recordId: recordId === replaces ? null : recordId });
 
 type Base = NonNullable<ConclusionDraft['base']>;
-/** 换掉已有的一条时，留住后来由人补充的来源、引文、部位和故障现象 */
-function withAdded(content: KnowledgeRecord, old: KnowledgeRecord, { sources, component_slots: slots, architectures, symptom_tags: symptoms, sub_architecture: sub }: Base['added']): KnowledgeRecord {
+/** 换掉已有的一条时，留住后来由人补充的来源、引文和故障现象 */
+function withAdded(content: KnowledgeRecord, old: KnowledgeRecord, { sources, architectures, symptom_tags: symptoms, sub_architecture: sub }: Base['added']): KnowledgeRecord {
   const join = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
   return {
     ...content, sources: join(content.sources, sources), ...tracked(sources, old.source_quotes, old.source_basis),
-    ...(slots.length || architectures.length ? { applies_to: { component_slots: join(content.applies_to?.component_slots, slots), architectures: join(content.applies_to?.architectures, architectures) } } : {}),
+    ...(architectures.length ? { applies_to: { architectures: join(content.applies_to?.architectures, architectures) } } : {}),
     // 故障现象只用于失效模式
     ...(content.kind === 'failure_mode' ? { symptom_tags: join(content.symptom_tags, symptoms) } : {}),
     ...(sub && !content.sub_architecture ? { sub_architecture: sub } : {}),
@@ -180,16 +180,16 @@ function withVersions({ record: { source_quotes: quotes = [], source_basis: basi
   return [[...quotes, ...chosen.flatMap((v) => v.quotes!.map((text) => ({ source: v.source, text })))], { ...basis, texts: { ...basis?.texts, ...Object.fromEntries(chosen.map((v) => [v.source, v.hash!])) } }];
 }
 
-/** 用新的换掉意思相同的那一条：以新的说法为准，那一条的来源、引文、部位和故障现象都留着 */
+/** 用新的换掉意思相同的那一条：以新的说法为准，那一条的来源、引文和故障现象都留着 */
 function mergedInto(old: KnowledgeRecord, next: KnowledgeRecord): KnowledgeRecord {
   const join = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
   const quotes = [...(next.source_quotes ?? []), ...(old.source_quotes ?? []).filter((q) => !next.source_quotes?.some((x) => x.source === q.source && x.text === q.text))];
   const texts = { ...old.source_basis?.texts, ...next.source_basis?.texts };
-  const slots = join(old.applies_to?.component_slots, next.applies_to?.component_slots);
+  const architectures = join(old.applies_to?.architectures, next.applies_to?.architectures);
   return {
     ...next, record_id: old.record_id, sources: join(next.sources, old.sources),
     ...(quotes.length ? { source_quotes: quotes, source_basis: { ...old.source_basis, ...next.source_basis, ...(Object.keys(texts).length ? { texts } : {}) } } : {}),
-    ...(slots.length ? { applies_to: { component_slots: slots, architectures: join(old.applies_to?.architectures, next.applies_to?.architectures) } } : {}),
+    ...(architectures.length ? { applies_to: { architectures } } : {}),
     ...(next.kind === 'failure_mode' ? { symptom_tags: join(old.symptom_tags, next.symptom_tags), severity: null } : {}),
     ...(old.sub_architecture && !next.sub_architecture ? { sub_architecture: old.sub_architecture } : {}),
   };
@@ -213,17 +213,9 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     const item = await openConclusion(options.db, id);
     if (!item) return null;
     if (item.version !== edit.version) return 'changed';
-    const { domain } = item.draft;
-    const { into, also = [], slots } = edit;
-    const unplaced = item.reason.includes('没有写明部位');
-    if (slots && !unplaced) throw new UserError('这一条不用选部位，请刷新页面');
-    const wrong = slots?.filter((s) => !library.vocabularies.get(domain)?.slots.has(s)) ?? [];
-    if (wrong.length) throw new UserError(`没有部位 ${wrong.join('、')}，请刷新页面后重选`);
+    const { into, also = [] } = edit;
     if (also.length && (!item.draft.versions || item.draft.replaces)) throw new UserError('这一条不能分开写，请刷新页面');
-    // 选了部位的按失效模式收录
-    if (slots?.length) item.draft = { ...item.draft, record: { ...item.draft.record, kind: 'failure_mode', applies_to: { component_slots: slots, architectures: item.draft.record.applies_to?.architectures ?? [] } } };
     const draft = item.draft.record;
-    if (!library.vocabularies.has(domain)) throw new UserError(`没有品类 ${domain}`);
     // 上次写好文件后中断的，已经在记录里，更新那一条，不重复新增
     const { base } = item.draft;
     if (edit.asNew && !base) throw new UserError('这一条不能另存，请刷新页面');
@@ -246,8 +238,7 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
       ...kept, record_id: recordId, statement, conditions, sources, reviewed_by: null,
       ...tracked(sources, ...withVersions(item.draft, sources)),
       ...(value === null ? {} : { value }), ...(edit.metric ? { metric: metricName(edit.metric, unit) } : {}), ...(unit ? { unit } : {}),
-      // 本来是失效模式、按机理收录的，不写对应措施
-      ...(requiredMeasure && !(unplaced && !slots?.length) ? { required_measure: requiredMeasure } : {}),
+      ...(requiredMeasure ? { required_measure: requiredMeasure } : {}),
       // 严重度不用模型写的
       ...(draft.kind === 'failure_mode' ? { severity: null } : {}),
     });
@@ -260,38 +251,35 @@ export const editConclusion = (options: ReviewOptions, id: number, edit: Conclus
     }
     checkNumbers(library, item.draft, record);
     const { record_id: recordId } = record;
-    const packageId = written?.packageId ?? domain;
     const changes: Changes = new Map();
     if (into) {
       if (written || replaces) throw new UserError('这一条不能换掉别的，请刷新页面');
       const twin = await twinOf(options, library, id, item.reason, into, record.kind);
       const merged = mergedInto(twin.record, record);
-      setRecord(changes, library, { kind: 'knowledge', id: into.recordId, domainId: twin.packageId, content: merged });
+      setRecord(changes, library, { kind: 'knowledge', id: into.recordId, content: merged });
       return {
         changes,
         settle: async (tx) => {
-          await retireWritten(tx, id, domain, into.recordId, { record: merged, hash: plainHash(library, merged) }, handler);
+          await retireWritten(tx, id, into.recordId, { record: merged, hash: plainHash(library, merged) }, handler);
           await closeConclusion(tx, id, { action: 'edited', target: into.recordId, title: record.statement, detail: '换掉原来的说法' }, handler);
         },
       };
     }
-    setRecord(changes, library, { kind: 'knowledge', id: recordId, domainId: packageId, content: record });
+    setRecord(changes, library, { kind: 'knowledge', id: recordId, content: record });
     const more: KnowledgeRecord[] = [];
     for (const one of also) {
       const next = compose(nextRecordId(library, [...reservedIds, recordId, ...more.map((m) => m.record_id)]), one);
       if (!next.success) throw new UserError(describeError(next.error).join('\n'));
       checkNumbers(library, item.draft, next.data);
       more.push(next.data);
-      setRecord(changes, library, { kind: 'knowledge', id: next.data.record_id, domainId: domain, content: next.data });
+      setRecord(changes, library, { kind: 'knowledge', id: next.data.record_id, content: next.data });
     }
-    const nameOf = (s: string) => library.vocabularies.get(domain)!.componentSlots.find((x) => x.id === s)?.name ?? s;
-    const told = slots ? { detail: slots.map(nameOf).join('、') || '不针对某个部位' } : detailOf(item.draft, record);
     return {
       changes,
       prepare: () => reserveRecordId(options.db, id, recordId),
       settle: async (tx) => {
         for (const m of more) await closeAlso(tx, id, { target: m.record_id, title: m.statement, detail: detailOf(item.draft, m).detail ?? '' }, handler);
-        await closeConclusion(tx, id, { action: 'edited', target: recordId, title: record.statement, ...told }, handler);
+        await closeConclusion(tx, id, { action: 'edited', target: recordId, title: record.statement, ...detailOf(item.draft, record) }, handler);
       },
     };
   });

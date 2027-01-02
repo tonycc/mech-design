@@ -1,15 +1,15 @@
-// 待处理的内容：还没有发布的设计知识、没有标注部位的家族，和专利里没有处理完的地方。一并返回，但与已发布的分开，并写明为什么没有通过
+// 待处理的内容：还没有发布的设计知识，和专利里没有处理完的地方。一并返回，但与已发布的分开，并写明为什么没有通过
 
-import { cautionOf, type ConclusionDraft, currentWording, searchText, type StructureTerm } from '@mech-design/shared';
+import { cautionOf, type ConclusionDraft, currentWording, searchText } from '@mech-design/shared';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { documentConclusions, extractedConclusions, knowledgeExtractions, reviewItems, unplacedFamilies, uploadedFiles } from '../db/collection-schema.ts';
+import { documentConclusions, extractedConclusions, knowledgeExtractions, reviewItems, uploadedFiles } from '../db/collection-schema.ts';
 import { REPEATED, repeatedRecord } from '../db/review.ts';
 import { wordVariants } from '../db/search.ts';
 import { patentClaims, patentDocuments } from '../db/schema.ts';
 import type { Tx } from '../db/snapshot.ts';
 import { describeSources } from '../db/sources.ts';
-import type { Vocabularies } from './facts.ts';
+import type { Terms } from '../db/vocabulary.ts';
 
 const STATUS = '待处理：没有通过检查，还没有发布';
 /** 论文、标准和手册有版权，照抄原文的结论不能带出去；与检查时写的原因相同 */
@@ -21,7 +21,6 @@ export const PendingFacts = z.strictObject({
   pending_id: z.number().int().describe('在“待处理”里的编号，不是记录编号，不能用来报错'),
   status: z.string().describe('回答时须写明'),
   reason: z.string().describe('为什么没有通过检查，回答时须一并写出'),
-  domain: z.string(),
   family_id: z.string().nullable().describe('从哪个专利家族提炼；出自论文、标准或手册的为 null'),
   kind: z.string(),
   statement: z.string().describe('程序提炼的草稿，可能有误，须与原文核对'),
@@ -33,7 +32,6 @@ export const PendingFacts = z.strictObject({
   required_measure: z.string().nullable(),
   literal_check: z.string().nullable().describe('规避参考：各国权利要求字面上的比对结果，须一并写出'),
   symptoms: z.array(z.string()),
-  component_slots: z.array(z.string()),
   sub_architectures: z.array(z.string()),
   sources: z.array(z.strictObject({ source: z.string(), label: z.string() })),
   quote: z.strictObject({ text: z.string().nullable().describe('逐字原文；null 表示不能返回：出自论文、标准或手册，或有的引文没有对上原文'), where: z.string() }).nullable().describe('null 表示没有对上原文的引文'),
@@ -43,11 +41,6 @@ export const PendingFacts = z.strictObject({
   related_records: z.array(z.string()).describe('与哪些已发布的设计知识有关：可能重复，或会换掉它'),
   caution: z.string().nullable().describe('不为 null 时，回答里须原样写出'),
 });
-export const UnplacedFacts = z.strictObject({
-  family_id: z.string(), title: z.string(), publications: z.array(z.string()), status: z.string(), reason: z.string(),
-  claim: z.string().nullable().describe('一条权利要求的原文'),
-});
-
 export interface Pending {
   id: number; reason: string; draft: ConclusionDraft;
   /** 从哪个家族提炼，和依据的是哪一件的说明书。引文没有对上的草稿没有出处，只能这样找到专利 */
@@ -93,7 +86,6 @@ export async function openPending(tx: Tx, disabled: Set<string>): Promise<Pendin
   return pending.filter((p) => !relatedTo(p).some((id) => disabled.has(id)) && ![...disabled].some((id) => mentions(p.reason, id)));
 }
 
-export const slotsOf = ({ draft }: Pending) => draft.record.applies_to?.component_slots ?? [];
 export const pendingArchitectures = ({ draft: { record } }: Pending) => [...new Set([...(record.sub_architecture ? [record.sub_architecture] : []), ...(record.applies_to?.architectures ?? [])])];
 /** 出自这些专利，或与这些已发布的设计知识有关 */
 export const isAbout = (p: Pending, docIds: Set<string>, recordIds: Set<string>) =>
@@ -113,25 +105,25 @@ function documentReason(p: Pending): string {
 }
 
 /** 按文字查，与已发布的一样须全部命中，也按标准用语扩展；另查引文和各国原文 */
-export function pendingMatcher(text: string, terms: StructureTerm[], vocabularies: Vocabularies): (p: Pending) => boolean {
-  const words = wordVariants(text, terms);
-  const symptoms = new Map(vocabularies.flatMap((v) => v.symptomTags).map((t) => [t.id, t.name]));
+export function pendingMatcher(text: string, { structureTerms, symptomTags }: Terms): (p: Pending) => boolean {
+  const words = wordVariants(text, structureTerms);
+  const symptoms = new Map(symptomTags.map((t) => [t.id, t.name]));
   return ({ draft: { record, quote, versions } }) => {
     const own = searchText([record.statement, record.conditions, record.metric, record.unit, record.literal_check, record.required_measure, ...(record.symptom_tags ?? []).map((t) => symptoms.get(t) ?? t), quote?.text, ...(versions?.others ?? []).flatMap((v) => v.quotes ?? [])]);
     return words.every((variants) => variants.some((v) => own.includes(v)));
   };
 }
 
-export async function pendingFacts(tx: Tx, rows: Pending[], vocabularies: Vocabularies): Promise<z.output<typeof PendingFacts>[]> {
+export async function pendingFacts(tx: Tx, rows: Pending[], { symptomTags }: Terms): Promise<z.output<typeof PendingFacts>[]> {
   const idsOf = (p: Pending) => (p.draft.record.sources ?? []).map((s) => s.split('#')[0]!);
   const ids = [...new Set(rows.flatMap(idsOf))];
   if (!rows.length) return [];
   const patents = new Set(ids.length ? (await tx.select({ id: patentDocuments.docId }).from(patentDocuments).where(inArray(patentDocuments.docId, ids))).map((d) => d.id) : []);
   const titles = new Map(ids.length ? (await tx.select({ id: uploadedFiles.refId, title: uploadedFiles.title }).from(uploadedFiles).where(inArray(uploadedFiles.refId, ids))).map((f) => [f.id!, f.title]) : []);
   const described = await describeSources(tx, rows.map((p) => ({ sources: p.draft.record.sources ?? [], citedReferences: [], sourceQuotes: null })));
-  const symptoms = new Map(vocabularies.flatMap((v) => v.symptomTags).map((t) => [t.id, t.name]));
+  const symptoms = new Map(symptomTags.map((t) => [t.id, t.name]));
   return rows.map((p, i) => {
-    const { id, reason, family, matched, draft: { domain, record, quote, versions } } = p;
+    const { id, reason, family, matched, draft: { record, quote, versions } } = p;
     const own = idsOf(p);
     const fromPatent = Boolean(family) || (own.length > 0 && own.every((x) => patents.has(x)));
     const doubtful = Boolean(quote?.where.includes(UNMATCHED));
@@ -139,12 +131,12 @@ export async function pendingFacts(tx: Tx, rows: Pending[], vocabularies: Vocabu
     const withheld = !fromPatent && (reason.includes(COPIED) || !own.length || doubtful);
     const quoted = quote && (!doubtful ? quote : !matched ? { text: null, where: quote.where } : matched.length ? { text: matched.map((q) => q.text).join('\n……\n'), where: [...new Set(matched.map((q) => q.where))].join('、') } : null);
     return {
-      pending_id: id, status: STATUS, reason: fromPatent ? currentWording(reason) : documentReason(p), domain, family_id: family?.id ?? null, kind: record.kind,
+      pending_id: id, status: STATUS, reason: fromPatent ? currentWording(reason) : documentReason(p), family_id: family?.id ?? null, kind: record.kind,
       statement: withheld ? '没有返回：可能照抄了资料的原文，请看出处' : record.statement,
       conditions: withheld ? null : record.conditions ?? null, credibility: record.credibility,
       metric: withheld ? null : record.metric ?? null, value: record.value ?? null, unit: record.unit ?? null, required_measure: withheld ? null : record.required_measure ?? null,
       literal_check: withheld ? null : record.literal_check ?? null, symptoms: (record.symptom_tags ?? []).map((t) => symptoms.get(t) ?? t),
-      component_slots: slotsOf(p), sub_architectures: pendingArchitectures(p),
+      sub_architectures: pendingArchitectures(p),
       sources: described[i]!.links.map((link, n) => {
         const source = described[i]!.sources[n]!;
         const [ref = '', anchor = ''] = source.split('#');
@@ -155,12 +147,6 @@ export async function pendingFacts(tx: Tx, rows: Pending[], vocabularies: Vocabu
       related_records: relatedTo(p), caution: cautionOf(record.kind),
     };
   });
-}
-
-/** 一处部位也没有标出的家族，还没有写入知识库 */
-export async function unplacedFacts(tx: Tx, domain?: string): Promise<z.output<typeof UnplacedFacts>[]> {
-  const rows = await tx.select().from(unplacedFamilies).where(domain ? eq(unplacedFamilies.domainId, domain) : undefined).orderBy(asc(unplacedFamilies.familyId));
-  return rows.map((f) => ({ family_id: f.familyId, title: f.title, publications: [...new Set([f.request, ...f.publications])], status: '待处理：没有标注部位，还没有写入知识库', reason: currentWording(f.reason), claim: f.claim?.text ?? null }));
 }
 
 /** 各件专利还有哪些地方没有处理完 */

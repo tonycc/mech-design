@@ -1,7 +1,7 @@
 // 核对从文档拆出的单条结论：引文、页码、数值和单位都由程序对照原文，不信模型
 
 import {
-  ConclusionDraft, type DocumentKind, describeError, EXTRACTED_BY_MODEL, KnowledgeRecord, metricName, type StructureTerm, stripBlank, type SymptomTag, type ComponentSlot, type UploadFormat,
+  ConclusionDraft, type DocumentKind, describeError, EXTRACTED_BY_MODEL, KnowledgeRecord, metricName, type StructureTerm, stripBlank, type SymptomTag, type UploadFormat,
 } from '@mech-design/shared';
 import { locate, pageName, type Passage, whereOf } from './document-pages.ts';
 import { type DecimalStyle, decimalStyle, equationNumbers, glosses, strangeGrades, isDimensionless, isListed, knownEquations, lostSubscript, type Measure, measures, usesComma } from './measures.ts';
@@ -27,7 +27,6 @@ export interface Claimed {
   /** 写了却不是数字的为 NaN */
   value?: number | undefined;
   unit?: string | undefined;
-  slots: string[];
   symptoms: string[];
   measure?: string | undefined;
   /** measure 表示是对应措施的依据 */
@@ -50,10 +49,8 @@ export interface AuditContext {
   format: UploadFormat;
   kind: DocumentKind;
   refId: string;
-  domain: string;
   /** 能引用的页：整份资料里有可用文字的 */
   pages: Map<number, Passage & { scanned: boolean }>;
-  slots: ComponentSlot[];
   symptoms: SymptomTag[];
 }
 
@@ -68,7 +65,7 @@ export function readClaimed(raw: unknown, language?: string): Claimed {
   const said = string(x.value);
   return {
     kind: string(x.kind), statement: string(x.statement), conditions: string(x.conditions), metric: string(x.metric) || undefined,
-    value: said ? Number(said) : undefined, unit: string(x.unit) || undefined, slots: array(x.slots).map(string).filter(Boolean), symptoms: array(x.symptoms).map(string).filter(Boolean),
+    value: said ? Number(said) : undefined, unit: string(x.unit) || undefined, symptoms: array(x.symptoms).map(string).filter(Boolean),
     measure: string(x.required_measure) || undefined,
     quotes: [...quoted(x.quotes), ...quoted(x.measure_quote).map((q) => ({ ...q, measure: true as const }))],
     language,
@@ -302,29 +299,21 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
     if (foreign.length) final.push(`单位 ${list(foreign.map((q) => q.unit))} 不在允许的单位表内`);
   }
 
-  // 适用范围
-  const slots = [...new Set(claimed.slots)];
-  const wrongSlots = slots.filter((s) => !ctx.slots.some((x) => x.id === s));
-  if (wrongSlots.length) problems.push(`没有部位 ${wrongSlots.join('、')}`);
-  const goodSlots = slots.filter((s) => !wrongSlots.includes(s));
+  // 故障现象和对应措施
   const failing = claimed.kind === 'failure_mode';
   const symptoms = failing ? [...new Set(claimed.symptoms)] : [];
   const wrongSymptoms = symptoms.filter((s) => !ctx.symptoms.some((x) => x.id === s));
   if (wrongSymptoms.length) problems.push(`没有登记故障现象 ${wrongSymptoms.join('、')}`);
-  // 没有部位的失效模式存不进去，先按机理存下，部位由人在待处理里选
-  const unplaced = failing && !goodSlots.length;
-  if (unplaced) (ctx.slots.length ? problems : final).push('这是失效模式，却没有写明部位');
   // 退回去只会让模型编一个
   if (failing && !measure) final.push('原文没有写明对应措施，失效模式不能发布');
   else if (failing && !claimed.quotes.some((q) => q.measure)) problems.push('对应措施没有引文；原文没有写的，required_measure 留空，不要自己补');
 
-  const kind: Kind = known && !unplaced ? (claimed.kind as Kind) : 'mechanism';
+  const kind: Kind = known ? (claimed.kind as Kind) : 'mechanism';
   return {
     record: {
       kind, statement, conditions: claimed.conditions || NO_CONDITIONS,
-      ...(goodSlots.length ? { applies_to: { component_slots: goodSlots, architectures: [] } } : {}),
       ...(metric ? { metric: metricName(metric, unit) } : {}), ...(value !== undefined && Number.isFinite(value) ? { value } : {}), ...(unit ? { unit } : {}),
-      ...((kind === 'failure_mode' || unplaced) && measure ? { required_measure: measure } : {}),
+      ...(kind === 'failure_mode' && measure ? { required_measure: measure } : {}),
       symptom_tags: kind === 'failure_mode' ? symptoms.filter((s) => !wrongSymptoms.includes(s)) : [], related_records: [],
       ...(quotes.length ? { sources: [...new Set(quotes.map((q) => `${ctx.refId}#${q.where}`))] } : {}),
       credibility: ctx.patent ? PATENT_CREDIBILITY : credibilityOf(ctx.kind, quotes.some((q) => ctx.pages.get(q.page)!.scanned)),
@@ -338,7 +327,7 @@ export function auditConclusion(claimed: Claimed, ctx: AuditContext): Checked {
 /** 存进采集库的一条还原成待核对的样子，写入前再核对一遍 */
 export const reclaim = ({ record, quotes, language }: Pick<Checked, 'record' | 'quotes' | 'language'>): Claimed => ({
   kind: record.kind, statement: record.statement, conditions: record.conditions ?? '', metric: record.metric, value: record.value, unit: record.unit,
-  slots: record.applies_to?.component_slots ?? [], symptoms: record.symptom_tags ?? [], measure: record.required_measure, quotes, language: language ?? undefined,
+  symptoms: record.symptom_tags ?? [], measure: record.required_measure, quotes, language: language ?? undefined,
 });
 
 /** 写进记录的样子；严重度不由模型填，留空 */
@@ -348,12 +337,12 @@ export function toRecord(recordId: string, record: Checked['record']): Knowledge
 }
 
 /** 放进待处理的草稿。字段凑不齐的只留结论和引文，不让一条草稿拖垮整个任务 */
-export function toDraft(domain: string, { record, quotes, language }: Pick<Checked, 'record' | 'quotes' | 'language'>): ConclusionDraft {
+export function toDraft({ record, quotes, language }: Pick<Checked, 'record' | 'quotes' | 'language'>): ConclusionDraft {
   const quote = quotes.length ? { quote: { text: quotes.map((q) => q.text).join('\n……\n'), where: [...new Set(quotes.map((q) => q.where))].join('、'), ...(language ? { language } : {}) } } : {};
-  const full = ConclusionDraft.safeParse({ domain, ...quote, record });
+  const full = ConclusionDraft.safeParse({ ...quote, record });
   if (full.success) return full.data;
   const { statement, conditions, credibility, sources } = record;
-  return ConclusionDraft.parse({ domain, ...quote, record: { kind: 'mechanism', statement, credibility, ...(conditions ? { conditions } : {}), ...(sources ? { sources } : {}) } });
+  return ConclusionDraft.parse({ ...quote, record: { kind: 'mechanism', statement, credibility, ...(conditions ? { conditions } : {}), ...(sources ? { sources } : {}) } });
 }
 
 export type FoundTerm = Pick<StructureTerm, 'id' | 'kind' | 'name'>;
