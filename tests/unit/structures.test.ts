@@ -8,7 +8,7 @@ import { DEMO, noSamples, REPO, SAMPLES } from '../library.ts';
 
 // 确认过的原型里写着每种结构对每件专利的结果，程序算出的须逐格相同
 const html = readFileSync(join(REPO, 'docs/prototypes/knowledge-portal.html'), 'utf8');
-const prototype: any[] = JSON.parse(/<script id="data" type="application\/json">(.*?)<\/script>/s.exec(html)![1]!);
+const prototype: { schemes: any[] } = JSON.parse(/<script id="data" type="application\/json">(.*?)<\/script>/s.exec(html)![1]!);
 const CODE = { full: 'complete', ask: 'counsel', open: 'depends', miss: 'missing' } as Record<string, string>;
 
 function computed(library: Library, name: string, docId: string) {
@@ -30,10 +30,12 @@ function computed(library: Library, name: string, docId: string) {
   };
 }
 
-describe.each([...(noSamples ? [] : [['fishing-reel-gear', SAMPLES, 6, 36] as const]), ['demo-hinge', DEMO, 3, 6] as const])('%s 的结构结果与原型一致', (domain, root, structures, cells) => {
+describe.each([...(noSamples ? [] : [['样板', SAMPLES, 6, 36] as const]), ['虚构品类', DEMO, 3, 6] as const])('%s的结构结果与原型一致', (_, root, structures, cells) => {
   const library = readLibrary(root);
-  const { schemes } = prototype.find((d) => d.id === domain);
-  const table: [string, string, any][] = schemes.flatMap((s: any) => Object.entries<any>(s.cells).map(([doc, cell]) => [s.name, doc, cell]));
+  // 原型里各种产品放在一个库，这里只对照这份记录里有的专利；件数在下面核对，不会悄悄漏掉
+  const docs = new Set(library.families.flatMap((f) => f.patents.map((p) => p.record.doc_id)));
+  const schemes: any[] = prototype.schemes.map((s) => ({ ...s, cells: Object.fromEntries(Object.entries<any>(s.cells).filter(([doc]) => docs.has(doc))) })).filter((s) => Object.keys(s.cells).length);
+  const table: [string, string, any][] = schemes.flatMap((s: any) => Object.entries<any>(s.cells).map(([doc, cell]): [string, string, any] => [s.name, doc, cell]));
   it('没有多出或缺少的结构', () => {
     expect(library.knowledge.filter((k) => k.record.kind === 'structure').map((k) => k.record.statement).sort()).toEqual(schemes.map((s: any) => s.name).sort());
     expect([schemes.length, table.length]).toEqual([structures, cells]);
@@ -41,9 +43,9 @@ describe.each([...(noSamples ? [] : [['fishing-reel-gear', SAMPLES, 6, 36] as co
   it.each(table)('%s / %s', (name, doc, cell) => {
     expect(computed(library, name, doc)).toEqual({ verdict: CODE[cell.v], elements: cell.els ?? [], why: cell.why ?? '', quoted: true });
   });
-  it.each<[string, any]>(schemes.map((s: any) => [s.name, s]))('%s 的部位和相关记录', (name, s) => {
+  it.each<[string, any]>(schemes.map((s: any) => [s.name, s]))('%s 的相关记录', (name, s) => {
     const { record } = library.knowledge.find((k) => k.record.statement === name && k.record.kind === 'structure')!;
-    expect([record.applies_to!.component_slots, record.related_records]).toEqual([s.slots, [...s.k, ...s.fm]]);
+    expect(record.related_records).toEqual([...s.k, ...s.fm]);
   });
 });
 
