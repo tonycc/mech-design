@@ -1,10 +1,10 @@
-// 改用语表：新增、删去没有用到的，和拆开归并错的名称。拆开先存为待发布的改动，由平台负责人在“发布更新”页确认后才写入记录
+// 改用语表：新增、删去没有用到的，和拆开归并错的名称
 
-import { type Db, type Handler, saveTermChange, UserError } from '@mech-design/server';
+import { type Db, type Handler, UserError } from '@mech-design/server';
 import { type ChangeOf, type ClaimElement, narrowerTerms, normalizeSearch, type PatentRecord, recordHash, type StructureTerm, type TermSplit } from '@mech-design/shared';
-import { loadGood, withRecords } from './commit-records.ts';
+import { listErrors, tryChanges } from './build-library.ts';
+import { commitRecords, loadGood, withRecords } from './commit-records.ts';
 import { COMMON, type Library } from './library.ts';
-import { mustApply } from './publish-changes.ts';
 import { change, type Changes, contentAfter } from './records.ts';
 
 function findTerm(library: Library, id: string): { packageId: string; term: StructureTerm } | undefined {
@@ -141,13 +141,12 @@ export function applyTermSplit(library: Library, { target: id, payload: { names 
   return changes;
 }
 
-/** 存为待发布的改动 */
-export const splitTerm = ({ db, root }: { db: Db; root: string }, id: string, { names }: TermSplit, handler: Handler): Promise<void> =>
-  withRecords(db, async () => {
+/** 拆开几个名称，立即生效 */
+export const splitTerm = ({ db, root }: { db: Db; root: string }, id: string, { names }: TermSplit, { by }: Handler): Promise<void> =>
+  withRecords(db, async (alive) => {
     const library = await loadGood({ db, root });
-    const term = findTerm(library, id)?.term;
-    if (!term) throw new UserError('这条标准用语已经变了，请刷新页面');
-    const change = { kind: 'term_split' as const, target: id, title: term.name, payload: { names }, baseHash: recordHash([id, names]), ...handler };
-    mustApply(library, [change]);
-    await saveTermChange(db, change);
+    const changes = applyTermSplit(library, { target: id, payload: { names } });
+    const errors = tryChanges(library, changes);
+    if (errors.length) throw new UserError(`没有拆开，改动后有 ${errors.length} 处不合格：\n${listErrors(errors)}`);
+    await commitRecords({ db, root, alive }, library, changes, { action: '拆开名称', by, words: { action: '拆开', untouched: '名称仍列在一起' } });
   });
