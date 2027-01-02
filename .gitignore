@@ -7,9 +7,10 @@ dist/
 
 # 专利、论文原件，由产品方单独备份
 raw/
+originals/
 
 # 客户数据、客户插件和评测题，不进产品仓库
 /private/
 
 # 测试用的虚构原件要提交
-!/tests/fixtures/**/raw/
+!/tests/fixtures/**/originals/

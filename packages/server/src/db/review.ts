@@ -3,11 +3,11 @@
 import { ConclusionDraft, type KnowledgeRecord, patentVersion, recordHash, type ReviewAction, type Wording } from '@mech-design/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { type Db, UserError } from './client.ts';
-import { dataSources, documentConclusions, extractedConclusions, ingestJobs, labelFailures, pendingFetches, reviewItems, unplacedFamilies, uploadedFiles } from './collection-schema.ts';
-import { enqueueManualJob, requestJob } from './jobs.ts';
+import { dataSources, documentConclusions, extractedConclusions, ingestJobs, pendingFetches, reviewItems } from './collection-schema.ts';
+import { requestJob } from './jobs.ts';
 import type { Handler } from './overrides.ts';
 import { readPage } from './pages.ts';
-import { designKnowledge, domainVocabularies, patentClaims, patentDocuments, libraryHistory } from './schema.ts';
+import { designKnowledge, patentClaims, patentDocuments, libraryHistory } from './schema.ts';
 import { snapshot, type Tx } from './snapshot.ts';
 
 const patent = {
@@ -17,7 +17,7 @@ const patent = {
 
 /** 现在要处理的，按类型分列 */
 export async function readReview(tx: Tx) {
-  const jobs = await tx.select({ id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, targets: ingestJobs.targets, familyId: ingestJobs.familyId, state: ingestJobs.state, step: ingestJobs.step }).from(ingestJobs)
+  const jobs = await tx.select({ id: ingestJobs.id, kind: ingestJobs.kind, request: ingestJobs.request, targets: ingestJobs.targets, familyId: ingestJobs.familyId, state: ingestJobs.state }).from(ingestJobs)
     .where(inArray(ingestJobs.state, ['queued', 'running', 'failed']));
   const missing = await tx.select({ ...patent, awaiting: sql<string>`${patentDocuments.awaiting}`, tried: pendingFetches.reason }).from(patentDocuments)
     .leftJoin(pendingFetches, eq(pendingFetches.publication, patentDocuments.awaiting))
@@ -33,17 +33,12 @@ export async function readReview(tx: Tx) {
     // 没有确定的独立权利要求时，须先确认类型
     .where(and(eq(patentDocuments.parseState, 'not_split'), ne(patentDocuments.patentRightType, 'design'), has('independent')))
     .orderBy(asc(patentDocuments.familyId), asc(patentDocuments.docId));
-  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态、提炼设计知识和补抓 PDF 的不拆解，不算）；任务关闭后要列出来，否则没有人知道
-  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && !['status', 'knowledge', 'pdf'].includes(j.kind) && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
+  // 还没拆过的，有任务在做或失败待重试时不列（复查法律状态、写摘要、提炼设计知识和补抓 PDF 的不拆解，不算）；任务关闭后要列出来，否则没有人知道
+  const split = waiting.filter((p) => p.splitProblem || !jobs.some((j) => j.familyId === p.familyId && !['status', 'summary', 'knowledge', 'pdf'].includes(j.kind) && (j.kind !== 'split' || j.request === p.docId || j.targets.includes(p.publication))));
   const claims = await hashesOf(tx, [...split, ...doubtful].map((p) => p.docId));
   const versionOf = (p: { docId: string; publication: string; parseState: string; splitProblem: string | null }) =>
     patentVersion({ effectivePublication: p.publication, parseState: p.parseState, splitProblem: p.splitProblem }, claims.filter((c) => c.docId === p.docId));
 
-  const vocabularies = await tx.select().from(domainVocabularies);
-  const unplaced = await tx.select().from(unplacedFamilies).orderBy(asc(unplacedFamilies.heldAt), asc(unplacedFamilies.familyId));
-  const unchecked = await tx.selectDistinct({ familyId: patentDocuments.familyId, title: patentDocuments.title, slots: patentDocuments.slotsUnchecked }).from(patentDocuments)
-    .where(ne(patentDocuments.slotsUnchecked, {})).orderBy(asc(patentDocuments.familyId));
-  const failures = await tx.select().from(labelFailures);
   const conclusions = await tx.select({ id: reviewItems.id, title: reviewItems.title, reason: sql<string>`${reviewItems.reason}`, draft: sql<ConclusionDraft>`${reviewItems.draft}`, wordings: reviewItems.wordings }).from(reviewItems)
     .where(isNull(reviewItems.action)).orderBy(asc(reviewItems.id));
   return {
@@ -58,20 +53,6 @@ export async function readReview(tx: Tx) {
       return { ...p, version: versionOf(p), claims: own.map(({ claimNo, text, refersTo }) => ({ claimNo, text, /** 提到的其他权利要求 */ cited: cited.filter((c) => c.docId === docId && refersTo.includes(c.claimNo)).map(({ docId: _d, ...c }) => c) })) };
     }),
     split: split.map((p) => ({ ...p, version: versionOf(p) })),
-    // 已经选过、任务还没做完的不再列；任务失败的在待办里处理
-    slots: unplaced.filter((u) => !jobs.some((j) => ['fetch', 'upload'].includes(j.kind) && j.request === u.request)).map((u) => {
-      const v = vocabularies.find((x) => x.domainId === u.domainId);
-      return { familyId: u.familyId, title: u.title, request: u.request, reason: u.reason, claim: u.claim, slots: (v?.componentSlots ?? []).map((id) => ({ id, name: v!.slotNames[id] ?? id })) };
-    }),
-    /** 品类增加部位以后还没有按它标注的，按品类归拢 */
-    labels: vocabularies.flatMap((v) => {
-      // 刚入库、接着就要拆解的先不列，拆解时会按全部部位标注。还在等着抓取的和失败的不算，否则一直列不出来
-      const families = unchecked.filter((f) => f.slots[v.domainId] && !jobs.some((j) => j.familyId === f.familyId && j.state !== 'failed' && ['publish', 'pdf', 'split', 'publish_split'].includes(j.step) && !['knowledge', 'pdf'].includes(j.kind))).map(({ familyId, title, slots }) => ({
-        familyId, title, slots: slots[v.domainId]!.map((s) => v.slotNames[s] ?? s),
-        reason: failures.find((x) => x.domainId === v.domainId && x.familyId === familyId && x.slots.some((s) => slots[v.domainId]!.includes(s)))?.reason ?? null,
-      }));
-      return families.length ? [{ domain: v.domainId, name: v.name, families, job: jobs.find((j) => j.kind === 'label' && j.request === v.domainId && j.state !== 'failed')?.id ?? null }] : [];
-    }),
     conclusions: conclusions.map(({ wordings, ...x }) => {
       const version = conclusionVersion(x.reason, x.draft);
       return { ...x, version, /** 照另几国的原文写好的；还没有写的为 null */ wordings: wordings?.version === version ? wordings.list : null };
@@ -127,22 +108,6 @@ export async function logHandled(tx: Pick<Tx, 'insert'>, action: ReviewAction, {
   const [row] = await tx.insert(reviewItems).values({ action, target, title, detail: detail ?? null, handledBy: by, handledOn: on }).returning({ id: reviewItems.id });
   return row!.id;
 }
-
-/** 按新增的部位补标一个品类以前入库的家族。已经在做的，返回那个任务 */
-export const labelDomain = (db: Db, domain: string, by: string) =>
-  db.transaction(async (tx) => {
-    await oneAtATime(tx);
-    if (!(await tx.$count(domainVocabularies, eq(domainVocabularies.domainId, domain)))) return null;
-    if (!(await tx.$count(patentDocuments, sql`${patentDocuments.slotsUnchecked} ? ${domain}`))) throw new UserError('已经全部标注过，请刷新页面');
-    await requestJob(tx, 'label', domain, null, { reason: '标注新增的部位', by, via: '待处理' });
-    const [job] = await tx.select({ id: ingestJobs.id }).from(ingestJobs).where(and(eq(ingestJobs.kind, 'label'), eq(ingestJobs.request, domain), inArray(ingestJobs.state, ['queued', 'running'])));
-    return { jobId: job!.id };
-  });
-/** 记下一个家族为什么没有标成，标成后去掉 */
-export const saveLabelFailure = (db: Pick<Db, 'insert'>, failure: typeof labelFailures.$inferInsert) =>
-  db.insert(labelFailures).values(failure).onConflictDoUpdate({ target: [labelFailures.domainId, labelFailures.familyId], set: { slots: failure.slots, reason: failure.reason } });
-export const clearLabelFailure = (db: Pick<Db, 'delete'>, domain: string, familyId: string) =>
-  db.delete(labelFailures).where(and(eq(labelFailures.domainId, domain), eq(labelFailures.familyId, familyId)));
 
 /** 单条结论没有通过检查时存下来，等人修改或不收录 */
 export async function holdConclusion(db: Pick<Db, 'insert'>, reason: string, input: ConclusionDraft): Promise<number> {
@@ -200,7 +165,7 @@ export const isHandWritten = async (db: Pick<Db, '$count'>, recordId: string) =>
  * 原来提炼出 recordId 的那几条被 id 这一条换掉了：记成不收录，重新提炼时不再拿它更新这个编号。给它补充过出处的不动。
  * 出自别的家族的，引文还留在记录里，改记成补充的出处，来源变了照样撤回或交给人
  */
-export async function retireWritten(tx: Tx, id: number, domain: string, recordId: string, { record, hash }: { record: KnowledgeRecord; hash: string }, { by, on }: Handler): Promise<void> {
+export async function retireWritten(tx: Tx, id: number, recordId: string, { record, hash }: { record: KnowledgeRecord; hash: string }, { by, on }: Handler): Promise<void> {
   const [own] = await tx.select({ familyId: extractedConclusions.familyId }).from(extractedConclusions).where(eq(extractedConclusions.reviewItemId, id));
   for (const row of await tx.select().from(extractedConclusions).where(and(eq(extractedConclusions.recordId, recordId), isNull(extractedConclusions.sameAs)))) {
     if (row.familyId === own?.familyId) continue;
@@ -212,7 +177,7 @@ export async function retireWritten(tx: Tx, id: number, domain: string, recordId
   for (const table of [extractedConclusions, documentConclusions] as const) {
     const same = and(eq(table.recordId, recordId), ...(table === extractedConclusions ? [isNull(extractedConclusions.sameAs)] : []));
     for (const row of await tx.select({ id: table.id, record: table.record }).from(table).where(same)) {
-      const [item] = await tx.insert(reviewItems).values({ title: row.record.statement, reason: `已换成新提炼的，编号仍是 ${recordId}`, draft: ConclusionDraft.parse({ domain, record: row.record }), action: 'dropped', detail: `${recordId} 换成了新的`, handledBy: by, handledOn: on }).returning({ id: reviewItems.id });
+      const [item] = await tx.insert(reviewItems).values({ title: row.record.statement, reason: `已换成新提炼的，编号仍是 ${recordId}`, draft: ConclusionDraft.parse({ record: row.record }), action: 'dropped', detail: `${recordId} 换成了新的`, handledBy: by, handledOn: on }).returning({ id: reviewItems.id });
       await tx.update(table).set({ recordId: null, reviewItemId: item!.id }).where(eq(table.id, row.id));
     }
   }
@@ -246,25 +211,4 @@ export const refetchPatent = (db: Db, docId: string, handler: Handler) =>
     if ((active && !rowCount) || !(await requestJob(tx, 'retry', doc.familyId, doc.familyId, { reason: `${doc.awaiting} 没有取全`, by: handler.by, via: doc.parseState === 'not_fetched' ? '专利页' : '待处理' }))) throw new UserError('这个家族正在抓取，请等它结束后再试');
     await logHandled(tx, 'refetch', { target: docId, title: `${doc.awaiting} ${doc.title}` }, handler);
     return {};
-  });
-
-/** 给标不出部位的家族选定部位，随后由任务写入、发布并拆解 */
-export const placeFamily = (db: Db, familyId: string, slots: string[], handler: Handler) =>
-  db.transaction(async (tx) => {
-    await oneAtATime(tx);
-    const [family] = await tx.select().from(unplacedFamilies).where(eq(unplacedFamilies.familyId, familyId));
-    if (!family) throw new UserError('这个家族已经处理过，请刷新页面');
-    const [v] = await tx.select().from(domainVocabularies).where(eq(domainVocabularies.domainId, family.domainId));
-    const wrong = slots.filter((s) => !v?.componentSlots.includes(s));
-    if (wrong.length) throw new UserError(`没有部位 ${wrong.join('、')}，请刷新页面后重选`);
-    const chosen = v!.componentSlots.filter((s) => slots.includes(s));
-    const mine = and(inArray(ingestJobs.kind, ['fetch', 'upload']), eq(ingestJobs.request, family.request));
-    if (await tx.$count(ingestJobs, and(mine, inArray(ingestJobs.state, ['queued', 'running', 'failed'])))) throw new UserError(`${family.request} 已有任务在处理，请在“专利抓取”或“文件上传”页查看`);
-    // 由上传的原件得来的，仍用那份原件，不去网站上取
-    const [from] = await tx.select({ kind: ingestJobs.kind, place: ingestJobs.place }).from(ingestJobs).where(and(mine, eq(ingestJobs.state, 'needs_slots'))).orderBy(desc(ingestJobs.id)).limit(1);
-    const kind = from?.kind === 'upload' ? 'upload' : 'fetch';
-    const { id } = await enqueueManualJob(tx, kind, family.request, { ...from?.place, domain: family.domainId, slots: chosen }, { reason: '选定了部位', by: handler.by, via: '待处理' });
-    if (kind === 'upload' && from!.place.uploadId) await tx.update(uploadedFiles).set({ jobId: id }).where(eq(uploadedFiles.id, from!.place.uploadId));
-    await logHandled(tx, 'slots', { target: familyId, title: `${family.request} ${family.title}`, detail: chosen.map((s) => v!.slotNames[s] ?? s).join('、') }, handler);
-    return { jobId: id };
   });

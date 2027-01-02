@@ -11,9 +11,9 @@ it('专利的页签始终是同样四个，没有内容的写 0；上传的多�
   expect(names({ kind: 'upload', file: {} })).toEqual(['各国专利 0', '提炼的设计知识 0', '各步结果', '处理记录 1', '原件']);
 });
 
-it('文档没有各国专利，补标部位的也没有结论', () => {
+it('文档没有各国专利，写摘要的没有结论', () => {
   expect(names({ kind: 'document', document: { conclusions: [1] }, file: {} })).toEqual(['拆出的结论 1', '各步结果', '处理记录 1', '原件']);
-  expect(names({ kind: 'label' })).toEqual(['各步结果', '处理记录 1']);
+  expect(names({ kind: 'summary' })).toEqual(['各国专利 0', '各步结果', '处理记录 1']);
 });
 
 it('地址里没有写明，或这种任务没有的页签，打开第一个', () => {

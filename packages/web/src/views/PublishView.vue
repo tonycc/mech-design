@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shortTerm } from '../lib/state.ts';
 import { ElMessage } from 'element-plus';
 import PageState from '../components/PageState.vue';
 import StatusTag from '../components/StatusTag.vue';
@@ -17,9 +18,8 @@ const { busy, failure, act } = useAction();
 /** 改成什么 */
 function result(c: Change): string[] {
   if (c.kind === 'term') return [c.payload.into ? `并入：${c.payload.into.name}` : '作为新用语'];
-  if (c.kind === 'term_split') return [`拆开：${c.payload.names.join('、')}`];
+  if (c.kind === 'term_split') return [`拆开：${c.payload.ids.map(shortTerm).join('、')}`];
   if (c.kind === 'approval') return c.payload.severity ? [`严重度${c.payload.severity}`] : [];
-  if (c.kind === 'coverage') return [c.payload.query, c.payload.dataSource, `与官方库核对：${c.payload.result ?? '未核对'}${c.payload.note ? `，${c.payload.note}` : ''}`];
   if (c.kind === 'register') return [`${c.payload.result}　${c.payload.registerName} ${c.payload.queryRef}`];
   if (c.kind === 'restore') return [`恢复到 ${timeText(c.payload.at)} 的内容`];
   return [...(c.payload.statement === undefined ? [] : [`结论改为：${c.payload.statement}`]), ...(c.payload.conditions === undefined ? [] : [`适用条件改为：${c.payload.conditions}`])];
@@ -41,7 +41,7 @@ function refresh() {
 async function withdraw(c: Change) {
   const approved = c.kind === 'correction' && data.value!.changes.some((x) => x.kind === 'approval' && x.target === c.target);
   const message = {
-    correction: `报错恢复为待处理${approved ? '，以前针对它的审定一并撤回' : ''}`, term: '名称保持不变', term_split: '仍列在一起', approval: '恢复为未审定', coverage: '这次登记的内容不保留', register: '这次登记的结果不保留', restore: '保留现在的内容',
+    correction: `报错恢复为待处理${approved ? '，以前针对它的审定一并撤回' : ''}`, term: '名称保持不变', term_split: '仍列在一起', approval: '恢复为未审定', register: '这次登记的结果不保留', restore: '保留现在的内容',
   }[c.kind];
   if (await act(() => saveApi('DELETE', `changes/${c.id}`, {}), { title: `撤回${CHANGE_KIND[c.kind]}`, message, button: '撤回' }) || failure.value) revision.value += 1;
 }

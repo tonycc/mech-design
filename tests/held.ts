@@ -2,11 +2,11 @@
 import { beginJob, duePublications, endJob, withFetchLock } from '@mech-design/server';
 import { fetchFamily as fetchStep, type FetchOptions, loadLibrary, missingIn, retryFamily, type RetryResult } from '@mech-design/wiki-compiler';
 
-export const fetchFamily = (input: string, options: FetchOptions, place: { domain?: string; slots?: string[] } = {}) =>
+export const fetchFamily = (input: string, options: FetchOptions) =>
   withFetchLock(options.db, async (alive) => {
-    const job = await beginJob(options.db, 'fetch', input, place);
+    const job = await beginJob(options.db, 'fetch', input);
     try {
-      return await fetchStep(input, options, place, { job, alive });
+      return await fetchStep(input, options, { job, alive });
     } finally {
       await endJob(options.db, job.id, { state: 'done' }).catch(() => undefined);
     }

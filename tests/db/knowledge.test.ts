@@ -9,7 +9,7 @@ import { checkLibrary, correctKnowledge, fetchNow, type JobOptions, knowledgeHas
 import { failWith, reply } from '../document-model.ts';
 import { type Item, KnowledgeModel } from '../knowledge-model.ts';
 import { signKnowledge } from '../signed.ts';
-import { Copy, DOMAIN, FAMILY, wikiBody } from '../library.ts';
+import { Copy, FAMILY, wikiBody } from '../library.ts';
 import { Model } from '../model.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 
@@ -23,7 +23,7 @@ let copy: Copy;
 let model: KnowledgeModel;
 
 const FAM = 'FAM-DEMO';
-const FILE = `${DOMAIN}/records/knowledge/${FAM}-extracted.yaml`;
+const FILE = `records/knowledge/${FAM}-extracted.yaml`;
 const WEAR = 'The pin wears because dust enters the hole.';
 const GAP = 'The sleeve gap is 0.2 mm.';
 const SAG = 'The leaf sags unless the pin is pressed in.';
@@ -103,10 +103,9 @@ it('从说明书和各国权利要求提炼，连同逐字引文自动发布，�
   const from = (kind: string) => shown!.extraction!.conclusions.filter((x) => x.recordId && records().find((r) => r.record_id === x.recordId)?.kind === kind);
   for (const x of from('failure_mode')) expect(x).toMatchObject({ quotes: [{ source: 'US90000001#description' }, { source: 'US90000001#description' }] });
   expect(from('design_around')[0]!.quotes[0]).toMatchObject({ source: 'US90000001#1' });
-  // 抓取这件专利的任务里也列出来；只补标部位的不列
-  const [fetchJob, labelJob] = await db.insert(c.ingestJobs).values((['fetch', 'label'] as const).map((kind) => ({ kind, request: FAM, familyId: FAM, state: 'done' as const, step: 'publish' as const }))).returning();
+  // 抓取这件专利的任务里也列出来
+  const [fetchJob] = await db.insert(c.ingestJobs).values({ kind: 'fetch', request: FAM, familyId: FAM, state: 'done', step: 'publish' }).returning();
   expect((await getJob(db, fetchJob!.id))!.extraction).toEqual(shown!.extraction);
-  expect((await getJob(db, labelJob!.id))!.extraction).toBeNull();
   expect([...new Set(shown!.logs.map((l) => l.step))]).toEqual(['knowledge', 'compare', 'review', 'publish']);
   const listed = await listKnowledge(db, {} as Parameters<typeof listKnowledge>[1]);
   expect(listed.find((k) => k.statement.startsWith('pin 的磨损'))).toMatchObject({ sourceChanged: false, quotes: [{ text: WEAR, language: 'en', link: { docId: 'US90000001', claimNo: null } }] });
@@ -339,10 +338,10 @@ describe('与同族其他国家的原文对照', () => {
 
 describe('与已有的相同', () => {
   const add = (more: object = {}) => {
-    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.push({ record_id: 'DK-DEMO-009', kind: 'mechanism', statement: 'pin 的磨损来自 dust enters the hole', sources: ['KR1020900000002#description'], conditions: 'UNKNOWN（原文没有写明适用条件）', credibility: '手工录入', reviewed_by: null, ...more }));
+    copy.edit(`records/knowledge/basics.yaml`, (d) => d.knowledge.push({ record_id: 'DK-DEMO-009', kind: 'mechanism', statement: 'pin 的磨损来自 dust enters the hole', sources: ['KR1020900000002#description'], conditions: 'UNKNOWN（原文没有写明适用条件）', credibility: '手工录入', reviewed_by: null, ...more }));
     return publish();
   };
-  const existing = () => parse(readFileSync(copy.path(`${DOMAIN}/records/knowledge/basics.yaml`), 'utf8')).knowledge.at(-1);
+  const existing = () => parse(readFileSync(copy.path(`records/knowledge/basics.yaml`), 'utf8')).knowledge.at(-1);
 
   it('没有核对过的只补充出处，不另建一条；引文以后没有了就撤回', async () => {
     await add();
@@ -632,7 +631,7 @@ describe('随来源更新', () => {
 
   it('标准用语变更后随之更新；没有人确认过的名称不能得出缺少', async () => {
     await extract();
-    copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => d.structure_terms.push({ id: 'odd_end', kind: '零件', name: '异形端部', key: true, candidate: true }));
+    copy.edit(`vocabulary.yaml`, (d) => d.structure_terms.push({ id: 'odd_end', kind: '零件', name: '异形端部', key: true, candidate: true }));
     copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => { d.independent_claims[0].elements[0].structure_terms.push('odd_end'); });
     expect(await update()).toMatchObject({ state: 'done' });
     expect(find('不采用带锥度的销轴端部').literal_check).toMatch(/韩国权利要求 1 用到的名称还没有人确认过，不能判断/);
@@ -665,8 +664,8 @@ describe('随来源更新', () => {
 
 describe('两个家族说法相同', () => {
   const TWO = 'FAM-TWO';
-  const DIR = `${DOMAIN}/records/patents/${TWO}`;
-  const FILE2 = `${DOMAIN}/records/knowledge/${TWO}-extracted.yaml`;
+  const DIR = `records/patents/${TWO}`;
+  const FILE2 = `records/knowledge/${TWO}-extracted.yaml`;
   const describe2 = (text: string) => copy.edit(`${DIR}/US80000001.text.json`, (d) => { d.description = text; });
   const [A, B] = ['US90000001#description', 'US80000001#description'];
   const pin = () => find('pin 的磨损');
@@ -801,9 +800,9 @@ describe('两个家族说法相同', () => {
   });
 
   it('人原来就写了的来源，撤回引文时保留；原文恢复后不问模型，自动补回', async () => {
-    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.push({ record_id: 'DK-DEMO-009', kind: 'mechanism', statement: 'pin 的磨损来自 dust enters the hole', sources: [A, 'KR1020900000002#description'], conditions: 'UNKNOWN（原文没有写明适用条件）', credibility: '手工录入', reviewed_by: null }));
+    copy.edit(`records/knowledge/basics.yaml`, (d) => d.knowledge.push({ record_id: 'DK-DEMO-009', kind: 'mechanism', statement: 'pin 的磨损来自 dust enters the hole', sources: [A, 'KR1020900000002#description'], conditions: 'UNKNOWN（原文没有写明适用条件）', credibility: '手工录入', reviewed_by: null }));
     await publish();
-    const mine = () => parse(readFileSync(copy.path(`${DOMAIN}/records/knowledge/basics.yaml`), 'utf8')).knowledge.at(-1);
+    const mine = () => parse(readFileSync(copy.path(`records/knowledge/basics.yaml`), 'utf8')).knowledge.at(-1);
     const before = mine();
     await extract();
     await extract(TWO);
@@ -889,7 +888,7 @@ describe('来源消失、恢复、再变', () => {
 
   it('已发布的说明书结论：说明书没有了进入待处理，原样恢复后自动关闭；换成新的内容则重新提炼', async () => {
     // 样例里手工录入的一条也引用说明书，改为引用权利要求才能换成没有说明书
-    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { for (const k of d.knowledge) k.sources = k.sources.map((x: string) => x.replace('#description', '#1')); });
+    copy.edit(`records/knowledge/basics.yaml`, (d) => { for (const k of d.knowledge) k.sources = k.sources.map((x: string) => x.replace('#description', '#1')); });
     await extract();
     const { record_id: id } = find('pin 的磨损');
     await mark(id);
@@ -982,7 +981,6 @@ describe('Wiki 页面', () => {
     expect(around.literal_check).toContain('不能判断');
     expect(await itemOf(around.record_id)).toContain(`字面：${around.literal_check}`);
     expect(await itemOf(around.record_id)).toContain('未经专利代理人审核');
-    expect(await page('slot/demo-hinge/pin_joint')).toContain('leaf 会失效');
     for (const x of [...Object.values(source_basis.texts), around.source_basis.comparison.hash]) expect(await page()).not.toContain(x);
     expect(await page()).not.toContain('source_basis');
     // 说明书换了，还没有重新提炼
@@ -1006,10 +1004,10 @@ describe('任务', () => {
   it('拆解发布后自动排上提炼；没有设模型时专利照常发布，设好后单独重试', async () => {
     await db.execute(sql`truncate model_settings, model_steps cascade`);
     const [row] = await db.insert(c.modelSettings).values({ name: '乙', api: 'openai', url: 'https://llm.example.test/v1', model: 'model-b' }).returning();
-    await db.insert(c.modelSteps).values((['split', 'review', 'slots'] as const).map((step) => ({ step, modelId: row!.id })));
+    await db.insert(c.modelSteps).values((['split', 'review'] as const).map((step) => ({ step, modelId: row!.id })));
     await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 0, state: 'enabled' });
     const splitting = options({ split: { secret: undefined, call: { fetch: new Model().fetch } } });
-    const fetched = await fetchNow(splitting, 'US10000001B2', { domain: 'demo-hinge' });
+    const fetched = await fetchNow(splitting, 'US10000001B2');
     expect(fetched.state).toBe('done');
     const failed = await run();
     expect(failed).toMatchObject({ job: { kind: 'knowledge', request: 'FAM-US16000001' }, state: 'failed', problem: expect.stringContaining('“提炼设计知识”还没有设置大模型') });
@@ -1068,9 +1066,9 @@ describe('任务', () => {
   });
 });
 
-it('失效模式没有严重度，不影响部位和专利的判定；以前审定过的，内容没有变就保留，随来源更新则去掉', async () => {
-  const judged = async () => { const { families, structures } = await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US'], on: '2026-12-20' }); return recordHash([families, structures]); };
-  const modes = async () => (await findBySymptom(db, { symptom: 'leaf_sagging', countries: ['US'], on: '2026-12-20' })).failureModes;
+it('失效模式没有严重度，不影响结构方案和专利的判定；以前审定过的，内容没有变就保留，随来源更新则去掉', async () => {
+  const judged = async () => { const { families, structures } = await findBySymptom(db, { symptom: 'leaf_sagging' }); return recordHash([families, structures]); };
+  const modes = async () => (await findBySymptom(db, { symptom: 'leaf_sagging' })).failureModes;
   const before = await judged();
   await extract();
   const { record_id: id } = find('leaf 会失效');

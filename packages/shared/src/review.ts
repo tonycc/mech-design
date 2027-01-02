@@ -28,7 +28,6 @@ export const ConfirmKinds = z.strictObject({
     .refine((list) => new Set(list.map((k) => k.claimNo)).size === list.length, '同一条权利要求只能选一种类型'),
 });
 export type ConfirmKinds = z.infer<typeof ConfirmKinds>;
-export const ChooseSlots = z.strictObject({ slots: z.array(z.string().min(1), '请选择部位').min(1, '请选择部位').max(100, '部位过多') });
 
 /** 取自一国说明书的结论，在同族另一国的说明书里是怎么写的。absent 是那一国没有写到 */
 export const OtherVersion = z.strictObject({
@@ -58,11 +57,9 @@ const Seen = z.strictObject({
 export type Seen = z.infer<typeof Seen>;
 /**
  * 没有通过检查的单条结论，由处理文档和提炼设计知识的步骤写入。字段与设计知识记录相同，缺什么就不写；
- * 修改表单里填不了的必填项（如失效模式的适用范围）必须带上，否则怎么改都存不了；严重度不收。
- * domain 是所属品类，quote 是所依据的原文，供处理时对照
+ * 严重度不收。quote 是所依据的原文，供处理时对照
  */
 export const ConclusionDraft = z.strictObject({
-  domain: z.string().min(1),
   /** 来源变了、要由人决定怎么改的，是哪条已发布的设计知识；修改时换掉它，不收录时它保持原样 */
   replaces: z.string().min(1).optional(),
   /** 专利提炼得出的：那一条当时的样子。要留住的来源已经写在 record 里 */
@@ -71,7 +68,7 @@ export const ConclusionDraft = z.strictObject({
   base: z.strictObject({
     ...Seen.shape,
     /** 当初拆出的内容里没有、后来由人补充的 */
-    added: z.strictObject({ sources: z.array(z.string().min(1)), component_slots: z.array(z.string().min(1)), architectures: z.array(z.string().min(1)), symptom_tags: z.array(z.string().min(1)), sub_architecture: z.string().min(1).optional() }),
+    added: z.strictObject({ sources: z.array(z.string().min(1)), architectures: z.array(z.string().min(1)), symptom_tags: z.array(z.string().min(1)), sub_architecture: z.string().min(1).optional() }),
     /** 与它有关的全部已发布的，包括 replaces：人处理以后，都算人决定过 */
     related: z.array(z.string().min(1)),
   }).optional(),
@@ -106,11 +103,9 @@ export const ConclusionEdit = z.strictObject({
   requiredMeasure: optional(1000),
   /** 与已发布的一条有关、可以换掉它的必须写明：true 是另存为一条，false 是换掉 */
   asNew: z.boolean().optional(),
-  /** 没有写明部位的失效模式：选定的部位；空的表示不针对某个部位，按机理收录 */
-  slots: z.array(z.string().min(1)).max(100, '部位过多').optional(),
   /** 与已发布的这一条是同一件事，用新的换掉它；hash 是页面上看到的那一条的校验值 */
   into: z.strictObject({ recordId: z.string().min(1), hash: z.string().min(1) }).optional(),
   /** 各国说法不一致，各写一条的其余几条 */
   also: z.array(z.strictObject({ statement, conditions, sources, value: z.number('数值须为数字').nullable(), unit: optional(20), requiredMeasure: optional(1000) })).min(1).max(20, '一次最多写 20 条').optional(),
-}).refine((e) => [e.slots, e.into, e.also].filter(Boolean).length <= 1 && (e.asNew === undefined || (!e.into && !e.also)), '一次只能选一种处理方式');
+}).refine((e) => [e.into, e.also].filter(Boolean).length <= 1 && (e.asNew === undefined || (!e.into && !e.also)), '一次只能选一种处理方式');
 export type ConclusionEdit = z.infer<typeof ConclusionEdit>;

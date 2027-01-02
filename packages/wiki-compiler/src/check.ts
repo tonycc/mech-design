@@ -2,16 +2,14 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { claimsHash, currentWording, EPC_STATES, OTHER_STATES, type PatentRecord, type PatentText, narrowerTerms, type StructureTerm, textHash, withConfirmedKinds } from '@mech-design/shared';
 import { knowledgeHash, patentHash } from './content-hash.ts';
-import { COMMON, type Family, type Issue, type Library, type PatentFile } from './library.ts';
+import type { Family, Issue, Library, PatentFile } from './library.ts';
 import { languageProblem, mentionedClaims, officeUses } from './original-text.ts';
 import { hasGrant } from './patent-number.ts';
 import { compareAgain } from './claim-differences.ts';
 import { mergedId, mergedLibrary } from './merged-library.ts';
+import { VOCABULARY } from './records.ts';
 import { sourceState } from './source-basis.ts';
 import { auditQuotes } from './verbatim-claim-auditor.ts';
-
-/** 只差大小写或字符组合方式的，看起来是同一个名称 */
-export const foldName = (s: string) => s.normalize('NFC').toLowerCase();
 
 /** 展开法律状态：每个国家一条，EP 的 OTHERS 换成其余生效国 */
 export function expandRights(record: PatentRecord) {
@@ -37,7 +35,6 @@ export function checkLibrary(library: Library): Issue[] {
     };
   };
 
-  checkSlots(library, error);
   checkTerms(library, error);
   checkSymptoms(library, error, warn);
   const uniqueFamily = unique('家族编号');
@@ -45,7 +42,7 @@ export function checkLibrary(library: Library): Issue[] {
   const uniquePublication = unique('公开号');
   for (const family of library.families) {
     uniqueFamily(family.record.family_id, family.where);
-    checkFamily(library, family, error);
+    checkFamily(family, error);
     for (const patent of family.patents) {
       uniqueDoc(patent.record.doc_id, patent.where);
       for (const p of patent.record.publications) uniquePublication(p, patent.where);
@@ -58,103 +55,48 @@ export function checkLibrary(library: Library): Issue[] {
 
 type Report = (where: string, message: string) => void;
 
-function checkSlots(library: Library, error: Report) {
-  const domains = new Set<string>();
-  for (const [packageId, { name, componentSlots }] of library.vocabularies) {
-    if (domains.has(name)) error(packageId, `品类名称“${name}”重复`);
-    domains.add(name);
-    const seen = new Set<string>();
-    const names = new Map<string, string>();
-    for (const slot of componentSlots) {
-      if (seen.has(slot.id)) error(packageId, `功能部位 ${slot.id} 重复`);
-      if (seen.has(slot.name)) error(packageId, `功能部位的名称“${slot.name}”重复`);
-      const fold = foldName(slot.name);
-      const same = names.get(fold);
-      // 查找和提问时分不清是哪一个
-      if (same && same !== slot.name) error(packageId, `功能部位的名称“${slot.name}”与“${same}”只差大小写或写法，请区分开`);
-      names.set(fold, slot.name);
-      seen.add(slot.id).add(slot.name);
+function checkSymptoms({ vocabulary, knowledge, families }: Library, error: Report, warn: Report) {
+  // 重名不报错：不同产品可以有同名的现象，显示时附上出处
+  const ids = new Set<string>();
+  for (const { id } of vocabulary.symptom_tags) {
+    if (ids.has(id)) error(VOCABULARY, `故障现象 ${id} 重复`);
+    ids.add(id);
+  }
+  const explained = new Set(knowledge.flatMap((k) => k.record.symptom_tags));
+  for (const { where, record } of families) {
+    for (const s of record.symptom_tags) {
+      if (!ids.has(s)) error(where, `故障现象 ${s} 没有登记`);
+      else if (!explained.has(s)) warn(where, `故障现象 ${s} 没有对应的失效模式，按现象只能查到专利`);
     }
+  }
+  for (const { where, record } of knowledge) for (const s of record.symptom_tags) if (!ids.has(s)) error(where, `${record.record_id} 的故障现象 ${s} 没有登记`);
+}
+
+/** 只认编号：不同产品的零件可以同名，是不是同一个由归并判断 */
+function checkTerms({ vocabulary: { structure_terms: terms } }: Library, error: Report) {
+  const byId = new Map<string, StructureTerm>();
+  for (const t of terms) {
+    if (byId.has(t.id)) error(VOCABULARY, `标准用语编号 ${t.id} 重复`);
+    byId.set(t.id, t);
+  }
+  for (const term of terms) {
+    for (const part of term.includes) {
+      if (part === term.id) error(VOCABULARY, `标准用语 ${term.id} 的所含零件是它自己`);
+      else if (!byId.has(part)) error(VOCABULARY, `标准用语 ${term.id} 所含的 ${part} 不存在；这里写用语编号`);
+    }
+    if (!term.same_as) continue;
+    const into = byId.get(term.same_as);
+    if (!into) error(VOCABULARY, `标准用语 ${term.id} 归并到的 ${term.same_as} 不存在`);
+    else if (into.same_as || into.kind !== '零件') error(VOCABULARY, `标准用语 ${term.id} 只能归并到标准名称，${into.id} ${into.same_as ? '自己也归并到别的用语' : '不是零件'}`);
   }
 }
 
-function checkSymptoms(library: Library, error: Report, warn: Report) {
-  const ids = new Map<string, string>();
-  for (const [packageId, { symptoms }] of library.vocabularies) {
-    // 编号全平台唯一；中文名只在品类内查重，不同品类可以有同名现象
-    const names = new Set<string>();
-    for (const { id, name } of symptoms) {
-      const first = ids.get(id);
-      if (first !== undefined) error(packageId, `故障现象 ${id} 重复，另一处在 ${first}`);
-      else if (names.has(name)) error(packageId, `故障现象的名称“${name}”重复`);
-      ids.set(id, packageId);
-      names.add(name);
-    }
-  }
-  const explained = new Set(library.knowledge.flatMap((k) => k.record.symptom_tags));
-  for (const { where, record } of library.families) {
-    for (const s of record.symptom_tags) if (!explained.has(s)) warn(where, `故障现象 ${s} 没有对应的失效模式，按现象只能查到专利`);
-  }
-}
-
-/** 简称也要查重，否则表格里分不清缺的是哪个技术特征 */
-const callings = (t: StructureTerm) => new Set([t.name, ...t.synonyms, ...(t.short_name ? [t.short_name] : [])]);
-
-function checkTerms(library: Library, error: Report) {
-  const ids = new Map<string, string>();
-  for (const [packageId, { terms }] of library.vocabularies) {
-    // 同一个叫法只能指向一条用语；跨品类只和通用用语比，不同品类可以有同名零件
-    const words = new Map<string, string>();
-    if (packageId !== COMMON) {
-      for (const t of library.vocabularies.get(COMMON)?.terms ?? []) for (const w of callings(t)) words.set(w, t.id);
-    }
-    for (const term of terms) {
-      const other = ids.get(term.id);
-      if (other !== undefined) error(packageId, `标准用语编号 ${term.id} 重复，另一处在 ${other}`);
-      ids.set(term.id, packageId);
-      for (const word of callings(term)) {
-        const owner = words.get(word);
-        if (owner !== undefined) error(packageId, `“${word}”同时属于标准用语 ${owner} 和 ${term.id}`);
-        words.set(word, term.id);
-      }
-      for (const part of term.includes) {
-        if (part === term.name || term.synonyms.includes(part)) {
-          error(packageId, `标准用语 ${term.id} 的“${part}”既是同义词又是所含零件`);
-        }
-      }
-      if (term.same_as) {
-        const into = terms.find((t) => t.id === term.same_as);
-        if (!into) error(packageId, `标准用语 ${term.id} 归并到的 ${term.same_as} 不在这个品类里`);
-        else if (into.same_as || into.kind !== '零件') error(packageId, `标准用语 ${term.id} 只能归并到标准名称，${into.id} ${into.same_as ? '自己也归并到别的用语' : '不是零件'}`);
-      }
-    }
-  }
-}
-
-function checkFamily(library: Library, { where, packageId, record, patents }: Family, error: Report) {
+function checkFamily({ where, record, patents }: Family, error: Report) {
   const members = new Set(record.members);
   const found = new Set(patents.map((p) => p.record.doc_id));
   if (members.size !== record.members.length) error(where, '成员清单有重复');
   for (const id of members) if (!found.has(id)) error(where, `成员 ${id} 没有可用的记录文件`);
   for (const id of found) if (!members.has(id)) error(where, `${id} 不在成员清单里`);
-
-  const domains = new Set(patents.flatMap((p) => Object.entries(p.record.domain_slots)).flatMap(([d, s]) => (s.length ? [d] : [])));
-  if (packageId === COMMON ? domains.size === 0 : !domains.has(packageId)) {
-    error(where, '家族里没有一件标注功能部位，按部位查不到它');
-  }
-  const symptoms = new Set([...domains].flatMap((d) => library.vocabularies.get(d)?.symptoms ?? []).map((s) => s.id));
-  for (const s of record.symptom_tags) if (!symptoms.has(s)) error(where, `相关品类都没有登记故障现象 ${s}`);
-  // 家族可由多个品类共用，子构型只要其中一个品类有即可；有品类尚未定出子构型时不查
-  const known = [...domains].map((d) => architecturesOf(library, d));
-  if (known.length && known.every((k) => k !== undefined)) {
-    for (const a of record.applicable_architectures) if (!known.some((k) => k.has(a))) error(where, `相关品类都没有子构型 ${a}`);
-  }
-}
-
-/** 品类定出的子构型；没有定出（含写成空表）时为 undefined */
-function architecturesOf(library: Library, packageId: string): Set<string> | undefined {
-  const known = library.vocabularies.get(packageId)?.architectures;
-  return known?.size ? known : undefined;
 }
 
 function checkPatent(library: Library, family: Family, { where, record, text }: PatentFile, error: Report, warn: Report) {
@@ -172,32 +114,19 @@ function checkPatent(library: Library, family: Family, { where, record, text }: 
     }
   }
 
-  for (const [domain, slots] of Object.entries(record.domain_slots)) {
-    const known = domain === COMMON ? undefined : library.vocabularies.get(domain);
-    if (!known) error(where, `品类 ${domain} 不存在`);
-    else for (const s of slots) if (!known.slots.has(s)) error(where, `${domain} 没有功能部位 ${s}`);
-  }
-  // 部位可能后来去掉了，没有涉及它的专利不该因此不合格
-  for (const [domain, slots] of Object.entries(record.slots_checked ?? {})) {
-    const gone = slots.filter((s) => !library.vocabularies.get(domain)?.slots.has(s));
-    if (gone.length) warn(where, `slots_checked 里的 ${gone.join('、')} 已不在 ${domain} 的部位清单里；以后要用同一编号表示别的部位，须先从这里删去`);
-  }
-
   checkRights(where, record, error);
   checkClaims(where, record, text, error);
   checkOriginalText(where, record, text, error);
 
-  // 部位只需在家族中的一件上标注，所以可用的用语范围按整个家族算
-  const scopes = new Set([COMMON, family.packageId, ...family.patents.flatMap((p) => Object.keys(p.record.domain_slots))]);
-  const terms = new Set([...scopes].flatMap((s) => library.vocabularies.get(s)?.terms ?? []).map((t) => t.id));
+  const terms = new Set(library.vocabulary.structure_terms.map((t) => t.id));
   for (const claim of record.independent_claims) {
     for (const e of claim.elements) for (const t of e.structure_terms) if (!terms.has(t)) error(where, `技术特征 ${e.id} 的标准用语 ${t} 不存在`);
   }
 
-  const base = join(library.root, family.packageId === COMMON ? COMMON : join('domains', family.packageId));
   for (const file of [record.raw_file ?? [], record.evidence_anchors?.cropped_views ?? []].flat()) {
     if (file.split('/').includes('..')) error(where, `原件路径 ${file} 不能含 ..`);
-    else if (!existsSync(join(/^(?:common|domains)\//.test(file) ? library.root : base, file))) warn(where, `原件缺失：${file}`);
+    else if (!file.startsWith('originals/')) error(where, `原件路径 ${file} 须写完整，以 originals/ 开头`);
+    else if (!existsSync(join(library.root, file))) warn(where, `原件缺失：${file}`);
   }
 }
 
@@ -316,13 +245,10 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
     if (docs.has(record.ref_id)) error(where, `来源编号 ${record.ref_id} 与专利编号相同`);
     references.set(record.ref_id, where);
   }
-  // 通用知识不属于某个品类，部位和子构型须是某个品类登记过的
-  const allSlots = new Set([...library.vocabularies.values()].flatMap((v) => [...v.slots]));
-  const allArchitectures = new Set([...library.vocabularies.keys()].flatMap((d) => [...(architecturesOf(library, d) ?? [])]));
   // 同一指标全库只用一种单位，不做换算，否则数值无法直接比较
   const units = new Map<string, { unit: string; recordId: string; where: string }>();
   const seen = new Map<string, string>();
-  for (const { where, packageId, record } of library.knowledge) {
+  for (const { where, record } of library.knowledge) {
     if (record.metric !== undefined && record.unit !== undefined) {
       const first = units.get(record.metric);
       if (!first) units.set(record.metric, { unit: record.unit, recordId: record.record_id, where });
@@ -354,14 +280,8 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
       const found = anchor === 'description' ? doc?.description : doc?.claims.some((c) => String(c.claim_no) === anchor && c.kind !== 'deleted');
       if (!found) error(where, `${record.record_id} 的来源 ${source} 不存在；专利写“编号#权利要求号”或“编号#description”，其他来源先在 references 登记，再写“编号#章节或页码”`);
     }
-    const vocabulary = library.vocabularies.get(packageId);
-    for (const s of record.symptom_tags) {
-      // 通用知识没有自己的现象表，可以用任一品类登记的
-      const registered = packageId === COMMON ? [...library.vocabularies.values()].flatMap((v) => v.symptoms) : (vocabulary?.symptoms ?? []);
-      if (!registered.some((v) => v.id === s)) error(where, `${record.record_id} 的故障现象 ${s} 没有登记`);
-    }
     if (record.kind === 'structure') {
-      const terms = [packageId, COMMON].flatMap((p) => mergedLibrary(library).vocabularies.get(p)?.terms ?? []);
+      const terms = mergedLibrary(library).vocabulary.structure_terms;
       const presences: Record<string, string> = {};
       for (const [given, presence] of Object.entries(record.structure_terms ?? {})) {
         const id = mergedId(library, given);
@@ -382,32 +302,7 @@ function checkKnowledge(library: Library, error: Report, warn: Report) {
       for (const id of record.related_records) {
         const target = library.knowledge.find((k) => k.record.record_id === id);
         if (!target || target.record.kind === 'structure') error(where, `${record.record_id} 的相关记录 ${id} 不存在，或不是设计知识`);
-        else if (target.packageId !== packageId && target.packageId !== COMMON) error(where, `${record.record_id} 的相关记录 ${id} 属于另一品类 ${target.packageId}`);
-        else if (target.packageId === packageId && target.record.applies_to && !target.record.applies_to.component_slots.some((s) => record.applies_to?.component_slots.includes(s))) {
-          error(where, `${record.record_id} 的相关记录 ${id} 只适用于其他部位`);
-        }
       }
     }
-    // 结构按品类和部位查，放在通用部分就查不到
-    if (packageId === COMMON && record.kind === 'structure') error(where, `${record.record_id} 是结构方案，须放在所属品类里`);
-    // 品类没有定出子构型时不查，通用知识按所有品类的子构型查
-    const architectures = packageId === COMMON ? (allArchitectures.size ? allArchitectures : undefined) : architecturesOf(library, packageId);
-    const slots = packageId === COMMON ? allSlots : vocabulary?.slots;
-    if (record.sub_architecture !== undefined && architectures && !architectures.has(record.sub_architecture)) {
-      error(where, `${record.record_id} 的子构型 ${record.sub_architecture} 不存在`);
-    }
-    if (record.applies_to) {
-      for (const s of record.applies_to.component_slots) if (!slots?.has(s)) error(where, `${record.record_id} 的功能部位 ${s} 不存在`);
-      for (const a of record.applies_to.architectures) {
-        if (architectures && !architectures.has(a)) error(where, `${record.record_id} 的子构型 ${a} 不存在`);
-      }
-    }
-  }
-  const cells = new Set<string>();
-  for (const { where, packageId, record } of library.coverage) {
-    const cell = `${packageId} ${record.country} ${record.component_slot}`;
-    if (cells.has(cell)) error(where, `采集记录重复：${cell}`);
-    cells.add(cell);
-    if (!library.vocabularies.get(packageId)?.slots.has(record.component_slot)) error(where, `采集记录的功能部位 ${record.component_slot} 不存在`);
   }
 }

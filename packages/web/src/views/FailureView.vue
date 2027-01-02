@@ -1,25 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import GapAlert from '../components/GapAlert.vue';
 import KnowledgeItem from '../components/KnowledgeItem.vue';
 import PageState from '../components/PageState.vue';
-import ScopeBar from '../components/ScopeBar.vue';
 import SearchBar from '../components/SearchBar.vue';
 import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
-import { catalog, places, startsEmpty } from '../lib/state.ts';
+import { catalog } from '../lib/state.ts';
 import { usePages } from '../lib/pages.ts';
 
 const route = useRoute();
 const router = useRouter();
-const choosing = startsEmpty();
 const q = computed(() => String(route.query.q ?? '').trim());
 const search = (text: string) => { void router.push({ path: '/failures', query: text ? { q: text } : {} }); };
-const symptoms = computed(() => catalog.value!.domains.flatMap((d) => d.symptoms));
-const { data, error, loading, reload } = useApi<Api['failures']>(() => (q.value ? { path: 'failures', query: { q: q.value, countries: places.value } } : null));
+const symptoms = computed(() => catalog.value!.symptoms);
+const { data, error, loading, reload } = useApi<Api['failures']>(() => (q.value ? { path: 'failures', query: { q: q.value } } : null));
 const modes = usePages(() => data.value?.failureModes ?? []);
-const families = usePages(() => data.value?.families ?? [], { name: 'families', reset: () => places.value });
+const families = usePages(() => data.value?.families ?? [], { name: 'families' });
 </script>
 
 <template>
@@ -30,8 +27,6 @@ const families = usePages(() => data.value?.families ?? [], { name: 'families', 
     </section>
     <PageState v-if="error || (q && !data)" :loading="loading" :error="error" @retry="reload" />
     <template v-else-if="data">
-      <ScopeBar v-if="choosing" />
-      <GapAlert :gaps="data.uncovered" />
       <section v-if="data.failureModes.length" class="content-panel content-panel--flush">
         <div class="panel-header"><h2 class="panel-title">失效模式</h2></div>
         <KnowledgeItem v-for="k in modes.rows" :key="k.recordId" :item="k">

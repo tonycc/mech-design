@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 /** 开放给第三方工具的。前几个是只读的查询；report_error 只能新增报错，不能改知识 */
 export const MCP_TOOLS = {
-  fetch_jurisdiction_fto_set: '按部位和国家取全部专利',
+  fetch_jurisdiction_fto_set: '按国家取全部专利',
   query_domain_evidences: '查设计知识',
   get_source_evidence_detail: '按编号读原文',
   navigate_domain_wiki: '读目录和知识页面',

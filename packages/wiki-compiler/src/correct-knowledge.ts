@@ -90,9 +90,9 @@ export function conflictingValue({ statement, value, unit }: Pick<KnowledgeRecor
 }
 
 /** 换掉一条设计知识，没有的加上 */
-export function setKnowledge(library: Library, domainId: string, content: KnowledgeRecord): Changes {
+export function setKnowledge(library: Library, content: KnowledgeRecord): Changes {
   const changes: Changes = new Map();
-  setRecord(changes, library, { kind: 'knowledge', id: content.record_id, domainId, content });
+  setRecord(changes, library, { kind: 'knowledge', id: content.record_id, content });
   return changes;
 }
 
@@ -107,7 +107,7 @@ export function applyCorrection(library: Library, { target, payload: { statement
   const entry = library.knowledge.find((k) => k.record.record_id === target);
   if (!entry) throw new UserError(`${target} 已经移除`);
   if (knowledgeHash(library, entry.record) !== baseHash) throw new UserError('更正以后，记录里的内容又变了');
-  return setKnowledge(library, entry.packageId, corrected(entry.record, { ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }) }));
+  return setKnowledge(library, corrected(entry.record, { ...(statement === undefined ? {} : { statement }), ...(conditions === undefined ? {} : { conditions }) }));
 }
 
 /** 知识库里的一条设计知识，没有时返回 null */

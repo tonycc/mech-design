@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { type Api, buildApp, collectionSchema, connect, createReport, type Db, findBySymptom, findStructures, hasPgroonga, migrateAll, schema, withFetchLock } from '@mech-design/server';
 import { claimsHash, type Role } from '@mech-design/shared';
 import { correctKnowledge, knowledgeHash, publishChanges, readLibrary, withRecords, replaceLibrary } from '@mech-design/wiki-compiler';
-import { Copy, DEMO, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, DEMO, FAMILY } from '../library.ts';
 import { parse } from 'yaml';
 import { signedIn } from '../login.ts';
 
@@ -15,7 +15,7 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = `/${name}`;
 const search = await hasPgroonga(admin.db);
 const TODAY = '2026-12-23';
-const BASICS = `${DOMAIN}/records/knowledge/basics.yaml`;
+const BASICS = `records/knowledge/basics.yaml`;
 const [BASELINE, FAILURE, STRUCTURE, US] = ['DK-DEMO-001', 'DK-DEMO-002', 'ST-DEMO-001', 'US90000001'];
 const FAILURE_TEXT = '销轴磨损后页板下垂';
 let db: Db;
@@ -35,13 +35,12 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   copy = new Copy(db);
-  await db.delete(collectionSchema.recordsCommits);
   await db.delete(collectionSchema.recordChanges);
   await db.delete(schema.errorReports);
   await db.delete(schema.domainOverrides);
   await copy.save();
   const { root } = copy;
-  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCoverage: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
+  app = buildApp({ db, collection: true, today: () => TODAY, correctKnowledge: (id, input, handler) => correctKnowledge({ db, root }, id, input, handler), publisher: { publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler), withdraw: () => Promise.reject(new Error('不应调用')), registerCheck: () => Promise.reject(new Error('不应调用'))} });
 });
 afterEach(async () => {
   await app.close();
@@ -99,10 +98,10 @@ describe('报告', () => {
       );
     }
   });
-  it('类型、品类和校验值由服务端记录', async () => {
+  it('类型和校验值由服务端记录', async () => {
     for (const id of [US, 'CN209000000005', FAILURE, STRUCTURE]) await report(id);
     const rows = await db.select().from(schema.errorReports).orderBy(schema.errorReports.id);
-    expect(rows.map((r) => [r.targetType, r.domainId])).toEqual([['patent', 'demo-hinge'], ['patent', 'demo-hinge'], ['knowledge', 'demo-hinge'], ['structure', 'demo-hinge']]);
+    expect(rows.map((r) => r.targetType)).toEqual(['patent', 'patent', 'knowledge', 'structure']);
     expect(rows.every((r) => /^[0-9a-f]{12}$/.test(r.targetHash!))).toBe(true);
   });
   it.each([
@@ -189,7 +188,7 @@ describe('处理', () => {
     expect(await state()).toEqual({ [US]: false, [FAILURE]: false });
     // 只改技术特征对应的标准用语，权利要求的校验值不变，也要认得出来
     copy.edit(`${FAMILY}/${US}.yaml`, (d) => { d.independent_claims[0].elements[1].structure_terms.pop(); });
-    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; })
+    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; })
       .edit(`${FAMILY}/family.yaml`, (d) => { d.symptom_tags = []; });
     await copy.save();
     expect(await state()).toEqual({ [US]: true, [FAILURE]: null });
@@ -272,13 +271,13 @@ describe('更正设计知识', () => {
     const { id } = await report(FAILURE);
     await propose(id, { statement: '新结论' });
     await db.execute(sql.raw(`create function fail_import() returns trigger language plpgsql as $$ begin raise exception '模拟导入失败'; end $$;
-      create trigger fail_import before insert on domain_vocabularies execute function fail_import()`));
+      create trigger fail_import before insert on vocabulary execute function fail_import()`));
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await refused(publish, '没有发布成功，记录和待发布的改动都没有变');
     } finally {
       quiet.mockRestore();
-      await db.execute(sql.raw('drop trigger fail_import on domain_vocabularies; drop function fail_import()'));
+      await db.execute(sql.raw('drop trigger fail_import on vocabulary; drop function fail_import()'));
     }
     expect((await publish()).status).toBe(200);
   });
@@ -370,13 +369,11 @@ describe('更正设计知识', () => {
 
 describe('停用设计知识', () => {
   const state = (id: string, enabled: boolean, on = app) => call('rd_lead', 'PUT', `knowledge/${id}/state`, { enabled }, on);
-  const slot = 'domain=demo-hinge&slot=pin_joint';
-  const paths = ['catalog', 'knowledge', `slot?${slot}`, `slot?${slot}&countries=US`, `structures/${STRUCTURE}`, `structures/${STRUCTURE}?countries=US`, `patents?${slot}&countries=US`, `patents/${US}`, `failures?q=${encodeURIComponent('下垂')}`, ...(search ? [`search?q=${encodeURIComponent('页板')}`] : [])];
+  const paths = ['catalog', 'knowledge', 'structures?countries=US', `structures/${STRUCTURE}`, `structures/${STRUCTURE}?countries=US`, 'patents?countries=US', `patents/${US}`, `failures?q=${encodeURIComponent('下垂')}`, ...(search ? [`search?q=${encodeURIComponent('页板')}`] : [])];
 
   it('停用后所有查询都不再返回，恢复后与原来一样', async () => {
     const all = () => Promise.all(paths.map((p) => call('engineer', 'GET', p)));
-    const place = { domain: 'demo-hinge', countries: ['US'], on: TODAY };
-    const direct = async () => [await findBySymptom(db, { ...place, symptom: 'leaf_sagging' }), await findStructures(db, { ...place, slot: 'pin_joint' })];
+    const direct = async () => [await findBySymptom(db, { symptom: 'leaf_sagging' }), await findStructures(db, { countries: ['US'] })];
     const before = await all();
     const directBefore = await direct();
     // 先确认这些查询原本都会带出它，下面的检查才有意义
@@ -409,8 +406,8 @@ describe('停用设计知识', () => {
     await state(FAILURE, false);
     const after = await get('structure', path);
     expect([after.related, after.disabledKinds, after.results]).toEqual([[], ['failure_mode'], before.results]);
-    const { risks } = await get('slot', `slot?${slot}&countries=US`);
-    expect(risks!.structures.map((s) => [s.structure.recordId, s.related.map((k) => k.recordId), s.disabledKinds])).toEqual([
+    const { structures } = await get('structures', 'structures?countries=US');
+    expect(structures.map((s) => [s.structure.recordId, s.related.map((k) => k.recordId), s.disabledKinds])).toEqual([
       [STRUCTURE, [], ['failure_mode']], ['ST-DEMO-002', [BASELINE], ['failure_mode']], ['ST-DEMO-003', [BASELINE], ['failure_mode']],
     ]);
   });
@@ -418,14 +415,14 @@ describe('停用设计知识', () => {
     await state(BASELINE, false);
     const [structure] = await db.select().from(schema.designKnowledge).where(sql`record_id = ${STRUCTURE}`);
     const drop = (d: any) => { for (const s of d.knowledge) s.related_records = (s.related_records ?? []).filter((r: string) => r !== BASELINE); };
-    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => {
+    copy.edit(BASICS, (d) => { d.knowledge.shift(); }).edit(`records/knowledge/structures.yaml`, (d) => {
       drop(d);
       d.knowledge.push({ ...d.knowledge[0], record_id: BASELINE, related_records: [] });
     });
     await copy.save();
     const page = await get('structure', `structures/${BASELINE}?countries=US`);
     expect([page.structure.statement, page.results!.length > 0]).toEqual([structure!.statement, true]);
-    expect((await get('slot', `slot?${slot}&countries=US`)).risks!.structures.map((s) => s.structure.recordId)).toContain(BASELINE);
+    expect((await get('structures', 'structures?countries=US')).structures.map((s) => s.structure.recordId)).toContain(BASELINE);
     await report(BASELINE);
     expect((await queue()).reports[0]!.target!.disabled).toBe(false);
   });
@@ -465,7 +462,7 @@ it('没有采集功能时能报告、回复和停用，没有更正；重新导�
     await copy.save();
     expect(await kept()).toEqual(before);
     // 知识库里去掉这一条后再导入，停用记录仍在，也仍能恢复
-    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; });
+    copy.edit(BASICS, (d) => { d.knowledge.pop(); }).edit(`records/knowledge/structures.yaml`, (d) => { for (const s of d.knowledge) s.related_records = []; });
     await copy.save();
     expect(await kept()).toEqual(before);
     expect((await call('rd_lead', 'PUT', `knowledge/${FAILURE}/state`, { enabled: true }, customer)).status).toBe(200);

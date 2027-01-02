@@ -1,0 +1,9 @@
+structure_terms:
+  - {id: tapered_pin_end, kind: "零件", name: "带锥度的销轴端部", short_name: "锥度端部", synonyms: ["锥形销端"], key: true}
+  - {id: two_leaves, kind: "零件", name: "两片页板", synonyms: ["两片合页板"], key: true}
+  - {id: plain_pin, kind: "零件", name: "光轴销", key: false}
+  - {id: spring_pin, kind: "零件", name: "弹簧销", key: false}
+  - {id: pin_joins_leaves, kind: "连接", name: "销轴连接页板", includes: [plain_pin, spring_pin], key: true}
+  - {id: pin_pressed_into_leaf, kind: "连接", name: "销轴压入一片页板", short_name: "压入", key: true}
+symptom_tags:
+  - {id: leaf_sagging, name: "页板下垂"}

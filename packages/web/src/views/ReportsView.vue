@@ -7,7 +7,6 @@ import StatusTag from '../components/StatusTag.vue';
 import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { REPORT_STATUS, REPORT_TARGET, REPORT_TONE } from '../lib/labels.ts';
-import { domainName } from '../lib/state.ts';
 import { usePages } from '../lib/pages.ts';
 import { useSought } from '../lib/sought.ts';
 
@@ -42,7 +41,6 @@ const link = (r: Report) => (r.targetType === 'knowledge' ? `/knowledge/${r.targ
             </div>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="品类" min-width="120"><template #default="{ row }: { row: Report }">{{ row.domainId && domainName(row.domainId) }}</template></ElTableColumn>
         <ElTableColumn label="状态" min-width="220">
           <template #default="{ row }: { row: Report }">
             <div class="stack-cell">

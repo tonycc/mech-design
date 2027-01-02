@@ -6,7 +6,6 @@ import { type Api, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
 import { currentWording, JOB_KIND, JOB_STATE, jobTag, NO_TEXT, timeText } from '../lib/labels.ts';
 import { useWantedPage } from '../lib/pages.ts';
-import { domainName } from '../lib/state.ts';
 import ListPages from './ListPages.vue';
 import PageState from './PageState.vue';
 import StatusTag from './StatusTag.vue';
@@ -37,7 +36,6 @@ defineExpose({ reload, clear: () => choose() });
     </div>
     <ElTable :data="data.rows" row-key="id" class="data-table" :empty-text="state ? '没有这种状态的专利' : '还没有抓取过专利'">
       <ElTableColumn label="专利号" min-width="190"><template #default="{ row }: { row: Row }"><div class="stack-cell"><RouterLink :to="{ path: `/jobs/${row.id}`, query: { via: 'fetch' } }" class="mono">{{ row.name }}</RouterLink><span v-if="row.title">{{ row.title }}</span></div></template></ElTableColumn>
-      <ElTableColumn label="品类" min-width="120"><template #default="{ row }: { row: Row }">{{ row.domains.map(domainName).join('、') }}</template></ElTableColumn>
       <ElTableColumn label="最近任务" width="130"><template #default="{ row }: { row: Row }">{{ JOB_KIND[row.kind] }}</template></ElTableColumn>
       <ElTableColumn label="当前步骤" width="130"><template #default="{ row }: { row: Row }">{{ ended(row) ? '' : JOB_STEP_NAME[row.step] }}</template></ElTableColumn>
       <ElTableColumn label="状态" min-width="200"><template #default="{ row }: { row: Row }"><div class="stack-cell"><span><StatusTag :tone="jobTag(row).tone">{{ jobTag(row).label }}</StatusTag></span><span v-if="row.problem" class="muted problem">{{ currentWording(row.problem) }}</span></div></template></ElTableColumn>

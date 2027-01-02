@@ -35,7 +35,6 @@ describe('上传、清单和录入的契约校验', () => {
 
   it('UploadCreate 拦截缺必填项、不支持格式与错误链接', () => {
     const ok = UploadCreate.safeParse({
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'guide.pdf',
       contentBase64: Buffer.from('%PDF-1.4').toString('base64'),
@@ -48,7 +47,6 @@ describe('上传、清单和录入的契约校验', () => {
     // 厂商资料允许只登记链接
     expect(
       UploadCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'product_literature',
         title: '厂商样册',
         authorOrPublisher: '某厂',
@@ -60,7 +58,6 @@ describe('上传、清单和录入的契约校验', () => {
     // 非厂商资料不传文件报错
     expect(
       UploadCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'handbook',
         title: '手册',
         authorOrPublisher: '作者',
@@ -71,7 +68,6 @@ describe('上传、清单和录入的契约校验', () => {
 
     // 格式不支持报错
     const badFormat = UploadCreate.safeParse({
-      domain: 'demo-hinge',
       kind: 'handbook',
       fileName: 'drawing.png',
       contentBase64: 'AAAA',
@@ -85,7 +81,6 @@ describe('上传、清单和录入的契约校验', () => {
     // 专利原件缺专利号或选通用报错
     expect(
       UploadCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'patent',
         fileName: 'p.txt',
         contentBase64: 'YQ==',
@@ -104,7 +99,6 @@ describe('上传、清单和录入的契约校验', () => {
     // 链接协议不对报错
     expect(
       UploadCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'handbook',
         fileName: 'a.txt',
         contentBase64: 'YQ==',
@@ -124,14 +118,13 @@ describe('上传、清单和录入的契约校验', () => {
     expect(withBad.numbers).toEqual(['US10000001B2']);
     expect(withBad.invalid).toEqual(['NOT_A_PATENT', '12345']);
 
-    expect(PatentListImport.safeParse({ domain: 'common', numbers: 'US10000001B2', query: 'q' }).success).toBe(false);
-    expect(PatentListImport.safeParse({ domain: 'demo-hinge', numbers: 'US10000001B2', query: '' }).success).toBe(false);
+    expect(PatentListImport.safeParse({ numbers: 'US10000001B2', query: 'q' }).success).toBe(false);
+    expect(PatentListImport.safeParse({ numbers: 'US10000001B2', query: '' }).success).toBe(false);
   });
 
   it('ManualKnowledgeCreate 校验必填项、定量单位和失效模式规则', () => {
     expect(
       ManualKnowledgeCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'baseline',
         statement: '销轴长径比不大于 8',
         conditions: '常规铰链',
@@ -146,7 +139,6 @@ describe('上传、清单和录入的契约校验', () => {
     // 有数值缺单位或不在单位表报错
     expect(
       ManualKnowledgeCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'baseline',
         statement: '结论',
         conditions: '条件',
@@ -157,7 +149,6 @@ describe('上传、清单和录入的契约校验', () => {
     ).toBe(false);
     expect(
       ManualKnowledgeCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'baseline',
         statement: '结论',
         conditions: '条件',
@@ -169,13 +160,12 @@ describe('上传、清单和录入的契约校验', () => {
     ).toBe(false);
 
     // 硬度须写标度
-    const hard = { domain: 'demo-hinge', kind: 'baseline', statement: '销轴表面硬度不低于 58 HRC', conditions: '常规铰链', value: 58, metric: '表面硬度', sourceRef: 'REF-001', sourceAnchor: '12' };
+    const hard = { kind: 'baseline', statement: '销轴表面硬度不低于 58 HRC', conditions: '常规铰链', value: 58, metric: '表面硬度', sourceRef: 'REF-001', sourceAnchor: '12' };
     expect(['HRC', 'HV', 'HBW', 'HRA', 'HRB', 'HB', 'HR', undefined].map((unit) => ManualKnowledgeCreate.safeParse({ ...hard, unit }).success)).toEqual([true, true, true, true, true, true, false, false]);
 
     // 填单位不填数值报错
     expect(
       ManualKnowledgeCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'baseline',
         statement: '结论',
         conditions: '条件',
@@ -184,10 +174,9 @@ describe('上传、清单和录入的契约校验', () => {
       }).success,
     ).toBe(false);
 
-    // 失效模式缺部位或对应措施报错
+    // 失效模式缺对应措施报错
     expect(
       ManualKnowledgeCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'failure_mode',
         statement: '卡滞',
         conditions: '高湿',
@@ -198,7 +187,6 @@ describe('上传、清单和录入的契约校验', () => {
     // 来源编号含 # 报错
     expect(
       ManualKnowledgeCreate.safeParse({
-        domain: 'demo-hinge',
         kind: 'mechanism',
         statement: '结论',
         conditions: '条件',

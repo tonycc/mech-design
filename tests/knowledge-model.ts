@@ -23,7 +23,7 @@ export class KnowledgeModel {
     return this.times.get(key)!;
   }
   private say(text: string): Item[] {
-    const base = { conditions: '', metric: '', value: null, unit: '', slots: [], symptoms: [], required_measure: '', measure_quote: [], quotes: [{ text }] };
+    const base = { conditions: '', metric: '', value: null, unit: '', symptoms: [], required_measure: '', measure_quote: [], quotes: [{ text }] };
     const [, name, verb, rest = ''] = /^The (\w+) (gap is|wears because|sags unless|breaks after) (.+)\.$/.exec(text) ?? [];
     if (!name) return [];
     if (verb === 'gap is') {
@@ -31,7 +31,7 @@ export class KnowledgeModel {
       return [{ ...base, kind: 'tolerance', statement: `${name} 的间隙取 ${rest}`, metric: `${name}_gap`, value: Number(value), unit }];
     }
     if (verb === 'wears because') return [{ ...base, kind: 'mechanism', statement: `${name} 的磨损来自 ${rest}` }];
-    const failing = { ...base, kind: 'failure_mode', statement: `${name} 会失效`, slots: ['pin_joint'], symptoms: ['leaf_sagging'] };
+    const failing = { ...base, kind: 'failure_mode', statement: `${name} 会失效`, symptoms: ['leaf_sagging'] };
     return [verb === 'sags unless' ? { ...failing, required_measure: `须保证 ${rest}`, measure_quote: [{ text }] } : failing];
   }
   private spoiled = (said: Item, key: string): Item[] => [this.spoil?.(said, this.nth(key)) ?? said].flat();

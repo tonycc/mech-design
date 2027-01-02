@@ -18,7 +18,7 @@ import { locate, type Passage } from './ingest/document-pages.ts';
 import { nextRecordId } from './ingest/manual-knowledge.ts';
 import { type DocumentOptions, metricUnits, reasonsOf } from './ingest/process-document.ts';
 import { ATTEMPTS, findRepeats, keyOf, type Known, pairsOf, reviewConclusions, reviseConclusions, splitBatch, type SplitContext } from './ingest/split-document.ts';
-import { COMMON, type Family, type Library, type PatentFile } from './library.ts';
+import type { Family, Library, PatentFile } from './library.ts';
 import { change, type Changes } from './records.ts';
 import { sourceState, sourceText } from './source-basis.ts';
 import type { Ask } from './split-claims.ts';
@@ -69,8 +69,6 @@ export function sentencesOf(text: string): Sentence[] {
 interface Source {
   library: Library;
   family: Family;
-  /** 写在哪个品类；共用的家族记在它所属的第一个品类 */
-  domain: string;
   doc: { id: string; text: string; hash: string } | undefined;
   ctx: SplitContext | undefined;
   comparisons: Map<string, Comparison>;
@@ -86,18 +84,16 @@ function citedElsewhere(library: Library, family: Family, docId: string | undefi
 function readSource(library: Library, familyId: string, chosen: string | null): Source | undefined {
   const family = library.families.find((f) => f.record.family_id === familyId);
   if (!family) return undefined;
-  const domain = family.packageId === COMMON ? (family.patents.flatMap((p) => Object.keys(p.record.domain_slots))[0] ?? COMMON) : family.packageId;
   const picked = pickDescription(family, chosen);
   const text = picked?.text.description;
   const doc = picked && text ? { id: picked.record.doc_id, text, hash: textHash(text) } : undefined;
-  const vocabulary = library.vocabularies.get(domain);
   const ctx: SplitContext | undefined = doc && picked && {
-    patent: { language: picked.record.text_language }, format: 'txt', kind: 'paper', refId: doc.id, domain, title: family.record.title, metrics: metricUnits(library),
-    pages: new Map([[1, { ...passage(doc.text), scanned: false }]]), slots: vocabulary?.componentSlots ?? [], symptoms: vocabulary?.symptoms ?? [],
+    patent: { language: picked.record.text_language }, format: 'txt', kind: 'paper', refId: doc.id, title: family.record.title, metrics: metricUnits(library),
+    pages: new Map([[1, { ...passage(doc.text), scanned: false }]]), symptoms: library.vocabulary.symptom_tags,
   };
   // 没有正式编号可引的，等查到申请号再写
   const comparisons = new Map(differencesOf(library, family).filter((c) => c.quotes.length).map((c) => [c.term.id, c]));
-  return { library, family, domain, doc, ctx, comparisons, basis: basisOf(doc, comparisons, citedElsewhere(library, family, doc?.id)) };
+  return { library, family, doc, ctx, comparisons, basis: basisOf(doc, comparisons, citedElsewhere(library, family, doc?.id)) };
 }
 const passage = (text: string): Passage => ({ no: 1, heading: null, firstLine: null, text });
 
@@ -398,13 +394,13 @@ function groupsOf(rows: Extracted[], text: string): Group[] {
 }
 
 /** 同类里说法最接近的已有设计知识 */
-function similar({ library, domain, family }: Source, rows: Extracted[]): Known['list'] {
+function similar({ library, family }: Source, rows: Extracted[]): Known['list'] {
   const own = new Set(rows.map((r) => r.published));
   const mine = rows.map((r) => pairsOf(r.record.statement));
   // 规避参考说的是一个家族的权利要求，别的家族的说法相同也不是同一条
   const foreign = ({ kind, source_basis, sources }: KnowledgeRecord) => kind === 'design_around' && (source_basis?.comparison ? source_basis.comparison.family_id !== family.record.family_id : !sources.some((s) => family.record.members.includes(patentOf(s))));
   return library.knowledge
-    .filter((k) => (k.packageId === domain || k.packageId === COMMON) && rows.some((r) => r.record.kind === k.record.kind) && !own.has(k.record.record_id) && !foreign(k.record))
+    .filter((k) => rows.some((r) => r.record.kind === k.record.kind) && !own.has(k.record.record_id) && !foreign(k.record))
     .map(({ record: { record_id: id, statement } }) => { const pairs = pairsOf(statement); return { id, statement, score: Math.max(...mine.map((m) => [...m].filter((x) => pairs.has(x)).length / Math.max(1, Math.min(m.size, pairs.size)))) }; })
     .sort((a, b) => b.score - a.score).slice(0, KNOWN_SHOWN).map(({ id, statement }) => ({ id, statement }));
 }
@@ -521,7 +517,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
     const source = readSource(library, familyId, used.doc?.id ?? null);
     if (!source) throw new UserError(`${familyId} 已经不在库里`);
     if (source.basis !== used.basis) return false;
-    const { domain, comparisons, doc, ctx, family } = source;
+    const { comparisons, doc, ctx, family } = source;
     const all = await listExtracted(db, familyId);
     // 先更新已经发布的，新的才知道与哪一条相同
     const rows = all.filter((r) => !r.settled && !isAside(r, todo)).sort((a, b) => Number(!a.published) - Number(!b.published) || a.id - b.id);
@@ -534,8 +530,8 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
     const entryOf = (id: string) => library.knowledge.find((k) => k.record.record_id === id);
     const hash = (record: KnowledgeRecord) => plainHash(library, record);
     /** 这次改写的，每条只写一次；几处改动都接着上一处改 */
-    const works = new Map<string, { packageId: string; record: KnowledgeRecord }>();
-    const nowOf = (id: string) => works.get(id)?.record ?? entryOf(id)?.record;
+    const works = new Map<string, KnowledgeRecord>();
+    const nowOf = (id: string) => works.get(id) ?? entryOf(id)?.record;
 
     const held = new Map<number, { row: Extracted; reason: string; recordId?: string }>();
     const chosen: Write[] = [];
@@ -555,7 +551,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
         held.set(row.id, { row: draft, reason: `来源已变：为 ${id} 补充的引文在现在的说明书里找不到，请核对它的来源` });
         continue;
       }
-      works.set(id, { packageId: entry.packageId, record: left });
+      works.set(id, left);
       chosen.push({ row, draft, recordId: id, wrote: true, sameAs: id });
     }
     for (const row of rows) {
@@ -596,7 +592,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
       if (entry) {
         // 内容没有变的保留核对和审定，只换上新的校验值
         const same = hash(record) === hash(base!);
-        works.set(recordId, { packageId: entry.packageId, record: same ? { ...base!, source_basis: record.source_basis } : record });
+        works.set(recordId, same ? { ...base!, source_basis: record.source_basis } : record);
         chosen.push({ row, draft, recordId, wrote: true });
         continue;
       }
@@ -605,20 +601,20 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
         chosen.push({ row, draft, recordId });
         continue;
       }
-      const twin = comparison ? undefined : library.knowledge.find((k) => (k.packageId === domain || k.packageId === COMMON) && keyOf({ record: nowOf(k.record.record_id)! }) === keyOf({ record }));
+      const twin = comparison ? undefined : library.knowledge.find((k) => keyOf({ record: nowOf(k.record.record_id)! }) === keyOf({ record }));
       if (twin) {
         const id = twin.record.record_id;
         // 补充出处会让已有的核对作废，所以核对过的不动；等人决定的也不动，免得保存时又被盖掉
         const free = !twin.record.reviewed_by && !pending.has(id) && !inReview.has(id);
         const { record: merged, added } = free ? addSource(nowOf(id)!, record, detachedFrom(all, detached).filter((r) => r.sameAs === id), doc!) : { record: undefined, added: null };
-        if (merged && added) works.set(id, { packageId: twin.packageId, record: merged });
+        if (merged && added) works.set(id, merged);
         log('ok', `与 ${id} 相同，${added ? '只补充出处' : '没有重复收录，也没有改动它'}`);
         chosen.push({ row, draft, recordId: id, sameAs: id, ...(added ? { wrote: true, added } : {}) });
         continue;
       }
       taken.push(recordId);
       if (metric && unit) units.set(metric, unit);
-      works.set(recordId, { packageId: domain, record });
+      works.set(recordId, record);
       chosen.push({ row, draft, recordId, wrote: true });
     }
 
@@ -626,7 +622,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
     let changes: Changes;
     for (;;) {
       changes = new Map();
-      for (const [id, { packageId, record }] of works) change(changes, library, { kind: 'knowledge', id, domainId: packageId, content: record });
+      for (const [id, record] of works) change(changes, library, { kind: 'knowledge', id, content: record });
       const errors = tryChanges(library, changes);
       if (!errors.length) break;
       const reasons = reasonsOf(errors, [...works.keys()]);
@@ -639,17 +635,17 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Extract
     }
 
     const settled: Settled = {
-      published: chosen.filter((c) => !detached.includes(c.row)).map(({ row, recordId, wrote, sameAs, added }) => ({ id: row.id, recordId, writtenHash: wrote ? hash(works.get(recordId)!.record) : null, ...(sameAs ? { sameAs, added } : {}) })),
+      published: chosen.filter((c) => !detached.includes(c.row)).map(({ row, recordId, wrote, sameAs, added }) => ({ id: row.id, recordId, writtenHash: wrote ? hash(works.get(recordId)!) : null, ...(sameAs ? { sameAs, added } : {}) })),
       held: [...held.values()].map(({ row, reason, recordId }) => {
         const replaces = recordId ?? (row.published && entryOf(row.published) ? row.published : undefined);
-        const draft = toDraft(domain, { ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
+        const draft = toDraft({ ...row, quotes: row.quotes.map((q) => ({ ...q, where: q.where === 'description' ? '说明书' : q.where })) });
         const versions = row.versions?.some((v) => v.result === 'different') ? { versions: { source: `${doc!.id}#description`, others: row.versions } } : {};
         return { id: row.id, reason, draft: { ...draft, ...versions, ...(replaces ? { replaces, seen: seenOf(library, nowOf(replaces)!) } : {}) }, ...(recordId ? { recordId } : {}) };
       }),
       restored: todo.restored,
       absent: [...todo.removed, ...chosen.filter((c) => detached.includes(c.row)).map((c) => c.row.id)],
-      rewritten: [...works].flatMap(([recordId, { record }]) => { const before = entryOf(recordId)?.record; return before ? [{ recordId, from: hash(before), to: hash(record) }] : []; }),
-      withdrawn: [...works].flatMap(([recordId, { record }]) => {
+      rewritten: [...works].flatMap(([recordId, record]) => { const before = entryOf(recordId)?.record; return before ? [{ recordId, from: hash(before), to: hash(record) }] : []; }),
+      withdrawn: [...works].flatMap(([recordId, record]) => {
         const before = entryOf(recordId)?.record;
         if (!before || !isTrimmed(record, before)) return [];
         const gone = (before.source_quotes ?? []).filter((q) => !record.source_quotes?.some((x) => sameQuote(x, q)));

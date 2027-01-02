@@ -1,6 +1,6 @@
 // 组装门户的接口：开发环境的 api.ts 和安装后的 serve.ts 共用
 import { buildApp, type Db, SECRET_VARIABLE } from '@mech-design/server';
-import { compareArchive, correctKnowledge, createManualKnowledge, domainManager, exportArchive, exportState, importArchive, importPatentList, listHistory, publishChanges, recordHistory, registerCheck, registerCoverage, splitTerm, restoreRecord, reviewer, uploadFile, withdraw } from '@mech-design/wiki-compiler';
+import { compareArchive, correctKnowledge, createManualKnowledge, exportArchive, exportState, importArchive, importPatentList, listHistory, publishChanges, recordHistory, registerCheck, splitTerm, restoreRecord, reviewer, uploadFile, withdraw } from '@mech-design/wiki-compiler';
 
 type Options = Pick<Parameters<typeof buildApp>[0], 'webRoot' | 'sessionCookie' | 'setup' | 'https'>;
 
@@ -17,13 +17,11 @@ export const portalApp = ({ db, root, runsJobs, ...rest }: Options & { db: Db; r
         reviewer: reviewer({ db, root, runsJobs, split: { secret: process.env[SECRET_VARIABLE] } }),
         splitTerm: (id, split, handler) => splitTerm({ db, root }, id, split, handler),
         uploadFile: (input, handler) => uploadFile({ db, root, runsJobs }, input, handler),
-        importPatentList: (input, handler) => importPatentList({ db, root, runsJobs }, input, handler),
+        importPatentList: (input, handler) => importPatentList({ db, runsJobs }, input, handler),
         correctKnowledge: (reportId, input, handler) => correctKnowledge({ db, root }, reportId, input, handler),
-        domainManager: domainManager({ db, root }),
         publisher: {
           publish: (checksum, handler) => publishChanges({ db, root }, checksum, handler),
           withdraw: (id) => withdraw({ db, root }, id),
-          registerCoverage: (input, handler) => registerCoverage({ db, root }, input, handler),
           registerCheck: (docId, input, handler) => registerCheck({ db, root }, docId, input, handler),
         },
         recordKeeper: {

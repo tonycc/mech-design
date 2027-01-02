@@ -2,7 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { COMMON, differences, type ParsedClaim, readLibrary, readPatentPage, readText, samplesIn } from '@mech-design/wiki-compiler';
+import { differences, type ParsedClaim, readLibrary, readPatentPage, readText, samplesIn } from '@mech-design/wiki-compiler';
 
 const DIR = 'private/regression';
 const EXPECTED = join(DIR, 'expected.json');
@@ -54,17 +54,17 @@ console.log(`固定样本 ${Object.keys(expected).length} 件：${JSON.stringify
 
 const library = readLibrary(samplesIn(process.cwd()));
 for (const i of library.issues) if (i.level === 'error') report(i.where, [i.message]);
-const records = library.families.flatMap((f) => f.patents.map((p) => ({ ...p, packageId: f.packageId })));
+const records = library.families.flatMap((f) => f.patents);
 const covered = new Set([...Object.keys(expected), ...Object.keys(others), ...records.map((r) => r.text.publication)]);
 for (const publication of pages.keys()) if (!covered.has(publication)) report(publication, ['没有期望值，这一页没有核对']);
 console.log(`其他真实专利 ${Object.keys(others).length} 件`);
 let compared = 0;
-for (const { record, text, packageId } of records) {
+for (const { record, text } of records) {
   if (record.parse_state === 'not_fetched') continue;
   compared++;
   const { doc_id: docId, effective_publication: publication, raw_file: raw } = record;
-  // 自动抓取的件，页面存在 raw/；样板的原件是 PDF，页面在 private/
-  const kept = raw?.endsWith('.html') ? (raw.startsWith(`${COMMON}/`) ? raw : join(packageId === COMMON ? COMMON : `domains/${packageId}`, raw)) : undefined;
+  // 自动抓取的件，页面存在 originals/；样板的原件是 PDF，页面在 private/
+  const kept = raw?.endsWith('.html') ? raw : undefined;
   const page = kept && existsSync(kept) ? kept : pages.get(publication);
   if (!page) {
     report(publication, ['缺少专利页']);

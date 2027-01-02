@@ -2,7 +2,7 @@ import {
   BACKGROUND_KINDS, CHANGE_KINDS, type ChangeKind, type ChangePayload, type ConclusionDraft, type JobOrigin, type OtherVersion, type Wording, TERM_VERDICTS, JOB_KINDS, JOB_STATES, JOB_STEPS, LOG_LEVELS, MODEL_APIS, MODEL_STEPS, PAGE_STATES, REVIEW_ACTIONS, SCHEDULE_KINDS, SOURCE_STATES, type SourceQuote, type StructureTerm, UPLOAD_FORMATS, UPLOAD_KINDS,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
 // 采集、处理和发布用的表，只管理过程，知识在 library-schema.ts 的 library_records 里；迁移单独放在 migrations/collection
@@ -35,10 +35,10 @@ export const ingestJobs = pgTable(
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     kind: text('kind', { enum: JOB_KINDS }).notNull(),
-    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，补标部位和归并名称的为品类编号，其余为家族编号 */
+    /** 手动抓取的为输入的专利号，论文、标准和手册为来源编号，归并名称的为 terms，其余为家族编号 */
     request: text('request').notNull(),
-    /** 抓取或上传时指明的品类、部位、上传记录与检索式，重试时照用 */
-    place: jsonb('place').$type<{ domain?: string; slots?: string[]; uploadId?: number; query?: string }>().notNull().default({}),
+    /** 处理的是哪一份上传的文件，重试时照用。上传的文件又指向任务，所以不设外键 */
+    uploadId: integer('upload_id'),
     state: text('state', { enum: JOB_STATES }).notNull(),
     /** 正在做或停在哪一步 */
     step: text('step', { enum: JOB_STEPS }).notNull(),
@@ -138,7 +138,7 @@ export const fetchAttempts = pgTable(
   (t) => [index('fetch_attempts_publication').on(t.publication)],
 );
 
-/** 原件索引。原件放在 raw/，不进 Git */
+/** 原件索引。原件放在 originals/，不进 Git */
 export const rawFiles = pgTable(
   'raw_files',
   {
@@ -186,30 +186,6 @@ export const pendingFetches = pgTable('pending_fetches', {
   nextTryAt: timestamp('next_try_at', { withTimezone: true }).notNull(),
 });
 
-/** 一处部位也定不下来的家族，还没有写入知识库，等平台负责人选定 */
-export const unplacedFamilies = pgTable('unplaced_families', {
-  familyId: text('family_id').primaryKey(),
-  domainId: text('domain_id').notNull(),
-  title: text('title').notNull(),
-  /** 抓取时输入的公开号，选定部位后用它再抓一次 */
-  request: text('request').notNull(),
-  /** 为什么没有部位 */
-  reason: text('reason').notNull(),
-  /** 选部位时看的一条权利要求；没有取到的为空 */
-  claim: jsonb('claim').$type<{ text: string; language: string }>(),
-  publications: jsonb('publications').$type<string[]>().notNull(),
-  heldAt: timestamp('held_at', { withTimezone: true }).notNull().defaultNow(),
-});
-
-/** 补标部位没有标成的家族和原因，标成后删去 */
-export const labelFailures = pgTable('label_failures', {
-  domainId: text('domain_id').notNull(),
-  familyId: text('family_id').notNull(),
-  /** 哪些部位没有标成；以后又增加了别的部位，原因不套用到它们上 */
-  slots: jsonb('slots').$type<string[]>().notNull(),
-  reason: text('reason').notNull(),
-}, (t) => [primaryKey({ columns: [t.domainId, t.familyId] })]);
-
 /**
  * 待处理的单条结论，以及全部处理记录。未取到原文、未拆解等异常由记录现查现列，不存在这里，处理时才记一行；
  * 单条结论没有通过检查时还没有写入知识库，先存在 draft 里等人处理
@@ -228,7 +204,7 @@ export const reviewItems = pgTable(
     wordings: jsonb('wordings').$type<{ version: string; list: Wording[] }>(),
     /** 为空表示还没有处理 */
     action: text('action', { enum: REVIEW_ACTIONS }),
-    /** 选定的类型、部位等 */
+    /** 选定的类型等 */
     detail: text('detail'),
     handledBy: text('handled_by'),
     handledOn: date('handled_on'),
@@ -272,19 +248,6 @@ export const recordChanges = pgTable(
   ],
 );
 
-/** 一个文件改动前后的内容；null 表示没有这个文件 */
-export interface FileChange { file: string; before: string | null; after: string | null }
-/** 以前的版本把知识写在 records/ 的文件里，写文件前先在这里存下改动前后的内容，写完删掉。只在升级时用来还原写了一半的文件，见 wiki-compiler 的 open-library.ts */
-export const recordsCommits = pgTable(
-  'records_commits',
-  {
-    only: boolean('only').primaryKey().default(true),
-    token: uuid('token').notNull().defaultRandom(),
-    files: jsonb('files').$type<FileChange[]>().notNull(),
-  },
-  (t) => [check('records_commit_single', sql`${t.only}`)],
-);
-
 /** 大模型。密钥加密后保存，主密钥只在服务端环境变量里 */
 export const modelSettings = pgTable(
   'model_settings',
@@ -312,37 +275,37 @@ export const modelSteps = pgTable(
   (t) => [oneOf('model_step_valid', t.step, MODEL_STEPS)],
 );
 
-/** 归并零件名称时，两个名称是不是同一个零件。a、b 按字符先后 */
+/** 归并零件名称时，两条用语是不是同一个零件。a、b 是用语编号，按字符先后；没有专利再用的用语会删去，编号可能给了别的零件，所以连名称一起记，名称对不上的不算 */
 export const termVerdicts = pgTable(
   'term_verdicts',
   {
-    domainId: text('domain_id').notNull(),
     a: text('a').notNull(),
     b: text('b').notNull(),
+    aName: text('a_name').notNull(),
+    bName: text('b_name').notNull(),
     verdict: text('verdict', { enum: TERM_VERDICTS }).notNull(),
     reason: text('reason').notNull(),
     /** 判断时用到它们的家族和文档；后来又有别的用到，就重新判断 */
     families: jsonb('families').$type<string[]>().notNull(),
   },
-  (t) => [primaryKey({ columns: [t.domainId, t.a, t.b] }), oneOf('term_verdict_valid', t.verdict, TERM_VERDICTS)],
+  (t) => [primaryKey({ columns: [t.a, t.b] }), oneOf('term_verdict_valid', t.verdict, TERM_VERDICTS)],
 );
-/** 已经找过有没有相同名称的零件名称 */
-export const scannedTerms = pgTable('scanned_terms', { domainId: text('domain_id').notNull(), name: text('name').notNull() }, (t) => [primaryKey({ columns: [t.domainId, t.name] })]);
+/** 已经找过有没有相同名称的零件用语；名称对不上的不算 */
+export const scannedTerms = pgTable('scanned_terms', { id: text('id').primaryKey(), name: text('name').notNull() });
 
-/** 通过页面上传的文件或登记的外部出处。原件存在 raw/，不进 Git */
+/** 通过页面上传的文件或登记的外部出处。原件存在 originals/，不进 Git */
 export const uploadedFiles = pgTable(
   'uploaded_files',
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     /** 非专利来源的引用编号，如 REF-001；专利原件为空 */
     refId: text('ref_id').unique('uploaded_files_ref_id_unique'),
-    domainId: text('domain_id').notNull(),
     kind: text('kind', { enum: UPLOAD_KINDS }).notNull(),
     /** 原始文件名；只登记链接时为空 */
     fileName: text('file_name'),
     /** 文件格式；只登记链接时为空 */
     format: text('format', { enum: UPLOAD_FORMATS }),
-    /** 存入 raw/ 后的相对路径；只登记链接时为空 */
+    /** 存入 originals/ 后的相对路径；只登记链接时为空 */
     path: text('path'),
     /** 文件内容 SHA-256，用于去重；只登记链接时为空 */
     sha256: text('sha256').unique('uploaded_files_sha256_unique'),
@@ -362,7 +325,6 @@ export const uploadedFiles = pgTable(
   (t) => [
     oneOf('uploaded_file_kind_valid', t.kind, UPLOAD_KINDS),
     oneOf('uploaded_file_format_valid', t.format, UPLOAD_FORMATS),
-    index('uploaded_files_domain').on(t.domainId),
     index('uploaded_files_publication').on(t.publication),
   ],
 );

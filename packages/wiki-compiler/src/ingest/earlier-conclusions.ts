@@ -42,16 +42,12 @@ function untouched(record: KnowledgeRecord, row: EarlierConclusion, ctx: AuditCo
 }
 
 type Added = NonNullable<ConclusionDraft['base']>['added'];
-/** 已发布的一条比当初拆出的多了什么：都是后来由人补充的，换掉时留住。own 是当初拆出的内容，next 是要换上的 */
-export function addedTo(record: Content, own: Content[], next: Pick<Content, 'applies_to'>): Added {
+/** 已发布的一条比当初拆出的多了什么：都是后来由人补充的，换掉时留住。own 是当初拆出的内容 */
+export function addedTo(record: Content, own: Content[]): Added {
   const beyond = (of: (r: Content) => string[] | undefined) => (of(record) ?? []).filter((x) => !own.some((o) => of(o)?.includes(x)));
-  const { sub_architecture: sub, applies_to: to } = record;
-  const architectures = beyond((r) => r.applies_to?.architectures);
-  const slots = beyond((r) => r.applies_to?.component_slots);
+  const { sub_architecture: sub } = record;
   return {
-    sources: beyond((r) => r.sources), symptom_tags: beyond((r) => r.symptom_tags), architectures,
-    // 没有部位就写不了结构
-    component_slots: architectures.length && !slots.length && !next.applies_to ? to!.component_slots : slots,
+    sources: beyond((r) => r.sources), symptom_tags: beyond((r) => r.symptom_tags), architectures: beyond((r) => r.applies_to?.architectures),
     ...(sub && !own.some((o) => o.sub_architecture === sub) ? { sub_architecture: sub } : {}),
   };
 }

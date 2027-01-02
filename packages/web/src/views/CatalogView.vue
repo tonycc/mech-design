@@ -6,13 +6,12 @@ import UnsettledChecks from '../components/UnsettledChecks.vue';
 import ListPages from '../components/ListPages.vue';
 import { KNOWLEDGE_KIND } from '../lib/labels.ts';
 import { can } from '../lib/session.ts';
-import { catalog, domains } from '../lib/state.ts';
-import { groupRows, usePages } from '../lib/pages.ts';
+import { catalog } from '../lib/state.ts';
+import { usePages } from '../lib/pages.ts';
 
 const router = useRouter();
 const search = (q: string) => { if (q) void router.push({ path: '/search', query: { q } }); };
-const paged = usePages(() => catalog.value!.domains.flatMap((d) => d.families.map((family) => ({ domain: d.id, name: d.name, family }))));
-const groups = computed(() => groupRows(paged.rows, (r) => r.domain).map(({ key, rows }) => ({ id: key, name: rows[0]!.name, families: rows.map((r) => r.family) })));
+const paged = usePages(() => catalog.value!.families);
 const counts = computed(() => new Map(catalog.value!.knowledge.map((k) => [k.kind as string, k.n])));
 </script>
 
@@ -21,22 +20,17 @@ const counts = computed(() => new Map(catalog.value!.knowledge.map((k) => [k.kin
     <Teleport defer to="#page-search"><SearchBar label="搜索知识库" @search="search" /></Teleport>
     <UnsettledChecks v-if="can('check')" />
     <section class="content-panel content-panel--flush">
-      <div class="panel-header"><h2 class="panel-title">按部位</h2></div>
-      <template v-for="d in domains" :key="d.id">
-        <div class="panel-group">{{ d.name }}</div>
-        <div v-for="s in d.slots" :key="s.id" class="panel-item"><RouterLink :to="`/slot/${d.id}/${s.id}`">{{ s.name }}</RouterLink></div>
-      </template>
-    </section>
-    <section class="content-panel content-panel--flush">
       <div class="panel-header"><h2 class="panel-title">专利</h2></div>
       <div class="panel-item"><RouterLink to="/status">各国法律状态</RouterLink></div>
-      <div class="panel-item"><RouterLink to="/patents">按部位和地区列出</RouterLink></div>
+      <div class="panel-item"><RouterLink to="/patents">按地区列出</RouterLink></div>
       <div class="panel-item"><RouterLink to="/patents/expired">已确认失效</RouterLink></div>
-      <template v-for="d in groups" :key="d.id">
-        <div class="panel-group">{{ d.name }}</div>
-        <div v-for="f in d.families" :key="f.familyId" class="panel-item"><RouterLink :to="`/family/${encodeURIComponent(f.familyId)}`">{{ f.title }}</RouterLink></div>
-      </template>
+      <div v-for="f in paged.rows" :key="f.familyId" class="panel-item"><RouterLink :to="`/family/${encodeURIComponent(f.familyId)}`">{{ f.title }}</RouterLink></div>
       <ListPages :pages="paged" />
+    </section>
+    <section class="content-panel content-panel--flush">
+      <div class="panel-header"><h2 class="panel-title">结构方案</h2><RouterLink to="/structures" class="panel-end">比较各国结果</RouterLink></div>
+      <div v-for="s in catalog!.structures" :key="s.recordId" class="panel-item"><RouterLink :to="`/structure/${encodeURIComponent(s.recordId)}`">{{ s.statement }}</RouterLink></div>
+      <div v-if="!catalog!.structures.length" class="panel-item muted">未录入</div>
     </section>
     <section class="content-panel content-panel--flush">
       <div class="panel-header"><h2 class="panel-title">设计知识</h2></div>

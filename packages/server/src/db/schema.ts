@@ -1,6 +1,6 @@
 import {
   CLAIM_KINDS, type ClaimElement, GRANT_STATES, KNOWLEDGE_KINDS, type KnowledgeRecord, PARSE_STATES, PATENT_RIGHT_TYPES, type PatentRecord,
-  OFFICIAL_CHECK_RESULTS, type ReferenceRecord, SOURCE_STATUSES, type SourceQuote, STATUS_LIGHTS, type StructureTerm, type SymptomTag, type TermPresence,
+  type ReferenceRecord, SOURCE_STATUSES, type SourceQuote, STATUS_LIGHTS, type StructureTerm, type SymptomTag, type TermPresence,
 } from '@mech-design/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -8,23 +8,19 @@ import {
 } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-// 以下 7 张表供查询，内容全部由 library-schema.ts 的记录整理得出，随记录在同一事务里更新；账号、查册等数据另建表，见 customer-schema.ts
+// 以下 6 张表供查询，内容全部由 library-schema.ts 的记录整理得出，随记录在同一事务里更新；账号、查册等数据另建表，见 customer-schema.ts
 export * from './customer-schema.ts';
 export * from './library-schema.ts';
 
 /** 检索用文本，由 searchText 生成 */
 const searchColumn = () => text('search_text').notNull().default('');
 
-/** 每个品类一行，通用部分为 common；标准用语和记录在同一事务里更新 */
-export const domainVocabularies = pgTable('domain_vocabularies', {
-  domainId: text('domain_id').primaryKey(),
-  /** 品类和部位的中文名 */
-  name: text('name').notNull().default(''),
-  componentSlots: jsonb('component_slots').$type<string[]>().notNull(),
-  slotNames: jsonb('slot_names').$type<Record<string, string>>().notNull().default({}),
+/** 标准用语和故障现象，全库一套，只有一行 */
+export const vocabulary = pgTable('vocabulary', {
+  id: integer('id').primaryKey().default(1),
   structureTerms: jsonb('structure_terms').$type<StructureTerm[]>().notNull(),
-  symptomTags: jsonb('symptom_tags').$type<SymptomTag[]>().notNull().default([]),
-});
+  symptomTags: jsonb('symptom_tags').$type<SymptomTag[]>().notNull(),
+}, (t) => [check('vocabulary_single', sql`${t.id} = 1`)]);
 
 export const patentDocuments = pgTable(
   'patent_documents',
@@ -36,6 +32,10 @@ export const patentDocuments = pgTable(
     membersCheckedOn: date('members_checked_on').notNull(),
     applicableArchitectures: jsonb('applicable_architectures').$type<string[]>().notNull(),
     symptomTags: jsonb('symptom_tags').$type<string[]>().notNull().default([]),
+    /** 所属家族的摘要，同族各件相同。没有写好，或写好以后权利要求又变了的为空 */
+    summary: text('summary'),
+    /** 复核指出、重写后仍没有改好的问题 */
+    summaryProblem: text('summary_problem'),
     country: text('country').notNull(),
     patentRightType: text('patent_right_type', { enum: PATENT_RIGHT_TYPES }).notNull(),
     publications: jsonb('publications').$type<string[]>().notNull(),
@@ -51,9 +51,6 @@ export const patentDocuments = pgTable(
     awaiting: text('awaiting'),
     grantState: text('grant_state', { enum: GRANT_STATES }).notNull(),
     relations: jsonb('relations').$type<PatentRecord['relations']>().notNull(),
-    domainSlots: jsonb('domain_slots').$type<Record<string, string[]>>().notNull(),
-    /** 所在家族还没有按哪些部位标注过：品类 → 部位。导入时算好，同族各件相同 */
-    slotsUnchecked: jsonb('slots_unchecked').$type<Record<string, string[]>>().notNull().default({}),
     sourceUrl: text('source_url').notNull(),
     evidenceAnchors: jsonb('evidence_anchors').$type<PatentRecord['evidence_anchors']>(),
     /** 与美国版权利要求相比的差异 */
@@ -64,7 +61,6 @@ export const patentDocuments = pgTable(
   },
   (t) => [
     index('patent_documents_family').on(t.familyId),
-    index('patent_documents_slots').using('gin', t.domainSlots),
     oneOf('patent_right_type_valid', t.patentRightType, PATENT_RIGHT_TYPES),
     oneOf('patent_parse_state_valid', t.parseState, PARSE_STATES),
     oneOf('patent_grant_state_valid', t.grantState, GRANT_STATES),
@@ -117,31 +113,10 @@ export const patentClaims = pgTable(
   (t) => [primaryKey({ columns: [t.docId, t.claimNo] }), oneOf('patent_claim_kind_valid', t.kind, CLAIM_KINDS)],
 );
 
-export const patentCoverage = pgTable(
-  'patent_coverage',
-  {
-    domainId: text('domain_id').notNull(),
-    country: text('country').notNull(),
-    componentSlot: text('component_slot').notNull(),
-    query: text('query').notNull(),
-    dataSource: text('data_source').notNull(),
-    searchedOn: date('searched_on').notNull(),
-    officialCheckResult: text('official_check_result', { enum: OFFICIAL_CHECK_RESULTS }),
-    officialCheckNote: text('official_check_note'),
-    checkedBy: text('checked_by'),
-    validUntil: date('valid_until').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.domainId, t.country, t.componentSlot] }),
-    oneOf('coverage_check_result_valid', t.officialCheckResult, OFFICIAL_CHECK_RESULTS),
-  ],
-);
-
 export const designKnowledge = pgTable(
   'design_knowledge',
   {
     recordId: text('record_id').primaryKey(),
-    domainId: text('domain_id').notNull(),
     kind: text('kind', { enum: KNOWLEDGE_KINDS }).notNull(),
     statement: text('statement').notNull(),
     literalCheck: text('literal_check'),
@@ -173,7 +148,7 @@ export const designKnowledge = pgTable(
     searchText: searchColumn(),
   },
   (t) => [
-    index('design_knowledge_metric').on(t.domainId, t.metric, t.value),
+    index('design_knowledge_metric').on(t.metric, t.value),
     oneOf('knowledge_kind_valid', t.kind, KNOWLEDGE_KINDS),
     check('structure_needs_terms', sql`(${t.kind} = 'structure') = (${t.structureTerms} is not null)`),
     check('knowledge_needs_source', sql`jsonb_array_length(${t.sources}) > 0`),
@@ -183,7 +158,6 @@ export const designKnowledge = pgTable(
 
 export const wikiPages = pgTable('wiki_pages', {
   slug: text('slug').primaryKey(),
-  domainId: text('domain_id').notNull(),
   title: text('title').notNull(),
   body: text('body').notNull(),
   /** 所引记录的编号与编译时的校验值 */

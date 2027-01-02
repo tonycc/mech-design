@@ -11,25 +11,48 @@ export interface MergedTerms {
 
 /** 零件名后面紧跟这些字的，多半是另一个没有登记的零件，如“销盖”后面是“板”，不换；少换一处只是少合并一条。“套”“环”“盖”等也作动词的不列 */
 const LONGER = /^(?:[板件座孔槽圈块体壳杆柱筒轮齿钉栓簧]|轴(?![向线]))/;
-/** 把描述里的零件名换成标准名称。从长到短对照全部零件名，免得换到另一个零件名的中间 */
-function renamer(parts: StructureTerm[], nameOf: (t: StructureTerm) => string): (text: string) => string {
-  const names = new Map(parts.flatMap((t) => [t.name, ...t.synonyms].map((n) => [n, t.same_as ? nameOf(t) : n] as const)));
-  if (![...names].some(([from, to]) => from !== to)) return (text) => text;
-  const sorted = [...names.keys()].sort((a, b) => b.length - a.length);
-  return (text) => {
-    let result = '';
-    for (let i = 0; i < text.length;) {
-      const found = sorted.find((n) => text.startsWith(n, i));
-      result += found ? (LONGER.test(text.slice(i + found.length)) ? found : names.get(found)) : text[i];
-      i += found?.length ?? 1;
+/** 一条描述里写到的零件：换成标准名称以后的文字，和各是哪条标准用语。同名的零件不止一个、分不清说的是哪个的，parts 为 undefined，文字不换 */
+interface Renamed { name: string; parts: string[] | undefined }
+/** 用语编号 → 用到它的家族 */
+export type TermFamilies = ReadonlyMap<string, ReadonlySet<string>>;
+/** 把描述里的零件名换成标准名称。从长到短对照全部零件名，免得换到另一个零件名的中间。不同产品的零件可以同名，只认与描述出自同一家族的；没有家族用到这条描述时，全库只有一个叫这个名称的才认 */
+function renamer(parts: StructureTerm[], standard: (t: StructureTerm) => StructureTerm, families: TermFamilies): (t: StructureTerm) => Renamed {
+  const owners = new Map<string, StructureTerm[]>();
+  for (const t of parts) for (const n of [t.name, ...t.synonyms]) owners.set(n, [...(owners.get(n) ?? []), t]);
+  const sorted = [...owners.keys()].sort((a, b) => b.length - a.length);
+  return (t) => {
+    const own = families.get(t.id);
+    let name = '';
+    const found: string[] = [];
+    for (let i = 0; i < t.name.length;) {
+      const word = sorted.find((n) => t.name.startsWith(n, i));
+      if (!word || LONGER.test(t.name.slice(i + word.length))) {
+        name += word ?? t.name[i];
+        i += word?.length ?? 1;
+        continue;
+      }
+      const near = owners.get(word)!.filter((p) => !own?.size || [...(families.get(p.id) ?? [])].some((f) => own.has(f)));
+      // 只有别的家族这样叫零件，在这里是普通文字；否则入库无关的专利，这一条就会变
+      if (!near.length) {
+        name += word;
+        i += word.length;
+        continue;
+      }
+      const into = [...new Map(near.map((p) => [standard(p).id, { part: p, into: standard(p) }])).values()];
+      if (into.length !== 1) return { name: t.name, parts: undefined };
+      found.push(into[0]!.into.id);
+      name += into[0]!.part.same_as ? into[0]!.into.name : word;
+      i += word.length;
     }
-    return result;
+    return { name, parts: found };
   };
 }
 
-/** 一个品类的用语表归并以后的样子：其他名称并进标准名称；描述里的零件名换成标准名称，换完以后类型和名称都相同的合成一条。others 是同时可用的其他用语，它们的零件名也不能从中间换 */
-export function mergeTerms(terms: StructureTerm[], others: StructureTerm[] = []): MergedTerms {
-  if (!terms.some((t) => t.same_as)) return { terms, idOf: (id) => id };
+/** 用语表归并以后的样子：其他名称并进标准名称；描述里的零件名换成标准名称，换完以后类型和名称都相同、说的又是同几个零件的合成一条 */
+export function mergeTerms(terms: StructureTerm[], families: TermFamilies = new Map()): MergedTerms {
+  const described = new Set<string>();
+  const repeated = terms.some((t) => { if (t.kind === '零件') return false; const key = `${t.kind} ${t.name}`; if (described.has(key)) return true; described.add(key); return false; });
+  if (!repeated && !terms.some((t) => t.same_as)) return { terms, idOf: (id) => id };
   const byId = new Map(terms.map((t) => [t.id, t]));
   const standard = (t: StructureTerm) => (t.same_as ? byId.get(t.same_as) ?? t : t);
   const ids = new Map<string, string>();
@@ -39,19 +62,21 @@ export function mergeTerms(terms: StructureTerm[], others: StructureTerm[] = [])
     ids.set(t.id, into.id);
     if (into !== t) groups.set(into, [...(groups.get(into) ?? []), t]);
   }
-  const rename = renamer([...terms, ...others].filter((t) => t.kind === '零件'), (t) => standard(t).name);
+  const rename = renamer(terms.filter((t) => t.kind === '零件'), standard, families);
+  const renamed = new Map<string, string>();
   const result: StructureTerm[] = [];
   const phrases = new Map<string, StructureTerm[]>();
   for (const t of terms) {
     if (t.kind === '零件') {
       if (standard(t) === t) result.push(withNames(t, t.name, groups.get(t) ?? []));
     } else {
-      const key = `${t.kind} ${rename(t.name)}`;
+      const { name, parts } = rename(t);
+      renamed.set(t.id, name);
+      const key = JSON.stringify([t.kind, name, parts ?? t.id]);
       const same = phrases.get(key);
       if (same) same.push(t);
       else {
-        const own = [t];
-        phrases.set(key, own);
+        phrases.set(key, [t]);
         // 先占住位置，先后与原来的用语表相同
         result.push(t);
       }
@@ -67,7 +92,7 @@ export function mergeTerms(terms: StructureTerm[], others: StructureTerm[] = [])
     }
     const into = confirmed[0] ?? same[0]!;
     for (const t of same) ids.set(t.id, into.id);
-    result[at] = withNames(into, into.candidate ? rename(into.name) : into.name, same.filter((t) => t !== into));
+    result[at] = withNames(into, into.candidate ? renamed.get(into.id)! : into.name, same.filter((t) => t !== into));
   }
   return { terms: result, idOf: (id) => ids.get(id) ?? id };
 }

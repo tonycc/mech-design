@@ -3,16 +3,14 @@ import { UNITS } from '@mech-design/shared/units';
 import { computed, reactive, ref } from 'vue';
 import { countryName, currentWording } from '../lib/labels.ts';
 import type { Hint, PendingConclusion } from '../lib/pending.ts';
-import { slotName, slotsOf } from '../lib/state.ts';
 import MarkedText from './MarkedText.vue';
 import PendingBar from './PendingBar.vue';
-import PickList from './PickList.vue';
 
 type Version = NonNullable<PendingConclusion['draft']['versions']>['others'][number];
 const props = defineProps<{ item: PendingConclusion; hint: Hint; busy: boolean; failure: string }>();
 const emit = defineEmits<{ save: [edit: object, said: string]; drop: [said: string] }>();
 const { task, changes } = props.hint;
-const { domain, record, quote, versions, replaces, base } = props.item.draft;
+const { record, quote, versions, replaces, base } = props.item.draft;
 /** 来源变了的，不改就是保持原来那一条 */
 const keep = replaces ? '保持原样' : '不收录';
 const whole = task === 'check';
@@ -27,12 +25,7 @@ const form = reactive({
 /** 改过的写法在原文里也标出来，好对照 */
 const words = [...changes.map(([from]) => from), ...(task === 'unit' && record.value !== undefined ? [String(record.value)] : [])];
 
-/** 没有写明部位的失效模式，选了部位的按失效模式收录；另有别的原因的也要选 */
-const unplaced = props.item.reason.includes('没有写明部位');
-const NONE = 'none';
-const slots = ref<string[]>([]);
-const slotOptions = [...slotsOf(domain).map((s) => ({ value: s.id, name: s.name })), { value: NONE, name: '不针对某个部位', note: '按机理收录' }];
-const failing = computed(() => (unplaced ? Boolean(slots.value.length) && !slots.value.includes(NONE) : record.kind === 'failure_mode'));
+const failing = record.kind === 'failure_mode';
 
 /** 各国说法不一致时，以哪一国的原文为准；换了就换来源，引文随之更换 */
 const choices = versions ? [versions.source, ...versions.others.filter((v) => v.quotes).map((v) => v.source)] : [];
@@ -41,7 +34,7 @@ const chosen = ref(versions?.source);
 const choose = (source: string) => { form.sources = form.sources.split('\n').map((s) => (choices.includes(s.trim()) ? source : s)).filter((s, i, all) => all.indexOf(s) === i).join('\n'); };
 /** 与已发布的一条有关的，可以换掉它，也可以另存 */
 const asNew = ref<boolean>();
-const errors = ref<Partial<Record<keyof typeof form | 'asNew' | 'slot', string>>>({});
+const errors = ref<Partial<Record<keyof typeof form | 'asNew', string>>>({});
 
 function save() {
   const value = form.value.trim() ? Number(form.value) : null;
@@ -58,19 +51,17 @@ function save() {
   if (value !== null && !form.unit) found.unit = '有数值就必须选择单位';
   if (!found.requiredMeasure && fraction(form.requiredMeasure)) found.requiredMeasure = '还有分数，请写成小数，如 0.5';
   if (!sources.length) found.sources = '请填写来源';
-  if (unplaced && !slots.value.length) found.slot = '请选择部位';
-  if (failing.value && !form.requiredMeasure.trim()) found.requiredMeasure = '请填写对应措施';
+  if (failing && !form.requiredMeasure.trim()) found.requiredMeasure = '请填写对应措施';
   if (base && asNew.value === undefined) found.asNew = '请选择换掉还是另存';
   errors.value = found;
   if (Object.keys(found).length) return;
-  const picked = slots.value.filter((s) => s !== NONE);
   emit('save', {
     statement: form.statement, conditions: form.conditions, metric: form.metric, value, unit: form.unit, sources, requiredMeasure: form.requiredMeasure,
-    ...(base ? { asNew: asNew.value } : {}), ...(unplaced ? { slots: picked } : {}),
-  }, !unplaced ? '已收录' : picked.length ? `已收录到${picked.map((s) => slotName(domain, s)).join('、')}` : '已按机理收录');
+    ...(base ? { asNew: asNew.value } : {}),
+  }, '已收录');
 }
 /** 表单里没有显示的几栏出错时，也要看得到 */
-const hidden = computed(() => [errors.value.slot, ...(whole ? [] : [errors.value.sources]), ...(whole || task === 'unit' ? [] : [errors.value.value, errors.value.metric, errors.value.unit])].filter(Boolean).join('\n'));
+const hidden = computed(() => [...(whole ? [] : [errors.value.sources]), ...(whole || task === 'unit' ? [] : [errors.value.value, errors.value.metric, errors.value.unit])].filter(Boolean).join('\n'));
 </script>
 
 <template>
@@ -82,12 +73,11 @@ const hidden = computed(() => [errors.value.slot, ...(whole ? [] : [errors.value
     <ElTableColumn label="不同之处" min-width="260"><template #default="{ row }: { row: Version }">{{ currentWording(row.problem ?? '') }}</template></ElTableColumn>
   </ElTable>
   <div v-if="whole && record.literal_check" class="panel-item">{{ currentWording(record.literal_check) }}</div>
-  <PickList v-if="unplaced" v-model="slots" :options="slotOptions" label="部位" />
   <ElForm label-position="top" class="panel-item form" @submit.prevent="save">
     <p v-if="task === 'writing'" class="changes"><template v-if="changes.length"><span v-for="[from, to] in changes" :key="from"><del>{{ from }}</del>　→　<ins>{{ to }}</ins></span></template><template v-else>写法不用改</template></p>
     <ElFormItem label="结论" :error="errors.statement"><ElInput v-model="form.statement" type="textarea" :autosize="{ minRows: 2 }" maxlength="2000" /></ElFormItem>
     <ElFormItem v-if="whole && versions" label="以哪一国的原文为准"><ElRadioGroup v-model="chosen" @change="choose(chosen!)"><ElRadio v-for="s in choices" :key="s" :value="s">{{ nameOf(s) }}</ElRadio></ElRadioGroup></ElFormItem>
-    <ElFormItem v-if="failing || (!unplaced && record.required_measure)" label="对应措施" :error="errors.requiredMeasure"><ElInput v-model="form.requiredMeasure" maxlength="1000" /></ElFormItem>
+    <ElFormItem v-if="failing || record.required_measure" label="对应措施" :error="errors.requiredMeasure"><ElInput v-model="form.requiredMeasure" maxlength="1000" /></ElFormItem>
     <ElFormItem label="适用条件" :error="errors.conditions"><ElInput v-model="form.conditions" type="textarea" :autosize="{ minRows: 1 }" maxlength="1000" /></ElFormItem>
     <template v-if="whole || task === 'unit'">
       <div class="pair">

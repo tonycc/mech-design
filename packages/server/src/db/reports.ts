@@ -16,7 +16,6 @@ interface Target {
   id: string;
   label: string;
   disabled: boolean;
-  domainId: string | null;
   /** 看得到的内容一改就变；核对人、核对日期不算内容 */
   hash: string;
   /** 更正设计知识时用；contentHash 是整条记录的校验值 */
@@ -34,7 +33,6 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
       id: k.recordId,
       label: statement,
       disabled: k.disabled,
-      domainId: k.domainId,
       hash: recordHash([
         kind, statement, k.literalCheck, k.subArchitecture, k.appliesTo, k.metric, value, unit, k.severity, k.requiredMeasure, k.symptomTags,
         k.structureTerms, k.equivalenceRisk, k.relatedRecords, k.sources, k.citedReferences, conditions, k.credibility,
@@ -46,10 +44,10 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
   const renamed = await findRenamed(tx, others);
   const patents = await tx
     .select({
-      docId: patentDocuments.docId, familyId: patentDocuments.familyId, title: patentDocuments.title, publication: patentDocuments.effectivePublication,
+      docId: patentDocuments.docId, title: patentDocuments.title, publication: patentDocuments.effectivePublication,
       content: {
         assignee: patentDocuments.assigneeOrAuthor, publications: patentDocuments.publications, type: patentDocuments.patentRightType, parseState: patentDocuments.parseState,
-        slots: patentDocuments.domainSlots, symptoms: patentDocuments.symptomTags, scopeVsUs: patentDocuments.scopeVsUs, description: sql<string>`md5(${patentDocuments.description})`,
+        symptoms: patentDocuments.symptomTags, scopeVsUs: patentDocuments.scopeVsUs, description: sql<string>`md5(${patentDocuments.description})`,
       },
     })
     .from(patentDocuments)
@@ -62,19 +60,15 @@ async function findTargets(tx: Tx, ids: string[]): Promise<Map<string, Target>> 
     .from(patentClaims)
     .where(inArray(patentClaims.docId, docIds))
     .orderBy(asc(patentClaims.docId), asc(patentClaims.claimNo));
-  const members = await tx.select({ familyId: patentDocuments.familyId, slots: patentDocuments.domainSlots }).from(patentDocuments).where(inArray(patentDocuments.familyId, patents.map((p) => p.familyId)));
   // 报告以后才自动归并的用语不算改过，照记录里原来的编号算
   const records = await tx.select({ id: libraryRecords.id, content: libraryRecords.content }).from(libraryRecords).where(and(eq(libraryRecords.kind, 'patent'), inArray(libraryRecords.id, docIds)));
   const written = new Map(records.flatMap((r) => (r.content as PatentRecord).independent_claims.map((c) => [`${r.id}#${c.claim_no}`, c.elements.map((e) => e.structure_terms)] as const)));
-  const domains = (slots: Record<string, string[]>) => Object.keys(slots).filter((d) => slots[d]!.length).sort();
   for (const p of patents) {
     const target: Target = {
       type: 'patent',
       id: p.docId,
       disabled: false,
       label: `${p.publication} ${p.title}`,
-      // 部位可以只标在同族的另一件上
-      domainId: domains(p.content.slots)[0] ?? members.filter((m) => m.familyId === p.familyId).flatMap((m) => domains(m.slots)).sort()[0] ?? null,
       hash: recordHash([
         p.title, p.publication, p.content,
         rights.filter((r) => r.docId === p.docId).map((r) => [r.country, r.publicSourceStatus, r.officialRegisterVerified, r.statusLight, r.estExpiry, r.note]),
@@ -104,7 +98,7 @@ export async function createReport(db: Db, { targetId, description }: ReportCrea
       if (same) return { id: same.id };
     }
     const [added] = await tx.insert(errorReports).values({
-      targetType: target.type, targetId: target.id, targetHash: target.hash, domainId: target.domainId, description, reportedBy: by, reportedOn: on, reportedVia: via ?? null, status: 'open',
+      targetType: target.type, targetId: target.id, targetHash: target.hash, description, reportedBy: by, reportedOn: on, reportedVia: via ?? null, status: 'open',
     }).returning({ id: errorReports.id });
     return added!;
   }, { isolationLevel: 'repeatable read' });
@@ -148,7 +142,7 @@ export async function openReports(tx: Tx): Promise<Map<string, { description: st
 /** “处理报错”页：待处理的在前，附上内容现在的样子。target 为 null 表示内容已经移除。collection 为 true 时另附待发布的更正 */
 export const listReportsToHandle = (db: Db, collection = false) =>
   snapshot(db, async (tx) => {
-    const rows = await tx.select({ ...shown, reportedVia: errorReports.reportedVia, targetType: errorReports.targetType, domainId: errorReports.domainId, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));
+    const rows = await tx.select({ ...shown, reportedVia: errorReports.reportedVia, targetType: errorReports.targetType, targetHash: errorReports.targetHash }).from(errorReports).orderBy(desc(sql`${errorReports.status} = 'open'`), desc(errorReports.id));
     const targets = await findTargets(tx, [...new Set(rows.map((r) => r.targetId))]);
     const corrections = collection ? (await pendingChanges(tx)).filter((c) => c.kind === 'correction') : [];
     return rows.map(({ targetHash, ...r }) => {

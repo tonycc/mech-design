@@ -2,30 +2,28 @@ import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import fastifyStatic from '@fastify/static';
 import {
-  AccountCreate, AccountState, can, type ReviewHints, type Wording, ChooseSlots, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CoverageInput, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, DomainCreate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, Rename, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, SlotCreate, StepModel, TermSplit, UploadCreate, UploadProcess,
+  AccountCreate, AccountState, can, type ReviewHints, type Wording, type Compared, CompareInput, ConclusionEdit, type ExportState, type HistoryList, HistoryQuery, ImportInput, type RecordHistory, RestoreInput, TRANSFER_MAX_MB, ConfirmKinds, CustomerCheckCreate, CustomerCheckRevoke, CustomerCheckUpdate, DataSourceUpdate, FirstAccount, JOB_KINDS, PATENT_JOB_STATES, Jurisdiction, KnowledgeCorrection, KnowledgeState, LoginInput, ManualKnowledgeCreate, MCP_QUERY_NAMES, MCP_TOOLS, McpTokenCreate, ModelCreate, ModelRevision, ModelSource, ModelStep, ModelTrial, ModelUpdate, PageQuery, PasswordChange, PasswordReset, PatentListImport, type Permission, PublishInput, RegisterCheckInput, ReportCreate, ReportReply, ReviewVersion, SCHEDULE_KINDS, ScheduleUpdate, SetupCode, StepModel, TermSplit, UploadCreate, UploadProcess,
 } from '@mech-design/shared';
 import fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { changePassword, createAccount, listAccounts, logIn, logOut, resetPassword, type SessionUser, setAccountEnabled } from '../db/accounts.ts';
 import { listChanges } from '../db/changes.ts';
 import { type Db, describeError, UserError } from '../db/client.ts';
-import { listCoverage } from '../db/coverage.ts';
 import { createCustomerCheck, deleteCustomerCheck, deleteUnsettledCheck, listUnsettledChecks, updateCustomerCheck } from '../db/customer.ts';
 import { listDataSources, updateDataSource } from '../db/data-sources.ts';
-import { listDomains } from '../db/domains.ts';
 import { listPageTexts, processUpload } from '../db/documents.ts';
-import { countUnplaced } from '../db/fetching.ts';
 import { closeJob, countBadges, getJob, getTodo, listJobLogs, listJobs, listPatentJobs, listSchedules, retryJob, runScheduleNow, updateSchedule } from '../db/jobs.ts';
 import { createModel, deleteModel, listModelIds, listModels, type PassedTrials, setStepModel, testModel, tryModel, updateModel } from '../db/models.ts';
 import { type Handler, setKnowledgeEnabled } from '../db/overrides.ts';
 import {
-  findFailures, getCatalog, getFamilyHead, getPatent, getSlot, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
+  findFailures, getCatalog, getFamilyHead, getPatent, getStatusMatrix, getStructure, listExpired, listKnowledge, listPatents,
 } from '../db/portal.ts';
 import { listRegister } from '../db/register.ts';
 import { closeReport, createReport, listReports, listReportsToHandle } from '../db/reports.ts';
-import { fetchStateOf, labelDomain, listHandled, listReview, type ReviewList, placeFamily, refetchPatent } from '../db/review.ts';
+import { fetchStateOf, listHandled, listReview, type ReviewList, refetchPatent } from '../db/review.ts';
 import { checkSetupCode, createFirstLead, finishSetup, type SetupStep, setupStep } from '../db/setup.ts';
 import { searchLibrary } from '../db/search.ts';
+import { findStructures } from '../db/structures.ts';
 import { listTerms } from '../db/terms.ts';
 import { listManualSources, listUploads, type UploadedFile } from '../db/uploads.ts';
 import { createMcpToken, listMcpCalls, listMcpTokens, revokeMcpToken } from '../db/mcp-tokens.ts';
@@ -42,12 +40,13 @@ const localToday = () => {
 
 const countries = z.string().default('').transform((s) => [...new Set(s.split(',').filter(Boolean))]).pipe(z.array(Jurisdiction));
 const Countries = z.object({ countries });
-const Slot = Countries.extend({ domain: z.string().min(1), slot: z.string().min(1) });
 const RowId = z.coerce.number('编号不正确').int('编号不正确').min(1, '编号不正确').max(2_147_483_647, '编号不正确');
 const Kinds = z.object({ kinds: z.string().default('').transform((s) => s.split(',').filter(Boolean)).pipe(z.array(z.enum(JOB_KINDS, '没有这种任务'))) });
 const PatentJobs = PageQuery.extend({ state: z.enum(PATENT_JOB_STATES, '没有这种状态').optional() });
 const Schedule = z.enum(SCHEDULE_KINDS, '没有这项定期任务');
-const Text = Countries.extend({ q: z.string().max(200, '最多输入 200 个字') });
+const words = z.string().max(200, '最多输入 200 个字');
+const Text = z.object({ q: words });
+const Filter = z.object({ q: words.default('') });
 
 const NO_HINTS: ReviewHints = { kinds: {}, conclusions: {} };
 /** 处理时要改动记录并发布的操作，由启动方传入。没有这一条时返回 null */
@@ -61,20 +60,10 @@ export interface Reviewer {
   hintsFor: (review: ReviewList) => ReviewHints;
 }
 
-/** 管理品类和部位，立即生效，由启动方传入。slot 为空时指品类本身；没有这个品类或部位时返回 null */
-export interface DomainManager {
-  create: (input: DomainCreate, handler: Handler) => Promise<{ id: string }>;
-  /** unchecked 是以前入库、还没有按新部位标注的家族数 */
-  addSlot: (domain: string, input: SlotCreate, handler: Handler) => Promise<{ unchecked: number } | null>;
-  rename: (domain: string, slot: string | null, name: string, handler: Handler) => Promise<object | null>;
-  remove: (domain: string, slot: string | null, handler: Handler) => Promise<object | null>;
-}
-
 /** 发布或撤回攒着的改动，由启动方传入 */
 export interface Publisher {
   publish: (checksum: string, handler: Handler) => Promise<{ version: number }>;
   withdraw: (id: number) => Promise<object | null>;
-  registerCoverage: (input: CoverageInput, handler: Handler) => Promise<object>;
   /** 没有这件专利时返回 null */
   registerCheck: (docId: string, input: RegisterCheckInput, handler: Handler) => Promise<object | null>;
 }
@@ -93,8 +82,8 @@ export interface RecordKeeper {
   import: (input: ImportInput, handler: Handler) => Promise<{ imported: number }>;
 }
 
-/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；splitTerm、reviewer、correctKnowledge、domainManager 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
-export function buildApp({ db, root, webRoot, collection = false, runsJobs = false, splitTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, domainManager, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
+/** 门户的接口。登录、权限和跨站请求由 guard 统一检查，每条路由都要写明需要哪项权限，不写就不能启动。sessionCookie 是登录用的 cookie 名称；页面文件放在 webRoot；collection 表示带采集、处理和维护功能，启动门户时都打开；只有测试用不带这些功能的。runsJobs 表示有后台程序在运行任务；splitTerm、reviewer、correctKnowledge 和 publisher 等要改记录，由启动方传入；modelSecret 用来加密大模型的密钥 */
+export function buildApp({ db, root, webRoot, collection = false, runsJobs = false, splitTerm, reviewer, uploadFile, importPatentList, createManualKnowledge, correctKnowledge, publisher, recordKeeper, modelSecret, setup = false, https, sessionCookie = 'mech_session', today = localToday }: {
   db: Db;
   webRoot?: string;
   collection?: boolean;
@@ -105,11 +94,10 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   splitTerm?: (termId: string, split: TermSplit, handler: Handler) => Promise<void>;
   reviewer?: Reviewer;
   uploadFile?: (input: UploadCreate, handler: Handler) => Promise<{ upload: UploadedFile; jobId: number | null }>;
-  importPatentList?: (input: PatentListImport, handler: Handler) => Promise<{ jobs: { id: number; request: string }[]; query: string }>;
+  importPatentList?: (input: PatentListImport, handler: Handler) => Promise<{ jobs: { id: number; request: string }[] }>;
   createManualKnowledge?: (input: ManualKnowledgeCreate, handler: Handler) => Promise<{ recordId: string; kind: ManualKnowledgeCreate['kind']; source: string }>;
   /** 更正设计知识并处理这条报错，存为待发布的改动；没有这条报错时返回 null */
   correctKnowledge?: (reportId: number, input: KnowledgeCorrection, handler: Handler) => Promise<object | null>;
-  domainManager?: DomainManager;
   publisher?: Publisher;
   recordKeeper?: RecordKeeper;
   modelSecret?: string | undefined;
@@ -234,21 +222,12 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     return found(await closeReport(db, parse(RowId, id(r.params)), result, note, handler(r), again));
   });
   if (correct) app.put('/api/reports/:id/correction', manage, async (r) => found(await correct(parse(RowId, id(r.params)), parse(KnowledgeCorrection, r.body), handler(r))));
-  /** 还没有标注部位的家族数。按部位查不到它们，须另行注明 */
-  const unplaced = (domain: string) => (collection ? countUnplaced(db, domain) : 0);
-  app.get('/api/slot', view, async (r) => {
-    const query = parse(Slot, r.query);
-    return { ...found(await getSlot(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
-  });
-  app.get('/api/structures/:id', view, async (r) => {
-    const data = found(await getStructure(db, { recordId: id(r.params), ...parse(Countries, r.query), on: today() }));
-    return { ...data, unplaced: await unplaced(data.structure.domainId) };
-  });
+  app.get('/api/structures', view, (r) => findStructures(db, parse(Countries, r.query)));
+  app.get('/api/structures/:id', view, async (r) => found(await getStructure(db, { recordId: id(r.params), ...parse(Countries, r.query) })));
   app.get('/api/patents', view, async (r) => {
-    const query = parse(Slot, r.query);
-    return { ...(await listPatents(db, { ...query, on: today() })), unplaced: await unplaced(query.domain) };
+    return listPatents(db, parse(Countries.extend(Filter.shape), r.query));
   });
-  app.get('/api/patents/expired', view, () => listExpired(db));
+  app.get('/api/patents/expired', view, (r) => listExpired(db, parse(Filter, r.query).q));
   const original = async (docId: string) => (root ? await patentOriginal(db, root, docId, collection) : null);
   app.get('/api/patents/:id', view, async (r) => {
     const patent = found(await getPatent(db, id(r.params)));
@@ -286,12 +265,10 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
   app.get('/api/families/:id', view, async (r) => found(await getFamilyHead(db, id(r.params))));
   app.get('/api/status', view, (r) => getStatusMatrix(db, parse(Countries, r.query).countries));
   app.get('/api/search', view, (r) => {
-    const { q, countries: places } = parse(Text, r.query);
-    return searchLibrary(db, { text: q, countries: places, on: today() });
+    return searchLibrary(db, { text: parse(Text, r.query).q });
   });
   app.get('/api/failures', view, (r) => {
-    const { q, countries: places } = parse(Text, r.query);
-    return findFailures(db, { text: q, countries: places, on: today() });
+    return findFailures(db, { text: parse(Text, r.query).q });
   });
   if (collection) {
     app.get('/api/data-sources', manage, () => listDataSources(db));
@@ -305,7 +282,7 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     app.delete('/api/models/:id', manage, async (r) => found(await deleteModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision)));
     app.post('/api/models/:id/test', manage, async (r) => found(await testModel(db, parse(RowId, id(r.params)), parse(ModelRevision, r.body).revision, modelSecret)));
     app.put('/api/model-steps/:id', manage, (r) => setStepModel(db, parse(ModelStep, id(r.params)), parse(StepModel, r.body).modelId));
-    app.get('/api/todo', manage, () => getTodo(db, today()));
+    app.get('/api/todo', manage, () => getTodo(db));
     app.get('/api/badges', manage, () => countBadges(db));
     app.get('/api/jobs', manage, (r) => listJobs(db, parse(Kinds, r.query).kinds, parse(PageQuery, r.query).page));
     app.get('/api/jobs/patents', manage, (r) => {
@@ -345,24 +322,6 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
       mustRun();
       return found(await refetchPatent(db, id(r.params), handler(r)));
     });
-    app.put('/api/unplaced/:id/slots', manage, async (r) => {
-      mustRun();
-      return placeFamily(db, id(r.params), parse(ChooseSlots, r.body).slots, handler(r));
-    });
-    app.post('/api/domains/:id/label', manage, async (r) => {
-      mustRun();
-      return found(await labelDomain(db, id(r.params), handler(r).by));
-    });
-    if (domainManager) {
-      const slotId = (params: unknown) => (params as { slot: string }).slot;
-      app.get('/api/domains', manage, () => listDomains(db));
-      app.post('/api/domains', manage, (r) => domainManager.create(parse(DomainCreate, r.body), handler(r)));
-      app.put('/api/domains/:id', manage, async (r) => found(await domainManager.rename(id(r.params), null, parse(Rename, r.body).name, handler(r))));
-      app.delete('/api/domains/:id', manage, async (r) => found(await domainManager.remove(id(r.params), null, handler(r))));
-      app.post('/api/domains/:id/slots', manage, async (r) => found(await domainManager.addSlot(id(r.params), parse(SlotCreate, r.body), handler(r))));
-      app.put('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.rename(id(r.params), slotId(r.params), parse(Rename, r.body).name, handler(r))));
-      app.delete('/api/domains/:id/slots/:slot', manage, async (r) => found(await domainManager.remove(id(r.params), slotId(r.params), handler(r))));
-    }
     if (reviewer) {
       app.post('/api/conclusions/:id/wordings', manage, async (r) => found(await reviewer.writeWordings(parse(RowId, id(r.params)), parse(ReviewVersion, r.body).version)));
       app.post('/api/patents/:id/split', manage, async (r) => found(await reviewer.splitAgain(id(r.params), parse(ReviewVersion, r.body).version, handler(r))));
@@ -373,8 +332,6 @@ export function buildApp({ db, root, webRoot, collection = false, runsJobs = fal
     if (publisher) {
       app.get('/api/changes', manage, () => listChanges(db));
       app.post('/api/changes/publish', manage, (r) => publisher.publish(parse(PublishInput, r.body).checksum, handler(r)));
-      app.get('/api/coverage', manage, () => listCoverage(db, today()));
-      app.post('/api/coverage', manage, (r) => publisher.registerCoverage(parse(CoverageInput, r.body), handler(r)));
       app.get('/api/register', manage, () => listRegister(db));
       app.post('/api/patents/:id/register-check', manage, async (r) => found(await publisher.registerCheck(id(r.params), parse(RegisterCheckInput, r.body), handler(r))));
       app.delete('/api/changes/:id', manage, async (r) => found(await publisher.withdraw(parse(RowId, id(r.params)))));
@@ -435,9 +392,9 @@ export interface Api {
   knowledge: Awaited<ReturnType<typeof listKnowledge>>;
   reports: Awaited<ReturnType<typeof listReports>>;
   reportsToHandle: { canCorrect: boolean; reports: Awaited<ReturnType<typeof listReportsToHandle>> };
-  slot: NonNullable<Awaited<ReturnType<typeof getSlot>>> & { unplaced: number };
-  structure: NonNullable<Awaited<ReturnType<typeof getStructure>>> & { unplaced: number };
-  patents: Awaited<ReturnType<typeof listPatents>> & { unplaced: number };
+  structures: Awaited<ReturnType<typeof findStructures>>;
+  structure: NonNullable<Awaited<ReturnType<typeof getStructure>>>;
+  patents: Awaited<ReturnType<typeof listPatents>>;
   expired: Awaited<ReturnType<typeof listExpired>>;
   /** original 是保存的原件的格式，没有保存的为空；看的是网页时，pdf 写明为什么不是 PDF */
   patent: NonNullable<Awaited<ReturnType<typeof getPatent>>> & { original: Original['format'] | null; pdf: PatentOriginal['pdf']; fetching: Awaited<ReturnType<typeof fetchStateOf>> };
@@ -447,9 +404,6 @@ export interface Api {
   status: Awaited<ReturnType<typeof getStatusMatrix>>;
   search: Awaited<ReturnType<typeof searchLibrary>>;
   failures: Awaited<ReturnType<typeof findFailures>>;
-  domains: Awaited<ReturnType<typeof listDomains>>;
-  domainAdded: { id: string };
-  slotAdded: { unchecked: number };
   dataSources: Awaited<ReturnType<typeof listDataSources>>;
   models: Awaited<ReturnType<typeof listModels>>;
   modelIds: Awaited<ReturnType<typeof listModelIds>>;
@@ -466,11 +420,8 @@ export interface Api {
   wordings: { wordings: Wording[] };
   handled: Awaited<ReturnType<typeof listHandled>>;
   changes: Awaited<ReturnType<typeof listChanges>>;
-  coverage: Awaited<ReturnType<typeof listCoverage>>;
   register: Awaited<ReturnType<typeof listRegister>>;
   published: { version: number };
-  familyPlaced: Awaited<ReturnType<typeof placeFamily>>;
-  domainLabelled: NonNullable<Awaited<ReturnType<typeof labelDomain>>>;
   history: HistoryList;
   recordHistory: RecordHistory;
   exportState: ExportState;

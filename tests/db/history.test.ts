@@ -8,7 +8,7 @@ import { type Api, collectionSchema, connect, type Db, hasPgroonga, migrateAll, 
 import type { Role } from '@mech-design/shared';
 import { auditTables, type Changes, commitRecords, loadLibrary, openLibrary, recordKey, remove, unpack, withRecords } from '@mech-design/wiki-compiler';
 import { portalApp } from '../../scripts/portal-app.ts';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 
 const admin = connect();
@@ -16,7 +16,7 @@ const search = await hasPgroonga(admin.db);
 const name = `mech_test_${randomBytes(4).toString('hex')}`;
 const LEAD = 'platform_lead';
 const [KNOWN, STRUCTURE, PATENT] = ['DK-DEMO-001', 'ST-DEMO-001', 'US90000001'];
-const BASICS = `${DOMAIN}/records/knowledge/basics.yaml`;
+const BASICS = `records/knowledge/basics.yaml`;
 const US = `${FAMILY}/${PATENT}.yaml`;
 let db: Db;
 let close: () => Promise<void>;
@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   copy = new Copy();
-  await db.execute(sql`truncate library_records, library_history, library_state, patent_documents, patent_coverage, design_knowledge, domain_vocabularies, wiki_pages, record_changes, releases, ingest_jobs, error_reports restart identity cascade`);
+  await db.execute(sql`truncate library_records, library_history, library_state, patent_documents, design_knowledge, wiki_pages, record_changes, releases, ingest_jobs, error_reports restart identity cascade`);
   await openLibrary(place());
   app = portalApp({ db, root: copy.root, runsJobs: false });
 });
@@ -54,9 +54,9 @@ const ok = async <T = any>(...args: Parameters<typeof call>): Promise<T> => {
   expect([status, body.message]).toEqual([200, undefined]);
   return body;
 };
-const contentOf = async (id: string, kind: 'patent' | 'knowledge' | 'coverage' | 'text' = 'knowledge') => (await loadLibrary(place())).records.get(recordKey(kind, id))?.content as any;
+const contentOf = async (id: string, kind: 'patent' | 'knowledge' | 'text' = 'knowledge') => (await loadLibrary(place())).records.get(recordKey(kind, id))?.content as any;
 /** 直接改一条记录，相当于任务或别的页面改的 */
-const change = (kind: 'patent' | 'knowledge' | 'coverage' | 'text' | 'domain', id: string, alter: (content: any) => void, origin: { by?: string; jobId?: number; action?: string } = { by: '甲' }) =>
+const change = (kind: 'patent' | 'knowledge' | 'text' | 'vocabulary', id: string, alter: (content: any) => void, origin: { by?: string; jobId?: number; action?: string } = { by: '甲' }) =>
   withRecords(db, async (alive) => {
     const library = await loadLibrary(place());
     const now = library.records.get(recordKey(kind, id))!;
@@ -64,7 +64,7 @@ const change = (kind: 'patent' | 'knowledge' | 'coverage' | 'text' | 'domain', i
     alter(content);
     await commitRecords({ ...place(), alive }, library, new Map([[recordKey(kind, id), { ...now, content }]]), { action: '示例', ...origin, words: { action: '示例', untouched: '没有变' } });
   });
-const drop = (kind: 'knowledge' | 'coverage', id: string) => withRecords(db, async (alive) => {
+const drop = (kind: 'knowledge', id: string) => withRecords(db, async (alive) => {
   const library = await loadLibrary(place());
   const changes: Changes = new Map();
   remove(changes, library, kind, id);
@@ -175,13 +175,6 @@ describe('恢复到以前的一版', () => {
     expect((await history('patent', PATENT)).versions[1]).toMatchObject({ state: null, reason: expect.stringContaining('原文与现在的不同') });
     expect(await restore('patent', PATENT)).toMatchObject({ status: 400, body: { message: expect.stringContaining('原文与现在的不同') } });
   });
-  it('采集记录恢复后按未核对算，不会凭旧的核对变成已覆盖', async () => {
-    const row = [...(await loadLibrary(place())).records.values()].find((r) => r.kind === 'coverage' && (r.content as any).official_check_result === '一致')!;
-    await change('coverage', row.id, (c) => { c.query = '换了检索式'; });
-    expect((await restore('coverage', row.id)).status).toBe(200);
-    expect((await publish()).status).toBe(200);
-    expect(await contentOf(row.id, 'coverage')).toMatchObject({ query: (row.content as any).query, official_check_result: null, checked_by: null });
-  });
   it('看过以后又改了的、列入以后又改了的、恢复后不合格的，都不恢复', async () => {
     await change('knowledge', KNOWN, (k) => { k.conditions = '第一次'; });
     const seen = await history('knowledge', KNOWN);
@@ -196,13 +189,13 @@ describe('恢复到以前的一版', () => {
     expect(await restore('knowledge', KNOWN)).toMatchObject({ status: 400, body: { message: expect.stringContaining('没有保存') } });
     expect((await call('POST', 'history/999999/restore', { basis: seen.basis })).status).toBe(404);
   });
-  it('同一条另有待发布的更正时不存；品类和用语不在这里恢复', async () => {
+  it('同一条另有待发布的更正时不存；标准用语不在这里恢复', async () => {
     await change('knowledge', KNOWN, (k) => { k.conditions = '改过'; });
     await db.insert(collectionSchema.recordChanges).values({ kind: 'correction', target: KNOWN, title: 'x', payload: { hash: 'x', reports: [] }, baseHash: 'x', proposedBy: '甲', proposedOn: '2026-12-28' });
     expect((await restore('knowledge', KNOWN)).body.message).toContain('另有待发布的改动');
-    await change('domain', 'demo-hinge', (d) => { d.name = '换了名'; });
-    expect((await history('domain', 'demo-hinge')).versions.map((v) => v.state)).toEqual(['now', null]);
-    expect((await restore('domain', 'demo-hinge')).body.message).toContain('品类与部位');
+    await change('vocabulary', 'vocabulary', (v) => { v.symptom_tags[0].name = '换了名'; });
+    expect((await history('vocabulary', 'vocabulary')).versions.map((v) => v.state)).toEqual(['now', null]);
+    expect((await restore('vocabulary', 'vocabulary')).body.message).toContain('标准用语');
   });
 });
 
@@ -219,7 +212,7 @@ describe('记录文件', () => {
     alter(content);
     return { ...files, [path]: stringify(content, { lineWidth: 0 }) };
   };
-  const knowledgeFile = (files: Record<string, string>) => Object.keys(files).find((f) => f.includes('/knowledge/') && files[f]!.includes(`record_id: ${KNOWN}\n`))!;
+  const knowledgeFile = (files: Record<string, string>) => Object.keys(files).find((f) => f.includes('/knowledge') && files[f]!.includes(`record_id: ${KNOWN}\n`))!;
   const compare = (files: Record<string, string>) => ok<Api['compared']>('POST', 'library/compare', { data: pack(files) });
   const good = async (files: Record<string, string>) => {
     const found = await compare(files);
@@ -231,7 +224,7 @@ describe('记录文件', () => {
   it('导出的再导入，与知识库相同；记下上次是谁导出的', async () => {
     expect(await ok('GET', 'library')).toEqual({ exportedAt: null, exportedBy: null });
     const files = await exported();
-    expect(Object.keys(files).every((f) => /^(common|domains)\//.test(f))).toBe(true);
+    expect(Object.keys(files).every((f) => /^(vocabulary\.yaml$|records\/)/.test(f))).toBe(true);
     expect(await good(files)).toMatchObject({ added: [], updated: [], conflicts: [], newer: 0, missing: 0 });
     const { exportedAt, exportedBy } = await ok('GET', 'library');
     expect([Boolean(exportedAt), Boolean(exportedBy)]).toEqual([true, true]);
@@ -253,7 +246,7 @@ describe('记录文件', () => {
     const other = 'DK-DEMO-002';
     let files = await exported();
     files = edited(files, knowledgeFile(files), conditions('文件里改过'));
-    const path = Object.keys(files).find((f) => f.includes('/knowledge/') && files[f]!.includes(`record_id: ${other}\n`))!;
+    const path = Object.keys(files).find((f) => f.includes('/knowledge') && files[f]!.includes(`record_id: ${other}\n`))!;
     files = edited(files, path, (f) => { f.knowledge.find((k: any) => k.record_id === other).conditions = '文件里也改过'; });
     await change('knowledge', KNOWN, (k) => { k.conditions = '门户上改过'; });
     await change('knowledge', other, (k) => { k.conditions = '门户上也改过'; });
@@ -277,16 +270,16 @@ describe('记录文件', () => {
     const files = await exported();
     expect((await compare(edited(files, US, (p) => { p.total_claims_count = 99; }))).errors).toEqual([{ where: US, message: expect.stringContaining('99') }]);
     expect((await compare({ ...files, [US]: 'a: [' })).errors!.map((e) => e.where)).toContain(US);
-    expect((await compare({ ...files, [`${DOMAIN}/records/多出来.yaml`]: 'a: 1' })).errors).toHaveLength(1);
+    expect((await compare({ ...files, [`records/多出来.yaml`]: 'a: 1' })).errors).toHaveLength(1);
     const refused = async (data: string) => (await call('POST', 'library/compare', { data })).body.message as string;
     expect(await refused(Buffer.from('不是压缩包').toString('base64'))).toContain('打不开');
     expect(await refused(pack({ 'a.txt': 'x' }))).toContain('没有记录文件');
     expect(await refused(pack({ ...files, 'readme.txt': 'x' }))).toContain('readme.txt 不是记录文件');
-    expect(await refused(pack({ ...files, 'domains/../../x.yaml': 'x' }))).toContain('路径不正确');
+    expect(await refused(pack({ ...files, 'records/../../x.yaml': 'x' }))).toContain('路径不正确');
     expect(await refused('')).toContain('请选择文件');
   });
   it('重新压缩时多套了一层文件夹、带着系统的隐藏文件，照样能读', async () => {
-    const files = { [`记录/${BASICS}`]: 'x', '记录/common/structure_terms.yaml': 'y', '__MACOSX/记录/._common': 'z', '记录/.DS_Store': 'z' };
-    expect([...unpack(Buffer.from(pack(files), 'base64')).keys()]).toEqual([BASICS, 'common/structure_terms.yaml']);
+    const files = { [`记录/${BASICS}`]: 'x', '记录/vocabulary.yaml': 'y', '__MACOSX/记录/._common': 'z', '记录/.DS_Store': 'z' };
+    expect([...unpack(Buffer.from(pack(files), 'base64')).keys()]).toEqual([BASICS, 'vocabulary.yaml']);
   });
 });

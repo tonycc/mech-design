@@ -1,4 +1,4 @@
-// 把取到的家族合并进知识库。已有的技术特征、部位和查册结果不动，只补缺的
+// 把取到的家族合并进知识库。已有的技术特征和查册结果不动，只补缺的
 
 import { isDeepStrictEqual } from 'node:util';
 import { UserError } from '@mech-design/server';
@@ -8,15 +8,10 @@ import type { Crawl, Member } from './crawler.ts';
 import type { Family, Library, PatentFile } from './library.ts';
 import { chooseEffective, grantStateOf, hasGrant, isFilingOnly, notMember, rightTypeOf } from './patent-number.ts';
 import { type Changes, change, remove } from './records.ts';
-import { markChecked } from './unchecked-slots.ts';
 
 export interface Target {
-  packageId: string;
   family?: Family | undefined;
   familyId: string;
-  slots: Record<string, string[]>;
-  /** 逐件标注的部位：专利编号 → 品类、标出的和判断过的 */
-  docSlots?: Map<string, { domain: string; slots: string[]; checked: string[] }>;
 }
 
 const INACTIVE = /^(?:ceased|expired|withdrawn|abandoned|revoked|lapsed)/i;
@@ -92,7 +87,6 @@ function markRecheck(rights: RightRecord[], due: string[]): RightRecord[] {
 }
 
 function recordOf(m: Member, relations: PatentRecord['relations'], target: Target, old: PatentRecord | undefined, on: string, firstGrant: boolean): PatentRecord {
-  const base = target.packageId === 'common' ? 'common/' : `domains/${target.packageId}/`;
   const raw = m.page?.rawFile;
   const confirmed = keptKinds(old, m.text);
   const verified = old?.rights.some((r) => r.official_register_verified);
@@ -110,9 +104,8 @@ function recordOf(m: Member, relations: PatentRecord['relations'], target: Targe
     parse_state: m.outcome === 'not_fetched' || m.outcome === 'failed' ? m.outcome : 'not_split',
     grant_state: grantStateOf(m.effective),
     relations: relations === 'UNKNOWN' ? (old?.relations ?? 'UNKNOWN') : relations,
-    domain_slots: old?.domain_slots ?? {},
     source_url: m.url ?? `https://patents.google.com/patent/${m.effective}`,
-    ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw.startsWith(base) ? raw.slice(base.length) : raw } : {}),
+    ...(raw && (m.outcome !== 'not_fetched' || lacksText(m.effective, raw)) ? { raw_file: raw } : {}),
     ...(old?.evidence_anchors ? { evidence_anchors: old.evidence_anchors } : {}),
     rights: kept ?? fresh,
     ...countClaims(m.text, confirmed),
@@ -147,12 +140,6 @@ export interface Plan {
   /** 不再缺的公开号，和还缺的文本 */
   settled: { done: string[]; missing: { publication: string; reason: string; transient: boolean }[] };
 }
-
-export const joinSlots = (...all: PatentRecord['domain_slots'][]): PatentRecord['domain_slots'] => {
-  const joined: PatentRecord['domain_slots'] = {};
-  for (const slots of all) for (const [domain, list] of Object.entries(slots)) joined[domain] = [...new Set([...(joined[domain] ?? []), ...list])];
-  return joined;
-};
 
 /** 设计知识引用了哪些专利的哪一条权利要求或说明书：专利编号 → 位置 → 知识编号 */
 type Citations = Map<string, Map<string, string[]>>;
@@ -198,7 +185,6 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
     const old = current && {
       ...current.record,
       publications: [...new Set([current, ...others].flatMap((p) => p.record.publications))],
-      domain_slots: joinSlots(...[current, ...others].map((p) => p.record.domain_slots)),
     };
     const oldText = current?.text;
     const docId = old && (!temporary(old.doc_id, old.publications) || temporary(m.docId, m.publications)) ? old.doc_id : m.docId;
@@ -242,7 +228,7 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
       text = member.text && { ...member.text, doc_id: docId };
       const unchanged = same && text && JSON.stringify(text.claims) === JSON.stringify(oldText?.claims);
       // 只补说明书时，拆好的技术特征仍然有效
-      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.slots_pending ? { slots_pending: old.slots_pending } : {}), ...(old.slots_checked ? { slots_checked: old.slots_checked, slots_checked_claims: old.slots_checked_claims } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
+      if (unchanged) record = { ...record, parse_state: old.parse_state, independent_claims: old.independent_claims, ...(old.split_problem ? { split_problem: old.split_problem } : {}), ...(old.same_model_review ? { same_model_review: old.same_model_review } : {}), ...(old.elements_outdated ? { elements_outdated: old.elements_outdated } : {}), ...(old.reviewed_by ? { reviewed_by: old.reviewed_by } : {}), ...(old.reviewed_on ? { reviewed_on: old.reviewed_on } : {}), ...(old.reviewed_hash ? { reviewed_hash: old.reviewed_hash } : {}), ...(old.dependent_claims_warning ? { dependent_claims_warning: old.dependent_claims_warning } : {}) };
       else if (old?.independent_claims.length) notes.push(`${docId} 换成了 ${best}，原来拆解的技术特征作废，须重新拆解`);
     }
     const due = old ? dueCountries(old.rights, firstGrant) : [];
@@ -255,18 +241,6 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
     if (!lacking) settled.done.push(...record.publications);
     else settled.missing.push({ publication: lacking, reason: blocked ?? ((m.effective === lacking && m.problems.join('；')) || '没有取到'), transient: !blocked && m.transient });
   }
-  // 部位标在输入的那一件上；按部位查询时整个家族一并列出
-  if (Object.keys(target.slots).length) {
-    const seed = crawl.seed?.docId ?? '';
-    const holder = records.get(renamed.get(seed) ?? seed) ?? [...records.values()][0]!;
-    holder.record = { ...holder.record, domain_slots: joinSlots(holder.record.domain_slots, target.slots) };
-  }
-
-  for (const [id, { domain, slots, checked }] of target.docSlots ?? []) {
-    const labelled = records.get(id);
-    if (labelled) labelled.record = { ...labelled.record, domain_slots: joinSlots(labelled.record.domain_slots, { [domain]: slots }), ...(labelled.text ? markChecked({ record: labelled.record, text: labelled.text }, domain, checked) : {}) };
-  }
-
   // 这次没有查到的成员也要看：母案可能刚成为成员，或换了编号
   const merged = new Set([...records.values()].map((r) => r.from));
   for (const { record, text } of family?.patents ?? []) {
@@ -279,10 +253,10 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
       return { ...r, parent, ...(outside_family && !members.has(parent) ? { outside_family } : {}) };
     });
     const before = family?.patents.find((p) => p.record.doc_id === from);
-    change(changes, library, { kind: 'patent', id, domainId: target.packageId, content: { ...record, doc_id: id, relations } });
+    change(changes, library, { kind: 'patent', id, content: { ...record, doc_id: id, relations } });
     const existing = before?.text;
     if (text === existing && id === from) continue;
-    if (text && (text.claims.length || record.patent_right_type === 'design')) change(changes, library, { kind: 'text', id, domainId: target.packageId, content: { ...text, doc_id: id } });
+    if (text && (text.claims.length || record.patent_right_type === 'design')) change(changes, library, { kind: 'text', id, content: { ...text, doc_id: id } });
     else remove(changes, library, 'text', id);
   }
   for (const [from, to] of renamed) {
@@ -301,7 +275,7 @@ export function planFamily(library: Library, crawl: Crawl, target: Target, on: s
   };
   if (!complete && !family) notes.push('有成员没有取到原文，家族清单可能还不全，取到后会接着查找');
   change(changes, library, {
-    kind: 'family', id: family_id, domainId: target.packageId,
+    kind: 'family', id: family_id,
     content: { family_id, title, assignee_or_author, priority_ref, members: [...new Set([...previous, ...records.keys()])], members_checked_on: complete ? on : members_checked_on, ...rest },
   });
   return { records, changes, notes, stored, settled };

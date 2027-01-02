@@ -7,7 +7,7 @@ import type { Copy } from './library.ts';
 export async function signKnowledge(copy: Copy, id: string, { by, on }: { by: string; on: string }): Promise<void> {
   const library = copy.library();
   const reviewed_hash = knowledgeHash(library, library.knowledge.find((k) => k.record.record_id === id)!.record);
-  for (const file of globSync('domains/*/records/knowledge/*.yaml', { cwd: copy.files })) {
+  for (const file of globSync('records/knowledge/*.yaml', { cwd: copy.files })) {
     copy.edit(file, (d) => { for (const r of d.knowledge ?? []) if (r.record_id === id) Object.assign(r, { reviewed_by: by, reviewed_on: on, reviewed_hash }); });
   }
   await copy.save();

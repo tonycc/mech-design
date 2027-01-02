@@ -3,7 +3,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { DOMAIN_ASSETS, inspectDomain } from '@mech-design/engine';
-import { Copy, DEMO, DOMAIN, REPO } from '../library.ts';
+import { Copy, REPO } from '../library.ts';
+
+const DEMO = join(REPO, 'tests/fixtures/domains');
+const DOMAIN = 'demo-hinge';
 
 const problems = async (root: string) => (await inspectDomain(join(root, DOMAIN))).problems.map((p) => `${p.asset}  ${p.message}`).join('\n');
 
@@ -12,7 +15,7 @@ it('9 项资产齐全的领域包可以挂载', async () => {
 });
 
 it('只有部位、用语和记录的领域包，逐项列出还缺什么，不能挂载', async () => {
-  const copy = new Copy();
+  const copy = new Copy(undefined, DEMO);
   try {
     const kept = ['domain_schema.yaml', 'records'];
     for (const asset of DOMAIN_ASSETS) if (!kept.includes(asset)) copy.remove(`${DOMAIN}/${asset}`);
@@ -26,7 +29,7 @@ it('只有部位、用语和记录的领域包，逐项列出还缺什么，不�
 
 describe('有问题的领域包不能挂载', () => {
   let copy: Copy;
-  beforeEach(() => { copy = new Copy(); });
+  beforeEach(() => { copy = new Copy(undefined, DEMO); });
   afterEach(() => copy.dispose());
 
   const files = ['domain_schema.yaml', 'metrics_and_test_methods.yaml', 'solver_manifest.yaml', 'goal_to_brief_rules.yaml', 'overlay.md', 'domain_redlines.yaml', 'solvers', 'brief_templates', 'records'];
@@ -194,7 +197,7 @@ ${code}`);
 
   it.skipIf(process.platform === 'win32').each(['SIGKILL', 'SIGTERM', 'SIGHUP', 'SIGINT'] as const)('检查命令被 %s 终止，死循环的求解器和下级进程不残留', async (signal) => {
     const pids = withChild('for (;;);');
-    const cli = spawn(process.execPath, [join(REPO, 'packages/engine/src/cli.ts'), copy.path('domains')], { stdio: 'ignore' });
+    const cli = spawn(process.execPath, [join(REPO, 'packages/engine/src/cli.ts'), copy.files], { stdio: 'ignore' });
     const closed = new Promise((done) => cli.once('exit', (_code, by) => done(by)));
     await expect.poll(() => existsSync(copy.path('pids')), { timeout: 8000 }).toBe(true);
     expect(running(pids())).toHaveLength(2);
@@ -205,7 +208,7 @@ ${code}`);
 });
 
 it('按提示的上限填写容差就能通过', async () => {
-  const copy = new Copy();
+  const copy = new Copy(undefined, DEMO);
   const change = (tolerance: number) => copy.edit(`${DOMAIN}/solver_manifest.yaml`, (d) => {
     d.solvers[0].self_test = { input: { pin_diameter: 0, hole_diameter: 1.234567 }, expected: { clearance: 1.234567 }, tolerance };
   });
@@ -224,7 +227,7 @@ it.each([
   ['form.html', '<form><input name="target_price"><textarea name=\'scene\'></textarea></form>'],
   ['form.html', '<p>目标售价</p>'],
 ])('空白表单模板可以挂载：%s %j', async (file, content) => {
-  const copy = new Copy();
+  const copy = new Copy(undefined, DEMO);
   try {
     copy.write(`${DOMAIN}/brief_templates/${file}`, content);
     expect(await problems(copy.root)).toBe('');
@@ -236,10 +239,10 @@ it.each([
 const check = (root: string) => spawnSync(process.execPath, [join(REPO, 'packages/engine/src/cli.ts'), root], { encoding: 'utf8', timeout: 60_000 });
 
 it('求解器留着定时器，命令也能正常结束', () => {
-  const copy = new Copy();
+  const copy = new Copy(undefined, DEMO);
   try {
     copy.write(`${DOMAIN}/solvers/clearance.ts`, 'setInterval(() => {}, 1000);\nexport const solve = () => ({ clearance: 0.05 });');
-    expect(check(copy.path('domains'))).toMatchObject({ status: 0, stdout: 'demo-hinge：可以挂载\n' });
+    expect(check(copy.files)).toMatchObject({ status: 0, stdout: 'demo-hinge：可以挂载\n' });
   } finally {
     copy.dispose();
   }

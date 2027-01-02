@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { type Api, buildApp, collectionSchema as c, connect, type Db, hasPgroonga, migrateAll } from '@mech-design/server';
 import type { Role } from '@mech-design/shared';
 import { uploadFile } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY } from '../library.ts';
+import { Copy, FAMILY } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { buildTestPdf } from '../pdf.ts';
 
@@ -57,8 +57,8 @@ it('专利原件：能看知识库的都能看，HTML 不能运行脚本，PDF �
   expect((await ask(US, { role: 'engineer' })).json<Api['patent']>().original).toBe('txt');
 
   const page = '<html><script>alert(1)</script><p>原文</p></html>';
-  put(`${DOMAIN}/raw/patents/page.html`, page);
-  await pointTo('raw/patents/page.html');
+  put(`originals/patents/page.html`, page);
+  await pointTo('originals/patents/page.html');
   const html = await ask(`${US}/original`);
   expect(html.body).toBe(page);
   const policy = String(html.headers['content-security-policy']);
@@ -67,8 +67,8 @@ it('专利原件：能看知识库的都能看，HTML 不能运行脚本，PDF �
   expect(policy).not.toMatch(/allow-scripts|script-src/);
 
   // 通用资料目录里的，路径从 common/ 写起
-  put('common/raw/patents/page.pdf', buildTestPdf(['A hinge']));
-  await pointTo('common/raw/patents/page.pdf');
+  put('originals/patents/page.pdf', buildTestPdf(['A hinge']));
+  await pointTo('originals/patents/page.pdf');
   const pdf = await ask(`${US}/original`);
   expect([pdf.statusCode, pdf.headers['content-type']]).toEqual([200, 'application/pdf']);
   expect(String(pdf.headers['content-security-policy'])).not.toContain('sandbox');
@@ -77,11 +77,11 @@ it('专利原件：能看知识库的都能看，HTML 不能运行脚本，PDF �
 
 it('没有记下原件、文件不在、路径指到原件目录以外的，都当作没有保存', async () => {
   put('secret.txt', '不是原件');
-  put(`${DOMAIN}/secret.txt`, '不是原件');
-  rmSync(join(copy.root, `${DOMAIN}/raw/patents/link.txt`), { force: true });
-  symlinkSync(join(copy.root, 'secret.txt'), join(copy.root, `${DOMAIN}/raw/patents/link.txt`));
-  put(`${DOMAIN}/raw/patents/page.svg`, '<svg/>');
-  for (const path of [undefined, 'raw/patents/missing.html', 'raw/patents/link.txt', 'secret.txt', 'raw/patents/page.svg']) {
+  put('records/secret.txt', '不是原件');
+  rmSync(join(copy.root, `originals/patents/link.txt`), { force: true });
+  symlinkSync(join(copy.root, 'secret.txt'), join(copy.root, `originals/patents/link.txt`));
+  put(`originals/patents/page.svg`, '<svg/>');
+  for (const path of [undefined, 'originals/patents/missing.html', 'originals/patents/link.txt', 'secret.txt', 'originals/patents/page.svg']) {
     await pointTo(path);
     expect([path, (await ask(`${US}/original`)).statusCode, (await ask(US)).json<Api['patent']>().original]).toEqual([path, 404, null]);
   }
@@ -89,7 +89,7 @@ it('没有记下原件、文件不在、路径指到原件目录以外的，都�
   await db.execute(sql`update library_records set content = jsonb_set(content::jsonb, '{raw_file}', '"raw/../secret.txt"')::json where kind = 'patent' and id = 'US90000001'`);
   expect((await ask(`${US}/original`)).statusCode).toBe(404);
   for (const id of ['NOPE', '..%2F..%2Fsecret.txt']) expect((await ask(`patents/${id}/original`)).statusCode).toBe(404);
-  await pointTo('raw/patents/US9000001B2.txt');
+  await pointTo('originals/patents/US9000001B2.txt');
   expect((await ask(`${US}/original`)).statusCode).toBe(200);
 });
 
@@ -103,7 +103,7 @@ it('没有指明原件目录时照常打开专利页，只是没有原件', asyn
 
 it('上传的文件：任务里能看到是哪个文件，原件和提取的文字只有平台负责人能看', async () => {
   const bytes = buildTestPdf(['Pin length ratio']);
-  const sent = await ask('uploads', { payload: { domain: 'demo-hinge', kind: 'handbook', fileName: '合页 (设计).pdf', contentBase64: bytes.toString('base64'), title: '合页设计手册', authorOrPublisher: '示例出版社', edition: '2025' } });
+  const sent = await ask('uploads', { payload: { kind: 'handbook', fileName: '合页 (设计).pdf', contentBase64: bytes.toString('base64'), title: '合页设计手册', authorOrPublisher: '示例出版社', edition: '2025' } });
   expect(sent.statusCode).toBe(200);
   const { jobId, upload } = sent.json<Api['uploadCreated']>();
   const job = (await ask(`jobs/${jobId}`)).json<Api['job']>();
@@ -124,10 +124,13 @@ it('上传的文件：任务里能看到是哪个文件，原件和提取的文�
 it('菜单旁的数字：失败的任务归到所属的页，关闭的不计', async () => {
   const badges = async () => (await ask('badges')).json<Api['badges']>();
   const before = await badges();
-  const failed = (kind: 'fetch' | 'status' | 'document' | 'split') => ({ kind, request: `X-${kind}`, state: 'failed' as const, step: 'fetch' as const });
+  const failed = (kind: 'fetch' | 'status' | 'document' | 'split' | 'upload' | 'summary') => ({ kind, request: `X-${kind}`, state: 'failed' as const, step: 'fetch' as const });
   const rows = await db.insert(c.ingestJobs).values([failed('fetch'), failed('status'), failed('document'), failed('split')]).returning();
   expect(await badges()).toEqual({ ...before, fetch: before.fetch + 2, upload: before.upload + 1, review: before.review + 1 });
   await db.update(c.ingestJobs).set({ state: 'closed' }).where(eq(c.ingestJobs.id, rows[0]!.id));
   expect((await badges()).fetch).toBe(before.fetch + 1);
+  // 只上传过、没有抓取过的，写摘要没有成功也要看得到
+  await db.insert(c.ingestJobs).values([{ ...failed('upload'), familyId: 'FAM-X', state: 'done' }, { ...failed('summary'), request: 'FAM-X', familyId: 'FAM-X', step: 'summary' }]);
+  expect((await badges()).fetch).toBe(before.fetch + 2);
   expect((await ask('badges', { role: 'engineer' })).statusCode).toBe(403);
 });

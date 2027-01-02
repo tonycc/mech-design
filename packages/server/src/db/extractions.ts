@@ -37,7 +37,7 @@ export const enqueueExtraction = (db: Db, familyIds: string[], origin: JobOrigin
   });
 /** 正在抓取，或还有要拆解、发布的家族。排队等着抓取的不算，数据源停用时会一直排着 */
 export const familiesInProgress = async (db: Db) =>
-  (await db.selectDistinct({ id: ingestJobs.familyId }).from(ingestJobs).where(and(or(eq(ingestJobs.state, 'running'), and(eq(ingestJobs.state, 'queued'), notInArray(ingestJobs.step, ['fetch', 'place', 'check']))), notInArray(ingestJobs.kind, ['knowledge', 'document', 'pdf']), isNotNull(ingestJobs.familyId)))).map((r) => r.id!);
+  (await db.selectDistinct({ id: ingestJobs.familyId }).from(ingestJobs).where(and(or(eq(ingestJobs.state, 'running'), and(eq(ingestJobs.state, 'queued'), notInArray(ingestJobs.step, ['fetch', 'check']))), notInArray(ingestJobs.kind, ['knowledge', 'summary', 'document', 'pdf']), isNotNull(ingestJobs.familyId)))).map((r) => r.id!);
 /** 点名提炼一个家族：以前跳过的段落也再试一次。正在提炼时返回 false */
 export const requestExtraction = (db: Db, familyId: string) =>
   db.transaction(async (tx) => {

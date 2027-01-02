@@ -171,10 +171,10 @@ const PAGES = [
   'Leaf sagging occurs when the pin wears by 0.4 mm. Replace the pin.\nThis is a long sentence that keeps going for quite a while so that copying it is noticeable.',
 ];
 const ctx: AuditContext = {
-  format: 'pdf', kind: 'handbook', refId: 'REF-001', domain: 'demo-hinge', slots: [{ id: 'pin_joint', name: '销轴连接' }], symptoms: [{ id: 'leaf_sagging', name: '页板下垂' }],
+  format: 'pdf', kind: 'handbook', refId: 'REF-001', symptoms: [{ id: 'leaf_sagging', name: '页板下垂' }],
   pages: new Map(PAGES.map((text, i) => [i + 1, { no: i + 1, heading: null, firstLine: null, text, scanned: i === 1 }])),
 };
-const good = { kind: 'baseline', statement: '销轴磨损不超过 0.2 mm', conditions: '干摩擦，60 rpm', metric: '销轴磨损限值', value: 0.2, unit: 'mm', slots: ['pin_joint'], quotes: [{ page: 1, text: 'Pin wear limit is 0.2  mm' }] };
+const good = { kind: 'baseline', statement: '销轴磨损不超过 0.2 mm', conditions: '干摩擦，60 rpm', metric: '销轴磨损限值', value: 0.2, unit: 'mm', quotes: [{ page: 1, text: 'Pin wear limit is 0.2  mm' }] };
 const audit = (change: object = {}) => auditConclusion(readClaimed({ ...good, ...change }, 'en'), ctx);
 const why = (change: object) => { const { problems, final } = audit(change); return { problems: problems.join('；'), final: final.join('；') }; };
 
@@ -270,7 +270,6 @@ it.each([
   ['结论里漏了单位', { metric: null, value: null, unit: null, statement: '销轴磨损不超过 0.2' }, '漏了单位'],
   ['适用条件里的数是编的', { conditions: '转速 90 rpm' }, '90 rpm 不在这一页'],
   ['照抄原文', { metric: null, value: null, unit: null, conditions: '', statement: '说明：This is a long sentence that keeps going for quite a while', quotes: [{ page: 2, text: 'This is a long sentence that keeps going for quite a while so that' }] }, '照抄了原文'],
-  ['部位不在清单里', { slots: ['frame'] }, '没有部位 frame'],
   ['类型不认识', { kind: 'design_around' }, '没有“design_around”这个类型'],
 ])('重拆可能改好的：%s', (_, change, expected) => {
   expect(why(change).problems).toContain(expected);
@@ -291,14 +290,13 @@ const failure = {
   kind: 'failure_mode', statement: '销轴磨损 0.4 mm 时页板下垂', conditions: '', metric: '磨损量', value: 0.4, unit: 'mm', symptoms: ['leaf_sagging'], required_measure: '更换销轴',
   quotes: [{ page: 2, text: 'Leaf sagging occurs when the pin wears by 0.4 mm.' }], measure_quote: [{ page: 2, text: 'Replace the pin.' }],
 };
-it('失效模式不写严重度；没有部位的不编，按机理存进待处理', () => {
+it('失效模式不写严重度；写法乱了的按机理存进待处理', () => {
   const c = audit(failure);
   expect([c.problems, c.final]).toEqual([[], []]);
-  expect(toRecord('DK-MAN-002', c.record)).toMatchObject({ kind: 'failure_mode', severity: null, applies_to: { component_slots: ['pin_joint'] }, credibility: expect.stringContaining('文字由扫描件识别') });
-  const lost = audit({ ...failure, slots: [], severity: '高' });
-  expect(lost.problems.join()).toContain('没有写明部位');
-  expect(toDraft('demo-hinge', lost).record).toMatchObject({ kind: 'mechanism' });
-  expect(JSON.stringify(toDraft('demo-hinge', lost))).not.toContain('severity');
+  expect(toRecord('DK-MAN-002', c.record)).toMatchObject({ kind: 'failure_mode', severity: null, credibility: expect.stringContaining('文字由扫描件识别') });
+  const lost = audit({ ...failure, severity: '高' });
+  expect(JSON.stringify(toDraft(lost))).not.toContain('severity');
+  expect(toDraft({ ...lost, record: { ...lost.record, required_measure: '' } }).record).toMatchObject({ kind: 'mechanism' });
 });
 it('失效模式的措施须另带引文；原文没有写措施的直接进入待处理，不退回去补', () => {
   expect(why({ ...failure, required_measure: '', measure_quote: [] })).toEqual({ problems: '', final: expect.stringContaining('没有写明对应措施') });
@@ -399,7 +397,7 @@ it('照抄与所在页和前后页的全文比，不只比引文；适用条件�
   // 换掉标点和空白也算
   expect(check({ statement: long.replace('须', '，须 ') })).toContain('照抄');
   expect(check({ conditions: long })).toContain('照抄');
-  expect(check({ kind: 'failure_mode', slots: ['pin_joint'], required_measure: long, measure_quote: [{ page: 2, text: '更换以免页板下垂' }] })).toContain('照抄');
+  expect(check({ kind: 'failure_mode', required_measure: long, measure_quote: [{ page: 2, text: '更换以免页板下垂' }] })).toContain('照抄');
   expect(check({ statement: long }, 3)).toContain('照抄');
 });
 it('不填数值时，结论、条件和措施里的单位也须在表内', () => {
@@ -407,7 +405,7 @@ it('不填数值时，结论、条件和措施里的单位也须在表内', () =
   const more = { quotes: [{ page: 1, text: 'Preload is 3 ksi at 20 psi.' }] };
   expect(plainCheck('x', '预紧力为 3 ksi', more, 'en', text)).toContain('单位 ksi 不在允许的单位表内');
   expect(plainCheck('x', '预紧力有规定', { ...more, conditions: '压力 20 psi' }, 'en', text)).toContain('单位 psi 不在允许的单位表内');
-  expect(plainCheck('x', '预紧力不足会松动', { ...more, kind: 'failure_mode', slots: ['pin_joint'], required_measure: '重新拧紧到 4 ksi', measure_quote: [{ page: 1, text: 'Retighten to 4 ksi.' }] }, 'en', text)).toContain('单位 ksi 不在允许的单位表内');
+  expect(plainCheck('x', '预紧力不足会松动', { ...more, kind: 'failure_mode', required_measure: '重新拧紧到 4 ksi', measure_quote: [{ page: 1, text: 'Retighten to 4 ksi.' }] }, 'en', text)).toContain('单位 ksi 不在允许的单位表内');
   expect(plainCheck('x', '压力为 3 兆帕', more, 'en', text)).toContain('3 MPa 不在引文里');
   expect(plainCheck('x', '预紧力为 3 磅', more, 'en', text)).toContain('单位 磅 不在允许的单位表内');
 });
@@ -530,10 +528,10 @@ it('写入前的检查只退下出错的那几条，编号写在哪里都认得�
 });
 
 it('字段再乱，草稿也存得进待处理', () => {
-  for (const raw of [null, 'x', {}, { statement: 5, value: 'abc', quotes: 'none', slots: 3 }, { ...good, kind: 'structure', quotes: [{ page: 'one', text: 7 }] }, { ...good, kind: 'failure_mode', slots: ['frame'] }]) {
+  for (const raw of [null, 'x', {}, { statement: 5, value: 'abc', quotes: 'none' }, { ...good, kind: 'structure', quotes: [{ page: 'one', text: 7 }] }, { ...good, kind: 'failure_mode' }]) {
     const c = auditConclusion(readClaimed(raw), ctx);
-    expect(c.problems.length).toBeGreaterThan(0);
-    expect(() => toDraft('demo-hinge', c)).not.toThrow();
+    expect(c.problems.length + c.final.length).toBeGreaterThan(0);
+    expect(() => toDraft(c)).not.toThrow();
   }
 });
 

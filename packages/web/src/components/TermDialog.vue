@@ -6,7 +6,7 @@ import type { Term } from '../lib/terms.ts';
 const props = defineProps<{ term: Term }>();
 defineEmits<{ close: [] }>();
 
-const names = ref<string[]>([]);
+const ids = ref<string[]>([]);
 const visible = ref(true);
 const saving = ref(false);
 const failure = ref('');
@@ -18,11 +18,11 @@ const closing = (done: () => void) => { if (!saving.value) done(); };
 async function save() {
   if (saving.value) return;
   failure.value = '';
-  missing.value = names.value.length ? '' : '请选择名称';
+  missing.value = ids.value.length ? '' : '请选择名称';
   if (missing.value) return;
   saving.value = true;
   try {
-    await saveApi('PUT', `terms/${encodeURIComponent(props.term.id)}/split`, { names: names.value });
+    await saveApi('PUT', `terms/${encodeURIComponent(props.term.id)}/split`, { ids: ids.value });
     visible.value = false;
   } catch (e) {
     failure.value = (e as Error).message;
@@ -37,7 +37,7 @@ async function save() {
     <ElForm label-position="top" @submit.prevent="save">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
       <ElFormItem label="不是同一个零件的名称" :error="missing">
-        <ElCheckboxGroup v-model="names" class="names" @change="missing = ''"><ElCheckbox v-for="n in term.names" :key="n" :value="n">{{ n }}</ElCheckbox></ElCheckboxGroup>
+        <ElCheckboxGroup v-model="ids" class="names" @change="missing = ''"><ElCheckbox v-for="t in term.merged" :key="t.id" :value="t.id">{{ t.name }}<span v-if="t.sources.length" class="mono">{{ t.sources.join('、') }}</span></ElCheckbox></ElCheckboxGroup>
       </ElFormItem>
       <div class="actions">
         <ElButton :disabled="saving" @click="visible = false">取消</ElButton>
@@ -50,5 +50,6 @@ async function save() {
 <style scoped>
 .failure { margin-bottom: var(--spacing-card); white-space: pre-line; }
 .names { display: grid; }
+.names .mono { margin-left: 8px; color: var(--color-text-secondary); white-space: normal; }
 .actions { display: flex; justify-content: flex-end; }
 </style>

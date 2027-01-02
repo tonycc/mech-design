@@ -20,26 +20,26 @@ const changed = (change: (a: Answer) => void) => { const a = good(); change(a); 
 const pass = (prompt: string) => ({ elements: [...prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], ok: true })) });
 
 /** 逐次给出回答；最后一个一直用。对象转成 JSON，函数用来抛错 */
-function model(answers: { split?: unknown[]; review?: unknown[]; slots?: unknown[] }) {
+function model(answers: { split?: unknown[]; review?: unknown[] }) {
   const asked: { step: string; prompt: string }[] = [];
   const ask: Ask = async (step, { prompt }) => {
     const n = asked.filter((a) => a.step === step).length;
     asked.push({ step, prompt });
-    const list = answers[step as 'split'] ?? [step === 'split' ? good() : step === 'review' ? pass : { slots: ['pin_joint'] }];
+    const list = answers[step as 'split'] ?? [step === 'split' ? good() : pass];
     const answer = list[Math.min(n, list.length - 1)];
     const value = typeof answer === 'function' ? answer(prompt) : answer;
     return typeof value === 'string' ? value : JSON.stringify(value);
   };
   return { ask, asked, count: (step: string) => asked.filter((a) => a.step === step).length };
 }
-const run = (ask: Ask, change: Partial<SplitTask> = {}) => splitPatent({ title: '合页', record, text, words: wordsFor(library, 'demo-hinge', []), needSplit: true, needSlots: true, ask, ...change });
+const run = (ask: Ask, change: Partial<SplitTask> = {}) => splitPatent({ title: '合页', record, text, words: wordsFor(library, []), ask, ...change });
 
-it('一次通过：编号由程序给，部位由模型标', async () => {
+it('一次通过：编号由程序给', async () => {
   const m = model({ split: [`好的：\n\`\`\`json\n${JSON.stringify(good())}\n\`\`\``] });
   const out = await run(m.ask);
   expect(out.claims).toEqual(done.independent_claims);
-  expect([out.problem, out.terms, out.slots]).toEqual([undefined, [], ['pin_joint']]);
-  expect(m.asked.map((a) => a.step)).toEqual(['split', 'review', 'slots']);
+  expect([out.problem, out.terms]).toEqual([undefined, []]);
+  expect(m.asked.map((a) => a.step)).toEqual(['split', 'review']);
 });
 
 const BAD: [string, (a: Answer) => void, string][] = [
@@ -53,7 +53,7 @@ it.each(BAD)('%s：带着原因重拆', async (_, change, reason) => {
   expect(m.asked[1]).toMatchObject({ step: 'split', prompt: expect.stringContaining(reason) });
   const bad = model({ split: [changed(change)] });
   const out = await run(bad.ask);
-  expect(out).toMatchObject({ terms: [], slots: ['pin_joint'], problem: expect.stringContaining(reason) });
+  expect(out).toMatchObject({ terms: [], problem: expect.stringContaining(reason) });
   expect(out.claims).toBeUndefined();
   // 核对不通过的不送去复核
   expect([bad.count('split'), bad.count('review')]).toEqual([3, 0]);
@@ -120,7 +120,7 @@ it.each([
   ['全部抄自另一条', ['A hinge comprising: a pin; the sleeve grips the pin; and a round cap.'], 'US-C2-F1', TWINS[1]!, 'DEPENDENT_CLAIM_POLLUTION'],
 ])('独立权利要求几乎相同，%s：只退回那一段，给出本条原文', async (_, second, id, quote, reason) => {
   const m = model({ split: [twins(second), repair] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
   const changedOnes = out.claims!.flatMap((c) => c.elements).filter((e) => e.feature === '重写的译述');
   expect(changedOnes.map((e) => [e.id, e.source_clause_quote])).toEqual([[id, quote]]);
@@ -137,7 +137,7 @@ it('引文和译述的问题在同一次里一起改；几个修改里只有一�
   const answer = twins(['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a cap.']);
   const half = (p: string) => ({ fixes: repair(p).fixes.map((f) => (f.id === 'US-C2-F3' ? { ...f, elements: [{ ...f.elements[0]!, quote: 'the sleeve grips the pin;' }] } : f)) });
   const m = model({ split: [answer, half, repair], review: [judge({ ok: false, problem: '漏了限定' }), pass] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
   expect(m.asked[2]!.prompt).toContain('漏了限定');
   expect(repair(m.asked[2]!.prompt).fixes.map((f) => f.id)).toEqual(['US-C1-F1', 'US-C2-F3']);
@@ -149,7 +149,7 @@ it('引文和译述的问题在同一次里一起改；几个修改里只有一�
 const CROSSED = ['A hinge comprising:', 'a pin;', 'the sleeve grips the pin;', 'and a cap.'];
 it('引文还要改时复核答不好：不停下，没有复核成的下次再复核', async () => {
   const m = model({ split: [twins(CROSSED), repair], review: ['不是 JSON', '不是 JSON', pass] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(quotesOf(out.claims!)).toEqual(TWINS.map((t) => t.replace(/\s/g, '')));
   expect(m.count('split')).toBe(2);
   expect(idsIn(m.asked.at(-1)!.prompt).sort()).toEqual(out.claims!.flatMap((c) => c.elements.map((e) => e.id)).sort());
@@ -158,7 +158,7 @@ it('引文还要改时复核答不好：不停下，没有复核成的下次再�
 it('最后一次引文仍对不上：不再复核，写明引文的原因', async () => {
   const still = (p: string) => ({ fixes: repair(p).fixes.map((f) => (f.id === 'US-C2-F3' ? { ...f, elements: [{ ...f.elements[0]!, quote: 'the sleeve grips the pin;' }] } : f)) });
   const m = model({ split: [twins(CROSSED), still], review: [judge({ ok: false, problem: '漏了限定' })] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(out.problem).toContain('DEPENDENT_CLAIM_POLLUTION');
   expect([m.count('split'), m.count('review')]).toEqual([3, 2]);
 });
@@ -167,7 +167,7 @@ const HALVES = ['A hinge comprising:', 'a pin;', 'said sleeve grips', 'the pin f
 const halfOf = (id: string) => (p: string) => ({ elements: pass(p).elements.map((e) => (e.id === id ? { ...e, joins_next: true } : e)) });
 it('引文被切成半句：与后一个要件合并后退回，只重写它', async () => {
   const m = model({ split: [twins(HALVES), repair], review: [halfOf('US-C2-F3'), pass] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(out.claims![1]!.elements.map((e) => [e.id, e.source_clause_quote, e.feature === '重写的译述'])).toEqual([
     ['US-C2-F1', 'A hinge comprising:', false], ['US-C2-F2', 'a pin;', false], ['US-C2-F3', 'said sleeve grips the pin firmly;', true], ['US-C2-F4', 'and a cap.', false],
   ]);
@@ -178,7 +178,7 @@ it('引文被切成半句：与后一个要件合并后退回，只重写它', a
 it('连着几个半句并成一个；后面另有要改的，编号顺延后仍对得上', async () => {
   const some = (p: string) => ({ elements: pass(p).elements.map((e) => (['US-C2-F2', 'US-C2-F3'].includes(String(e.id)) ? { ...e, joins_next: true } : e.id === 'US-C2-F5' ? { ...e, ok: false, problem: '漏了限定' } : e)) });
   const m = model({ split: [twins(HALVES), repair], review: [some, pass] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toEqual(['A hinge comprising:', 'a pin; said sleeve grips the pin firmly;', 'and a cap.']);
   const asked = JSON.parse(m.asked[2]!.prompt.slice(m.asked[2]!.prompt.indexOf('没有通过：\n') + 6)) as { id: string; problem?: string }[];
   expect(asked.filter((x) => x.problem).map((x) => [x.id, x.problem!.includes('漏了限定')])).toEqual([['US-C1-F2', false], ['US-C2-F2', false], ['US-C2-F3', true]]);
@@ -188,7 +188,7 @@ it('译述用省略号代替的：只退回它自己，不与后面的合并', a
   const cut = twins(['A hinge comprising:', 'a pin;', 'said sleeve grips the pin firmly;', 'and a cap.']);
   cut.claims[1]!.elements[1]!.feature = '一个销……';
   const m = model({ split: [cut, repair] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(out.claims![1]!.elements.filter((e) => e.feature === '重写的译述').map((e) => e.source_clause_quote)).toEqual(['a pin;']);
   expect(m.asked[2]!.prompt).toContain('译述没有写完');
   expect(m.asked[2]!.prompt).not.toContain('引文只是半句');
@@ -197,7 +197,7 @@ it('译述用省略号代替的：只退回它自己，不与后面的合并', a
 it('始终是半句的不通过，最后一个要件没有可并的也一样', async () => {
   const last = (p: string) => ({ elements: pass(p).elements.map((e) => ({ ...e, joins_next: true })) });
   const never = model({ split: [twins(HALVES), repair], review: [halfOf('US-C2-F5'), last] });
-  expect((await run(never.ask, { record: twinRecord, text: twinText, needSlots: false })).problem).toContain('引文只是半句');
+  expect((await run(never.ask, { record: twinRecord, text: twinText })).problem).toContain('引文只是半句');
 });
 
 const WHOLE = 'said sleeve grips the pin firmly;';
@@ -208,7 +208,7 @@ const mixedOn = (quote: string, more: object = {}) => (p: string) => {
 const uncut = () => twins(['A hinge comprising:', 'a pin;', WHOLE, 'and a cap.']);
 /** 把整句切成两半 */
 const cutFix = (p: string) => ({ fixes: repair(p).fixes.map((f) => ({ ...f, elements: f.elements.flatMap((e) => (e.quote === WHOLE ? ['said sleeve grips', 'the pin firmly;'].map((quote) => ({ ...e, quote })) : [e])) })) });
-const onTwins = (ask: Ask, change: Partial<SplitTask> = {}) => run(ask, { record: twinRecord, text: twinText, needSlots: false, ...change });
+const onTwins = (ask: Ask, change: Partial<SplitTask> = {}) => run(ask, { record: twinRecord, text: twinText, ...change });
 
 it('先要求切开、切开又说是半句的：并回后不再要求切开，照样通过', async () => {
   const half = (p: string) => ({ elements: pass(p).elements.map((e, i) => (i ? e : { ...e, joins_next: true })) });
@@ -280,14 +280,14 @@ it('复核说混写却写成不混的，再问一次', async () => {
 it('要接前文的半句并入前一个要件', async () => {
   const answer = twins(['A hinge comprising:', 'a pin;', 'said sleeve grips the pin', 'firmly;', 'and a cap.']);
   const m = model({ split: [answer, repair], review: [(p: string) => ({ elements: pass(p).elements.map((e) => ({ ...e, joins_previous: e.id === 'US-C2-F4' })) }), pass] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toEqual(['A hinge comprising:', 'a pin;', 'said sleeve grips the pin firmly;', 'and a cap.']);
 });
 
 it('复核说了是半句、但结论自相矛盾的，也合并', async () => {
   const odd = (p: string) => ({ elements: pass(p).elements.map((e) => (e.id === 'US-C2-F3' ? { ...e, joins_next: true, problem: '引文不完整' } : e)) });
   const m = model({ split: [twins(HALVES), repair], review: [odd, odd, pass] });
-  const out = await run(m.ask, { record: twinRecord, text: twinText, needSlots: false });
+  const out = await run(m.ask, { record: twinRecord, text: twinText });
   expect(out.claims![1]!.elements.map((e) => e.source_clause_quote)).toContain('said sleeve grips the pin firmly;');
 });
 
@@ -298,7 +298,7 @@ it('同样的半句在别的权利要求里没有被点名，也一起合并', a
   answer.claims[0]!.elements.splice(2, 1, ...answer.claims[1]!.elements.slice(2, 4).map((e) => ({ ...e })));
   const steps: string[] = [];
   const m = model({ split: [answer, repair], review: [halfOf('US-C2-F3'), pass] });
-  const out = await run(m.ask, { record: twinRecord, text: same2, needSlots: false, onStep: (x) => steps.push(x) });
+  const out = await run(m.ask, { record: twinRecord, text: same2, onStep: (x) => steps.push(x) });
   expect(out.claims!.map((c) => c.elements[2]!.source_clause_quote)).toEqual(['the sleeve grips the pin;', 'the sleeve grips the pin;']);
   expect(idsIn(m.asked[3]!.prompt)).toEqual(['US-C1-F3', 'US-C2-F3']);
   // 没有回答是不是半句的，写进日志
@@ -308,7 +308,7 @@ it('同样的半句在别的权利要求里没有被点名，也一起合并', a
 it('拆解、修改和复核写着同一条规则', async () => {
   const systems: string[] = [];
   const m = model({ split: [good(), fix([first])], review: [judge({ ok: false }), pass] });
-  await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); }, { needSlots: false });
+  await run((step, request) => { systems.push(request.system ?? ''); return m.ask(step, request); });
   expect(systems).toHaveLength(4);
   for (const s of systems) expect(s).toContain('具有与甲配合的至少一个乙');
 });
@@ -444,7 +444,7 @@ it('退回的意见写明是哪个用语，不混入抄回的原文和填表提�
   const odd = judge({ quote: '抄回的引文', feature: '抄回的译述', terms: ['抄回的用语'], ok: 'true', wrong_terms: [{ id: first.terms[0], problem: '' }, { id: 'nope', problem: '不符' }] });
   const m = model({ split: [good(), fix([first])], review: [odd, odd, pass] });
   await run(m.ask);
-  const name = wordsFor(library, 'demo-hinge', []).terms.find((t) => t.id === first.terms[0])!.name;
+  const name = wordsFor(library, []).terms.find((t) => t.id === first.terms[0])!.name;
   expect(m.asked[3]!.prompt).toContain(`"problem": "复核没有定论，意见是：用语“${name}”：与引文不符；用语“nope”：不符"`);
 });
 
@@ -511,7 +511,7 @@ it('类型只给复核看候选用语的，正式用语的不看', async () => {
 });
 
 it('没有现成用语的列为候选；叫法相同的用现有的，编号不与别处重复', async () => {
-  const words = wordsFor(library, 'demo-hinge', []);
+  const words = wordsFor(library, []);
   const answer = changed((a) => {
     a.new_terms = [{ id: 'Leaf Pair', kind: '零件', name: '两片合页板' }, { id: 'pin-tip', kind: '零件', name: '销尖' }, { id: 'unused', kind: '零件', name: '没用到' }];
     a.claims[0]!.elements[0]!.terms = ['Leaf Pair'];
@@ -536,20 +536,10 @@ it('新用语的编号与现有的相同而叫法不同，另给编号，不并�
   expect((await run(model({ split: [twice] }).ask)).problem).toContain('part 写了两个不同的意思');
 });
 
-it('没有独立权利要求的不调用拆解；部位不在清单里就再问一次', async () => {
-  const m = model({ slots: [{ slots: ['nope'] }, { slots: ['pin_joint', 'pin_joint'] }] });
-  const out = await run(m.ask, { record: { ...record, independent_claim_numbers: [] } });
-  expect(out).toMatchObject({ problem: expect.stringContaining('人工确认'), slots: ['pin_joint'] });
-  expect([m.count('split'), m.count('slots')]).toEqual([0, 2]);
-  expect((await run(m.ask, { needSlots: false })).slots).toBeUndefined();
-});
-
-it('标注没有完成与确实标不出分开；出错时拆好的要件仍在', async () => {
-  expect(await run(model({ slots: [{ slots: [] }] }).ask)).toMatchObject({ slots: [] });
-  const bad = await run(model({ slots: [{ slots: ['nope'] }] }).ask);
-  expect([bad.slots, bad.slotProblem, bad.claims?.length]).toEqual([undefined, '清单里没有 nope', 2]);
-  const down = await run(model({ slots: [() => { throw new ModelCallError('连不上'); }] }).ask);
-  expect([down.slots, down.slotProblem, down.claims?.length, down.callError?.message]).toEqual([undefined, '连不上', 2, '连不上']);
+it('没有独立权利要求的不调用拆解', async () => {
+  const m = model({});
+  expect(await run(m.ask, { record: { ...record, independent_claim_numbers: [] } })).toMatchObject({ problem: expect.stringContaining('人工确认') });
+  expect(m.asked).toEqual([]);
 });
 
 it('验收用的改坏：只坏一次会重拆成功，每次都坏则不通过', async () => {
@@ -575,7 +565,7 @@ it('写入的引文是原文的一段，空白以原文为准', () => {
 
 it('处理方法页的专利流程与实际运行的先后一致', () => {
   const steps = METHODS.patent.steps.map((s) => s.name);
-  expect(steps).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解技术特征', '核对引文', '复核译述', '标注部位', '发布', '归并零件名称', '复核零件名称', '提炼设计知识', '核对出处', '复核设计知识', '对照各国原文', '发布设计知识']);
+  expect(steps).toEqual(['查找家族', '抓取原文', '解析权利要求', '拆解技术特征', '核对引文', '复核译述', '发布', '写摘要', '复核摘要', '归并零件名称', '复核零件名称', '提炼设计知识', '核对出处', '复核设计知识', '对照各国原文', '发布设计知识']);
   // 未取到原文的已移出待处理，只在专利页写明
   expect(METHODS.patent.steps[1]!.otherwise).not.toContain('待处理');
   // 只有说法不一致的才选以哪国为准，没有对照成的由人核对
@@ -587,16 +577,25 @@ describe('同一家族别国的原文例', () => {
   /** 别国的一件用了候选用语 */
   const relative = (country: string, change: object = {}, element: object = {}) => ({ ...family.patents[0]!, record: { ...done, doc_id: `${country}1`, country, parse_state: 'elements_done' as const, independent_claims: [{ claim_no: 1, elements: [{ id: `${country}-C1-F1`, source_clause_quote: `${country}  の軸\n`, feature: '销轴', structure_terms: ['odd_tip', 'two_leaves'], ...element }] }], ...change } });
   const odd = StructureTerm.parse({ id: 'odd_tip', kind: '零件', name: '异形销尖', key: true, candidate: true });
-  const vocabularies = new Map([...library.vocabularies].map(([id, v]) => [id, id === 'demo-hinge' ? { ...v, terms: [...v.terms, odd] } : v]));
-  const examples = (...patents: ReturnType<typeof relative>[]) => Object.fromEntries(examplesFor({ ...library, vocabularies }, { ...family, patents }, 'US1'));
+  const vocabulary = { ...library.vocabulary, structure_terms: [...library.vocabulary.structure_terms, odd] };
+  const examples = (...patents: ReturnType<typeof relative>[]) => Object.fromEntries(examplesFor({ ...library, vocabulary }, { ...family, patents }, 'US1'));
 
   it('只取别国拆好的，每条候选最多两国；自己、等着重拆的、复核有疑问的和正式用语都不取', () => {
     expect(examples(relative('US'), relative('JP'), relative('KR'), relative('DE'))).toEqual({ odd_tip: [{ country: 'JP', quote: 'JP の軸' }, { country: 'KR', quote: 'KR の軸' }] });
     expect(examples(relative('US'), relative('JP', { parse_state: 'not_split' }), relative('KR', {}, { term_doubts: [{ term: 'odd_tip', problem: '不符' }] }))).toEqual({});
     expect(examples(relative('JP', {}, { source_clause_quote: '軸'.repeat(200) })).odd_tip![0]!.quote).toBe(`${'軸'.repeat(160)}…`);
   });
+  it('别的家族由模型取名的零件不给模型看：叫法相同时另立一条，不并成一个', async () => {
+    const words = wordsFor({ ...library, vocabulary }, []);
+    expect(words.terms.map((t) => t.id)).not.toContain('odd_tip');
+    const answer = changed((a) => { a.new_terms = [{ id: 'odd_tip', kind: '零件', name: '异形销尖' }]; a.claims[0]!.elements[1]!.terms = ['odd_tip']; });
+    const m = model({ split: [answer] });
+    const out = await run(m.ask, { words });
+    expect(m.asked[0]!.prompt).not.toContain('异形销尖');
+    expect(out.terms).toEqual([{ ...odd, id: 'odd_tip_2' }]);
+  });
   it('写进拆解和修改的提问；没有原文例时提问照旧', async () => {
-    const words = wordsFor({ ...library, vocabularies }, 'demo-hinge', []);
+    const words = wordsFor({ ...library, vocabulary }, ['odd_tip']);
     const plain = model({});
     await run(plain.ask, { words });
     expect(plain.asked[0]!.prompt).not.toContain('原文例');

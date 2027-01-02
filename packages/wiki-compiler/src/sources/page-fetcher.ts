@@ -20,6 +20,9 @@ const PAUSE = 3600;
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const clock = (d: Date) => d.toLocaleString('zh-CN', { hour12: false });
 
+/** 专利的网页和 PDF 存在哪里，相对于知识库所在的目录 */
+export const PATENT_ORIGINALS = 'originals/patents';
+
 /** 先写到旁边再改名，中途退出不会留下半个文件 */
 export function writeWhole(path: string, content: string | Buffer): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -32,8 +35,6 @@ interface Options extends FetchTools {
   root: string;
   jobId: number;
   sources: FetchSource[];
-  /** 原件放在哪，相对于仓库 */
-  rawDir: string;
   /** 这个时间以后取过的直接用，中断后不必重来 */
   since: Date;
   /** 验收和测试用：这些专利当作取不到 */
@@ -42,7 +43,7 @@ interface Options extends FetchTools {
 
 type Reply = { html: string } | (FetchFailure & { status?: number; pause?: number });
 
-export function pageFetcher({ db, root, jobId, sources, rawDir, since, pretendMissing, fetch: request = fetch, sleep = delay }: Options): GetPage {
+export function pageFetcher({ db, root, jobId, sources, since, pretendMissing, fetch: request = fetch, sleep = delay }: Options): GetPage {
   const ask = async (url: string, publication: string): Promise<Reply> => {
     let response: Response;
     let html: string;
@@ -72,7 +73,7 @@ export function pageFetcher({ db, root, jobId, sources, rawDir, since, pretendMi
     const contentHash = sha(JSON.stringify([text, readPageFacts(html)]));
     const same = (await findRaw(db, publication, language, source.id)).find((r) => r.contentHash === contentHash && existsSync(join(root, r.path)));
     const digest = sha(html);
-    const rawFile = same?.path ?? `${rawDir}/${publication}.${language}.${digest.slice(0, 8)}.html`;
+    const rawFile = same?.path ?? `${PATENT_ORIGINALS}/${publication}.${language}.${digest.slice(0, 8)}.html`;
     if (!same) writeWhole(join(root, rawFile), html);
     await saveRaw(db, { path: rawFile, publication, language, sourceId: source.id, url, sha256: digest, contentHash });
     // 内容没变的网页不再存一份，后来才有的 PDF 地址要另外记下

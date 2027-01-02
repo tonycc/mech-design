@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowDown, Bell, ChatDotSquare, Collection, Connection, Cpu, Clock, DocumentChecked, Files, Finished, Grid, List, Location, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Promotion, Download, Upload, User, Warning } from '@element-plus/icons-vue';
+import { ArrowDown, Bell, ChatDotSquare, Collection, Connection, Cpu, Clock, DocumentChecked, Files, Finished, List, Lock, Menu, SetUp, Operation, Opportunity, PriceTag, Promotion, Download, Upload, User, Warning } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -34,8 +34,8 @@ const badge = (key: string) => (key in badges.value ? badges.value[key as keyof 
 const groups = computed(() => [
   ...(collects.value ? [{ name: '概览', items: [{ key: 'todo', name: '待办', icon: List }] }] : []),
   { name: '知识库', items: [{ key: 'kb', name: '目录', icon: Collection }, { key: 'knowledge', name: '设计知识', icon: Opportunity }] },
-  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'fetch', name: '专利抓取', icon: Download }, { key: 'upload', name: '文件上传', icon: Upload }] }, { name: '数据处理', items: [{ key: 'review', name: '待处理', icon: Bell }, { key: 'terms', name: '标准用语', icon: PriceTag }, { key: 'domains', name: '品类与部位', icon: Grid }] }] : []),
-  ...(can('manage') ? [{ name: '维护与发布', items: [...(collects.value ? [{ key: 'coverage', name: '采集记录', icon: Location }, { key: 'register', name: '官方查册', icon: DocumentChecked }] : []), { key: 'reports', name: '处理报错', icon: Warning }, ...(collects.value ? [{ key: 'publish', name: '发布更新', icon: Promotion }, { key: 'history', name: '修改历史', icon: Clock }, { key: 'transfer', name: '记录文件', icon: Files }, { key: 'method', name: '处理方法', icon: Operation }] : [])] }] : []),
+  ...(collects.value ? [{ name: '数据采集', items: [{ key: 'fetch', name: '专利抓取', icon: Download }, { key: 'upload', name: '文件上传', icon: Upload }] }, { name: '数据处理', items: [{ key: 'review', name: '待处理', icon: Bell }, { key: 'terms', name: '标准用语', icon: PriceTag }] }] : []),
+  ...(can('manage') ? [{ name: '维护与发布', items: [...(collects.value ? [{ key: 'register', name: '官方查册', icon: DocumentChecked }] : []), { key: 'reports', name: '处理报错', icon: Warning }, ...(collects.value ? [{ key: 'publish', name: '发布更新', icon: Promotion }, { key: 'history', name: '修改历史', icon: Clock }, { key: 'transfer', name: '记录文件', icon: Files }, { key: 'method', name: '处理方法', icon: Operation }] : [])] }] : []),
   { name: '系统', items: [...(collects.value ? [{ key: 'models', name: '大模型', icon: ChatDotSquare }] : []), { key: 'mcp', name: 'MCP 接入', icon: Connection }, ...(can('manage') ? [{ key: 'accounts', name: '账号', icon: User }] : [])] },
   { name: '设计项目', items: [{ key: '', name: '智能体设计', icon: Cpu }, { key: '', name: '独立审查', icon: Finished }, { key: '', name: '样机实测', icon: Lock }] },
 ]);

@@ -8,7 +8,8 @@ export const MODEL_API_NAME: Record<ModelApi, string> = { openai: 'OpenAI 兼容
 export const MODEL_STEP_NAME = {
   split: '拆解技术特征',
   review: '复核译述',
-  slots: '标注部位',
+  summary: '写摘要',
+  summary_review: '复核摘要',
   part_merge: '归并零件名称',
   part_review: '复核零件名称',
   knowledge: '提炼设计知识',
@@ -22,7 +23,7 @@ export const MODEL_STEPS = Object.keys(MODEL_STEP_NAME) as [ModelStep, ...ModelS
 export const ModelStep = z.enum(MODEL_STEPS, '没有这个步骤');
 
 /** 复核的步骤 → 它复核的步骤；用同一个模型时须标注“同模型复核” */
-export const REVIEW_OF: Partial<Record<ModelStep, ModelStep[]>> = { review: ['split'], part_review: ['part_merge'], knowledge_review: ['knowledge', 'conclusions'] };
+export const REVIEW_OF: Partial<Record<ModelStep, ModelStep[]>> = { review: ['split'], part_review: ['part_merge'], summary_review: ['summary'], knowledge_review: ['knowledge', 'conclusions'] };
 /** 同一个模型配了两次也算同一个 */
 export const isSameModel = (a: { model: string }, b: { model: string }) => a.model.toLowerCase() === b.model.toLowerCase();
 

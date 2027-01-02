@@ -5,15 +5,12 @@ import { computed, reactive, ref, watch } from 'vue';
 import { checkSchema } from '../lib/forms.ts';
 import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { KNOWLEDGE_KIND } from '../lib/labels.ts';
-import { allDomains, concreteDomains, slotsOf } from '../lib/state.ts';
 
 const props = defineProps<{ kind?: string }>();
 const emit = defineEmits<{ close: []; saved: [kind: string, recordId: string] }>();
 const { data: manualSources } = useApi<Api['manualSources']>(() => ({ path: 'manual-sources' }));
 const manualForm = reactive({
-  domain: '',
   kind: (MANUAL_KNOWLEDGE_KINDS.find((k) => k === props.kind) ?? 'mechanism') as (typeof MANUAL_KNOWLEDGE_KINDS)[number],
-  slot: '',
   statement: '',
   conditions: '',
   requiredMeasure: '',
@@ -31,17 +28,13 @@ const failure = ref('');
 /** 保存还没有结果时不能关闭，否则看不到失败原因 */
 const closing = (done: () => void) => { if (!saving.value) done(); };
 
-const manualDomains = computed(() => (manualForm.kind === 'failure_mode' ? concreteDomains.value : allDomains.value));
 watch(() => manualForm.kind, (k) => {
-  if (k === 'failure_mode' && manualForm.domain === 'common') manualForm.domain = '';
   if (k !== 'failure_mode') {
     manualForm.requiredMeasure = '';
     manualForm.severity = '';
   }
-  delete manualErrors.slot;
   delete manualErrors.requiredMeasure;
 });
-watch(() => manualForm.domain, () => { manualForm.slot = ''; });
 
 interface SourceOption { value: string; label: string }
 const sourceOptions = computed<SourceOption[]>(() => {
@@ -68,9 +61,7 @@ async function submitManual() {
   const payload = checkSchema(
     ManualKnowledgeCreate,
     {
-      domain: manualForm.domain,
       kind: manualForm.kind,
-      slot: manualForm.slot || undefined,
       statement: manualForm.statement,
       conditions: manualForm.conditions,
       requiredMeasure: manualForm.kind === 'failure_mode' ? manualForm.requiredMeasure : undefined,
@@ -102,23 +93,11 @@ async function submitManual() {
   <ElDialog v-model="visible" title="录入设计知识" width="min(560px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="$emit('close')">
     <ElForm label-position="top" @submit.prevent="submitManual">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
-      <div class="form-grid">
-        <ElFormItem label="品类" :error="manualErrors.domain">
-          <ElSelect v-model="manualForm.domain" placeholder="请选择" aria-label="品类">
-            <ElOption v-for="d in manualDomains" :key="d.id" :value="d.id" :label="d.name" />
-          </ElSelect>
-        </ElFormItem>
         <ElFormItem label="类型" :error="manualErrors.kind">
           <ElSelect v-model="manualForm.kind" aria-label="类型">
             <ElOption v-for="k in MANUAL_KNOWLEDGE_KINDS" :key="k" :value="k" :label="KNOWLEDGE_KIND[k]" />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem :label="manualForm.kind === 'failure_mode' ? '部位' : '部位（可选）'" :error="manualErrors.slot">
-          <ElSelect v-model="manualForm.slot" clearable :placeholder="manualForm.kind === 'failure_mode' ? '请选择' : '不限'" :disabled="!manualForm.domain || manualForm.domain === 'common'" aria-label="部位">
-            <ElOption v-for="s in slotsOf(manualForm.domain)" :key="s.id" :value="s.id" :label="s.name" />
-          </ElSelect>
-        </ElFormItem>
-      </div>
       <ElFormItem label="结论" :error="manualErrors.statement">
         <ElInput v-model="manualForm.statement" type="textarea" :rows="3" />
       </ElFormItem>

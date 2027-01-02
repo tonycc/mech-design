@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { type Api, buildApp, collectionSchema as c, connect, type Db, domainInUse, enqueueJobs, familiesInProgress, hasPgroonga, migrateAll } from '@mech-design/server';
+import { type Api, buildApp, collectionSchema as c, connect, type Db, enqueueJobs, familiesInProgress, hasPgroonga, migrateAll } from '@mech-design/server';
 import { enqueueRetries, enqueuePdfs, fetchNow, type JobOptions, pdfLinkOf, readPageFacts, runNext } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN } from '../library.ts';
+import { Copy } from '../library.ts';
 import { signedIn } from '../login.ts';
 import { sampleApps, Site } from '../patent-site.ts';
 import { buildTestPdf } from '../pdf.ts';
@@ -30,7 +30,7 @@ afterAll(async () => {
   await admin.close();
 });
 beforeEach(async () => {
-  await db.execute(sql`truncate knowledge_extractions, review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, unplaced_families, model_settings, model_steps restart identity cascade`);
+  await db.execute(sql`truncate knowledge_extractions, review_items, data_sources, background_problems, ingest_jobs, job_logs, legal_status_checks, fetch_attempts, raw_files, patent_pdfs, pending_fetches, model_settings, model_steps restart identity cascade`);
   await db.insert(c.dataSources).values({ name: '示例专利站', url: 'https://patents.example.test/', intervalSeconds: 5, retries: 1, state: 'enabled' });
   copy = new Copy(db);
   site = new Site(sampleApps());
@@ -44,7 +44,7 @@ const pdf = () => new Response(new Uint8Array(bytes), { headers: { 'content-type
 const options = (): JobOptions => ({ db, root: copy.root, tools: { fetch: site.fetch, sleep: async (ms) => void waits.push(ms) }, split: { secret: undefined } });
 /** 没有设置模型，任务停在拆解，正好看出 PDF 没有拦住它 */
 const fetchUs = async () => {
-  const result = await fetchNow(options(), 'US10000001B2', { domain: 'demo-hinge', slots: ['pin_joint'] });
+  const result = await fetchNow(options(), 'US10000001B2');
   expect(result).toMatchObject({ state: 'failed', problem: expect.stringContaining('还没有设置大模型') });
 };
 const notes = async () => (await db.select({ m: c.jobLogs.message }).from(c.jobLogs).where(eq(c.jobLogs.step, 'pdf')).orderBy(c.jobLogs.id)).map((l) => l.m);
@@ -77,7 +77,7 @@ it('抓取时按限速另存 PDF，原文页显示 PDF；没有的显示保存�
   expect(await notes()).toEqual(['已另存 1 件', expect.stringMatching(/^数据源没有 PDF，用保存的网页代替：.*JP7000001B2/)]);
 
   const saved = (await row('US10000001B2'))!;
-  expect(saved.path).toMatch(new RegExp(`^${DOMAIN}/raw/patents/US10000001B2\\.[0-9a-f]{8}\\.pdf$`));
+  expect(saved.path).toMatch(new RegExp(`^originals/patents/US10000001B2\\.[0-9a-f]{8}\\.pdf$`));
   expect(readFileSync(copy.path(saved.path!)).equals(bytes)).toBe(true);
   expect(await page('US16000001')).toMatchObject({ original: 'pdf', pdf: null });
   const file = await ask('patents/US16000001/original');
@@ -113,7 +113,7 @@ it.each([
   expect((await source()).pausedUntil).toBeNull();
   expect(await page('US16000001')).toMatchObject({ original: 'html', pdf: 'failed' });
   expect(await page('JP2019000001')).toMatchObject({ original: 'pdf' });
-  expect(readdirSync(copy.path(`${DOMAIN}/raw/patents`)).filter((f) => /^US10000001B2.*(pdf|part)$/.test(f))).toEqual([]);
+  expect(readdirSync(copy.path(`originals/patents`)).filter((f) => /^US10000001B2.*(pdf|part)$/.test(f))).toEqual([]);
 });
 
 it.each(['http://patents.example.test/files/US10000001B2.pdf', 'https://10.0.0.1/files/US10000001B2.pdf', 'https://a@patents.example.test/files/US10000001B2.pdf', 'javascript:1', '/files/US10000001B2.pdf'])('地址 %s 不去请求', async (address) => {
@@ -194,7 +194,7 @@ it('按现用的公开文本找 PDF：换成授权文本后不显示公开文本
 it('以前没有 PDF 的，再抓取时网页上有了就补上；链接不算网页内容变了，不另存一份网页', async () => {
   await fetchUs();
   expect((await row('US10000001B2'))!.url).toBeNull();
-  const before = readdirSync(copy.path(`${DOMAIN}/raw/patents`));
+  const before = readdirSync(copy.path(`originals/patents`));
   const plain = site.page('US10000001B2', 'en')!;
   site.pdfs.set('US10000001B2', pdf);
   const linked = site.page('US10000001B2', 'en')!;
@@ -203,7 +203,7 @@ it('以前没有 PDF 的，再抓取时网页上有了就补上；链接不算�
   await db.update(c.rawFiles).set({ checkedAt: sql`now() - interval '9 days'` });
   await fetchUs();
   expect(await page('US16000001')).toMatchObject({ original: 'pdf' });
-  expect(readdirSync(copy.path(`${DOMAIN}/raw/patents`)).filter((f) => f.endsWith('.html'))).toEqual(before.filter((f) => f.endsWith('.html')));
+  expect(readdirSync(copy.path(`originals/patents`)).filter((f) => f.endsWith('.html'))).toEqual(before.filter((f) => f.endsWith('.html')));
   expect(existsSync(copy.path((await row('US10000001B2'))!.path!))).toBe(true);
 });
 
@@ -244,7 +244,7 @@ it('在存 PDF 时一再中断的，跳过这一步接着拆解；每存下一�
   expect((await notes()).at(-1)).toContain('接连中断');
 });
 
-it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常提炼，也不妨碍删除品类', async () => {
+it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常提炼', async () => {
   await fetchUs();
   await db.update(c.ingestJobs).set({ state: 'closed' });
   const split = async () => (await ask('review')).json<Api['review']>().split.length;
@@ -253,10 +253,8 @@ it('排着补抓 PDF 时，没拆解的照列在待处理，设计知识照常�
   await enqueueJobs(db, 'pdf', ['FAM-US16000001']);
   expect(await split()).toBe(before);
   expect(await familiesInProgress(db)).toEqual([]);
-  expect(await db.transaction((tx) => domainInUse(tx, 'no-such', null))).toBeUndefined();
   await db.update(c.ingestJobs).set({ state: 'running' }).where(eq(c.ingestJobs.kind, 'pdf'));
   expect(await familiesInProgress(db)).toEqual([]);
-  expect(await db.transaction((tx) => domainInUse(tx, 'no-such', null))).toContain('还有任务没有做完');
 });
 
 it('要补的家族再多，一次也只排 5 个', async () => {

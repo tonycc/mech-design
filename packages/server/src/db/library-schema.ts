@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { bigserial, check, index, integer, json, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { oneOf } from './one-of.ts';
 
-export const RECORD_KINDS = ['domain', 'family', 'patent', 'text', 'knowledge', 'reference', 'coverage'] as const;
+export const RECORD_KINDS = ['vocabulary', 'family', 'patent', 'text', 'knowledge', 'reference'] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
 /**
@@ -13,9 +13,8 @@ export const libraryRecords = pgTable(
   'library_records',
   {
     kind: text('kind', { enum: RECORD_KINDS }).notNull(),
-    /** 编号；采集记录用“品类/部位/国家” */
+    /** 编号；标准用语全库只有一条，编号是 vocabulary */
     id: text('id').notNull(),
-    domainId: text('domain_id').notNull(),
     content: json('content').$type<object>().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -31,7 +30,6 @@ export const libraryHistory = pgTable(
     revision: integer('revision').notNull(),
     kind: text('kind', { enum: RECORD_KINDS }).notNull(),
     recordId: text('record_id').notNull(),
-    domainId: text('domain_id').notNull(),
     /** 为空表示删除 */
     content: json('content').$type<object>(),
     /** 在做什么，如“发布”“拆解” */
@@ -47,7 +45,7 @@ export const libraryHistory = pgTable(
   (t) => [index('library_history_record').on(t.kind, t.recordId, t.id), oneOf('library_history_kind_valid', t.kind, RECORD_KINDS)],
 );
 
-/** 只有一行。没有这一行的，是还没有把 records/ 里的文件导入数据库的旧系统，或刚建好的空库 */
+/** 只有一行。没有这一行的是刚建好的空库 */
 export const libraryState = pgTable('library_state', {
   id: integer('id').primaryKey().default(1),
   /** 每写入一次加一，用来认出其间有没有别的改动 */

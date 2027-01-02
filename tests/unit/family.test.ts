@@ -60,7 +60,7 @@ describe('专利号', () => {
 const from = (site: Site, missing: string[] = []): GetPage => async (publication, language, source) => {
   if (source) return null;
   const html = missing.includes(publication) ? undefined : site.page(publication, language);
-  return html ? { html, url: `https://example.test/${publication}`, rawFile: `raw/patents/${publication}.html` } : { reason: '取不到', transient: true };
+  return html ? { html, url: `https://example.test/${publication}`, rawFile: `originals/patents/${publication}.html` } : { reason: '取不到', transient: true };
 };
 const summary = (members: { docId: string; effective: string; outcome: string }[]) => members.map((m) => `${m.docId} ${m.effective} ${m.outcome}`).sort();
 

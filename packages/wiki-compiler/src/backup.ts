@@ -38,7 +38,7 @@ interface Place { db: Db; root: string; place: BackupPlace }
 
 const NAME = /^\d{8}-\d{6}$/;
 export const DUMP = 'database.dump';
-const RAW = /^library\/(common|domains\/[^/]+)\/raw\//;
+const RAW = /^library\/originals\//;
 /** 备份以后至少给硬盘留这么多，免得写满后数据库也停下 */
 const SPARE = 1024 ** 3;
 /** 每天从几点开始备份 */
@@ -215,7 +215,7 @@ async function copyAll({ db, root, place }: Place, alive: () => void, waitMs: nu
       if (wanted(path)) files.push(await store(dir, join(base, file), path));
     }
   };
-  // 升级以前用新版程序备份时，记录还在文件里，须与数据库是同一时刻的，占着抓取锁一起取
+  // 原件以外的文件须与数据库是同一时刻的，占着抓取锁一起取
   const taken = await untilFree(waitMs, () => holdLock(db, 'fetch', async (held) => {
     const migrations = await appliedMigrations(db);
     const database = await dump(place.databaseUrl, join(part, DUMP));

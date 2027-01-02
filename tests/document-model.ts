@@ -23,7 +23,7 @@ export class DocumentModel {
   private say(line: string, page: number): Said {
     const [, name, value, unit] = /^(\w+) limit is ([\d.]+)(?: ([\w/]+))?/.exec(line)!;
     const amount = `${value}${unit ? ` ${unit}` : ''}`;
-    return { kind: 'baseline', statement: `${name} 的限值为 ${amount}`, conditions: '', metric: `${name}限值`, value: Number(value), unit: unit ?? '', slots: [], symptoms: [], quotes: [{ page, text: line }] };
+    return { kind: 'baseline', statement: `${name} 的限值为 ${amount}`, conditions: '', metric: `${name}限值`, value: Number(value), unit: unit ?? '', symptoms: [], quotes: [{ page, text: line }] };
   }
   private spoiled(said: Said, attempt: number): Said[] {
     return [this.spoil?.(said, attempt) ?? said].flat();

@@ -15,5 +15,5 @@ export function applyApproval(library: Library, { target, payload: { severity },
   const next = severity ? { ...record, severity } : record;
   const hash = knowledgeHash(library, next);
   if (knowledgeHash(library, record) !== baseHash) throw new UserError('审定以后内容已经变了');
-  return setKnowledge(library, entry.packageId, { ...next, reviewed_by: by, reviewed_on: on, reviewed_hash: hash });
+  return setKnowledge(library, { ...next, reviewed_by: by, reviewed_on: on, reviewed_hash: hash });
 }

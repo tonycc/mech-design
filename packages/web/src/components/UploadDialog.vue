@@ -2,19 +2,16 @@
 import {
   formatFromName, UPLOAD_KIND_NAME, UPLOAD_KINDS, UPLOAD_MAX_BYTES, UploadCreate, type UploadKind,
 } from '@mech-design/shared/upload';
-import { computed, reactive, ref, watch } from 'vue';
+import { reactive, ref, watch } from 'vue';
 import { checkSchema } from '../lib/forms.ts';
 import { type Api, saveApi } from '../lib/api.ts';
 import { fileToBase64 } from '../lib/base64.ts';
-import { allDomains, concreteDomains, slotsOf } from '../lib/state.ts';
 
 const emit = defineEmits<{ close: []; saved: [message: string] }>();
 const selectedFile = ref<File | null>(null);
 const uploadForm = reactive({
-  domain: '',
   kind: 'handbook' as UploadKind,
   publication: '',
-  slots: [] as string[],
   title: '',
   authorOrPublisher: '',
   edition: '',
@@ -27,16 +24,12 @@ const failure = ref('');
 /** 保存还没有结果时不能关闭，否则看不到失败原因 */
 const closing = (done: () => void) => { if (!saving.value) done(); };
 
-const uploadDomains = computed(() => (uploadForm.kind === 'patent' ? concreteDomains.value : allDomains.value));
-watch(() => uploadForm.kind, (k) => {
-  if (k === 'patent' && uploadForm.domain === 'common') uploadForm.domain = '';
-  uploadForm.slots = [];
+watch(() => uploadForm.kind, () => {
   delete uploadErrors.publication;
   delete uploadErrors.title;
   delete uploadErrors.authorOrPublisher;
   delete uploadErrors.edition;
 });
-watch(() => uploadForm.domain, () => { uploadForm.slots = []; });
 
 function pickFile(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0] ?? null;
@@ -67,12 +60,10 @@ async function submitUpload() {
     const payload = checkSchema(
       UploadCreate,
       {
-        domain: uploadForm.domain,
         kind: uploadForm.kind,
         fileName: file?.name,
         contentBase64,
         publication: uploadForm.kind === 'patent' ? uploadForm.publication : undefined,
-        slots: uploadForm.kind === 'patent' ? uploadForm.slots : [],
         title: uploadForm.kind === 'patent' ? undefined : uploadForm.title,
         authorOrPublisher: uploadForm.kind === 'patent' ? undefined : uploadForm.authorOrPublisher,
         edition: uploadForm.kind === 'patent' ? undefined : uploadForm.edition,
@@ -96,29 +87,17 @@ async function submitUpload() {
   <ElDialog v-model="visible" title="上传文件" width="min(560px, calc(100vw - 28px))" :close-on-click-modal="false" :before-close="closing" @closed="$emit('close')">
     <ElForm label-position="top" @submit.prevent="submitUpload">
       <ElAlert v-if="failure" type="error" :closable="false" :title="failure" role="alert" class="failure" />
-      <div class="form-grid">
-        <ElFormItem label="品类" :error="uploadErrors.domain">
-          <ElSelect v-model="uploadForm.domain" placeholder="请选择" aria-label="品类">
-            <ElOption v-for="d in uploadDomains" :key="d.id" :value="d.id" :label="d.name" />
-          </ElSelect>
-        </ElFormItem>
         <ElFormItem label="类型" :error="uploadErrors.kind">
           <ElSelect v-model="uploadForm.kind" aria-label="类型">
             <ElOption v-for="k in UPLOAD_KINDS" :key="k" :value="k" :label="UPLOAD_KIND_NAME[k]" />
           </ElSelect>
         </ElFormItem>
-      </div>
       <ElFormItem :label="uploadForm.kind === 'product_literature' ? '文件（PDF、HTML、TXT；只登记链接可不选）' : '文件（PDF、HTML、TXT）'" :error="uploadErrors.fileName">
         <input type="file" accept=".pdf,.html,.htm,.txt" class="file-input" aria-label="选择文件" @change="pickFile" />
       </ElFormItem>
       <div v-if="uploadForm.kind === 'patent'" class="form-grid">
         <ElFormItem label="专利号" :error="uploadErrors.publication">
           <ElInput v-model="uploadForm.publication" placeholder="例如 US1234567B2" />
-        </ElFormItem>
-        <ElFormItem label="部位（不选由模型自动标注）" :error="uploadErrors.slots">
-          <ElSelect v-model="uploadForm.slots" multiple clearable placeholder="不指定" :disabled="!uploadForm.domain" aria-label="部位">
-            <ElOption v-for="s in slotsOf(uploadForm.domain)" :key="s.id" :value="s.id" :label="s.name" />
-          </ElSelect>
         </ElFormItem>
       </div>
       <div v-else class="form-grid">

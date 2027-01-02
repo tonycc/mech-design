@@ -3,19 +3,16 @@
 import { cautionOf, originOf, type StatusLight, STATUS_LIGHTS, termLabel } from '@mech-design/shared';
 import { inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { findGaps } from '../db/coverage.ts';
 import { loadCustomerChecks } from '../db/customer.ts';
-import { UserError } from '../db/client.ts';
-import type { vocabulariesOf } from '../db/portal.ts';
 import { patentPending } from './pending.ts';
 import { type designKnowledge, patentDocuments, patentRights } from '../db/schema.ts';
 import type { openReports } from '../db/reports.ts';
+import { type Stock, stockIn, wholeStock } from '../db/scope.ts';
 import type { Tx } from '../db/snapshot.ts';
 import type { describeSources } from '../db/sources.ts';
+import type { Terms } from '../db/vocabulary.ts';
 
 export const NOTICE = '未经专利代理人审核，外观设计未筛查';
-export type Vocabularies = Awaited<ReturnType<typeof vocabulariesOf>>;
-type Vocabulary = Vocabularies[number];
 
 const LegalStatus = z.strictObject({
   countries: z.array(z.string()),
@@ -51,7 +48,6 @@ export const PatentFacts = z.strictObject({
 });
 export const KnowledgeFacts = z.strictObject({
   record_id: z.string(),
-  domain: z.string(),
   kind: z.string(),
   statement: z.string(),
   conditions: z.string().describe('适用条件，引用结论时一并写出'),
@@ -62,7 +58,6 @@ export const KnowledgeFacts = z.strictObject({
   severity: z.string().nullable(),
   required_measure: z.string().nullable().describe('失效模式的对应措施'),
   literal_check: z.string().nullable(),
-  component_slots: z.array(z.string()).describe('适用的部位；空的是没有标注，不等于不适用'),
   sub_architectures: z.array(z.string()).describe('适用的子构型；空的是没有限定'),
   symptoms: z.array(z.string()),
   structure_terms: z.array(z.strictObject({ name: z.string(), presence: z.string().describe('yes 有，no 没有，unclear 须由代理人判断') })).describe('只有结构方案有'),
@@ -78,38 +73,20 @@ export const KnowledgeFacts = z.strictObject({
 
 /** 每个查询都带的部分 */
 export const COMMON_OUTPUT = {
-  uncovered: z.array(z.strictObject({ domain: z.string(), component_slot: z.string(), name: z.string(), countries: z.array(z.string()) })).nullable()
-    .describe('没有有效采集记录的部位和国家，查不到专利不代表没有风险；null 表示无法判断，原因见 coverage_note'),
-  coverage_note: z.string(),
-  families_without_slot: z.number().int().describe('还没有标注部位的专利家族数，按部位查不到它们'),
-  families_not_checked_for_slot: z.number().int().describe('部位是以后新增的，还没有按所涉及的部位标注过的专利家族数，结果里没有它们'),
+  scope: z.strictObject({
+    note: z.string().describe('查的是什么范围，回答时须原样写出'),
+    countries: z.array(z.strictObject({ country: z.string(), patents: z.number().int().describe('在库的发明和实用新型件数，含已确认失效的'), last_added_on: z.string().nullable().describe('最近一次入库的日期') }))
+      .describe('所查各国在库的专利；没有指明国家的，按受理局列出全库'),
+  }),
   notice: z.string().describe('回答时须原样写出'),
 };
-
-/** 品类和部位写错时，给出可选的 */
-export function vocabularyOf(vocabularies: Vocabularies, domain: string): Vocabulary {
-  const found = vocabularies.find((v) => v.domainId === domain);
-  if (!found) throw new UserError(`没有品类 ${domain}；可选：${vocabularies.map((v) => `${v.domainId}（${v.name}）`).join('、')}`);
-  return found;
-}
-export function checkSlots(vocabulary: Vocabulary, slots: string[]): void {
-  const wrong = slots.filter((s) => !vocabulary.componentSlots.includes(s));
-  if (wrong.length) throw new UserError(`${vocabulary.domainId} 没有部位 ${wrong.join('、')}；可选：${vocabulary.componentSlots.map((s) => `${s}（${vocabulary.slotNames[s] ?? s}）`).join('、')}`);
-}
-
-/** 未覆盖的国家与部位。没有国家时不能给空清单，那会被当作都覆盖了 */
-export async function coverageOf(tx: Tx, vocabularies: Vocabularies, areas: { domain: string; slots: string[] }[], countries: string[], on: string) {
-  if (!countries.length) return { uncovered: null, coverage_note: '没有指明国家，无法判断有没有采集过。请在 countries 里填写生产国和销售国再查' };
-  if (!areas.some((a) => a.slots.length)) return { uncovered: null, coverage_note: '没有涉及具体品类的部位，无法判断所查国家有没有采集过' };
-  const bySlot = new Map<string, { domain: string; component_slot: string; name: string; countries: string[] }>();
-  for (const { domain, slot, country } of await findGaps(tx, areas, countries, on)) {
-    const key = JSON.stringify([domain, slot]);
-    const own = bySlot.get(key) ?? { domain, component_slot: slot, name: vocabularies.find((v) => v.domainId === domain)?.slotNames[slot] ?? slot, countries: [] };
-    own.countries.push(country);
-    bySlot.set(key, own);
-  }
-  const uncovered = [...bySlot.values()];
-  return { uncovered, coverage_note: uncovered.length ? '这些国家和部位没有有效的采集记录，查不到专利不代表没有风险' : '所查的国家和部位都有有效的采集记录' };
+const ONLY_HERE = '只查了库里已有的专利，不代表没有风险。';
+/** 程序写的范围说明：没有指明国家的，和在库 0 件的国家，都单独指出 */
+export async function scopeOf(tx: Tx, countries: string[]): Promise<z.output<typeof COMMON_OUTPUT.scope>> {
+  const stock: Stock[] = countries.length ? await stockIn(tx, countries) : await wholeStock(tx);
+  const none = stock.filter((s) => !s.patents).map((s) => s.country);
+  const note = !countries.length ? `没有指明国家，没有按国家查专利。${ONLY_HERE}` : `${ONLY_HERE}${none.length ? `库里没有 ${none.join('、')} 的专利，没有查到不等于没有。` : ''}`;
+  return { note, countries: stock.map((s) => ({ country: s.country, patents: s.patents, last_added_on: s.addedOn })) };
 }
 
 /** 灯号和原因相同的国家合在一起，欧洲专利的几十个国家不逐条重复 */
@@ -146,13 +123,13 @@ export const architecturesOf = (k: { subArchitecture: string | null; appliesTo?:
 
 type Described = Awaited<ReturnType<typeof describeSources<Omit<typeof designKnowledge.$inferSelect, 'searchText'>>>>[number];
 /** disabled 是本地停用的知识，相关记录里也不能提到 */
-export function knowledgeFacts(k: Described, vocabularies: Vocabularies, disabled: Set<string>, reports: OpenReports): z.output<typeof KnowledgeFacts> {
-  const terms = new Map(vocabularies.flatMap((v) => v.structureTerms).map((t) => [t.id, termLabel(t)]));
-  const symptoms = new Map(vocabularies.flatMap((v) => v.symptomTags).map((t) => [t.id, t.name]));
+export function knowledgeFacts(k: Described, vocabulary: Terms, disabled: Set<string>, reports: OpenReports): z.output<typeof KnowledgeFacts> {
+  const terms = new Map(vocabulary.structureTerms.map((t) => [t.id, termLabel(t)]));
+  const symptoms = new Map(vocabulary.symptomTags.map((t) => [t.id, t.name]));
   return {
-    record_id: k.recordId, domain: k.domainId, kind: k.kind, statement: k.statement, conditions: k.conditions, credibility: k.credibility,
+    record_id: k.recordId, kind: k.kind, statement: k.statement, conditions: k.conditions, credibility: k.credibility,
     metric: k.metric, value: k.value, unit: k.unit, severity: k.severity, required_measure: k.requiredMeasure, literal_check: k.literalCheck,
-    component_slots: k.appliesTo?.component_slots ?? [], sub_architectures: architecturesOf(k), symptoms: k.symptomTags.map((t) => symptoms.get(t) ?? t),
+    sub_architectures: architecturesOf(k), symptoms: k.symptomTags.map((t) => symptoms.get(t) ?? t),
     structure_terms: Object.entries(k.structureTerms ?? {}).map(([id, presence]) => ({ name: terms.get(id) ?? id, presence })),
     equivalence_risk: k.equivalenceRisk, related_records: k.relatedRecords.filter((id) => !disabled.has(id)),
     sources: k.sources.map((source, i) => ({ source, label: k.links[i]!.label })),

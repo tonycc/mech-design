@@ -1,8 +1,8 @@
-// 安装后的门户：建表、打开页面和接口；从以前的版本升级上来的，第一次启动时把 records/ 导入数据库。后台任务另由 jobs.ts 运行。出错就退出，由 Docker 重新启动
+// 安装后的门户：建表、打开页面和接口。后台任务另由 jobs.ts 运行。出错就退出，由 Docker 重新启动
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { appliedMigrations, connect, isNewer, migrateAll } from '@mech-design/server';
+import { appliedMigrations, connect, isNewer, isTooOld, TOO_OLD, migrateAll } from '@mech-design/server';
 import { openAtStart } from './open-at-start.ts';
 import { useProxy } from './outbound.ts';
 import { portalApp } from './portal-app.ts';
@@ -17,7 +17,9 @@ const https = certs && existsSync(join(certs, 'fullchain.pem')) ? { cert: readFi
 useProxy();
 mkdirSync(root, { recursive: true });
 const { db, close } = connect();
-if (isNewer(await appliedMigrations(db))) throw new Error('现有的数据来自更新的版本，这一版程序不能使用。请安装那一版或更新的版本');
+const applied = await appliedMigrations(db);
+if (isTooOld(applied)) throw new Error(TOO_OLD);
+if (isNewer(applied)) throw new Error('现有的数据来自更新的版本，这一版程序不能使用。请安装那一版或更新的版本');
 await migrateAll(db, { collection: true });
 if (!(await openAtStart({ db, root }))) {
   await close();

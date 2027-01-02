@@ -13,7 +13,7 @@ import { type Api, saveApi, useApi } from '../lib/api.ts';
 import { timeText, type Tone } from '../lib/labels.ts';
 import { usePages, useWantedPage } from '../lib/pages.ts';
 import { can } from '../lib/session.ts';
-import { domains, places, scope } from '../lib/state.ts';
+import { places } from '../lib/state.ts';
 
 type Token = Api['mcpTokens'][number];
 type Call = Api['mcpCalls']['rows'][number];
@@ -55,13 +55,12 @@ async function revoke(t: Token) {
   await tokens.reload();
 }
 
-const chosen = computed(() => domains.value.some((d) => d.id === scope.domain && d.slots.some((s) => s.id === scope.slot)));
-/** 按所选部位和地区试查，参数与第三方工具发来的写法相同 */
+/** 按所选地区试查，参数与第三方工具发来的写法相同 */
 const sample = (name: McpQueryName, docId?: string): object => ({
-  fetch_jurisdiction_fto_set: { domain: scope.domain, countries: places.value, component_slots: [scope.slot] },
-  query_domain_evidences: { domain: scope.domain, component_slot: scope.slot, countries: places.value },
+  fetch_jurisdiction_fto_set: { countries: places.value },
+  query_domain_evidences: { countries: places.value },
   get_source_evidence_detail: { doc_ids: docId ? [docId] : [], countries: places.value },
-  navigate_domain_wiki: { domain: scope.domain, entry_type: 'slot', slug: scope.slot, countries: places.value },
+  navigate_domain_wiki: { entry_type: 'catalog', countries: places.value },
 })[name];
 const trial = ref<{ input: object; output: Api['mcpTrial'] } | null>(null);
 const trying = ref<McpQueryName | null>(null);
@@ -76,7 +75,7 @@ async function run(name: McpQueryName) {
     if (name === 'get_source_evidence_detail') {
       const { result } = await ask('fetch_jurisdiction_fto_set', sample('fetch_jurisdiction_fto_set'));
       docId = (result as { families: { patents: { doc_id: string }[] }[] }).families[0]?.patents[0]?.doc_id;
-      if (!docId) throw new Error('所选部位和地区没有查到专利，请换一个再试');
+      if (!docId) throw new Error('库里没有所选地区的专利，请换一个再试');
     }
     const input = sample(name, docId);
     trial.value = { input, output: await ask(name, input) };
@@ -124,13 +123,13 @@ const TOOL_ROWS = MCP_TOOL_NAMES.map((name) => ({ name, title: MCP_TOOLS[name] }
     </template>
 
     <template v-else-if="tab === 'tools'">
-      <ScopeBar slots />
-      <ElAlert v-if="!chosen || !places.length" type="warning" :closable="false" title="请先选择部位和生产地或销售地" />
+      <ScopeBar />
+      <ElAlert v-if="!places.length" type="warning" :closable="false" title="请先选择生产地或销售地" />
       <section class="content-panel content-panel--flush">
         <ElTable :data="TOOL_ROWS" row-key="name" class="data-table">
           <ElTableColumn label="工具" min-width="240"><template #default="{ row }: { row: (typeof TOOL_ROWS)[number] }"><span class="mono">{{ row.name }}</span></template></ElTableColumn>
           <ElTableColumn label="用途" min-width="180" prop="title" />
-          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof TOOL_ROWS)[number] }"><button v-if="row.name !== 'report_error'" class="text-link" :disabled="!chosen || !places.length || trying !== null" :aria-label="`试查 ${row.title}`" @click="run(row.name)">试查</button></template></ElTableColumn>
+          <ElTableColumn label="操作" width="80" fixed="right"><template #default="{ row }: { row: (typeof TOOL_ROWS)[number] }"><button v-if="row.name !== 'report_error'" class="text-link" :disabled="!places.length || trying !== null" :aria-label="`试查 ${row.title}`" @click="run(row.name)">试查</button></template></ElTableColumn>
         </ElTable>
       </section>
       <PageState v-if="trying" loading />

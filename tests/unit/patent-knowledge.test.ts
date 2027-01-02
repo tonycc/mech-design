@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { withoutSources } from '@mech-design/server';
 import { compareStructure, KnowledgeRecord, recordHash, textHash } from '@mech-design/shared';
 import { type AuditContext, auditConclusion, checkAround, checkLibrary, compareWithout, differencesOf, knowledgeHash, readClaimed, readLibrary, sentencesOf, sourceState } from '@mech-design/wiki-compiler';
-import { Copy, DOMAIN, FAMILY, noSamples, SAMPLES } from '../library.ts';
+import { Copy, FAMILY, noSamples, SAMPLES } from '../library.ts';
 
 let copy: Copy;
 beforeEach(() => { copy = new Copy(); });
@@ -13,7 +13,7 @@ const warnings = () => checkLibrary(readLibrary(copy.root)).filter((i) => i.leve
 const compared = (term: string) => {
   const library = readLibrary(copy.root);
   const family = library.families[0]!;
-  return compareWithout(library, family, [...library.vocabularies.values()].flatMap((v) => v.terms).find((t) => t.id === term)!);
+  return compareWithout(library, family, library.vocabulary.structure_terms.find((t) => t.id === term)!);
 };
 const results = (term: string) => compared(term).patents.flatMap((p) => p.problem ? [`${p.country} ${p.problem}`] : p.claims.map((c) => `${p.country}${c.claimNo} ${c.result}`));
 
@@ -34,9 +34,9 @@ describe('去掉一个要件后各国的结果', () => {
 
   it('含候选用语、对应有疑问或写得更宽的，都不能得出缺少', () => {
     const kr = (change: (e: any) => void) => copy.edit(`${FAMILY}/KR1020900000002.yaml`, (d) => change(d.independent_claims[0].elements[0]));
-    copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => {
+    copy.edit(`vocabulary.yaml`, (d) => {
       d.structure_terms.push({ id: 'odd_end', kind: '零件', name: '异形端部', key: true, candidate: true });
-      d.structure_terms.push({ id: 'pin_end', kind: '零件', name: '销轴端部', includes: ['带锥度的销轴端部'], key: true });
+      d.structure_terms.push({ id: 'pin_end', kind: '零件', name: '销轴端部', includes: ['tapered_pin_end'], key: true });
     });
     kr((e) => { e.structure_terms = ['two_leaves', 'odd_end']; });
     expect(errors()).toEqual([]);
@@ -84,12 +84,12 @@ describe('去掉一个要件后各国的结果', () => {
 
   it('没有人确认过的名称不写成规避参考，结构方案选用了就算确认；没有一条权利要求要求的也不写', () => {
     const written = () => { const library = readLibrary(copy.root); return differencesOf(library, library.families[0]!).map((c) => c.term.id).sort(); };
-    copy.edit(`${DOMAIN}/domain_schema.yaml`, (d) => {
+    copy.edit(`vocabulary.yaml`, (d) => {
       d.structure_terms.find((t: any) => t.id === 'pin_pressed_into_leaf').candidate = true;
       d.structure_terms.push({ id: 'unused', kind: '零件', name: '没有用到的', key: true });
     });
     expect(written()).toEqual(['pin_joins_leaves', 'pin_pressed_into_leaf', 'tapered_pin_end', 'two_leaves']);
-    copy.edit(`${DOMAIN}/records/knowledge/structures.yaml`, (d) => { for (const k of d.knowledge) delete k.structure_terms.pin_pressed_into_leaf; });
+    copy.edit(`records/knowledge/structures.yaml`, (d) => { for (const k of d.knowledge) delete k.structure_terms.pin_pressed_into_leaf; });
     expect(written()).toEqual(['pin_joins_leaves', 'tapered_pin_end', 'two_leaves']);
   });
 
@@ -104,9 +104,9 @@ describe('去掉一个要件后各国的结果', () => {
   it('与结构比对得出的缺少要件一致，写有择一写法的也一样', () => {
     const library = readLibrary(copy.root);
     const family = library.families[0]!;
-    const terms = [...library.vocabularies.values()].flatMap((v) => v.terms);
+    const terms = library.vocabulary.structure_terms;
     for (const { term, patents } of differencesOf(library, family)) {
-      const presence = Object.fromEntries(terms.map((t) => [t.id, t.id === term.id ? 'no' as const : 'yes' as const]));
+      const presence = Object.fromEntries(terms.map((t) => [t.id, t.id === term.id || term.includes.includes(t.id) ? 'no' as const : 'yes' as const]));
       for (const p of patents.filter((x) => !x.problem)) {
         const claims = family.patents.find((x) => x.record.doc_id === p.docId)!.record.independent_claims.map((x) => ({ claimNo: x.claim_no, kind: 'independent' as const, elements: x.elements }));
         const missing = claims.filter((x) => compareStructure({ structureTerms: presence, equivalenceRisk: null }, { parseState: 'elements_done', claims: [x] }, terms).verdict === 'missing').map((x) => x.claimNo);
@@ -136,20 +136,20 @@ describe('提炼的设计知识在记录里', () => {
     record_id: 'DK-DEMO-003', kind: 'mechanism', statement: '油槽给销轴供油', sources: [SOURCE], conditions: 'x', credibility: 'x', reviewed_by: null,
     source_quotes: [{ source: SOURCE, text }], source_basis: { texts: { [SOURCE]: textHash('The pin is lubricated by an oil groove.') } },
   });
-  const add = (record: object) => copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => d.knowledge.push(record));
+  const add = (record: object) => copy.edit(`records/knowledge/basics.yaml`, (d) => d.knowledge.push(record));
   const description = (text: string) => copy.edit(`${FAMILY}/US90000001.text.json`, (d) => { d.description = text; });
 
   it('引文须逐字出自所标的原文', () => {
     add(quoted());
     expect(errors()).toEqual([]);
-    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).source_quotes[0].text = 'The pin is lubricated by an oil hole.'; });
+    copy.edit(`records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).source_quotes[0].text = 'The pin is lubricated by an oil hole.'; });
     expect(errors()).toEqual([expect.stringContaining('DK-DEMO-003 的引文在所标的原文里找不到')]);
   });
   it('写了引文须写校验值，出处须在来源里；论文和手册的原文不能写', () => {
     const { source_basis: _, ...rest } = quoted();
     expect(KnowledgeRecord.safeParse(rest).success).toBe(false);
     expect(KnowledgeRecord.safeParse({ ...quoted(), sources: ['US90000001#1'] }).success).toBe(false);
-    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.references = [{ ref_id: 'REF-1', kind: 'handbook', title: '示例手册', author_or_publisher: '示例', edition: '2020' }]; });
+    copy.edit(`records/knowledge/basics.yaml`, (d) => { d.references = [{ ref_id: 'REF-1', kind: 'handbook', title: '示例手册', author_or_publisher: '示例', edition: '2020' }]; });
     add({ ...quoted(), sources: ['REF-1#1'], source_quotes: [{ source: 'REF-1#1', text: 'x' }], source_basis: {} });
     expect(errors().join()).toContain('原文不写进记录');
   });
@@ -168,7 +168,7 @@ describe('提炼的设计知识在记录里', () => {
     const around = { record_id: 'DK-DEMO-003', kind: 'design_around', statement: '销轴端部不做锥度', literal_check: c.text, sources: c.sources, conditions: 'x', credibility: 'x', reviewed_by: null, source_quotes: c.quotes, source_basis: { comparison: { family_id: 'FAM-DEMO', term: 'tapered_pin_end', hash: c.hash } } };
     add(around);
     expect(errors()).toEqual([]);
-    copy.edit(`${DOMAIN}/records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).literal_check = '各国都缺少'; });
+    copy.edit(`records/knowledge/basics.yaml`, (d) => { d.knowledge.at(-1).literal_check = '各国都缺少'; });
     expect(errors()).toEqual([expect.stringContaining('写的各国结果与技术特征记录不符')]);
   });
   it('以前用旧叫法写的各国结果仍然相符，来源也不算变化', () => {
@@ -204,7 +204,7 @@ it('按句切开，拼起来就是全文，不在小数处断开', () => {
 describe('附图标号', () => {
   const text = 'The pin 12 passes through the sleeve 14 . The pin 12 is pressed into the leaf 16 , and the leaf 16 stays level. The preload is 5 here. The hardness is 60, and a hardness of 60 is kept.';
   const check = (more: object) => auditConclusion(readClaimed({ kind: 'mechanism', quotes: [{ page: 1, text: 'The pin 12 is pressed into the leaf 16 , and the leaf 16 stays level. The preload is 5 here.' }], ...more }, 'en'), {
-    patent: { language: 'en' }, format: 'txt', kind: 'paper', refId: 'US90000001', pages: new Map([[1, { no: 1, heading: null, firstLine: null, text, scanned: false }]]), slots: [], symptoms: [],
+    patent: { language: 'en' }, format: 'txt', kind: 'paper', refId: 'US90000001', pages: new Map([[1, { no: 1, heading: null, firstLine: null, text, scanned: false }]]), symptoms: [],
   } as unknown as AuditContext);
 
   it('结论和适用条件带着标号的退回重写，不直接进入待处理；去掉标号就通过', () => {
@@ -222,7 +222,7 @@ describe('附图标号', () => {
 
   const audit = (text: string, statement: string, language = 'en', patent = true) => {
     const { problems, final } = auditConclusion(readClaimed({ kind: 'mechanism', statement, conditions: '', quotes: [{ page: 1, text }] }, language), {
-      ...(patent ? { patent: { language } } : {}), format: 'txt', kind: 'paper', refId: 'US90000001', pages: new Map([[1, { no: 1, heading: null, firstLine: null, text, scanned: false }]]), slots: [], symptoms: [],
+      ...(patent ? { patent: { language } } : {}), format: 'txt', kind: 'paper', refId: 'US90000001', pages: new Map([[1, { no: 1, heading: null, firstLine: null, text, scanned: false }]]), symptoms: [],
     } as unknown as AuditContext);
     return { label: problems.join().includes('像是附图标号'), final: final.join() };
   };
@@ -264,13 +264,13 @@ describe('程序撤回出处以后，等着换掉那一条的草稿', () => {
   const record = { kind: 'mechanism' as const, statement: '示例', credibility: '示例' };
 
   it('重新处理文档得出的：不再留住撤回的来源', () => {
-    const added = { sources: [A, B], component_slots: [], architectures: [], symptom_tags: [] };
-    const draft = { domain: 'demo-hinge', replaces: 'DK-DEMO-001', record, base: { ...from, added, related: ['DK-DEMO-001'] } };
+    const added = { sources: [A, B], architectures: [], symptom_tags: [] };
+    const draft = { replaces: 'DK-DEMO-001', record, base: { ...from, added, related: ['DK-DEMO-001'] } };
     expect(withoutSources(draft, gone)).toEqual({ ...draft, base: { ...draft.base, ...to, added: { ...added, sources: [A] } } });
   });
 
   it('同一来源还有别的引文的留着；撤回以前就有人动过的，或去掉后没有来源的，不改', () => {
-    const draft = { domain: 'demo-hinge', replaces: 'DK-DEMO-001', seen: from, record: { ...record, sources: [A, B], source_quotes: [{ source: B, text: 'dust' }, { source: B, text: 'rust' }], source_basis: { texts: { [B]: 'x' } } } };
+    const draft = { replaces: 'DK-DEMO-001', seen: from, record: { ...record, sources: [A, B], source_quotes: [{ source: B, text: 'dust' }, { source: B, text: 'rust' }], source_basis: { texts: { [B]: 'x' } } } };
     expect(withoutSources(draft, gone)!.record).toMatchObject({ sources: [A, B], source_quotes: [{ source: B, text: 'rust' }] });
     expect(withoutSources({ ...draft, seen: { ...from, review: { ...review, reviewed_by: '示例' } } }, gone)).toBeUndefined();
     expect(withoutSources({ ...draft, record: { ...record, sources: [B] } }, gone)).toBeUndefined();

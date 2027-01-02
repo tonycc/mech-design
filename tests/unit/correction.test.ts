@@ -88,7 +88,7 @@ describe('结论里同单位的数至少有一个等于数值', () => {
 describe('更正只改这一条', () => {
   const library = readLibrary(DEMO);
   const [first, second] = library.knowledge.map((k) => k.record) as [KnowledgeRecord, KnowledgeRecord];
-  const after = (record: KnowledgeRecord) => applyChanges(library, setKnowledge(library, 'demo-hinge', record));
+  const after = (record: KnowledgeRecord) => applyChanges(library, setKnowledge(library, record));
   it('其他记录、各栏的先后都不变，以前的核对作废', () => {
     const signed = { ...first, reviewed_by: '甲', reviewed_on: '2026-12-01', reviewed_hash: '0123456789ab' };
     const next = after(corrected(signed, { statement: '新"结论"\n第二行', conditions: '新条件: #1' }));
@@ -100,6 +100,6 @@ describe('更正只改这一条', () => {
   });
   it('没有的加上；内容相同的不算改动', () => {
     expect(after({ ...second, record_id: 'DK-DEMO-009' }).knowledge).toHaveLength(library.knowledge.length + 1);
-    expect(setKnowledge(library, 'demo-hinge', structuredClone(second)).size).toBe(0);
+    expect(setKnowledge(library, structuredClone(second)).size).toBe(0);
   });
 });

@@ -11,7 +11,6 @@ import { type Api, useApi } from '../lib/api.ts';
 import { useJobActions, usePolling } from '../lib/jobs.ts';
 import { currentWording, jobTag, timeText } from '../lib/labels.ts';
 import { useWantedPage } from '../lib/pages.ts';
-import { domainName } from '../lib/state.ts';
 
 type UploadRow = Api['uploads']['rows'][number];
 const { wanted, show } = useWantedPage();
@@ -51,7 +50,6 @@ const saved = async (message: string) => {
           </template>
         </ElTableColumn>
         <ElTableColumn label="编号" min-width="100"><template #default="{ row }: { row: UploadRow }"><span class="mono">{{ row.refId ?? row.publication ?? '' }}</span></template></ElTableColumn>
-        <ElTableColumn label="品类" min-width="90"><template #default="{ row }: { row: UploadRow }">{{ domainName(row.domainId) }}</template></ElTableColumn>
         <ElTableColumn label="类型" width="70"><template #default="{ row }: { row: UploadRow }">{{ UPLOAD_KIND_NAME[row.kind] }}</template></ElTableColumn>
         <ElTableColumn label="来源" min-width="130"><template #default="{ row }: { row: UploadRow }">{{ sourceOf(row) }}</template></ElTableColumn>
         <ElTableColumn label="上传" width="112"><template #default="{ row }: { row: UploadRow }"><span class="tabular">{{ timeText(row.uploadedAt) }}</span></template></ElTableColumn>

@@ -86,7 +86,6 @@ export function parsePatentList(input: string): { numbers: string[]; invalid: st
 
 export const UploadCreate = z
   .strictObject({
-    domain: text.min(1, '请选择品类'),
     kind: z.enum(UPLOAD_KINDS, '请选择类型'),
     fileName: text.optional(),
     contentBase64: z.string().optional(),
@@ -95,7 +94,6 @@ export const UploadCreate = z
     authorOrPublisher: text.optional(),
     edition: text.optional(),
     url: text.optional(),
-    slots: z.array(text.min(1)).default([]),
   })
   .superRefine((u, ctx) => {
     const hasFile = Boolean(u.fileName || u.contentBase64);
@@ -117,7 +115,6 @@ export const UploadCreate = z
     }
     if (u.kind === 'patent') {
       if (!u.publication) ctx.addIssue({ code: 'custom', path: ['publication'], message: '请填写专利号' });
-      if (u.domain === 'common') ctx.addIssue({ code: 'custom', path: ['domain'], message: '专利原件请选择具体品类' });
     } else {
       if (!u.title) ctx.addIssue({ code: 'custom', path: ['title'], message: '请填写标题' });
       if (!u.authorOrPublisher) ctx.addIssue({ code: 'custom', path: ['authorOrPublisher'], message: '请填写作者或出版方' });
@@ -127,18 +124,13 @@ export const UploadCreate = z
 export type UploadCreate = z.infer<typeof UploadCreate>;
 
 export const PatentListImport = z.strictObject({
-  domain: text.min(1, '请选择品类').refine((d) => d !== 'common', '专利号清单请选择具体品类'),
   numbers: text.min(1, '请输入专利号'),
-  query: text.min(1, '请填写清单来自哪个检索'),
-  slots: z.array(text.min(1)).default([]),
 });
 export type PatentListImport = z.infer<typeof PatentListImport>;
 
 export const ManualKnowledgeCreate = z
   .strictObject({
-    domain: text.min(1, '请选择品类'),
     kind: z.enum(MANUAL_KNOWLEDGE_KINDS, '请选择类型'),
-    slot: text.optional(),
     statement: text.min(1, '请填写结论'),
     conditions: text.min(1, '请填写适用条件'),
     requiredMeasure: text.optional(),
@@ -151,8 +143,6 @@ export const ManualKnowledgeCreate = z
   })
   .superRefine((m, ctx) => {
     if (m.kind === 'failure_mode') {
-      if (m.domain === 'common') ctx.addIssue({ code: 'custom', path: ['domain'], message: '失效模式请选择具体品类' });
-      if (!m.slot) ctx.addIssue({ code: 'custom', path: ['slot'], message: '失效模式必须选择部位' });
       if (!m.requiredMeasure) ctx.addIssue({ code: 'custom', path: ['requiredMeasure'], message: '失效模式必须填写对应措施' });
     } else {
       if (m.requiredMeasure) ctx.addIssue({ code: 'custom', path: ['requiredMeasure'], message: '只有失效模式填写对应措施' });

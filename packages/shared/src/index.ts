@@ -6,7 +6,6 @@ export { countryName } from './country-codes.ts';
 export * from './customer.ts';
 export * from './data-source.ts';
 export * from './domain.ts';
-export * from './domain-input.ts';
 export * from './format.ts';
 export * from './hash.ts';
 export * from './job.ts';

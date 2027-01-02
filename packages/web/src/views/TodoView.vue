@@ -6,20 +6,16 @@ import StatusTag from '../components/StatusTag.vue';
 import ListPages from '../components/ListPages.vue';
 import { type Api, useApi } from '../lib/api.ts';
 import { BACKGROUND, CHANGE_KIND, countryName, currentWording, JOB_KIND, jobName } from '../lib/labels.ts';
-import { catalog, domainName, domains, slotName } from '../lib/state.ts';
 import { usePages } from '../lib/pages.ts';
 
 interface Item { key: string; kind: string; what: string; why: string; to?: string; action?: string }
 const { data, error, loading, reload } = useApi<Api['todo']>(() => ({ path: 'todo' }));
-const now = new Date();
-const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 const groups = computed(() => {
   if (!data.value) return [];
-  const { background, jobs, review, statuses, rechecks, coverage, reports, changes, models } = data.value;
+  const { background, jobs, review, statuses, rechecks, reports, changes, models } = data.value;
   const missing: Item[] = [
     ...(models.none ? [{ key: 'models', kind: '待配置', what: '大模型', why: '', to: '/models', action: '配置' }] : []),
     ...(models.steps.length && !models.none ? [{ key: 'model-steps', kind: '待配置', what: '各步骤的模型', why: models.steps.map((s) => MODEL_STEP_NAME[s]).join('、'), to: '/models', action: '配置' }] : []),
-    ...(catalog.value && !domains.value.length ? [{ key: 'first-domain', kind: '待配置', what: '第一个品类', why: '', to: '/domains', action: '新增' }] : []),
     ...background.filter((b) => b.kind === 'backup_disk').map((b): Item => ({ key: b.kind, kind: '待配置', what: BACKGROUND[b.kind], why: b.message })),
   ];
   return [
@@ -32,7 +28,6 @@ const groups = computed(() => {
       ...statuses.map((s): Item => ({ key: `status-${s.docId}`, kind: '待查册', what: `${countryName(s.country)} ${s.publication} ${s.title}`, why: `公开源由 ${s.from} 变为 ${s.to}（${s.changedOn}）`, to: `/register?at=${encodeURIComponent(s.docId)}`, action: '查册' })),
     ] },
     { name: '报错', tone: 'warning' as const, items: reports.map((r): Item => ({ key: `report-${r.id}`, kind: '报错', what: r.description, why: `${r.targetId}　${r.reportedBy} ${r.reportedOn}`, to: `/reports?at=report-${r.id}` })) },
-    { name: '需重新检索', tone: 'warning' as const, items: coverage.map((c): Item => ({ key: `coverage-${c.domain}-${c.country}-${c.slot}`, kind: '需重新检索', what: `${domainName(c.domain)} ${slotName(c.domain, c.slot)} ${countryName(c.country)}`, why: c.validUntil < today ? `采集记录已于 ${c.validUntil} 过期` : `采集记录有效期至 ${c.validUntil}`, to: `/coverage?at=${encodeURIComponent(`coverage-${c.domain}-${c.country}-${c.slot}`)}` })) },
     { name: '待发布', tone: 'info' as const, items: changes.length ? [{ key: 'changes', kind: '待发布', what: `待发布的改动 ${changes.length} 项`, why: changes.map((c) => `${CHANGE_KIND[c.kind]}：${c.title}`).join('\n'), to: '/publish' } as Item] : [] },
   ];
 });

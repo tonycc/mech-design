@@ -6,7 +6,7 @@ const join = (claims: string[][]) => [...new Set(claims.map((terms) => terms.map
 /** 得出结论的原因：同一权利要求的用语用顿号连，不同权利要求用分号隔开 */
 export const decisiveTerms = (c: Comparison) => c.equivalenceRisk ?? `${join(c.claims.map((x) => x.terms))}${isChoice(c) ? `（${CHOICE_NOTE}）` : ''}`;
 
-/** 部位页的格子窄，没有人确认过的名称只写个数 */
+/** 各国结果的格子窄，没有人确认过的名称只写个数 */
 export function decisiveSummary(c: Comparison): string {
   if (c.equivalenceRisk) return c.equivalenceRisk;
   const waiting = new Set(c.claims.flatMap((x) => x.terms.filter((t) => !isConfirmed(t))));

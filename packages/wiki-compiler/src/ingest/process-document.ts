@@ -12,7 +12,7 @@ import { type ConclusionDraft, type DocumentKind, isDocumentKind, isSameModel, t
 import { listErrors, tryChanges } from '../build-library.ts';
 import { commitRecords, loadGood, loadLibrary, withRecords } from '../commit-records.ts';
 import { knowledgeHash, seenOf, validReview } from '../content-hash.ts';
-import { COMMON, type Library } from '../library.ts';
+import type { Library } from '../library.ts';
 import { change, type Changes } from '../records.ts';
 import { addTerms, dropReplacedTerms } from '../resolve-term.ts';
 import { type Ask, termsOf } from '../split-claims.ts';
@@ -52,10 +52,9 @@ const TERMS_AT_ONCE = 20;
 const REVIEW_AT_ONCE = 8;
 
 /** 返回需要在任务上注明的事，没有时为 undefined */
-export async function processDocument(options: DocumentOptions, job: Pick<Job, 'place'>): Promise<string | undefined> {
+export async function processDocument(options: DocumentOptions, job: Pick<Job, 'uploadId'>): Promise<string | undefined> {
   const { db, enter, log } = options;
-  const uploadId = job.place.uploadId;
-  const file = uploadId ? await getUpload(db, uploadId) : null;
+  const file = job.uploadId ? await getUpload(db, job.uploadId) : null;
   if (!file || !isDocumentKind(file.kind) || !file.path || !file.format || !file.refId) throw new UserError('找不到上传的文件记录');
   const doc = file as File;
   const summary = async () => {
@@ -204,11 +203,9 @@ async function scan({ db, root, log, progress, alive, pdf: limits }: DocumentOpt
   }
 }
 
-/** 部位、故障现象和指标以现在的记录为准 */
+/** 故障现象和指标以现在的记录为准 */
 function contextOf(library: Library, file: File): Omit<AuditContext, 'pages'> {
-  const vocabulary = library.vocabularies.get(file.domainId);
-  if (!vocabulary) throw new UserError(`没有品类 ${file.domainId}`);
-  return { format: file.format, kind: file.kind, refId: file.refId, domain: file.domainId, slots: vocabulary.componentSlots, symptoms: vocabulary.symptoms };
+  return { format: file.format, kind: file.kind, refId: file.refId, symptoms: library.vocabulary.symptom_tags };
 }
 export const metricUnits = (library: Library) => new Map(library.knowledge.flatMap(({ record }) => (record.metric && record.unit ? [[record.metric, record.unit] as [string, string]] : [])));
 
@@ -358,10 +355,12 @@ async function match({ db, root, log, progress }: DocumentOptions, file: File, a
   // 与以前的相同、不会收录的，不用对应
   const rows = all.filter((r) => !twins.has(r));
   const added = new Map(rows.flatMap((r) => r.terms ?? []).map((t) => [t.id, t]));
+  // 这份文件已经用到的，包括以前处理时对应上的
+  const own = (await listConclusions(db, file.id)).flatMap((r) => r.terms ?? []).map((t) => t.id);
   const waiting = rows.filter((r) => !r.reason && !r.terms);
   for (let i = 0; i < waiting.length; i += TERMS_AT_ONCE) {
     const part = waiting.slice(i, i + TERMS_AT_ONCE);
-    const words = wordsFor(await loadLibrary({ db, root }), file.domainId, []);
+    const words = wordsFor(await loadLibrary({ db, root }), own);
     const known = new Set(words.ids);
     // 前面几批新增的还没有写入用语表
     for (const t of added.values()) if (!words.ids.has(t.id)) {
@@ -475,7 +474,7 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
       const next = decide();
       if (!next) continue;
       made = next;
-      ({ changes, terms } = plan(library, file, made.chosen, withTerms));
+      ({ changes, terms } = plan(library, (await listConclusions(db, file.id)).flatMap((r) => r.terms ?? []).map((t) => t.id), made.chosen, withTerms));
       const cited = [...keptTerms, ...await documentTermIds(db, goneOf(made)), ...terms.flatMap((t) => t.terms.map((x) => x.id))];
       dropped = cleanup && withTerms ? dropReplacedTerms(library, changes, made.old.flatMap((e) => (e.row.terms ?? []).map((t) => t.id)), cited) : [];
       const errors = tryChanges(library, changes);
@@ -502,14 +501,14 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
       return { record, hash: knowledgeHash(library, record), reviewed: Boolean(validReview(record, knowledgeHash(library, record)).reviewedBy), disabled: disabled.has(entry.recordId) };
     };
     const drafts = held.map(({ row, reason, related }) => {
-      const draft: ConclusionDraft = toDraft(file.domainId, row);
+      const draft: ConclusionDraft = toDraft(row);
       if (!related.length) return { id: row.id, reason: reason!, draft };
       // 复核指出的可能是待处理或不收录的一条，同一处已发布的仍可以换掉
       const first = related.find((e) => e.entry);
       if (!first) return { id: row.id, reason: reasonFor(related, now, reason), draft };
       const { record } = now({ entry: first.entry! });
       // 没有人动过的，全是程序写的
-      const added = addedTo(record, first.state === 'free' ? [record] : extractedFrom(first.row, ctx).map((of) => of()), draft.record);
+      const added = addedTo(record, first.state === 'free' ? [record] : extractedFrom(first.row, ctx).map((of) => of()));
       return { id: row.id, reason: reasonFor(related, now, reason), draft: { ...draft, replaces: first.entry!.recordId, base: { ...seenOf(library, record), added, related: related.flatMap((e) => (e.entry ? [e.entry.recordId] : [])) } } };
     });
     const replaced = chosen.filter((c) => c.replaces).map((c) => ({ id: c.row.id, recordId: c.recordId }));
@@ -530,23 +529,22 @@ async function publish({ db, root, jobId, log, alive, waitMs = 60_000 }: Documen
 
 /** 要写入的一条；replaces 表示换掉已有的一条，oldTerms 是那一条的用语 */
 interface Chosen<R> { row: R; recordId: string; record: KnowledgeRecord; replaces?: true; oldTerms?: FoundTerm[] | null }
-/** 写入哪些记录。新增的用语以现在的用语表为准，叫法相同的用已有的 */
-function plan(library: Library, file: File, chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
+/** 写入哪些记录。新增的用语以现在的用语表为准，叫法相同的用已有的。own 是这份文件用到的用语 */
+function plan(library: Library, own: string[], chosen: Chosen<{ id: number; terms: FoundTerm[] | null }>[], withTerms: boolean): { changes: Changes; terms: { id: number; terms: FoundTerm[] }[] } {
   const changes: Changes = new Map();
   for (const { recordId, record } of chosen) {
-    const domainId = library.knowledge.find((k) => k.record.record_id === recordId)?.packageId ?? file.domainId;
-    change(changes, library, { kind: 'knowledge', id: recordId, domainId, content: record });
+    change(changes, library, { kind: 'knowledge', id: recordId, content: record });
   }
-  const words = wordsFor(library, file.domainId, []);
+  const words = wordsFor(library, own);
   // 已有的照原来的编号写，归并过的也不换成标准名称，拆开时才能恢复
-  const present = new Map([file.domainId, COMMON].flatMap((p) => library.vocabularies.get(p)?.terms ?? []).map((t) => [t.id, t]));
+  const present = new Map(library.vocabulary.structure_terms.map((t) => [t.id, t]));
   const named = (ids: (string | undefined)[], all: Map<string, FoundTerm>) => ids.flatMap((id) => { const now = all.get(id ?? ''); return now ? [{ id: now.id, kind: now.kind, name: now.name }] : []; });
   // 对应用语没有做成的，沿用换掉的那一条的；用语表里已经没有的不写回去。两条都没有对应过的仍空着
   const inherited = chosen.flatMap(({ row, oldTerms }) => (!row.terms && oldTerms ? [{ id: row.id, terms: named(oldTerms.map((t) => t.id), present) }] : []));
   if (!withTerms) return { changes, terms: inherited };
   const wanted = [...new Map(chosen.flatMap((c) => c.row.terms ?? []).map((t) => [t.id, t])).values()];
   const { added, resolved } = termsOf({ new_terms: wanted.filter((t) => present.get(t.id)?.name !== t.name) }, words);
-  if (added.length) addTerms(library, changes, file.domainId, added);
+  if (added.length) addTerms(library, changes, added);
   const all = new Map([...present.values(), ...added].map((t) => [t.id, t]));
   return {
     changes,

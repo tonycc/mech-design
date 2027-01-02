@@ -19,12 +19,13 @@ export const REPO = fileURLToPath(new URL('..', import.meta.url));
 export const SAMPLES = join(REPO, 'private/samples');
 export const noSamples = !existsSync(SAMPLES);
 export const DEMO = fileURLToPath(new URL('./fixtures/library', import.meta.url));
-export const DOMAIN = 'domains/demo-hinge';
-export const FAMILY = `${DOMAIN}/records/patents/FAM-DEMO`;
+export const VOCABULARY_FILE = 'vocabulary.yaml';
+export const KNOWLEDGE_DIR = 'records/knowledge';
+export const FAMILY = 'records/patents/FAM-DEMO';
 
 /** 存进数据库的内容在文件里的位置 */
-const RECORDS = /^(common\/(structure_terms\.yaml|records)|domains\/[^/]+(\/(domain_schema\.yaml|records)|$))/;
-const RECORD_FILES = ['common/structure_terms.yaml', 'common/records/**/*.{yaml,json}', 'domains/*/domain_schema.yaml', 'domains/*/records/**/*.{yaml,json}'];
+const RECORDS = /^(vocabulary\.yaml|records(\/|$))/;
+const RECORD_FILES = ['vocabulary.yaml', 'records/**/*.{yaml,json}'];
 const read = (path: string) => parse(readFileSync(path, 'utf8'));
 
 /**
@@ -43,12 +44,12 @@ export class Copy {
   private seen = '';
   private fresh = true;
   private revision = 0;
-  constructor(db?: Db) {
-    cpSync(DEMO, this.files, { recursive: true });
+  constructor(db?: Db, from = DEMO) {
+    cpSync(from, this.files, { recursive: true });
     this.db = db;
     this.root = db ? mkdtempSync(join(tmpdir(), 'mech-sources-')) : this.files;
     if (!db) return;
-    cpSync(DEMO, this.root, { recursive: true, filter: (from) => !/(\/(records|wiki)|domain_schema\.yaml|structure_terms\.yaml)$/.test(from) });
+    cpSync(DEMO, this.root, { recursive: true, filter: (from) => !/\/(records|vocabulary\.yaml)$/.test(from) });
     this.transaction = db.transaction;
     db.transaction = (async (...args: Parameters<Db['transaction']>) => {
       if (this.edited()) await this.save();
@@ -60,7 +61,7 @@ export class Copy {
     }) as Db['transaction'];
   }
   private look(): string {
-    return globSync([...RECORD_FILES, 'domains/*/records/**/*'], { cwd: this.files }).map((f) => { const { mtimeMs, size } = statSync(join(this.files, f)); return `${f} ${mtimeMs} ${size}`; }).join('\n');
+    return globSync([...RECORD_FILES, 'records/**/*'], { cwd: this.files }).map((f) => { const { mtimeMs, size } = statSync(join(this.files, f)); return `${f} ${mtimeMs} ${size}`; }).join('\n');
   }
   private edited(): boolean {
     return this.look() !== this.seen;
@@ -108,7 +109,7 @@ export class Copy {
     if (!state || state.revision === this.revision) return;
     const files = this.keepPlaces(exportFiles(await loadLibrary({ db, root: this.root })), await this.origins(db));
     for (const file of globSync(RECORD_FILES, { cwd: this.files })) if (!files.has(file)) rmSync(join(this.files, file));
-    for (const dir of globSync(['domains/*/records/patents/*', 'domains/*'], { cwd: this.files })) if (![...files.keys()].some((f) => f.startsWith(`${dir}/`))) rmSync(join(this.files, dir), { recursive: true });
+    for (const dir of globSync(['records/patents/*'], { cwd: this.files })) if (![...files.keys()].some((f) => f.startsWith(`${dir}/`))) rmSync(join(this.files, dir), { recursive: true });
     for (const [file, content] of files) {
       const path = join(this.files, file);
       if (!existsSync(path) || !isDeepStrictEqual(read(path), parse(content))) writeWhole(path, content);
@@ -126,10 +127,10 @@ export class Copy {
   private keepPlaces(files: Map<string, string>, origins: Map<string, { kind: string; request: string }>): Map<string, string> {
     const lists = ['references', 'knowledge'] as const;
     const idOf = (x: any): string => x.record_id ?? x.ref_id;
-    const isList = (file: string) => file.includes('/records/knowledge/');
+    const isList = (file: string) => file.startsWith('records/knowledge/');
     const now = globSync(RECORD_FILES, { cwd: this.files }).filter(isList);
     const places = new Map<string, string>(now.flatMap((file) => { try { return lists.flatMap((k) => (read(join(this.files, file))?.[k] ?? []).map((x: any) => [idOf(x) as string, file] as const)); } catch { return []; } }));
-    const merged = new Map<string, Record<string, object[]>>(now.filter((file) => files.has(`${file.split('/records/')[0]}/domain_schema.yaml`) || file.startsWith('common/')).map((file) => [file, { references: [], knowledge: [] }]));
+    const merged = new Map<string, Record<string, object[]>>(now.map((file) => [file, { references: [], knowledge: [] }]));
     for (const [file, content] of files) {
       if (!isList(file)) continue;
       files.delete(file);
@@ -167,6 +168,13 @@ export class Copy {
     if (this.db) this.db.transaction = this.transaction!;
     for (const dir of [this.files, this.root]) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** 把另一份记录文件并进来，用语表合成一份 */
+export function addLibrary(copy: Copy, from: string): void {
+  cpSync(join(from, 'records'), copy.path('records'), { recursive: true });
+  const { structure_terms, symptom_tags } = read(join(from, VOCABULARY_FILE));
+  copy.edit(VOCABULARY_FILE, (d) => { d.structure_terms.push(...structure_terms); d.symptom_tags.push(...symptom_tags); });
 }
 
 /** 某一页 Wiki 的正文，没有这一页时为空字符串 */

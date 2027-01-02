@@ -118,7 +118,7 @@ function mark(quotes: string[]): Set<number> {
   return marked;
 }
 
-/** 同一条权利要求只算一次：一个部位要拿每种结构对照几百件专利 */
+/** 同一条权利要求只算一次：要拿每种结构对照几百件专利 */
 const known = new WeakMap<readonly Quoted[], ReadonlySet<Quoted>>();
 /** 一条权利要求里属于择一写法的技术特征；几种可能被拆成相邻几个技术特征的都算 */
 export function choicesIn<T extends Quoted>(elements: readonly T[]): ReadonlySet<T> {

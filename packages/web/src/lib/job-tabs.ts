@@ -7,8 +7,8 @@ export type JobTab = 'patents' | 'conclusions' | 'results' | 'records' | 'origin
 export function tabsOf({ kind, patents, document, extraction, related, file }: Pick<Job, 'kind'> & { patents: unknown[]; document: { conclusions: unknown[] } | null; extraction: { conclusions: unknown[] } | null; related: unknown[]; file: unknown }): { key: JobTab; name: string }[] {
   const found = (document ?? extraction)?.conclusions.length ?? 0;
   return [
-    ...(['document', 'label', 'merge'].includes(kind) ? [] : [{ key: 'patents' as const, name: `各国专利 ${patents.length}` }]),
-    ...(kind === 'label' || kind === 'merge' ? [] : [{ key: 'conclusions' as const, name: `${kind === 'document' ? '拆出的结论' : '提炼的设计知识'} ${found}` }]),
+    ...(['document', 'merge'].includes(kind) ? [] : [{ key: 'patents' as const, name: `各国专利 ${patents.length}` }]),
+    ...(kind === 'merge' || kind === 'summary' ? [] : [{ key: 'conclusions' as const, name: `${kind === 'document' ? '拆出的结论' : '提炼的设计知识'} ${found}` }]),
     { key: 'results', name: '各步结果' },
     { key: 'records', name: `处理记录 ${related.length}` },
     ...(file ? [{ key: 'original' as const, name: '原件' }] : []),
